@@ -7,17 +7,21 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
+import type { StreamingGranularity } from '@agentboard/shared';
 import { subscribeWsEvents } from '../api/wsBus';
 
 interface StreamingState {
   /** 会话 id → 当前累积的流式文本（assistant 落定即清） */
   streams: Map<string, string>;
+  granularity: Map<string, StreamingGranularity>;
   appendDelta: (sessionId: string, delta: string) => void;
   clearStream: (sessionId: string) => void;
+  setGranularity: (sessionId: string, mode?: StreamingGranularity) => void;
 }
 
 export const useStreamingStore = create<StreamingState>()((set) => ({
   streams: new Map(),
+  granularity: new Map(),
   appendDelta: (sessionId, delta) =>
     set((s) => {
       const next = new Map(s.streams);
@@ -30,6 +34,14 @@ export const useStreamingStore = create<StreamingState>()((set) => ({
       const next = new Map(s.streams);
       next.delete(sessionId);
       return { streams: next };
+    }),
+  setGranularity: (sessionId, mode) =>
+    set((s) => {
+      if (s.granularity.get(sessionId) === mode) return s;
+      const granularity = new Map(s.granularity);
+      if (mode === undefined) granularity.delete(sessionId);
+      else granularity.set(sessionId, mode);
+      return { granularity };
     }),
 }));
 
@@ -88,6 +100,7 @@ function scheduleStreamFrame(): void {
 }
 
 useStreamingStore.subscribe((state, prev) => {
+  if (state.streams === prev.streams) return;
   let cleared = false;
   for (const [sessionId, text] of state.streams) {
     if (text === '' && (prev.streams.get(sessionId) ?? '') !== '') cleared = true;
@@ -126,10 +139,15 @@ subscribeWsEvents((event) => {
   if (event.type === 'session.event') {
     if (event.event.type === 'text' && typeof event.event.delta === 'string') {
       appendDelta(event.session_id, event.event.delta);
+    } else if (event.event.type === 'streaming') {
+      useStreamingStore.getState().setGranularity(event.session_id, event.event.granularity);
+    } else if (event.event.type === 'end') {
+      useStreamingStore.getState().setGranularity(event.session_id);
     }
   } else if (event.type === 'message.added' && event.message.role === 'assistant') {
     clearStream(event.message.session_id);
   } else if (event.type === 'session.deleted') {
     clearStream(event.session_id);
+    useStreamingStore.getState().setGranularity(event.session_id);
   }
 });

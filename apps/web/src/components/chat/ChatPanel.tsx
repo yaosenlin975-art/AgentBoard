@@ -23,7 +23,7 @@ import { useAppStore } from '../../state/appStore';
 import { usePanelStore } from '../../state/panelStore';
 import { useNavStore } from '../../state/navStore';
 import { hydrateSessionTurns, useActiveTurn } from '../../state/turnStore';
-import { clearStream, useStream } from '../../state/streamingStore';
+import { clearStream, useStream, useStreamingStore } from '../../state/streamingStore';
 import { attachmentIdsFromText } from '../../lib/imageDraft';
 import { awaitingKind } from '../../lib/turnView';
 // 未读计数全局收集器：模块加载即订阅 wsBus（本组件未挂载期间同样计数，markUnread 不在此处，防双计）
@@ -108,7 +108,8 @@ export function ChatPanel({ onNewSession }: { onNewSession?: () => void } = {}) 
     queryKey: ['clis'],
     queryFn: () => api.get<CliInfo[]>('/api/clis'),
   });
-  const cliStreaming = clis?.find((c) => c.id === session?.cli)?.streaming;
+  const turnStreaming = useStreamingStore((state) => sessionId === null ? undefined : state.granularity.get(sessionId));
+  const cliStreaming = turnStreaming ?? (session?.cli === 'opencode' ? undefined : clis?.find((c) => c.id === session?.cli)?.streaming);
   const workspaceLabel =
     workspaceId === null
       ? '未选择工作空间'
