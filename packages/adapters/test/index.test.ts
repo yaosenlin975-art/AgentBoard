@@ -17,11 +17,11 @@ describe('registry', () => {
     ]);
   });
 
-  it('CHAT-STREAM-PROBE：四家流式粒度声明齐全（codebuddy=token、codex/dsh=block、opencode=none）', () => {
+  it('CHAT-STREAM-PROBE：四家流式粒度声明齐全（codebuddy/opencode=token、codex/dsh=block）', () => {
     expect(ADAPTERS.map((a) => [a.id, a.streaming])).toEqual([
       ['codebuddy', 'token'],
       ['codex', 'block'],
-      ['opencode', 'none'],
+      ['opencode', 'token'],
       ['dsh', 'block'],
     ]);
   });

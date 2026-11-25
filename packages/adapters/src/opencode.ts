@@ -119,8 +119,8 @@ export const opencodeAdapter: AgentAdapter = {
   id: 'opencode',
   displayName: 'OpenCode',
   supportsModelSelection: true,
-  /** 旧版路径默认整段输出；流式能力按轮次随事件发送。 */
-  streaming: 'none',
+  /** 默认 SSE 文本流为 token 粒度；回退路径按轮次声明 none。 */
+  streaming: 'token',
   /** 只有 `opencode run --help` 实测到 `--file` 才为真（见 detectOpencode 的探测与缓存） */
   supportsImageInput(_model: string | undefined, cliVersion?: string | null): boolean {
     return cachedImageFlag(imageFlagKey('opencode', cliVersion));

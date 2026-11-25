@@ -15,6 +15,13 @@ import * as opencodeSse from '../src/opencodeSse.js';
 const MOCK_EXE = 'C:\\mock\\bin\\opencode.exe';
 const MOCK_SHIM = 'C:\\mock\\bin\\opencode.cmd';
 const SESSION_ID = 'ses_e6f3b1824ffetgnU9yCmQENAeL';
+const SSE_EVENT_FIXTURE = [
+  { type: 'session.text.delta', data: { sessionID: SESSION_ID, assistantMessageID: 'msg_1', ordinal: 0, delta: 'he' } },
+  { type: 'session.text.delta', data: { sessionID: SESSION_ID, assistantMessageID: 'msg_1', ordinal: 0, delta: 'llo' } },
+  { type: 'session.text.ended', data: { sessionID: SESSION_ID, assistantMessageID: 'msg_1', ordinal: 0, text: 'hello' } },
+  { type: 'session.tool.input.started', data: { id: 'tool_1', name: 'read' } },
+  { type: 'session.tool.called', data: { id: 'tool_1', input: { path: 'test' } } },
+];
 
 // 本机 opencode v2.2.0 实跑 `opencode run ... --format json` 摘录的真实事件行（字段形态逐字保留）
 const REAL_STEP_START = `{"type":"step_start","timestamp":1793430188079,"sessionID":"${SESSION_ID}","part":{"id":"prt_190c4f02f001U5HHI2T0biOiXm","sessionID":"${SESSION_ID}","messageID":"msg_190c4e817001JpBrT0S4m8WzcY","type":"step-start"}}`;
@@ -238,12 +245,7 @@ it.each([false, true])('maps SSE text and tools without retrying a submitted pro
   const serve = vi.spyOn(opencodeSse, 'runOpenCodeSse').mockImplementation(async (_form, turn) => {
     expect(turn.sessionId).toBe(SESSION_ID);
     turn.onSubmitted(SESSION_ID);
-    const text = { sessionID: SESSION_ID, assistantMessageID: 'msg_1', ordinal: 0 };
-    turn.onEvent({ type: 'session.text.delta', data: { ...text, delta: 'he' } });
-    turn.onEvent({ type: 'session.text.delta', data: { ...text, delta: 'llo' } });
-    turn.onEvent({ type: 'session.text.ended', data: { ...text, text: 'hello' } });
-    turn.onEvent({ type: 'session.tool.input.started', data: { id: 'tool_1', name: 'read' } });
-    turn.onEvent({ type: 'session.tool.called', data: { id: 'tool_1', input: { path: 'test' } } });
+    for (const event of SSE_EVENT_FIXTURE) turn.onEvent(event);
     if (disconnect) throw new Error('stream closed');
   });
   try {
