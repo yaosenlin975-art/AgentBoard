@@ -2,44 +2,44 @@
 id: 30504ca7-a505-4ed1-ad90-2138508937cb
 slug: windows-nsis-cli-install
 title: "Windows NSIS 安装 kb CLI"
-revision: 1
+revision: 6
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: infra
 category: design
-landed: proposed
+landed: partial
 sources:
   - source_id: "file:desktop/src-tauri/tauri.conf.json"
     source_type: file
     locator: desktop/src-tauri/tauri.conf.json
-    captured_at: 1795680791854
-    content_hash: 43aab3e79b622d4c4a298e004ed9284a734685a578039462ac516b7e42d89163
+    captured_at: 1795683354619
+    content_hash: 802a216e3e85fb7912c9e2ac912de19c0ea3563220742461867e30a3c55c2f9e
   - source_id: "file:desktop/package.json"
     source_type: file
     locator: desktop/package.json
-    captured_at: 1795680791854
+    captured_at: 1795683354619
     content_hash: f3d966553551c7aa2afa21aaaf783f78119babbb2930029bbb1c6dbd98e8a035
   - source_id: "file:scripts/desktop/build-windows.mjs"
     source_type: file
     locator: scripts/desktop/build-windows.mjs
-    captured_at: 1795680791854
-    content_hash: 9b7f82459b6d1a370c370b22cd9b9a9791e7a17a9575c4c24132735880212f4b
+    captured_at: 1795683354619
+    content_hash: ca0b31757b95ad552b71be284f89b87ae3129983fa81c4a915a3048f723aaed3
   - source_id: "file:scripts/assemble-payload.mjs"
     source_type: file
     locator: scripts/assemble-payload.mjs
-    captured_at: 1795680791854
-    content_hash: 1e8284cd5efc29c3123816c29105581e3515e219c5da9289309a95d8c0a67b4b
+    captured_at: 1795683354619
+    content_hash: 16130268584c512a24eb17ce83f9b9c6cca1bea22ee552a5639af0c9ab19ad8a
   - source_id: "file:scripts/portable/kb.cmd"
     source_type: file
     locator: scripts/portable/kb.cmd
-    captured_at: 1795680791854
+    captured_at: 1795683354619
     content_hash: 1b40fe4f7994a6aaae0bf45544281f5e7732c95b1bb2bc87a90e122fdd41a6ee
   - source_id: "file:scripts/desktop/build-all.mjs"
     source_type: file
     locator: scripts/desktop/build-all.mjs
-    captured_at: 1795680791854
-    content_hash: 0d1dfe81bdb690e99b73fbfcc69e4044d83b7d221a11c3dc520bd6c733d3f94b
+    captured_at: 1795683354620
+    content_hash: 236c913d41b27ac9fbdf6b0d7f53e7dbc6bfc405747179792d9a697a29480924
   - source_id: "url:tauri-windows-installer"
     source_type: url
     locator: "https://v2.tauri.app/distribute/windows-installer/"
@@ -58,31 +58,52 @@ sources:
     captured_at: 1795680791854
     content_hash: 2209c91f74028f2eaadd7d0c02575dbb8c8047c82656112a5a8cb61430d0d234
     snapshot: "NSIS environment variable append/prepend/remove guidance; registry PATH updates and uninstall cleanup."
+  - source_id: "file:packages/cli/src/version.ts"
+    source_type: file
+    locator: packages/cli/src/version.ts
+    captured_at: 1795683354621
+    content_hash: 2625c1ae8e259320117435dab20b037ea4c8a0a3e6ec1bf942ea5765a209af3d
+  - source_id: "file:packages/cli/package.json"
+    source_type: file
+    locator: packages/cli/package.json
+    captured_at: 1795683354621
+    content_hash: 2a5a88c732684bf9f5c9e5bf6efba32bcd66a1342a3dda5c12f2a97382a65cf0
+  - source_id: "file:scripts/desktop/cli-payload.test.mjs"
+    source_type: file
+    locator: scripts/desktop/cli-payload.test.mjs
+    captured_at: 1795683354621
+    content_hash: dc008a47d045ab363e917193d3960bf59737cb8a7d8856a983ea782e18a33ce3
 evidence:
   - source_id: "file:desktop/src-tauri/tauri.conf.json"
-    locator: "desktop/src-tauri/tauri.conf.json:15-24"
+    locator: "desktop/src-tauri/tauri.conf.json:15-31"
   - source_id: "file:desktop/package.json"
     locator: "desktop/package.json:10-13"
   - source_id: "file:scripts/desktop/build-windows.mjs"
-    locator: "scripts/desktop/build-windows.mjs:302-327"
+    locator: "scripts/desktop/build-windows.mjs:305-350"
   - source_id: "file:scripts/assemble-payload.mjs"
-    locator: "scripts/assemble-payload.mjs:183-223"
+    locator: "scripts/assemble-payload.mjs:183-232"
   - source_id: "file:scripts/portable/kb.cmd"
     locator: "scripts/portable/kb.cmd:1-2"
   - source_id: "file:scripts/desktop/build-all.mjs"
-    locator: "scripts/desktop/build-all.mjs:1110-1227"
+    locator: "scripts/desktop/build-all.mjs:630-676,938-1027"
   - source_id: "url:tauri-windows-installer"
     locator: "cmd:webfetch https://v2.tauri.app/distribute/windows-installer/"
   - source_id: "url:tauri-nsis-installer-source"
     locator: "cmd:webfetch https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi"
   - source_id: "url:nsis-environment-variables"
     locator: "cmd:webfetch https://nsis.sourceforge.io/Environmental_Variables:_append,_prepend,_and_remove_entries"
-content_hash: 4d193274cbfff9f9f8ac587b7207c048475571203aaee71a8aafefaf11e25c92
+  - source_id: "file:packages/cli/src/version.ts"
+    locator: "packages/cli/src/version.ts:1-7"
+  - source_id: "file:packages/cli/package.json"
+    locator: "packages/cli/package.json:1-8"
+  - source_id: "file:scripts/desktop/cli-payload.test.mjs"
+    locator: "scripts/desktop/cli-payload.test.mjs:1-60"
+content_hash: 8353efa660002eef7987c01f5b41c88a64209506a3772f4ca16f8b4e0e05ca56
 expires_at: null
 created_at: 1795680797413
-updated_at: 1795680797413
+updated_at: 1795683481058
 created_by: kb-cli
-updated_by: kb-cli
+updated_by: nsis-cli-w1
 change_note: ""
 ---
 
@@ -113,7 +134,8 @@ change_note: ""
 ## 3. 现状与约束
 
 - `tauri.conf.json` 当前只映射 server、web、node，NSIS 安装目录没有 CLI。
-- 便携包已有 `app/cli/index.js` 与 `app/cli/kb.cmd`；包装器调用 `../../runtime/node.exe`，该相对布局同样适用于安装版 `$INSTDIR\cli`。
+- 便携包 CLI 位于 `app/cli`，包装器调用 `../../runtime/node.exe`；NSIS 将 `cli` 与 `runtime` 放在 `$INSTDIR` 下作为兄弟目录，安装版包装器调用 `../runtime/node.exe`。
+- CLI bundle 的 `version.ts` 通过 `require('../package.json')` 读取版本；NSIS 需在 `$INSTDIR\package.json` 放入 CLI 的 name/version metadata。
 - `scripts/assemble-payload.mjs` 已用 esbuild 将 CLI 打成单文件，目标 `node20`。
 - `scripts/desktop/build-windows.mjs` 在出 NSIS 前预置 `bundle-stage`，由 `bundle.resources` 收集。
 - Tauri CLI 实际版本为 `2.12.4`，官方支持 `bundle.windows.nsis.installerHooks` 与 `installMode: both`。
@@ -143,26 +165,30 @@ change_note: ""
 $INSTDIR\cli\index.js
 $INSTDIR\cli\kb.cmd
 $INSTDIR\runtime\node.exe   # 已存在
+$INSTDIR\package.json       # CLI name/version metadata
 ```
 
-`kb.cmd` 复用便携包模板：
+NSIS `kb.cmd` 使用与 `$INSTDIR\cli` 布局匹配的相对路径：
 
 ```bat
 @echo off
-"%~dp0..\..\runtime\node.exe" "%~dp0index.js" %*
+"%~dp0..\runtime\node.exe" "%~dp0index.js" %*
 ```
+
+便携包继续使用 `scripts/portable/kb.cmd`，其 CLI 位于额外的 `app` 子目录。
 
 Tauri 配置增加：
 
-- `bundle.resources` 映射 `bundle-stage/cli` → `cli`。
+- `bundle.resources` 映射 `bundle-stage/cli` → `cli`、`bundle-stage/package.json` → `package.json`。
 - `bundle.windows.nsis.installMode` → `both`。
 - `bundle.windows.nsis.installerHooks` → `./windows/installer-hooks.nsh`。
 
 构建脚本增加 CLI 暂存与清单信息：
 
 - `bundle-stage/cli/index.js`：由共享 CLI bundling helper 生成。
-- `bundle-stage/cli/kb.cmd`：复制现有包装器。
-- `runtime-manifest.json` 增加 `cli` 的入口、包装器、字节数与 SHA256。
+- `bundle-stage/cli/kb.cmd`：生成调用兄弟目录 `runtime/node.exe` 的包装器。
+- `bundle-stage/package.json`：从 CLI package metadata 生成根级版本文件。
+- `runtime-manifest.json` 记录 CLI 入口、包装器和 package metadata 的路径、字节数与 SHA256。
 - 构建记录增加 NSIS CLI 产物校验结果。
 
 ## 6. PATH 数据与算法
@@ -184,9 +210,9 @@ PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持
 ### 构建
 
 1. `pnpm -r build` 生成当前 CLI dist。
-2. `build-windows.mjs` 预置 runtime 时打包 CLI 并复制 `kb.cmd`。
-3. Tauri 将 `bundle-stage/cli` 作为资源收集进 NSIS。
-4. `build-all.mjs` 校验暂存 CLI 与 NSIS 内嵌 CLI 存在且哈希一致。
+2. `build-windows.mjs` 用共享 bundler 生成 CLI，准备安装版包装器与根级 package metadata。
+3. Tauri 将 `bundle-stage/cli` 与 `bundle-stage/package.json` 作为资源收集进 NSIS。
+4. `build-all.mjs` 校验暂存与 NSIS 内嵌 CLI 入口、包装器和 package metadata 的哈希。
 
 ### 安装与升级
 
@@ -203,8 +229,8 @@ PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持
 
 ## 8. 验收
 
-- `node scripts/desktop/build-all.mjs` 退出 0，NSIS 内含 `cli/index.js` 与 `cli/kb.cmd`。
-- `node scripts/desktop/build-all.mjs --verify-only` 退出 0，校验暂存与内嵌 CLI 哈希。
+- `node scripts/desktop/build-all.mjs` 退出 0，NSIS 内含 `cli/index.js`、`cli/kb.cmd` 与根级 `package.json`。
+- `node scripts/desktop/build-all.mjs --verify-only` 退出 0，校验暂存与内嵌 CLI 运行文件哈希。
 - 包内规则自检退出 0。
 - 临时目录静默安装当前用户模式：新进程 `where.exe kb` 指向 `$INSTDIR\cli\kb.cmd`；`kb list-spaces --current` 为 agent-v1；`--raw-json` 可解析。
 - 静默卸载后 HKCU PATH 恢复到安装前快照。
@@ -234,4 +260,3 @@ PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持
 - 对应构建/NSIS 测试与 README/Docs 安装说明
 
 不改 `packages/cli/src/**`、服务端、MCP、Web、数据库 schema、依赖版本或产品版本号。
-

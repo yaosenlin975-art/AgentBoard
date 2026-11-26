@@ -30,6 +30,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundleCli } from '../assemble-payload.mjs';
 import { spawnFailure } from './spawn-failure.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -51,6 +52,8 @@ const STAGE_RUNTIME = join(STAGE_DIR, 'runtime');
 const STAGE_SERVER = join(STAGE_APPS, 'server');
 const STAGE_WEB = join(STAGE_APPS, 'web', 'dist');
 const STAGE_NODE = join(STAGE_RUNTIME, 'node.exe');
+const STAGE_CLI = join(STAGE_DIR, 'cli');
+const STAGE_CLI_PACKAGE = join(STAGE_DIR, 'package.json');
 
 const args = process.argv.slice(2);
 const valueOf = (name, fallback) => {
@@ -299,18 +302,48 @@ function copyNode() {
   return { version: found.version, source: found.path, sha256: hash, bytes };
 }
 
+/** CLI version.ts resolves ../package.json from cli/index.js. */
+function prepareCliPackage() {
+  const { name, version } = JSON.parse(readFileSync(join(ROOT, 'packages', 'cli', 'package.json'), 'utf8'));
+  writeFileSync(
+    STAGE_CLI_PACKAGE,
+    `${JSON.stringify({ name, version, private: true, type: 'module' }, null, 2)}\n`,
+    'utf8',
+  );
+  return { path: 'package.json', bytes: statSync(STAGE_CLI_PACKAGE).size, sha256: sha256(STAGE_CLI_PACKAGE) };
+}
+
+function prepareCli() {
+  rmSync(STAGE_CLI, { recursive: true, force: true });
+  mkdirSync(STAGE_CLI, { recursive: true });
+  const entry = join(STAGE_CLI, 'index.js');
+  const wrapper = join(STAGE_CLI, 'kb.cmd');
+  bundleCli(entry);
+  // NSIS keeps cli/ and runtime/ as siblings; the portable wrapper has one extra parent level.
+  writeFileSync(wrapper, '@echo off\r\n"%~dp0..\\runtime\\node.exe" "%~dp0index.js" %*\r\n', 'utf8');
+
+  const record = (path, file) => ({ path, bytes: statSync(file).size, sha256: sha256(file) });
+  return {
+    entry: record('cli/index.js', entry),
+    wrapper: record('cli/kb.cmd', wrapper),
+    package: prepareCliPackage(),
+  };
+}
+
 /** 预置 runtime 树 + 写清单，供 tauri.conf.json 的 bundle.resources 收集 */
 function prepareRuntime() {
-  log('预置运行时树（node + server 部署树 + web 产物）');
+  log('预置运行时树（node + server 部署树 + web 产物 + cli）');
   mkdirSync(STAGE_DIR, { recursive: true });
   const serverBytes = deployServer();
   const webBytes = copyWeb();
   const node = copyNode();
+  const cli = prepareCli();
 
   const manifest = {
     generatedBy: 'scripts/desktop/build-windows.mjs',
     generatedAt: new Date().toISOString(),
     node,
+    cli,
     sizes: { server: serverBytes, web: webBytes, total: dirSize(STAGE_DIR) },
   };
   writeFileSync(join(STAGE_DIR, 'runtime-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
@@ -367,6 +400,11 @@ function main() {
 
   const startedAt = Date.now();
   if (needsRuntime) prepareRuntime();
+  else {
+    // Tauri validates configured resource paths even during --no-bundle.
+    mkdirSync(STAGE_CLI, { recursive: true });
+    prepareCliPackage();
+  }
   build();
   log(`构建耗时 ${Math.round((Date.now() - startedAt) / 1000)}s`);
   report();

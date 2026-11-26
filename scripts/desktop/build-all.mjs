@@ -54,6 +54,11 @@ const PKG_SERVER_DIST = join(PKG_ROOT, 'app', 'apps', 'server', 'dist', 'index.j
 const WEB_DIST = join(ROOT, 'apps', 'web', 'dist');
 const PKG_WEB_DIST = join(PKG_ROOT, 'app', 'apps', 'web', 'dist');
 const STAGE_WEB_DIST = join(ROOT, 'desktop', 'src-tauri', 'bundle-stage', 'apps', 'web', 'dist');
+const STAGE_CLI_DIR = join(ROOT, 'desktop', 'src-tauri', 'bundle-stage', 'cli');
+const STAGE_CLI_ENTRY = join(STAGE_CLI_DIR, 'index.js');
+const STAGE_CLI_WRAPPER = join(STAGE_CLI_DIR, 'kb.cmd');
+const STAGE_CLI_PACKAGE = join(ROOT, 'desktop', 'src-tauri', 'bundle-stage', 'package.json');
+const STAGE_RUNTIME_MANIFEST = join(ROOT, 'desktop', 'src-tauri', 'bundle-stage', 'runtime-manifest.json');
 /**
  * 前端关键串清单：每条是「这次前端改动是否真进了产物」的判据。
  *
@@ -626,6 +631,37 @@ function assertTreeSame(label, expected, actual) {
   );
 }
 
+/** 暂存 CLI 必须与 runtime manifest 中的路径、字节数和哈希一致。 */
+function assertStagedCli() {
+  if (!existsSync(STAGE_RUNTIME_MANIFEST)) fail(`缺少 runtime manifest：${STAGE_RUNTIME_MANIFEST}`);
+  const manifest = JSON.parse(readFileSync(STAGE_RUNTIME_MANIFEST, 'utf8'));
+  const files = [
+    { key: 'entry', path: 'cli/index.js', file: STAGE_CLI_ENTRY },
+    { key: 'wrapper', path: 'cli/kb.cmd', file: STAGE_CLI_WRAPPER },
+    { key: 'package', path: 'package.json', file: STAGE_CLI_PACKAGE },
+  ];
+  const actual = {};
+  for (const item of files) {
+    if (!existsSync(item.file)) fail(`NSIS 暂存 CLI 缺少 ${item.path}：${item.file}`);
+    const fingerprint = fingerprintFile(item.file);
+    const declared = manifest.cli?.[item.key];
+    if (
+      declared?.path !== item.path ||
+      declared.bytes !== fingerprint.size ||
+      declared.sha256 !== fingerprint.sha256
+    ) {
+      fail(
+        `NSIS 暂存 CLI 与 runtime manifest 不一致：${item.path}\n` +
+          `  manifest bytes/sha256 ${declared?.bytes ?? '缺失'} / ${declared?.sha256 ?? '缺失'}\n` +
+          `  actual   bytes/sha256 ${fingerprint.size} / ${fingerprint.sha256}`,
+      );
+    }
+    actual[item.key] = { path: item.path, bytes: fingerprint.size, sha256: fingerprint.sha256 };
+    log(`✔ NSIS 暂存 CLI ${item.path}：${fingerprint.size} B sha256 ${fingerprint.sha256}`);
+  }
+  return actual;
+}
+
 /** 构建期间 dist 不得变化 */
 function assertUnchangedDuring(label, expected) {
   assertTreeSame(`${label} 期间 apps/server/dist`, expected, fingerprintDist(SERVER_DIST_DIR));
@@ -898,11 +934,65 @@ function assertNsisEmbedsServerDiagMarker(setupPath) {
   return true;
 }
 
+/** 从 NSIS 解出 CLI 运行文件，并与已验证的 bundle-stage 哈希逐一比对。 */
+function assertNsisEmbedsCli(setupPath, stagedCli) {
+  const sevenZip = ['C:/Program Files/7-Zip/7z.exe', 'C:/Program Files (x86)/7-Zip/7z.exe'].find((p) =>
+    existsSync(p),
+  );
+  if (sevenZip === undefined) {
+    log('⚠ 未找到 7-Zip，跳过 NSIS 内嵌 CLI 哈希校验');
+    return null;
+  }
+  const tempDir = join(LOG_DIR, '.nsis-cli-probe');
+  rmSync(tempDir, { recursive: true, force: true });
+  mkdirSync(tempDir, { recursive: true });
+  const result = spawnSync(
+    sevenZip,
+    ['x', setupPath, `-o${tempDir}`, 'cli/index.js', 'cli/kb.cmd', 'package.json', '-y'],
+    { encoding: 'utf8' },
+  );
+  const files = [
+    { key: 'entry', path: 'cli/index.js', file: join(tempDir, 'cli', 'index.js') },
+    { key: 'wrapper', path: 'cli/kb.cmd', file: join(tempDir, 'cli', 'kb.cmd') },
+    { key: 'package', path: 'package.json', file: join(tempDir, 'package.json') },
+  ];
+  const missing = files.filter((item) => !existsSync(item.file));
+  if (missing.length > 0) {
+    rmSync(tempDir, { recursive: true, force: true });
+    fail(
+      `从 NSIS 安装包取 CLI 运行文件失败（7-Zip exit=${result.status}，缺少 ${missing.map((item) => item.path).join('、')}）：\n` +
+        `  ${String(result.stderr ?? '')
+          .trim()
+          .split('\n')
+          .slice(-2)
+          .join('\n  ')}`,
+    );
+  }
+  const embedded = Object.fromEntries(files.map((item) => [item.key, fingerprintFile(item.file)]));
+  rmSync(tempDir, { recursive: true, force: true });
+
+  for (const item of files) {
+    const actual = embedded[item.key];
+    const expected = stagedCli[item.key];
+    if (actual.sha256 !== expected.sha256) {
+      fail(
+        `NSIS 内嵌 CLI 哈希与暂存不一致：${item.path}\n` +
+          `  bundle-stage ${expected.sha256}\n  NSIS         ${actual.sha256}`,
+      );
+    }
+    log(`✔ NSIS 内嵌 CLI ${item.path}：${actual.size} B sha256 ${actual.sha256}`);
+  }
+  return Object.fromEntries(
+    files.map((item) => [item.key, { path: item.path, bytes: embedded[item.key].size, sha256: embedded[item.key].sha256 }]),
+  );
+}
+
 function verifyNsis(expected) {
   if (!existsSync(STAGE_SERVER_DIST)) {
     fail(`NSIS 暂存树未就绪：${STAGE_SERVER_DIST} 不存在（先跑一次不带 --verify-only 的完整构建）`);
   }
   assertTreeSame('NSIS 暂存树 apps/server/dist', expected, fingerprintDist(STAGE_SERVER_DIST));
+  const stagedCli = assertStagedCli();
 
   // D13 第 4 条：NSIS 内嵌的壳同样必须由当前壳源码编译。
   // 判据是「内嵌壳 PE ≥ 壳源码最新 mtime」，不比与 release 相等（见 assertPackagedShellMatches）。
@@ -919,6 +1009,7 @@ function verifyNsis(expected) {
   const stagedDiag = assertTreeHasServerDiagMarker(STAGE_SERVER_DIST, 'NSIS 暂存树 apps/server/dist');
   // 暂存树是 makensis 的输入，但包里到底装了什么只有解包能证明（同「验内层」原则）
   const nsisDiag = assertNsisEmbedsServerDiagMarker(setup);
+  const embeddedCli = assertNsisEmbedsCli(setup, stagedCli);
 
   return {
     kind: 'nsis',
@@ -929,6 +1020,7 @@ function verifyNsis(expected) {
     embeddedWebMarkerHits: nsisWeb.counts?.[WEB_DIST_MARKER] ?? 0,
     stagedServerDiagHits: stagedDiag,
     embeddedServerDiagHits: nsisDiag,
+    cli: { staged: stagedCli, embedded: embeddedCli },
   };
 }
 

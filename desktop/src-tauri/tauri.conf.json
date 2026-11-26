@@ -20,7 +20,15 @@
     "resources": {
       "bundle-stage/apps/server": "apps/server",
       "bundle-stage/apps/web/dist": "apps/web/dist",
-      "bundle-stage/runtime/node.exe": "runtime/node.exe"
+      "bundle-stage/runtime/node.exe": "runtime/node.exe",
+      "bundle-stage/cli": "cli",
+      "bundle-stage/package.json": "package.json"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "both",
+        "installerHooks": "./windows/installer-hooks.nsh"
+      }
     }
   }
 }

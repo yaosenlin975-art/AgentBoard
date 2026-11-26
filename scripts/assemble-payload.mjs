@@ -202,6 +202,12 @@ function bundle(entry, outfile, extra = []) {
   );
 }
 
+/** 将 CLI 打成单文件；便携包与 Windows 安装包共用同一构建入口。 */
+export function bundleCli(outfile) {
+  mkdirSync(dirname(outfile), { recursive: true });
+  bundle(join(ROOT, 'packages', 'cli', 'dist', 'index.js'), outfile);
+}
+
 /**
  * 组装 server payload 到 appDir（布局见文件头注释）。
  * @param {object} options
@@ -220,7 +226,7 @@ export function assembleAppPayload({ appDir, includeCli = true, sherpaPlatformPa
     join(appDir, 'apps', 'server', 'dist', 'index.js'),
     ['--external:better-sqlite3', '--external:sherpa-onnx-node'],
   );
-  if (includeCli) bundle(join(ROOT, 'packages', 'cli', 'dist', 'index.js'), join(appDir, 'cli', 'index.js'));
+  if (includeCli) bundleCli(join(appDir, 'cli', 'index.js'));
 
   log('复制 web 产物与原生依赖 …');
   copyTree(join(ROOT, 'apps', 'web', 'dist'), join(appDir, 'apps', 'web', 'dist'));
