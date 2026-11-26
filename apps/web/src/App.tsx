@@ -11,6 +11,7 @@ import { SideBar } from './components/shell/SideBar';
 import { WindowTitleBar } from './components/shell/WindowTitleBar';
 import { Board } from './components/board/Board';
 import { DecisionNotifier } from './components/decisions/DecisionNotifier';
+import { IssueNotifier } from './components/board/IssueNotifier';
 import { VoiceInputProvider } from './components/voice/useLongPressVoice';
 import { OnboardingTour } from './components/onboarding';
 import { ViewErrorBoundary } from './components/shell/ViewErrorBoundary';
@@ -108,6 +109,8 @@ export default function App() {
             {/* NAV-TOPBAR-01：顶栏已移除；FIX-1：窄屏也不再保留工作空间 select（由左栏承担） */}
             {/* DEC-7：待决策汇总条 + 常驻 toast（通知失败时的可靠通道），无待决策时零占位 */}
             <DecisionNotifier />
+            {/* AUTO-3：待验收系统通知点击跳转消费端（无事件时零渲染） */}
+            <IssueNotifier />
             <div className="relative flex min-h-0 flex-1">
               <main data-testid="main-content" className="min-w-0 flex-1 overflow-auto">
                 {/* G3：每个视图各包一层边界——单个视图抛错只坏这一块，左栏与其它入口不受影响 */}

@@ -40,12 +40,23 @@ const TRAY_ID: &str = "main-tray";
 const DECISION_TARGET_EXTRA: &str = "agentboardDecisionTarget";
 const DECISION_TARGET_EVENT: &str = "agentboard:open-decision";
 const PENDING_DECISION_TARGET: &str = "__AGENTBOARD_PENDING_DECISION__";
+const ISSUE_TARGET_EXTRA: &str = "agentboardIssueTarget";
+const ISSUE_TARGET_EVENT: &str = "agentboard:open-issue";
+const PENDING_ISSUE_TARGET: &str = "__AGENTBOARD_PENDING_ISSUE__";
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DecisionTarget {
     workspace_id: String,
     decision_id: String,
+}
+
+/// G3（AUTO-3）：「卡进入待验收」通知的点击跳转目标；与 DecisionTarget 同构、独立 extra key。
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IssueTarget {
+    workspace_id: String,
+    issue_id: String,
 }
 
 /// 在托盘上给一条可见反馈（不新增权限：走 tray tooltip + 系统通知）。
@@ -81,6 +92,8 @@ struct ShellState {
     /// 服务页面加载完成后，通知点击可直接投递；页面切换期间由 Rust 暂存一个目标。
     dashboard_page_ready: AtomicBool,
     pending_decision_target: Mutex<Option<DecisionTarget>>,
+    /// G3：待验收通知的卡跳转目标，暂存机制与 pending_decision_target 对称。
+    pending_issue_target: Mutex<Option<IssueTarget>>,
     /// 用户点了「退出」后置位：此时正在启动线程若刚拉起 server，必须立刻停掉，不能留下孤儿进程。
     quitting: AtomicBool,
     /// CR-6：启动时解析一次的服务端口（config.json 的 port，非法/缺失退回 8787）；探活与导航都用它。
@@ -213,9 +226,16 @@ struct NotifiedSet {
     grace: Mutex<std::collections::HashSet<DecisionTarget>>,
 }
 
+/// G3：新进入待验收的卡，携带点击跳转目标。
+#[derive(Clone, Debug)]
+struct ReviewNotification {
+    target: IssueTarget,
+    title: String,
+}
+
 /// E2：一轮取数发现的新事件，决策事件保留可点击目标。
 struct NotificationEvents {
-    reviews: Vec<String>,
+    reviews: Vec<ReviewNotification>,
     graces: Vec<GraceNotification>,
 }
 
@@ -228,22 +248,21 @@ struct GraceNotification {
 /// 首轮（未建基线）只入集合、返回空事件；决策问题文本截断到 80 字符。
 fn diff_notification_events(
     notified: &NotifiedSet,
-    reviews: Vec<(String, String)>,
+    reviews: Vec<ReviewNotification>,
     graces: Vec<GraceNotification>,
 ) -> NotificationEvents {
     let first_round = !notified.seeded.load(Ordering::SeqCst);
     let mut review_set = notified.review.lock().unwrap();
     let mut grace_set = notified.grace.lock().unwrap();
     if first_round {
-        review_set.extend(reviews.into_iter().map(|(id, _)| id));
+        review_set.extend(reviews.into_iter().map(|event| event.target.issue_id));
         grace_set.extend(graces.into_iter().map(|event| event.target));
         notified.seeded.store(true, Ordering::SeqCst);
         return NotificationEvents { reviews: Vec::new(), graces: Vec::new() };
     }
     let new_reviews = reviews
         .into_iter()
-        .filter(|(id, _)| review_set.insert(id.clone()))
-        .map(|(_, title)| title)
+        .filter(|event| review_set.insert(event.target.issue_id.clone()))
         .collect();
     let new_graces = graces
         .into_iter()
@@ -267,7 +286,7 @@ fn poll_notification_events(
     notified: &NotifiedSet,
 ) -> Option<NotificationEvents> {
     let workspaces = server_process::http_get_json(port, "/api/workspaces")?;
-    let mut reviews: Vec<(String, String)> = Vec::new();
+    let mut reviews: Vec<ReviewNotification> = Vec::new();
     let mut graces: Vec<GraceNotification> = Vec::new();
     for workspace in workspaces.as_array()? {
         let id = workspace.get("id")?.as_str()?;
@@ -277,13 +296,19 @@ fn poll_notification_events(
         )?;
         for issue in issues.as_array()? {
             if issue.get("status").and_then(|s| s.as_str()) == Some("待验收") {
-                let id = issue.get("id")?.as_str()?.to_string();
+                let issue_id = issue.get("id")?.as_str()?.to_string();
                 let title = issue
                     .get("title")
                     .and_then(|t| t.as_str())
                     .unwrap_or("（无标题）")
                     .to_string();
-                reviews.push((id, title));
+                reviews.push(ReviewNotification {
+                    target: IssueTarget {
+                        workspace_id: id.to_string(),
+                        issue_id,
+                    },
+                    title,
+                });
             }
         }
         let decisions = server_process::http_get_json(
@@ -311,16 +336,18 @@ fn poll_notification_events(
 
 /// E2：发一条系统通知（tauri-plugin-notification，mac 落到通知中心 UNNotification）。
 /// 权限被拒时 show() 报错：仅打日志不静默吞（降级 = Dock 角标 + web 内提醒仍可用，口径见卡评论）。
-fn send_desktop_notification(
+/// `target` 随 extra key 携带点击跳转目标（决策 / 卡两种）。
+fn send_desktop_notification<T: Serialize>(
     app: &AppHandle,
     title: &str,
     body: &str,
-    target: Option<&DecisionTarget>,
+    extra_key: &str,
+    target: Option<&T>,
 ) {
     use tauri_plugin_notification::NotificationExt;
     let mut notification = app.notification().builder().title(title).body(body);
     if let Some(target) = target {
-        notification = notification.extra(DECISION_TARGET_EXTRA, target);
+        notification = notification.extra(extra_key, target);
     }
     match notification.show() {
         Ok(()) => diagnostics::info(format!("系统通知已发送：{title}")),
@@ -342,10 +369,31 @@ fn decision_target_for_action(
         .then_some(target)
 }
 
+/// G3：与 decision 版对称——只认 tap，两个 id 都非空才有效。
+fn issue_target_for_action(
+    action_id: &str,
+    target_extra: Option<&serde_json::Value>,
+) -> Option<IssueTarget> {
+    if action_id != "tap" {
+        return None;
+    }
+    let target: IssueTarget = serde_json::from_value(target_extra?.clone()).ok()?;
+    (!target.workspace_id.trim().is_empty() && !target.issue_id.trim().is_empty())
+        .then_some(target)
+}
+
 fn decision_target_script(target: &DecisionTarget) -> Result<String, serde_json::Error> {
     let target_json = serde_json::to_string(target)?;
     Ok(format!(
         "(function(target){{window.{PENDING_DECISION_TARGET}=target;window.dispatchEvent(new CustomEvent('{DECISION_TARGET_EVENT}',{{detail:target}}));}})({target_json});"
+    ))
+}
+
+/// G3：与 decision 版脚本同构（先写 pending 槽再派发，页面未就绪时由挂载侧消费）。
+fn issue_target_script(target: &IssueTarget) -> Result<String, serde_json::Error> {
+    let target_json = serde_json::to_string(target)?;
+    Ok(format!(
+        "(function(target){{window.{PENDING_ISSUE_TARGET}=target;window.dispatchEvent(new CustomEvent('{ISSUE_TARGET_EVENT}',{{detail:target}}));}})({target_json});"
     ))
 }
 
@@ -387,6 +435,36 @@ fn dispatch_pending_decision_target(app: &AppHandle) {
     }
 }
 
+/// G3：待验收卡目标投递，机制与 decision 版对称（独立 pending 槽，互不覆盖）。
+fn dispatch_pending_issue_target(app: &AppHandle) {
+    let state = app.state::<ShellState>();
+    if !state.dashboard_page_ready.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    let Some(target) = state.pending_issue_target.lock().unwrap().clone() else {
+        return;
+    };
+    let script = match issue_target_script(&target) {
+        Ok(script) => script,
+        Err(error) => {
+            diagnostics::error(format!("待验收通知目标序列化失败：{error}"));
+            return;
+        }
+    };
+    match window.eval(&script) {
+        Ok(()) => {
+            let mut pending = state.pending_issue_target.lock().unwrap();
+            if pending.as_ref() == Some(&target) {
+                pending.take();
+            }
+        }
+        Err(error) => diagnostics::error(format!("待验收通知目标派发失败：{error}")),
+    }
+}
+
 fn open_decision_notification_target(app: &AppHandle, target: DecisionTarget) {
     if app.state::<ShellState>().quitting.load(Ordering::SeqCst) {
         return;
@@ -396,26 +474,54 @@ fn open_decision_notification_target(app: &AppHandle, target: DecisionTarget) {
     dispatch_pending_decision_target(app);
 }
 
+fn open_issue_notification_target(app: &AppHandle, target: IssueTarget) {
+    if app.state::<ShellState>().quitting.load(Ordering::SeqCst) {
+        return;
+    }
+    *app.state::<ShellState>().pending_issue_target.lock().unwrap() = Some(target);
+    wake_main_window(app);
+    dispatch_pending_issue_target(app);
+}
+
 fn register_decision_notification_actions(app: &AppHandle) {
     use tauri_plugin_notification::NotificationExt;
 
     let callback_app = app.clone();
     if let Err(error) = app.notification().on_action(move |action| {
-        let target_extra = action
-            .notification()
+        let notification = action.notification();
+        let target_extra = notification
+            .as_ref()
             .and_then(|notification| notification.extra().get(DECISION_TARGET_EXTRA));
-        let Some(target) = decision_target_for_action(action.action_id(), target_extra) else {
+        if let Some(target) = decision_target_for_action(action.action_id(), target_extra) {
+            let app_for_main_thread = callback_app.clone();
+            if let Err(error) = callback_app.run_on_main_thread(move || {
+                open_decision_notification_target(&app_for_main_thread, target);
+            }) {
+                diagnostics::error(format!("待决策通知唤醒主线程失败：{error}"));
+            }
+            return;
+        }
+        // G3：待验收通知带 IssueTarget extra，点击走卡跳转链；两条链互不影响。
+        let issue_extra = notification
+            .as_ref()
+            .and_then(|notification| notification.extra().get(ISSUE_TARGET_EXTRA));
+        let Some(target) = issue_target_for_action(action.action_id(), issue_extra) else {
             return;
         };
         let app_for_main_thread = callback_app.clone();
         if let Err(error) = callback_app.run_on_main_thread(move || {
-            open_decision_notification_target(&app_for_main_thread, target);
+            open_issue_notification_target(&app_for_main_thread, target);
         }) {
-            diagnostics::error(format!("待决策通知唤醒主线程失败：{error}"));
+            diagnostics::error(format!("待验收通知唤醒主线程失败：{error}"));
         }
     }) {
         diagnostics::error(format!("待决策通知点击回调注册失败：{error}"));
     }
+}
+
+/// G3：多条 review 合并成一条通知时，点击目标取第一条（其余仍在看板可见）。
+fn first_review_target(events: &NotificationEvents) -> Option<&IssueTarget> {
+    events.reviews.first().map(|event| &event.target)
 }
 
 /// E2：系统通知轮询线程（Windows/macOS）。30s 一轮；失败 5s 退避；主窗口前台聚焦时不弹
@@ -443,20 +549,25 @@ fn spawn_notification_poller(app: AppHandle) {
                         .unwrap_or(false);
                     // 前台聚焦：web 内提醒负责，系统通知跳过（事件已在 poll 中并入去重集合）。
                     if !focused {
-                        for event in events.graces {
+                        for event in &events.graces {
                             send_desktop_notification(
                                 &app,
                                 "AgentBoard 待决策进入宽限",
                                 &event.question,
+                                DECISION_TARGET_EXTRA,
                                 Some(&event.target),
                             );
                         }
                         if !events.reviews.is_empty() {
+                            // G3：多条合并成一条通知，携带第一条 review 的 target；其余仍在看板可见。
+                            let titles: Vec<String> =
+                                events.reviews.iter().map(|event| event.title.clone()).collect();
                             send_desktop_notification(
                                 &app,
                                 "AgentBoard 卡进入待验收",
-                                &summarize_titles(&events.reviews),
-                                None,
+                                &summarize_titles(&titles),
+                                ISSUE_TARGET_EXTRA,
+                                first_review_target(&events),
                             );
                         }
                     }
@@ -1115,6 +1226,7 @@ fn build_main_window(
                         .store(dashboard_ready, Ordering::SeqCst);
                     if dashboard_ready {
                         dispatch_pending_decision_target(&handle);
+                        dispatch_pending_issue_target(&handle);
                     }
                 }
             }
@@ -1294,6 +1406,7 @@ fn main() {
                 server: Mutex::new(None),
                 dashboard_page_ready: AtomicBool::new(false),
                 pending_decision_target: Mutex::new(None),
+                pending_issue_target: Mutex::new(None),
                 quitting: AtomicBool::new(false),
                 // CR-6：启动时解析一次端口；探活/导航/重建窗口统一取这里，不再硬编码 8787。
                 port: server_process::resolve_port(),
@@ -1650,7 +1763,13 @@ mod tests {
         };
         let events = super::diff_notification_events(
             &notified,
-            vec![("card-1".into(), "存量卡".into())],
+            vec![super::ReviewNotification {
+                target: super::IssueTarget {
+                    workspace_id: "workspace-1".into(),
+                    issue_id: "card-1".into(),
+                },
+                title: "存量卡".into(),
+            }],
             vec![super::GraceNotification {
                 target: target.clone(),
                 question: "存量决策？".into(),
@@ -1661,7 +1780,13 @@ mod tests {
         // 同一批再次差分：已入基线，不重复弹
         let again = super::diff_notification_events(
             &notified,
-            vec![("card-1".into(), "存量卡".into())],
+            vec![super::ReviewNotification {
+                target: super::IssueTarget {
+                    workspace_id: "workspace-1".into(),
+                    issue_id: "card-1".into(),
+                },
+                title: "存量卡".into(),
+            }],
             vec![super::GraceNotification {
                 target,
                 question: "存量决策？".into(),
@@ -1675,9 +1800,16 @@ mod tests {
         let notified = super::NotifiedSet::default();
         super::diff_notification_events(&notified, vec![], vec![]); // 建基线
         let long_question = "问".repeat(120);
+        let new_review = super::ReviewNotification {
+            target: super::IssueTarget {
+                workspace_id: "workspace-1".into(),
+                issue_id: "card-2".into(),
+            },
+            title: "新完成的卡".into(),
+        };
         let events = super::diff_notification_events(
             &notified,
-            vec![("card-2".into(), "新完成的卡".into())],
+            vec![new_review.clone()],
             vec![
                 super::GraceNotification {
                     target: super::DecisionTarget {
@@ -1695,7 +1827,11 @@ mod tests {
                 },
             ],
         );
-        assert_eq!(events.reviews, vec!["新完成的卡".to_string()]);
+        // G3：review 事件携带可跳转的 IssueTarget，而不只是标题。
+        assert_eq!(events.reviews.len(), 1);
+        assert_eq!(events.reviews[0].title, "新完成的卡");
+        assert_eq!(events.reviews[0].target.issue_id, "card-2");
+        assert_eq!(events.reviews[0].target.workspace_id, "workspace-1");
         assert_eq!(events.graces.len(), 2);
         assert_eq!(events.graces[0].question.chars().count(), 80);
         assert_eq!(events.graces[0].target.decision_id, "dec-2");
@@ -1704,7 +1840,7 @@ mod tests {
         // 重复出现同一 id：不再弹
         let repeat = super::diff_notification_events(
             &notified,
-            vec![("card-2".into(), "新完成的卡".into())],
+            vec![new_review],
             vec![super::GraceNotification {
                 target: super::DecisionTarget {
                     workspace_id: "workspace-1".into(),
@@ -1779,6 +1915,83 @@ mod tests {
         assert!(script.contains(super::DECISION_TARGET_EVENT));
         assert!(!script[..payload_start].contains("window.alert(1)"));
         assert_eq!(serde_json::from_str::<super::DecisionTarget>(&payload).unwrap(), target);
+    }
+
+    #[test]
+    fn issue_target_serializes_camel_case_and_parses_tap_only() {        let target = super::IssueTarget {
+            workspace_id: "workspace-1".into(),
+            issue_id: "issue-1".into(),
+        };
+        let payload = serde_json::to_string(&target).unwrap();
+        assert_eq!(payload, r#"{"workspaceId":"workspace-1","issueId":"issue-1"}"#);
+
+        let notification_extra = serde_json::json!({ super::ISSUE_TARGET_EXTRA: target });
+        let target_extra = notification_extra.get(super::ISSUE_TARGET_EXTRA);
+        assert_eq!(
+            super::issue_target_for_action("tap", target_extra),
+            Some(super::IssueTarget {
+                workspace_id: "workspace-1".into(),
+                issue_id: "issue-1".into(),
+            })
+        );
+        assert_eq!(super::issue_target_for_action("dismiss", target_extra), None);
+        assert_eq!(super::issue_target_for_action("tap", None), None);
+        assert_eq!(
+            super::issue_target_for_action("tap", Some(&serde_json::json!({ "workspaceId": " ", "issueId": "i" }))),
+            None
+        );
+        // decision 的 extra 不会被 issue 分支误吃（字段名不同源）。
+        assert_eq!(
+            super::issue_target_for_action(
+                "tap",
+                Some(&serde_json::json!({ "workspaceId": "w", "decisionId": "d" }))
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn issue_target_script_uses_issue_pending_slot_and_event() {
+        let target = super::IssueTarget {
+            workspace_id: "ws');window.alert(1);//".into(),
+            issue_id: "issue-\"quoted\"".into(),
+        };
+        let script = super::issue_target_script(&target).unwrap();
+        let payload = serde_json::to_string(&target).unwrap();
+        let payload_start = script.len() - payload.len() - 3;
+        assert_eq!(&script[payload_start..], format!("({payload});"));
+        assert!(script.contains(super::PENDING_ISSUE_TARGET));
+        assert!(script.contains(super::ISSUE_TARGET_EVENT));
+        assert!(!script[..payload_start].contains("window.alert(1)"));
+        assert_eq!(serde_json::from_str::<super::IssueTarget>(&payload).unwrap(), target);
+    }
+
+    #[test]
+    fn review_notification_carries_first_issue_target() {
+        let event = |id: &str| super::ReviewNotification {
+            target: super::IssueTarget {
+                workspace_id: "workspace-1".into(),
+                issue_id: id.into(),
+            },
+            title: format!("卡 {id}"),
+        };
+        let notified = super::NotifiedSet::default();
+        super::diff_notification_events(&notified, vec![], vec![]); // 建基线
+        let events = super::diff_notification_events(
+            &notified,
+            vec![event("card-a"), event("card-b")],
+            vec![],
+        );
+        // 多条 review 合并成一条通知：点击目标取第一条。
+        assert_eq!(
+            super::first_review_target(&events),
+            Some(&super::IssueTarget {
+                workspace_id: "workspace-1".into(),
+                issue_id: "card-a".into(),
+            })
+        );
+        let empty = super::diff_notification_events(&notified, vec![], vec![]);
+        assert_eq!(super::first_review_target(&empty), None);
     }
 
     #[test]
