@@ -70,6 +70,33 @@ function routeReferences(root, skill) {
   return [...new Set(text.match(/(?:\.\.\/[A-Za-z0-9._-]+\/)?references\/[A-Za-z0-9._/-]+\.md/g) ?? [])];
 }
 
+function readSectionReferences(text) {
+  return [...text.matchAll(/(?:`(?:\.\.\/)?([A-Za-z0-9._-]+)`|\.\.\/([A-Za-z0-9._-]+)\S*)\s*的\s*「([^」]+)」/g)]
+    .map((match) => ({ skill: match[1] ?? match[2], title: match[3] }))
+    .filter((reference) => reference.skill && reference.title);
+}
+
+function checkSectionReferences(root, skill, text, issues) {
+  const targets = new Map();
+  for (const reference of readSectionReferences(text)) {
+    const targetRoot = join(root, 'skills', reference.skill);
+    const key = `${reference.skill}::${reference.title}`;
+    if (!targets.has(key)) {
+      const files = existsSync(targetRoot)
+        ? walkFiles(targetRoot).filter((file) => file.endsWith('.md'))
+        : [];
+      targets.set(key, files.some((file) => {
+        const content = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+        return new RegExp(`^#{1,4}\\s+${reference.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(content)
+          || content.includes(`「${reference.title}」`);
+      }));
+    }
+    if (!targets.get(key)) {
+      issues.push(`章节引用缺失：${skill.path} -> ${reference.skill} 的「${reference.title}」`);
+    }
+  }
+}
+
 function checkSkills(root, baseline) {
   const skills = readSkillSnapshot(root);
   const issues = [];
@@ -79,6 +106,7 @@ function checkSkills(root, baseline) {
   issues.push(...skills.flatMap((skill) => compareIssues(skill.references, 'chars', '参考文件', REFERENCE_MAX_CHARS)));
 
   for (const skill of skills) {
+    checkSectionReferences(root, skill, readFileSync(join(root, skill.path), 'utf8'), issues);
     for (const ref of routeReferences(root, skill)) {
       if (!existsSync(resolve(root, dirname(skill.path), ref))) issues.push(`引用缺失：${skill.path} -> ${ref}`);
     }
@@ -175,19 +203,23 @@ function runSelfTest() {
   try {
     const skillDir = join(fixture, 'skills', 'oversized');
     const linkedDir = join(fixture, 'skills', 'linked');
-    const referenceDir = join(fixture, 'skills', 'base', 'references');
+    const baseDir = join(fixture, 'skills', 'base');
     mkdirSync(skillDir, { recursive: true });
     mkdirSync(linkedDir, { recursive: true });
-    mkdirSync(referenceDir, { recursive: true });
+    mkdirSync(baseDir, { recursive: true });
     writeFileSync(join(skillDir, 'SKILL.md'), 'x'.repeat(ENTRY_MAX_CHARS + 1), { encoding: 'utf8', flag: 'w' });
     writeFileSync(join(linkedDir, 'SKILL.md'), '[base](../base/references/shared.md)\n', 'utf8');
-    writeFileSync(join(referenceDir, 'shared.md'), '# shared\n', 'utf8');
+    writeFileSync(join(baseDir, 'SKILL.md'), '# base\n## 有效章节\n', 'utf8');
     const issues = compareIssues(readSkillSnapshot(fixture), 'chars', '技能入口', ENTRY_MAX_CHARS);
     if (issues.length === 0) throw new Error('self-test 未识别超限 fixture');
     const linked = readSkillSnapshot(fixture).find((skill) => skill.name === 'linked');
-    const [ref] = routeReferences(fixture, linked);
-    if (!ref || !existsSync(resolve(fixture, dirname(linked.path), ref))) throw new Error('self-test 跨技能引用解析失败');
-    console.log(JSON.stringify({ ok: true, self_test: ['oversized-entry-detected', 'cross-skill-reference-resolved'], issues }, null, 2));
+    const baseSnapshot = readSkillSnapshot(fixture).find((skill) => skill.name === 'base');
+    const checked = [];
+    checkSectionReferences(fixture, linked, '`base` 的「有效章节」', checked);
+    if (checked.length !== 0) throw new Error('self-test 正向章节引用误报');
+    checkSectionReferences(fixture, linked, '`base` 的「缺失章节」', checked);
+    if (checked.length !== 1 || !checked[0].includes('章节引用缺失：')) throw new Error('self-test 未识别缺失章节引用');
+    console.log(JSON.stringify({ ok: true, self_test: ['oversized-entry-detected', 'cross-skill-reference-resolved', 'section-reference-pass', 'section-reference-missing-detected'], issues }, null, 2));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

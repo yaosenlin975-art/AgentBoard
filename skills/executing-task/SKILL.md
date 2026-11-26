@@ -37,7 +37,7 @@ description: 执行明确派发的 AgentBoard 卡：核对占用、claim、实�
    - 切到工作区 path；
    - 重拉 `kb show`；
    - 在卡上写开工评论。
-5. 开工前按需要读当前工作区知识、公共知识和最近变更；`category=open` 或 `landed=proposed|partial` 的设计页不得当作已实现事实。
+5. 开工前按 `using-agentboard` 的「开工前必读（项目上下文）」执行；不在此复制。
 
 ## 运行中
 

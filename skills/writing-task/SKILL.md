@@ -42,7 +42,7 @@ Read the AgentBoard operating guide before preparing board work. 该文档的定
 
 🔴 CHECKPOINT · 🛑 STOP：当前工作区未绑定或存在多个候选即停手，不进入第 1 步。
 **启动强制动作：** 先按 `using-agentboard` 的「权威来源」确认权威文档可读（不可读即停手报「权威文档缺失」，不降级执行），再按「绑定与越界」绑定当前工作区，定下计划首行的工作区标识，再进入第 1 步。
-开工前（建卡前）按 `using-agentboard` 的「开工前必读（项目上下文）」读三样：当前工作区知识（`--scope workspace`）、公共范围知识（`--scope common`）、最近变更日志；判据同该节——`category=open` 或 `landed=proposed|partial` 的页不得当成已实现事实。细节见该节，不在此复制。
+开工前（建卡前）按 `using-agentboard` 的「开工前必读（项目上下文）」执行；不在此复制。
 
 1. Confirm the approved requirements and any design decisions that affect interfaces, data, scope, or acceptance. **落卡 / 派工前先查现成待决**：`kb decisions --state open --stale`（只看超 72 小时未处理；锁定某张卡用 `kb decisions --state open --issue <卡 id>`），已有 open 决策未答的卡不压新活——先把取舍用 `kb ask` 立项给人答（`--grace 0` 立即落锁），别把第二个活叠上去。
 2. Inspect the relevant project files and established patterns before naming exact files, interfaces, or commands. Mark unknown details instead of inventing them.
@@ -68,7 +68,7 @@ Read the AgentBoard operating guide before preparing board work. 该文档的定
 - 卡内验收条目 ≥5 条且彼此独立
 - 同一卡内混有「功能新增」与「重构/迁移/配置」两类性质不同的工作
 
-建子卡：`kb create-issue <workspace> '<子卡标题>' -d '<目标/范围/边界/验收>' --parent <父卡 id> --labels <标签>`（标题含双引号被拒时用单引号或 `--title-stdin`；`create-issue` **没有** `--description-stdin`，长描述先建卡再 `kb update <子卡 id> --description-stdin`）；建边：`kb dep add <子卡 id> <前置卡 id>`，建完用 `kb dep ls <子卡 id>` 复核边存在且前置正确；父卡描述里写清子卡顺序（plain issue id 供人阅读，权威来源是边表）。所有 id 用返回的全长 UUID。
+建子卡：`kb create-issue <workspace> '<子卡标题>' -d '<目标/范围/边界/验收>' --parent <父卡 id> --labels <标签>`；位置参数标题含 `" ' “ ” ‘ ’` 任一字符会被拒，直接走 `--title-stdin`；描述用 `--description-stdin`，一次建卡；`kb update <子卡 id> --description-stdin` 只作为修订路径。建边：`kb dep add <子卡 id> <前置卡 id>`，建完用 `kb dep ls <子卡 id>` 复核边存在且前置正确；父卡描述里写清子卡顺序（plain issue id 供人阅读，权威来源是边表）。所有 id 用返回的全长 UUID。
 
 父卡只承载汇总与顺序，不承载实现；子卡全部 done 只到待验收，父卡可以 done 汇总，但 `kb close` 要求所有后代已关闭（否则 409），先逐张 close 子卡再 close 父卡。notes 汇总各子卡结论。
 
@@ -76,7 +76,7 @@ Read the AgentBoard operating guide before preparing board work. 该文档的定
 
 通用故障（CLI 缺失 127、退出码 1、`kb` 命令与参数口径）一律按 `../using-agentboard/references/troubleshooting.md` 与 `../using-agentboard/references/commands.md` 处理；本节只补计划这一侧会踩的分支，不复述那份内容。每条按「如果失败 → 一线处理 → 仍失败兜底」执行。
 
-- **建卡失败**：`kb create-issue` 非 0 退出或报错 → 一线：退出码 1 按 `../using-agentboard/references/troubleshooting.md` 判断（退出码 1 报错文本不稳定，可能是服务未启动，也可能只是裸 `fetch failed`），先确认服务地址再决定是否重试一次；127 按「CLI 缺失」装 CLI 后重试一次；`-d` 长文被引号/换行截断 → 改为 `kb create-issue <ws> '<标题>' -p <优先级>` 先建卡，再用 `Get-Content -Raw desc.md | kb update <新卡 id> --description-stdin` 写完整描述（不要写进评论，描述首行是计划锚点）。兜底：仍失败则停止建卡，把完整计划原样回报父代理；不得改用 `using-agentboard` 未记录的其它命令，不得手改服务端数据绕过。
+- **建卡失败**：`kb create-issue` 非 0 退出或报错 → 一线：退出码 1 按 `../using-agentboard/references/troubleshooting.md` 判断（退出码 1 报错文本不稳定，可能是服务未启动，也可能只是裸 `fetch failed`），先确认服务地址再决定是否重试一次；127 按「CLI 缺失」装 CLI 后重试一次；`-d` 长文被引号/换行截断 → 用临时文件走 `Get-Content -Raw desc.md | kb create-issue <ws> --title-stdin --description-stdin` 一次建卡；已建卡需要补写时再用 `Get-Content -Raw desc.md | kb update <新卡 id> --description-stdin`（描述首行是计划锚点）。兜底：仍失败则停止建卡，把完整计划原样回报父代理；不得改用 `using-agentboard` 未记录的其它命令，不得手改服务端数据绕过。
 - **拿不到 workspace id**：`kb list-spaces` 与 cwd 比不中、命中多个不同根、或返回空 → 一线：一次问清用户 workspace 的 id、name、path 三项，不猜、不按名字试。兜底：用户未回时只输出完整计划，首行写 `工作区：待定（未绑定）` 并停手——不建卡、不试建一张验证卡、不跨区写入。
 - **父卡 id 缺失或挂错**：要写 `--parent` 时 → 一线：父卡 id 未知就先建父卡、拿返回 id 再建子卡；对已知 id 用 `kb show <父卡 id>` 核对 `workspace_id` 与当前工作区一致、且确为本次计划的父卡。已挂错 → 二线：`kb update <子卡 id> --parent <正确父卡 id>` 改挂（或 `kb move-issue <子卡 id> --parent <正确父卡 id>`，以 `--help` 为准），再 `kb show` 复核；并在卡评论记录原父卡 id 与修正时间。兜底：改挂被服务端拒绝或会形成环 → 不删卡重建，回报父代理与用户决定，并在计划里标注该子卡「归属待修正」。
 - **跨工作区步骤被拒**：计划含跨工作区步骤而用户未授权或明确拒绝 → 一线：把该步骤从常规步骤移出，单列「跨工作区步骤（需用户授权）」段，写明目标工作区 id/path 与影响面；用户拒绝后从计划删除该步骤，并在父卡描述写 `已移除：<步骤>（未获授权）`，不留可执行形态。兜底：用户改口授权 → 复述影响面、拿当轮同意后单独建卡并在描述标授权依据；授权前该卡不得 claim。
@@ -88,7 +88,7 @@ Read the AgentBoard operating guide before preparing board work. 该文档的定
 
 Follow the CLI and failure handling in the AgentBoard guide. Use only its documented commands:
 
-- For each new work item, create an issue in the exact workspace supplied by the parent. Use the documented form: `kb create-issue <workspace> '<title>' -d '<description>'`; if the title contains a double quote, wrap with single quotes or use `--title-stdin` (`kb create-issue` has **no** `--description-stdin` — for long/quote-heavy descriptions create first, then `kb update <id> --description-stdin`; PowerShell otherwise swallows following args, CLI-01). All returned IDs are full 36-char UUIDs; copy them whole — commands accept ≥8-char unique prefixes, but cards, edges and commit messages must carry the full id.
+- For each new work item, create an issue in the exact workspace supplied by the parent. Use the documented form: `kb create-issue <workspace> '<title>' -d '<description>'`; any argv title containing `" ' “ ” ‘ ’` is rejected, so pass that title through `--title-stdin`. Pass long descriptions with `--description-stdin`; use `kb update <id> --description-stdin` only to revise an existing issue. All returned IDs are full 36-char UUIDs; copy them whole — commands accept ≥8-char unique prefixes, but cards, edges and commit messages must carry the full id.
 - Create prerequisite issues first so their returned IDs can be used as blockers. Record dependencies as structured edges with kb dep add <issue-id> <blocker-id> and verify with kb dep ls; plain issue IDs in descriptions are for human readers only — the edge table is authoritative.
 - For detailed multi-line plan content, add it with kb comment <issue-id> --stdin. For an existing issue, read it with kb show first, then add a comment.
 - If the plan changes, record the change with kb comment and, for description edits, `kb update <issue-id> --description-stdin` (the CLI does define `kb update`; do not invent new subcommands). Reread with `kb show` afterwards.

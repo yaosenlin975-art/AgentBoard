@@ -34,7 +34,7 @@ AgentBoard 用 `kb` 管理「工作空间」下的任务。本文件是技能族
 
 ## 硬门禁
 
-1. **先绑定工作区**：技能启动先跑 `kb list-spaces --current`。歧义、无匹配或 cwd 不属于任何已登记工作区时停手，不猜。绑定结果至少含 id、name、path。
+1. **先绑定工作区并设置身份**：技能启动先跑 `kb list-spaces --current`。歧义、无匹配或 cwd 不属于任何已登记工作区时停手，不猜。绑定结果至少含 id、name、path。开工前设置唯一 `KB_AGENT`（如 `codex-<会话 id 前 8 位>`）；同机并行 agent 不得同名，缺省 `kb-cli` 是公共身份。
 2. **默认只写当前工作区**：`kb list-tasks` 缺省按 cwd 解析；`--all` 只做跨区只读盘点。任何跨区写入先说明影响面并取得用户当轮授权。
 3. **无卡不动手（RULE-1）**：任何实现性修改先建卡并 `kb claim`；已有同内容卡就复用。运行时语义变更的卡必须先写「调用点 / 断言 / 探针」扫描清单。提交必须带本卡 UUID。
 4. **派工前查占用（RULE-2）**：`kb show <完整 UUID>` 核对 `status`、`claimed_by`、决策锁；同一文件同时只允许一个 owner。他人占用不抢、不释放。
@@ -56,18 +56,18 @@ AgentBoard 用 `kb` 管理「工作空间」下的任务。本文件是技能族
 kb list-spaces --current
 kb list-tasks [--workspace <id|名>] [--status <状态>]   # 缺省=当前工作区·未完成·无主
 kb next [--workspace <id|名>] [--limit N]              # 找可领卡入口
+kb work <issue-id> [--no-knowledge] [--request-id <uuid>] # 热路径：一次取齐卡面/依赖/知识/评论/fence
 kb stats [--workspace <id|名>]
-kb show <issue-id> [--mark-read] [--comments <n|all>]
+kb show <issue-id> [--since <updated_ms>] [--comment <评论id> [--offset <n>]] [--mark-read] [--comments <n|all>]
 kb claim <issue-id> [--no-knowledge] [--request-id <uuid>]
-kb work <issue-id> [--no-knowledge] [--request-id <uuid>]
 kb comment <issue-id> <text>          # 多行用 --stdin
 kb dep ls <issue-id>
 kb dep add <issue-id> <blocker-id>
 kb dep rm <issue-id> <blocker-id>
 kb release <issue-id>
-kb done <issue-id> --notes-stdin --scope <path>
-kb finish <issue-id> --notes-stdin --title '<标题>' --type 新增|修复|调整 --scope <path>
-kb fail <issue-id> --reason '<原因>'
+kb done <issue-id> --fence <n> --notes-stdin --scope <path>
+kb finish <issue-id> --fence <n> --notes-stdin --title '<标题>' --type 新增|修复|调整 --scope <path>
+kb fail <issue-id> --fence <n> --reason '<原因>' [--to <状态>]
 kb close <issue-id>
 kb reopen <issue-id> [--to <状态>]
 kb changelog list|create
@@ -77,7 +77,7 @@ kb decisions [--state open|grace|answered] [--issue <id>] [--stale]
 kb stop-check <issue-id>
 ```
 
-CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，不把默认输出当 JSON 解析。精确机器读数或排障时显式加全局选项 `--raw-json`，例如 `kb show <id> --raw-json`；设置 `KB_OUTPUT=legacy` 可回到旧文本输出，`--raw-json` 优先。格式细节见 `references/commands.md`。列表支持 ≥8 位唯一前缀，但卡面、依赖边和提交信息一律写完整 36 位 UUID。
+CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，不把默认输出当 JSON 解析。精确机器读数或排障时才加全局选项 `--raw-json`；设置 `KB_OUTPUT=legacy` 可回到旧文本输出，`--raw-json` 优先。列表给 8 位 id，可直接用于取卡命令；写卡面、依赖边和提交信息一律用 `kb show` 或 `kb work` 输出的完整 36 位 UUID。`kb --allow-cross-workspace` 仅当轮授权后使用。`kb fail --to <状态>` 用于需要人介入的卡，不回待规划、避免被 `next` 再次捞出。退出码 5 表示 done 已生效但自动提交未完成。格式细节见 `references/commands.md`。
 
 取数口径：`kb list-tasks` 缺省只取「未完成 · 无主」；`--status` 走服务端过滤该状态全貌（含他人占用），不叠加无主筛选；找可领卡用 `kb next`，不用 `list-tasks`。`--all-status`（全量，整区全状态）是逃生口，只在确需整盘时用，单次体量约 2.6 MB（本区 966 卡实测）。
 
@@ -91,15 +91,21 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 
 ## 执行与收尾
 
-1. `kb show` 读最新卡面，`kb dep ls` 确认前置。
-2. `kb claim`；成功后保存返回的 fence，工作目录切到工作区 path。
-3. 关键节点用 `kb comment` 汇报；`kb show` 的 `[新]` 评论按需 `--mark-read`。
-4. 收尾前确认知识页决策和变更日志出口，再按实际修改逐条传 `--scope`。
+1. `kb next` 选卡 → `kb work <id>` 取齐卡面、依赖、知识、评论和 fence；工作目录切到工作区 path。
+2. 关键节点用 `kb comment` 汇报；卡有更新时用 `kb show <id> --since <updated_ms>`，评论续读用 `kb show <id> --comment <评论id> --offset <n>`。
+3. 收尾前确认知识页决策和变更日志出口，再按实际修改逐条传 `--scope`，并带 `--fence`。
 5. 有用户可见变更优先：
    `Get-Content -Raw notes.md | kb done <id> --close-record --changelog-title '<标题>' --type 新增|修复|调整 --notes-stdin --scope <path>`
 6. 无用户可见变更：加 `--no-changelog`。无法完成：`kb fail`。需要用户拍板：`ask-user`。
 
 完整提交原因码、路径规则和状态回读见 `references/workspace-and-git.md`；知识页、证据、设计页回改见 `references/knowledge-and-changelog.md`。
+
+## 开工前必读（项目上下文）
+
+1. 当前工作区知识：`kb knowledge list --scope workspace --workspace <id>`。
+2. 公共知识：`kb knowledge list --scope common`。
+3. 最近变更：`kb changelog list`。
+`category=open` 或 `landed=proposed|partial` 的页不得当作已实现事实。
 
 ## 停止条件
 

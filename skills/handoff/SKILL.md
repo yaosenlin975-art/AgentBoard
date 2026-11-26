@@ -50,7 +50,7 @@ description: 把当前 AgentBoard 工作交接给另一个 agent/会话，或暂
 
 🔴 CHECKPOINT · 🛑 STOP：工作区未绑定或存在多个候选即停手，不进入第 1 步。
 **启动强制动作：** 先按 `using-agentboard` 的「权威来源」确认权威文档可读（不可读即停手报「权威文档缺失」，不降级执行），再按「绑定与越界」绑定当前工作区，再进入第 1 步；后续步骤只在该工作区内进行。
-交接前按 `using-agentboard` 的「开工前必读（项目上下文）」读三样：当前工作区知识（`--scope workspace`）、公共范围知识（`--scope common`）、最近变更日志；判据同该节——`category=open` 或 `landed=proposed|partial` 的页不得当成已实现事实。细节见该节，不在此复制。
+交接前按 `using-agentboard` 的「开工前必读（项目上下文）」执行；不在此复制。
 
 1. **确定范围**：用户点名了卡就用那张；命令接受 ≥8 位唯一前缀，但交接记录、知识页与提交信息一律写完整 36 位 UUID（前缀会随新卡增多而歧义）；用户只给短前缀时先 `kb show <前缀>` 解析出完整 id 并用完整 id 记录，不猜。用户说「交接整个项目 / 暂停所有工作」时不虚构单卡，按「多卡交接」处理（见下）。
 2. Determine the caller's agent identity from the runtime or explicit `KB_AGENT` setting. Do not assume the CLI default.
@@ -93,7 +93,7 @@ description: 把当前 AgentBoard 工作交接给另一个 agent/会话，或暂
 按 1→5 顺序取第一条命中，只决定目标状态，不执行动作：
 
 1. **已完成任务补交接（例外）**：状态为待验收/已关闭且 owner 为空 → 写评论；有可复用结论才写知识页，状态与 owner 不变。
-2. **正常交接且任务已完成、自检通过**：caller 占用中，评论已写并回读，且已按 `using-agentboard` 的 CLOSE-RECORD 处理收尾物——可复用结论写工作区知识页（新建必带 `--category`；无则 notes 显式声明「未沉淀知识页：<原因>」）+ 变更日志一律写 + notes 带知识页/变更日志 id 与声明 → `kb done <issue-id> --notes-stdin --scope <path>`（`--scope` 逐条传；无文件改动则不传并在 notes 写明）。卡面含新增 REST 路由 / WS 事件 / 定时器 / CLI 命令 / DB 迁移时必须过 RULE-3：证明外部可触达（真实 app 断言 / 事件实发 / ticker 实跑），或在卡面写明接线归属并建 `blocks` 边，两者都没有不得 `done`。只 done 到待验收，不等于关闭。
+2. **正常交接且任务已完成、自检通过**：caller 占用中，评论已写并回读，且已按 `kb done --close-record` 或 `kb finish` 的收尾口径处理收尾物——可复用结论写工作区知识页（新建必带 `--category`；无则 notes 显式声明「未沉淀知识页：<原因>」）+ 变更日志一律写 + notes 带知识页/变更日志 id 与声明 → `kb done <issue-id> --notes-stdin --scope <path>`（`--scope` 逐条传；无文件改动则不传并在 notes 写明）。卡面含新增 REST 路由 / WS 事件 / 定时器 / CLI 命令 / DB 迁移时必须过 RULE-3：证明外部可触达（真实 app 断言 / 事件实发 / ticker 实跑），或在卡面写明接线归属并建 `blocks` 边，两者都没有不得 `done`。只 done 到待验收，不等于关闭。
 3. **用户结束本 worker 或转交未完成任务**：评论已写 → `kb fail <issue-id> --reason '交接待续：已完成…；剩余…；未验证…；阻塞…；见本卡评论与知识页 <slug/page-id>（未沉淀则写「未沉淀知识页：原因」）'`。reason 必须自包含，不能让卡被释放后无迹可查；只想放卡不判失败时可 `kb release <issue-id>`（当前占用者专属，退回待规划）。
 4. **交接执行失败或必需自检失败**：`kb fail <issue-id> --reason '...'` 写具体失败或阻塞，并按「不完整交接」汇报。
 5. **继续正常工作或在等用户决策**：需要用户拍板时走 `ask-user`（`kb ask` 落决策，默认宽限 180 秒；夜间无人值守用 `--grace 0`）；它是唯一提问通道，一旦用 `kb ask` 就不得再调用其它 ask 类工具，宽限期间也不得另开通道催问（见 `ask-user` 的「优先级与互斥（硬约束）」）；返回 `LOCKED` 时把确切问题与 `next_step` 写进交接评论后停手，不要只靠「保持占用」等回复。
