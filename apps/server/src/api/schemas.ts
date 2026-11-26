@@ -219,6 +219,7 @@ export const patchIssueSchema = z
     due_date: dueDateSchema,
     due_time: dueTimeSchema,
     workspace_id: z.string().min(1).optional(),
+    agent_id: z.string().trim().min(1).optional(),
     expected_updated_at: z.number().int().nonnegative().optional(),
     // BORROW-0.3：占用代次软校验（缺席放行）；不参与「至少一个更新字段」判定
     fence: z.number().int().min(0).optional(),
@@ -273,6 +274,7 @@ export const reopenSchema = z.object({
 export const failSchema = z.object({
   agent_id: z.string().trim().min(1, 'agent_id 不能为空'),
   reason: z.string().min(1, 'reason 不能为空'),
+  to_status: statusNameSchema.optional(),
 });
 
 /** REL-1：工作区批量退回待规划；workspace 只认路径参数，body 里的 workspace_id 被忽略 */

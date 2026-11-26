@@ -36,7 +36,7 @@ import {
   type WorkspaceLike,
 } from '../../db/resolver.js';
 import { createIssueCountsRouter, issuesV2Enabled, parseIssueFields } from '../issuePayloadRoutes.js';
-import { ConflictError, NotFoundError, ValidationError } from '../../errors.js';
+import { ApiError, ConflictError, NotFoundError, ValidationError } from '../../errors.js';
 import { createIssueInHierarchy, getIssueTreeChildren } from '../../services/taskHierarchy.js';
 import {
   claimIssue,
@@ -47,6 +47,7 @@ import {
   transferClaimedIssue,
   updateIssueGuarded,
   updateIssueWithCAS,
+  assertOccupiedIssueContentOwner,
   finishClaimedIssue,
   releaseClaimedIssue,
   requireIssueInWorkspace,
@@ -449,12 +450,19 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
 
   router.patch('/issues/:id', (req, res) => {
     const body = parseBody(patchIssueSchema, req.body);
-    const { workspace_id, expected_updated_at, fence, ...patch } = body;
+    const { workspace_id, expected_updated_at, fence, agent_id, ...patch } = body;
     if (expected_updated_at !== undefined && !workspace_id) throw new ValidationError('CAS 必须提供 workspace_id');
     const rdb = resolveRequestDb(req, String(req.params.id));
-    const outcome = mutation(rdb, req, (routedDb) => expected_updated_at !== undefined
-      ? updateIssueWithCAS(routedDb, req.params.id!, workspace_id!, expected_updated_at, patch)
-      : updateIssueGuarded(routedDb, req.params.id!, patch, fence));
+    const outcome = mutation(rdb, req, (routedDb) => {
+      const guardedPatch = expected_updated_at !== undefined ? patch : { ...patch, agent_id };
+      if (expected_updated_at !== undefined) {
+        const issue = requireIssueInWorkspace(routedDb, req.params.id!, workspace_id!);
+        assertOccupiedIssueContentOwner(issue, { ...patch, agent_id });
+      }
+      return expected_updated_at !== undefined
+        ? updateIssueWithCAS(routedDb, req.params.id!, workspace_id!, expected_updated_at, patch)
+        : updateIssueGuarded(routedDb, req.params.id!, guardedPatch, fence);
+    });
     if (!outcome.replayed) broadcast({ type: 'issue.changed', issue: outcome.result });
     res.json(outcome.result);
   });
@@ -679,6 +687,22 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     return parsed;
   }
 
+  function requireFailTargetStatus(routedDb: Db, workspaceId: string, toStatus?: string): string | undefined {
+    if (toStatus === undefined) return undefined;
+    const targetRow = routedDb.prepare('SELECT name, kind FROM workspace_status WHERE workspace_id=? AND name=?')
+      .get(workspaceId, toStatus) as { name: string; kind: string } | undefined;
+    const target = targetRow?.name;
+    if (targetRow?.kind !== 'open' && targetRow?.kind !== 'blocked') {
+      const availableRows = routedDb.prepare("SELECT name FROM workspace_status WHERE workspace_id=? AND kind IN ('open','blocked') ORDER BY sort_order, name")
+        .all(workspaceId) as Array<{ name: string }>;
+      const available = availableRows.map((row) => row.name).join(' / ');
+      throw new ApiError(400, 'INVALID_FAIL_TARGET', available
+        ? `fail 目标状态须是 kind=open/blocked 的状态：${available}（收到 "${toStatus}"）`
+        : 'fail 目标状态不可用：当前工作区没有 kind=open/blocked 的状态');
+    }
+    return target;
+  }
+
   // 自动评论补 WS 推送：comment 非空时追加 comment.added（顺序与手动评论端点一致：先 comment.added 后 issue.changed）
   async function claimAction(req: Request, res: Response, action: 'release' | 'done' | 'fail') {
     const issueId = String(req.params.id);
@@ -687,7 +711,8 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     const actor = action === 'release' && !workspace ? 'user' : parseBody(claimSchema, req.body).agent_id;
     const fence = readFence(req, req.body as { fence?: number } | undefined);
     const doneBody = action === 'done' ? parseBody(doneSchema, req.body) : undefined;
-    const detail = action === 'done' ? doneBody!.notes : action === 'fail' ? parseBody(failSchema, req.body).reason : undefined;
+    const failBody = action === 'fail' ? parseBody(failSchema, req.body) : undefined;
+    const detail = action === 'done' ? doneBody!.notes : action === 'fail' ? failBody!.reason : undefined;
     // GIT-ON-DONE 提交范围：只有 done 认 scope_paths（文件路径或目录前缀），其余动作忽略
     const scopePaths = doneBody?.scope_paths ?? [];
     // N4-04：board_only 与 scope 显式互斥（不静默择一；CLI / MCP 客户端已先拦，这里兜底 REST 直调）
@@ -734,16 +759,19 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
         const hint = preFinish ? buildKnowledgeHint(routedDb, preFinish, { changelogSettled: doneBody?.client !== undefined }) : null;
         return { ...finishClaimedIssue(routedDb, issueId, workspace, actor, 'done', detail, fence), knowledge_hint: hint };
       }
-      return action === 'release'
-        ? releaseClaimedIssue(routedDb, issueId, workspace, actor, fence)
-        : finishClaimedIssue(routedDb, issueId, workspace, actor, action, detail, fence);
+      if (action === 'release') return releaseClaimedIssue(routedDb, issueId, workspace, actor, fence);
+      if (action === 'fail') {
+        const failTarget = requireFailTargetStatus(routedDb, workspace, failBody!.to_status);
+        return finishClaimedIssue(routedDb, issueId, workspace, actor, action, detail, fence, failTarget);
+      }
+      return finishClaimedIssue(routedDb, issueId, workspace, actor, action, detail, fence);
     }) : { result: action === 'release'
       ? await releaseIssue(rdb, issueId, fence) : action === 'done'
         ? await (async () => {
           const preFinish = getIssue(rdb, issueId);
           const hint = preFinish ? buildKnowledgeHint(rdb, preFinish, { changelogSettled: doneBody?.client !== undefined }) : null;
           return { ...(await doneIssue(rdb, issueId, actor, detail, fence)), knowledge_hint: hint };
-        })() : await failIssue(rdb, issueId, actor, detail!, undefined, fence), replayed: false };
+        })() : await failIssue(rdb, issueId, actor, detail!, undefined, fence, failBody!.to_status), replayed: false };
     const { issue, comment } = outcome.result;
     const knowledgeHint = (outcome.result as { knowledge_hint?: KnowledgeHint | null }).knowledge_hint ?? null;
     /** GIT-OBSERVABLE：done 的自动提交结果随响应回传；同 key 重放取首次结果（不重复提交） */

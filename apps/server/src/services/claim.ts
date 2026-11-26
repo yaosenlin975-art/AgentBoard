@@ -7,6 +7,7 @@ import { ApiError } from '../errors.js';
 import { addComment as insertCommentRow } from '../db/repos/comment.js';
 import { updateIssueInHierarchy } from './taskHierarchy.js';
 import { blockedClaimMessage, unresolvedBlockers } from './dependency.js';
+import { listWorkspaceStatuses } from './workspaceStatus.js';
 
 export function requireIssueInWorkspace(db: Db, issueId: string, workspaceId: string): Issue {
   const issue = getIssue(db, issueId, workspaceId);
@@ -32,9 +33,15 @@ export function updateIssueWithCAS(db: Db, issueId: string, workspaceId: string,
   if (!Number.isSafeInteger(expectedUpdatedAt) || expectedUpdatedAt < 0) throw new ValidationError('expected_updated_at 不合法');
   return db.transaction(() => {
     const issue = requireIssueInWorkspace(db, issueId, workspaceId);
+    assertOccupiedIssueContentOwner(issue, patch);
     if (issue.claimed_by && patch.status !== undefined) throw new ConflictError('占用中禁止修改状态');
     return updateIssueInHierarchy(db, issueId, patch, { workspaceId, expectedUpdatedAt });
   }).immediate();
+}
+
+/** PATCH 路由身份字段：只在占用内容守卫使用，不落库。 */
+export interface IssueContentPatch extends IssuePatch {
+  agent_id?: string;
 }
 /**
  * LEASE-GAP：租约过期被 `sweepExpiredLeases` 清空占用（claimed_by=NULL）后，原占用代次仍可用本地 fence 收尾。
@@ -47,7 +54,7 @@ function isLeaseExpiredTakeover(issue: Issue, fence: number | null | undefined):
   return issue.claimed_by === null && issue.status === '进行中' && fence !== undefined && fence !== null;
 }
 
-function scopedFinish(db: Db, issueId: string, workspaceId: string, actorId: string, action: 'done' | 'fail' | 'release', detail?: string, fence?: number): ClaimActionResult {
+function scopedFinish(db: Db, issueId: string, workspaceId: string, actorId: string, action: 'done' | 'fail' | 'release', detail?: string, fence?: number, toStatus?: string): ClaimActionResult {
   if (!actorId?.trim()) throw new ValidationError('agent_id 不能为空');
   if (action === 'fail' && !detail?.trim()) throw new ValidationError('失败原因不能为空');
   return db.transaction(() => {
@@ -63,7 +70,7 @@ function scopedFinish(db: Db, issueId: string, workspaceId: string, actorId: str
       }
       throw new ApiError(409, 'NOT_TASK_OWNER', '只有当前占用者可执行此操作');
     }
-    const nextStatus = action === 'done' ? '待验收' : '待规划';
+    const nextStatus = action === 'done' ? '待验收' : toStatus ?? '待规划';
     const result = leaseExpiredTakeover
       ? db.prepare(`UPDATE issue SET status=?,claimed_by=NULL,claimed_at=NULL,claim_lease_until=NULL,last_heartbeat_at=NULL,session_id=NULL,last_seen_comment_id=NULL,updated_at=MAX(?,updated_at+1) WHERE id=? AND workspace_id=? AND claimed_by IS NULL AND status='进行中'`)
         .run(nextStatus, Date.now(), issueId, workspaceId)
@@ -85,8 +92,21 @@ function scopedFinish(db: Db, issueId: string, workspaceId: string, actorId: str
 export function releaseClaimedIssue(db: Db, issueId: string, workspaceId: string, actorId: string, fence?: number): ClaimActionResult {
   return scopedFinish(db, issueId, workspaceId, actorId, 'release', undefined, fence);
 }
-export function finishClaimedIssue(db: Db, issueId: string, workspaceId: string, actorId: string, action: 'done' | 'fail', detail?: string, fence?: number): ClaimActionResult {
-  return scopedFinish(db, issueId, workspaceId, actorId, action, detail, fence);
+export function finishClaimedIssue(db: Db, issueId: string, workspaceId: string, actorId: string, action: 'done' | 'fail', detail?: string, fence?: number, toStatus?: string): ClaimActionResult {
+  return scopedFinish(db, issueId, workspaceId, actorId, action, detail, fence, toStatus);
+}
+
+function requireFailTargetStatus(db: Db, workspaceId: string, toStatus?: string): string | undefined {
+  if (toStatus === undefined) return undefined;
+  const target = listWorkspaceStatuses(db, workspaceId).find((row) => row.name === toStatus);
+  if (target?.kind !== 'open' && target?.kind !== 'blocked') {
+    const available = listWorkspaceStatuses(db, workspaceId)
+      .filter((row) => row.kind === 'open' || row.kind === 'blocked')
+      .map((row) => row.name).join(' / ');
+    throw new ApiError(400, 'INVALID_FAIL_TARGET',
+      available ? `fail 目标状态须是 kind=open/blocked 的状态：${available}（收到 "${toStatus}"）` : 'fail 目标状态不可用：当前工作区没有 kind=open/blocked 的状态');
+  }
+  return target.name;
 }
 
 /** done/fail/release 返回：流转后的 issue + 本次自动评论（done 无 notes 时 comment 为 null） */
@@ -339,6 +359,7 @@ export async function failIssue(
   reason: string,
   expectedSessionId?: string,
   fence?: number,
+  toStatus?: string,
 ): Promise<ClaimActionResult> {
   if (reason === undefined || reason === null || reason.trim() === '') {
     throw new ValidationError('失败原因不能为空');
@@ -348,6 +369,7 @@ export async function failIssue(
   return db.transaction(() => {
     const issue = getIssue(db, issueId);
     if (!issue) throw new NotFoundError('任务不存在');
+    const nextStatus = requireFailTargetStatus(db, issue.workspace_id, toStatus);
     // LEASE-GAP：租约过期被 sweep 清空占用后，原代次仍可回报失败（fence 校验在下方仍是权威判定）
     const leaseExpiredTakeover = isLeaseExpiredTakeover(issue, fence) && agentId !== 'user';
     if (issue.claimed_by === null && !leaseExpiredTakeover) throw new ConflictError('未被占用');
@@ -358,15 +380,15 @@ export async function failIssue(
     assertFenceCurrent(db, issueId, fence);
     const changed = leaseExpiredTakeover
       ? db.prepare(
-        `UPDATE issue SET status='待规划', claimed_by=NULL, claimed_at=NULL, claim_lease_until=NULL, last_heartbeat_at=NULL, session_id=NULL,
+        `UPDATE issue SET status=?, claimed_by=NULL, claimed_at=NULL, claim_lease_until=NULL, last_heartbeat_at=NULL, session_id=NULL,
            last_seen_comment_id=NULL, updated_at=MAX(?,updated_at+1)
          WHERE id=? AND claimed_by IS NULL AND status='进行中'`,
-      ).run(now, issueId)
+      ).run(nextStatus ?? '待规划', now, issueId)
       : db.prepare(
-        `UPDATE issue SET status='待规划', claimed_by=NULL, claimed_at=NULL, claim_lease_until=NULL, last_heartbeat_at=NULL, session_id=NULL,
+        `UPDATE issue SET status=?, claimed_by=NULL, claimed_at=NULL, claim_lease_until=NULL, last_heartbeat_at=NULL, session_id=NULL,
            last_seen_comment_id=NULL, updated_at=MAX(?,updated_at+1)
          WHERE id=? AND claimed_by=? AND session_id IS ?`,
-      ).run(now, issueId, issue.claimed_by, issue.session_id);
+      ).run(nextStatus ?? '待规划', now, issueId, issue.claimed_by, issue.session_id);
     if (changed.changes !== 1) throw new ConflictError('占用已改变（并发完成/释放），未产生任何写入');
     if (leaseExpiredTakeover) {
       insertCommentRow(db, {
@@ -398,10 +420,22 @@ export async function releaseIssue(db: Db, issueId: string, fence?: number): Pro
 }
 
 /** 服务层守卫：占用中的 issue 拒绝 status 变更，其余字段放行；BORROW-0.3 增 fence 软校验（写前断言，零写入） */
-export function updateIssueGuarded(db: Db, id: string, patch: IssuePatch, fence?: number): Issue {
+const occupiedContentFields = ['title', 'description', 'priority', 'labels', 'sort_order', 'parent_issue_id', 'due_date', 'due_time'] as const;
+
+export function assertOccupiedIssueContentOwner(issue: Issue, patch: IssueContentPatch): void {
+  if (!issue.claimed_by) return;
+  if (patch.agent_id === undefined || patch.agent_id === 'user' || patch.agent_id === issue.claimed_by) return;
+  const touchesContent = occupiedContentFields.some((field) => Object.hasOwn(patch, field));
+  if (touchesContent) {
+    throw new ApiError(409, 'NOT_TASK_OWNER', `只有当前占用者（${issue.claimed_by}）或用户可修改占用中的卡内容`);
+  }
+}
+
+export function updateIssueGuarded(db: Db, id: string, patch: IssueContentPatch, fence?: number): Issue {
   return db.transaction(() => {
     const issue = getIssue(db, id);
     if (!issue) throw new NotFoundError('任务不存在');
+    assertOccupiedIssueContentOwner(issue, patch);
     if (issue.claimed_by !== null && patch.status !== undefined) {
       throw new ConflictError('占用中禁止修改状态');
     }
