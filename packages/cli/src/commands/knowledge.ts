@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { CommanderError, type Command } from 'commander';
 import { request, CliHttpError } from '../api.js';
+import { escapeAgentField, type AgentField, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { writeListJson, writeObjectJson } from '../json.js';
 import { writeStderr, type Ctx } from '../io.js';
 import { resolveWorkspaceId } from '../workspace.js';
@@ -28,9 +29,46 @@ const pageLine = (raw: unknown): string => { const p = raw as Record<string, unk
 /** KB-CLI-3a（CLI-10）：snippet 截 120 字（含省略号），保证一屏可见 ≥5 条命中 */
 const SNIPPET_MAX = 120;
 const snippetOf = (raw: string): string => (raw.length > SNIPPET_MAX ? `${raw.slice(0, SNIPPET_MAX)}…` : raw);
+const agentField = (value: unknown): AgentField => value === null || value === undefined || ['string', 'number', 'boolean'].includes(typeof value)
+  ? value as AgentField
+  : JSON.stringify(value) ?? String(value);
+function agentPageRow(raw: unknown): AgentField[] {
+  const p = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  return [agentField(p.id ?? p.page_id), agentField(p.slug), agentField(p.title), agentField(p.revision), agentField(p.landed)];
+}
+function renderAgentPage(ctx: Ctx, data: unknown): void {
+  const p = data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+  const body = typeof p.body_md === 'string' ? p.body_md : '';
+  ctx.io.write(`PAGE ${escapeAgentField(agentField(p.id ?? p.page_id))}\n`);
+  ctx.io.write(`TITLE ${escapeAgentField(agentField(p.title))}\n`);
+  ctx.io.write(`SLUG ${escapeAgentField(agentField(p.slug))}\n`);
+  ctx.io.write(`META scope=${escapeAgentField(agentField(p.scope))} rev=${escapeAgentField(agentField(p.revision))} landed=${escapeAgentField(agentField(p.landed))} category=${escapeAgentField(agentField(p.category))} domain=${escapeAgentField(agentField(p.domain))}\n`);
+  writeAgentBlock(ctx, 'BODY', body);
+  const sources = Array.isArray(p.sources) ? p.sources.map((rawSource: unknown) => {
+    const source = rawSource !== null && typeof rawSource === 'object' ? rawSource as Record<string, unknown> : {};
+    return [agentField(source.source_id), agentField(source.source_type), agentField(source.locator), agentField(source.content_hash)];
+  }) : [];
+  const evidence = Array.isArray(p.evidence) ? p.evidence.map((rawEvidence: unknown) => {
+    const item = rawEvidence !== null && typeof rawEvidence === 'object' ? rawEvidence as Record<string, unknown> : {};
+    return [agentField(item.source_id), agentField(item.locator)];
+  }) : [];
+  writeAgentList(ctx, 'SOURCES', sources);
+  writeAgentList(ctx, 'EVIDENCE', evidence);
+}
 function output(ctx: Ctx, data: unknown): void {
   // KB-CLI-3c：数组结果包信封；单对象视图（show / resolve / 分页视图）直出
   if (ctx.json) { if (Array.isArray(data)) writeListJson(ctx, data); else writeObjectJson(ctx, data); return; }
+  if (ctx.outputMode === 'agent-v1') {
+    const p = data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : undefined;
+    const items = Array.isArray(data) ? data : Array.isArray(p?.items) ? p.items : undefined;
+    if (items !== undefined) {
+      const next = typeof p?.next_offset === 'number' ? p.next_offset : null;
+      writeAgentList(ctx, 'PAGES', items.map(agentPageRow), next);
+      return;
+    }
+    renderAgentPage(ctx, data);
+    return;
+  }
   if (Array.isArray(data)) { ctx.io.write(data.length ? data.map(pageLine).join('\n') + '\n' : '（无知识）\n'); return; }
   const p = data as Record<string, unknown>;
   if (Array.isArray(p.items)) {
@@ -38,9 +76,19 @@ function output(ctx: Ctx, data: unknown): void {
     ctx.io.write((items.length ? items.map(pageLine).join('\n') + '\n' : '（无知识）\n') + (p.next_offset ? `下一页：--offset ${p.next_offset}\n` : ''));
     return;
   }
-  const meta = [p.category !== undefined ? `category: ${String(p.category)}` : '', p.landed !== undefined ? `landed: ${p.landed === null ? '（未定）' : String(p.landed)}` : '', p.domain !== undefined ? `domain: ${String(p.domain ?? '未归类')}` : ''].filter(Boolean).join(' · ');
-  const link = linkRef(data);
   ctx.io.write(renderPageDetail(data));
+}
+function outputReceipt(ctx: Ctx, data: unknown): void {
+  if (ctx.outputMode !== 'agent-v1') { output(ctx, data); return; }
+  const response = data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+  const page = response.page !== null && typeof response.page === 'object' && !Array.isArray(response.page)
+    ? response.page as Record<string, unknown>
+    : response;
+  writeAgentRecord(ctx, [
+    'PAGE', agentField(page.id ?? page.page_id), agentField(page.slug),
+    page.revision === undefined ? undefined : `rev=${String(page.revision)}`,
+    page.status === undefined ? undefined : `status=${String(page.status)}`,
+  ]);
 }
 /**
  * P2-04（方向 B §7.2）：文件事实源下「写文件成败即命令成败」，每页 git 快照（page_commit）与
@@ -272,8 +320,8 @@ const CREATE_HELP = `${FIELD_HELP}
 最小文件样例 evidence.json：
   [{"source_id":"file:README.md","locator":"README.md:1-20"}]
 
-输出：文本模式在标题后补一行 link: knowledge:<uuid>（--json 中为 link 对象，可直接发给别人打开）；
-      引用串也可单独用 kb knowledge link <page-id> 生成（P2-04：默认产出 [[wikilink]]，--format token 取 knowledge:<uuid>）。
+输出：agent-v1 成功时只回 PAGE 行；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复旧文本。
+      引用串用 kb knowledge link <page-id> 生成（默认 [[wikilink]]，--format token 取 knowledge:<uuid>）。
 退出码：0 成功；1 参数/服务端错误（含字段级提示）；2 任务占用、知识 revision 冲突或文件冲突（KNOWLEDGE_*，409）
 
 ${CONTENT_GUIDE}
@@ -291,7 +339,7 @@ const REVISE_HELP = `${FIELD_HELP}
   kb knowledge revise 3f8da34e --expected-revision 3 --landed landed（省略 --scope + 前缀）
 同主题内容演进用 revise（同一 page-id 累加 revision），不要为「更新版内容」新建页。
 --expected-revision 是 CAS：必须与库内 revision 一致，旧值以退出码 2 退出并提示「知识页已更新，请重新读取」。
-输出：文本模式在标题后补一行 link: knowledge:<uuid>（--json 中为 link 对象）。
+输出：agent-v1 成功时只回 PAGE 行；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复旧文本。
 退出码：0 成功；1 参数/服务端错误（含「引用无法唯一解析」）；2 版本冲突（KNOWLEDGE_REVISION_CONFLICT）或前缀歧义
 
 ${GUIDE_POINTER}
@@ -379,7 +427,7 @@ const SHOW_HELP = `
 必填：<page-id>（支持完整 UUID / ≥8 位唯一 id 前缀 / slug）
 可选：--scope <workspace|common>（**可省略**：省略时内部走 resolve，按 both 先解析 id / ≥8 位前缀 / slug，歧义 409 不猜；
       显式给出 --scope 时前缀同样先 resolve，歧义同样 exit 2）；--workspace <id|名>、--history 同时输出全部版本历史
-输出：非 --json 时打印 id/scope/revision/title + link: knowledge:<uuid> + 正文；--json 打印服务端原对象
+输出：agent-v1 按 PAGE/TITLE/SLUG/META/BODY 块输出，--history 末尾追加 REV 行；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复旧文本
 示例：
   kb knowledge show <page-id>
   kb knowledge show 3f8da34e --scope common
@@ -391,7 +439,7 @@ const FIND_SOURCE_HELP = `
 KB-PAGE-2b：只读反查「哪些知识页的 sources 引用了这个文件」——改完代码想知道哪些知识页要同步时用。
 必填：<path>（精确匹配 sources[].locator / content_hash / source_id，如 Docs/api.md）
 可选：--scope workspace|common|both（默认 both）、--workspace <id|名>（scope 含 workspace 时缺省按 cwd 解析）
-输出：每页一行 id/scope/revision/slug/title + link；--json 打印 { path, items }
+输出：agent-v1 输出 SOURCE 单行（path、页数、id:slug）；--raw-json 打印 { path, items }；KB_OUTPUT=legacy 恢复逐页文本
 示例：
   kb knowledge find-source Docs/api.md
   kb knowledge find-source docs/design-2026-11-04-knowledge-taxonomy.md --scope common
@@ -424,7 +472,7 @@ P2-02：把旧库知识页一次性导出为文件事实源 Docs/*.md（§7.7 / 
 const LIST_HELP = `
 必填：--scope <workspace|common>（workspace 范围缺省按 cwd 解析，可用 --workspace 覆盖）
 可选：--status active|archived|deleted|all（默认 active）、--offset <n>（默认 0，≥0 整数）、--limit <n>（默认 20，1–100 整数）、--include-expired
-输出：每页一行「<id> [scope] rev:<n> <title>」；有下一页时追加「下一页：--offset <n>」；--json 打印服务端原响应
+输出：agent-v1 输出 PAGES 及 id/slug/title/revision/landed 记录，有下一页时追加 NEXT；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复逐页文本
 示例：
   kb knowledge list --scope common --status active --limit 50
   kb knowledge list --scope workspace --workspace 任务看板 --include-expired
@@ -437,7 +485,7 @@ ${GUIDE_POINTER}
 const SEARCH_HELP = `
 必填：<query>（1–500 字符）
 可选：--scope workspace|common|both（默认 both）、--workspace <id|名>（scope=workspace 时缺省按 cwd 解析）、--limit <n>（默认 5，1–100 整数）
-输出：命中页列表（每行 id/scope/revision/title + 摘要）；--json 打印服务端原响应
+输出：agent-v1 输出 PAGES 及 id/slug/title/revision/landed 记录；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复旧摘要文本
 示例：
   kb knowledge search '缓存' --scope both --limit 5
   kb knowledge search 'vault' --scope workspace --workspace 任务看板
@@ -450,7 +498,7 @@ const SEARCH_HELP = `
 const RESOLVE_HELP = `
 KB-PAGE-2：按 id / ≥8 位 id 前缀 / slug 解析知识页引用（统一 resolve，四态固定）。
 必填：<ref>；--scope <workspace|common> 可省略（省略时按 both 解析，歧义 exit 2 不猜）
-输出：解析成功 → id/title/scope/revision + link（knowledge:<uuid>）；--json 打印服务端原对象
+输出：agent-v1 解析成功时回 PAGE 行；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复 id/scope/revision/title 与 link 文本
 错误码与退出码：404 KNOWLEDGE_NOT_FOUND → 1；409 KNOWLEDGE_REF_AMBIGUOUS → 2（不猜第一条，给候选 id）；
              410 KNOWLEDGE_DELETED → 1（已删除，可看历史）；403 KNOWLEDGE_SCOPE_FORBIDDEN → 2（不回显标题）
 示例：
@@ -474,7 +522,7 @@ P2：知识页文件只读检查（**不改任何文件**），是 KNOWLEDGE_FIL
 检查项：front matter 必填/类型、文件名 vs slug 不一致、id 重复、content_hash 不符（外部编辑）、
         [[...]] 目标缺失、残留 tmp / lock。
 必填：无。--scope 缺省 workspace（按 cwd 解析当前工作区，可用 --workspace 覆盖）；both 需 --workspace。
-输出：N 页检查完成，M 处冲突；逐条列 [kind] slug / 文件 / 详情 / 建议。无冲突打印（无冲突）并 exit 0。
+输出：agent-v1 回 RECONCILE 计数行；--raw-json 打印完整报告；KB_OUTPUT=legacy 输出逐页冲突详情。
 说明：本命令只读报告，不修复。冲突由人裁决（绝不自动改写正文）。
 示例：
   kb knowledge reconcile
@@ -582,8 +630,9 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       const ctx = context();
       try {
         const scope = await scopeFor(ctx, opts, true);
-        const res = await request<{ id: string; title: string; scope: string; revision: number; status: string; link: string; link_info: { markdown: string; text: string } }>(ctx.base, 'GET', `/api/knowledge/resolve?${query({ ...scope, ref })}`);
+        const res = await request<{ id: string; title: string; slug: string; scope: string; revision: number; status: string; link: string; link_info: { markdown: string; text: string } }>(ctx.base, 'GET', `/api/knowledge/resolve?${query({ ...scope, ref })}`);
         if (ctx.json) { ctx.io.write(`${JSON.stringify(res)}\n`); return; }
+        if (ctx.outputMode === 'agent-v1') { writeAgentRecord(ctx, ['PAGE', res.id, res.slug, res.title, `rev=${res.revision}`]); return; }
         ctx.io.write(`${res.id} [${res.scope}] rev:${res.revision} ${res.title}\n`);
         ctx.io.write(`link: ${linkRef(res)}\n`);
       } catch (error) {
@@ -639,6 +688,10 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       const ctx = context();
       const res = await request<{ path: string; items: Array<{ id: string; slug: string; title: string; scope: string; revision: number; status: string; link: string }> }>(ctx.base, 'GET', `/api/knowledge/find-source?${query({ ...await scopeFor(ctx, opts, true), path: pathArg })}`);
       if (ctx.json) { ctx.io.write(`${JSON.stringify(res)}\n`); return; }
+      if (ctx.outputMode === 'agent-v1') {
+        writeAgentRecord(ctx, ['SOURCE', res.path, `pages=${res.items.length}`, ...res.items.map(item => `${item.id}:${item.slug}`)]);
+        return;
+      }
       if (res.items.length === 0) { ctx.io.write('（无引用该文件的知识页）\n'); return; }
       // BORROW-3.1（D10）补漏：link 已是引用串，旧 item.link.ref 文本输出会变 undefined
       for (const item of res.items) ctx.io.write(`${item.id} [${item.scope}] rev:${item.revision} ${item.slug}  ${item.title}  link: ${linkRef(item)}\n`);
@@ -668,6 +721,11 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       // KB-CLI-3a（CLI-06/L-04）：文本模式逐条 rev 行（每页 1 行），不再倒整包 JSON；--json 仍整包供脚本消费
       const history = await request<{ items: Array<{ revision: number; title_snapshot: string | null; change_kind: string; actor: string | null; created_at: number }> }>(ctx.base, 'GET', `${path}/revisions?${suffix}`);
       if (ctx.json) { ctx.io.write(`${JSON.stringify({ page, history }, null, 2)}\n`); return; }
+      if (ctx.outputMode === 'agent-v1') {
+        renderAgentPage(ctx, page);
+        for (const rev of history.items) ctx.io.write(`REV ${escapeAgentField(agentField(rev.revision))} | ${escapeAgentField(agentField(rev.change_kind))} | ${escapeAgentField(agentField(rev.title_snapshot))}\n`);
+        return;
+      }
       ctx.io.write(renderPageDetail(page));
       for (const rev of history.items) {
         ctx.io.write(`rev:${rev.revision}  ${rev.change_kind}  ${rev.actor ?? '-'}  ${new Date(rev.created_at).toISOString()}  ${rev.title_snapshot ?? ''}\n`);
@@ -684,13 +742,17 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       if (opts.invalid) {
         if (ctx.json) { ctx.io.write(`${JSON.stringify(res)}\n`); return; }
         const rows = res.invalid ?? [];
+        if (ctx.outputMode === 'agent-v1') {
+          writeAgentList(ctx, 'INVALID_PAGES', rows.map(file => [agentField(file.slug), agentField(file.file_name), agentField(file.issues.join('; '))]));
+          return;
+        }
         if (rows.length === 0) { ctx.io.write('（无损坏页）\n'); return; }
         ctx.io.write(rows.map(file => `${file.slug ?? '(无 slug)'}  ${file.file_name}\n  ${file.issues.join('；')}`).join('\n') + '\n');
         return;
       }
       output(ctx, res);
       // K3：坏页不再静默——列表成功后追加一行提示，退出码仍 0（列表本身成功）
-      if (!ctx.json && (res.invalid_count ?? 0) > 0) {
+      if (ctx.outputMode === 'legacy' && (res.invalid_count ?? 0) > 0) {
         ctx.io.write(`（另有 ${res.invalid_count} 个知识页损坏，运行 kb knowledge list --invalid 查看）\n`);
       }
     });
@@ -713,6 +775,10 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
         docs_dirs: string[]; duration_ms: number;
       }>(ctx.base, 'GET', `/api/knowledge/reconcile?${query(await scopeFor(ctx, opts, true))}`);
       if (ctx.json) { ctx.io.write(`${JSON.stringify(res)}\n`); return; }
+      if (ctx.outputMode === 'agent-v1') {
+        writeAgentRecord(ctx, ['RECONCILE', `checked=${res.checked}`, `valid=${res.valid}`, `issues=${res.issues.length}`, `stale_tmp=${res.stale_tmp.length}`, `stale_locks=${res.stale_locks.length}`]);
+        return;
+      }
       ctx.io.write(`${res.checked} 页检查完成，${res.issues.length} 处冲突\n`);
       if (res.issues.length === 0 && res.stale_tmp.length === 0 && res.stale_locks.length === 0) {
         ctx.io.write('（无冲突）\n');
@@ -783,7 +849,7 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       const missing: string[] = [];
       if (!opts.stdin) missing.push('--stdin：正文（最小例：Get-Content body.md -Raw -Encoding UTF8 | kb knowledge create --scope common --title "标题" --slug some-slug --domain knowledge --stdin --sources-file sources.json --evidence-file evidence.json --category design）');      if (opts.sources === undefined && opts.sourcesFile === undefined) missing.push('--sources-file sources.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","source_type":"file","locator":"Docs/api.md","captured_at":1763000000000,"content_hash":"<64 位 hex>"}]（也可用 --sources \'<同一 JSON>\'）');      if (opts.evidence === undefined && opts.evidenceFile === undefined) missing.push('--evidence-file evidence.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","locator":"Docs/api.md:1-20"}]（也可用 --evidence \'<同一 JSON>\'）');      if (missing.length > 0) fail(`create 缺少必填项（逐项补齐后重跑）：\n  - ${missing.join('\n  - ')}\n完整字段说明：kb knowledge create --help`);
       const data = await request(ctx.base, 'POST', '/api/knowledge/pages', { ...await scopeFor(ctx, opts), ...await content(ctx, opts), title: opts.title, slug: opts.slug });
-      output(ctx, data);
+      outputReceipt(ctx, data);
     });
   // C3：revise 也走统一 resolve（此前 --scope 是必填且不 resolve，≥8 位前缀一律 404）
   contentOptions(knowledge.command('revise <page-id>').description('修订知识页（支持 ≥8 位 id 前缀 / slug；只改给出的字段，需 CAS）').requiredOption('--expected-revision <n>', '当前 revision，必须与库内一致').option('--scope <scope>', 'workspace|common（省略则自动 resolve）').option('--workspace <id|名>').option('--title <title>', '新标题'))
@@ -800,7 +866,7 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
         resolveFailure(ctx, error, id, 'agentboard.knowledge.revise');
       }
       const data = await request(ctx.base, 'PUT', `/api/knowledge/pages/${encodeURIComponent(pageId)}`, { ...scope, ...await content(ctx, opts), ...(opts.title !== undefined ? { title: opts.title } : {}), expected_revision: Number(opts.expectedRevision) });
-      output(ctx, data);
+      outputReceipt(ctx, data);
     });
   // C4：--scope 可省略（与 show 同一 resolve 路径）；--expected-revision 改为手动校验——
   // commander 的 requiredOption 报错只回「缺少必填参数 --expected-revision」，说不出「--scope 可省略」，
@@ -828,7 +894,7 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
         resolveFailure(ctx, error, id, 'agentboard.knowledge.action');
       }
       const data = await request(ctx.base, 'POST', `/api/knowledge/pages/${encodeURIComponent(pageId)}/actions`, { ...scope, action, expected_revision: Number(opts.expectedRevision), actor: ctx.agentId });
-      output(ctx, data);
+      outputReceipt(ctx, data);
     });
 
   // P2-04（M10）：rename——原子换文件 + 全库扫描重写 [[old]]→[[new]]（含 alias/heading 形态；id 不变）
@@ -854,6 +920,10 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       try {
         const report = await request<RenameReport>(ctx.base, 'POST', `/api/knowledge/pages/${encodeURIComponent(pageId)}/rename`, { ...scope, expected_revision: Number(opts.expectedRevision), new_slug: newSlug, actor: ctx.agentId });
         if (ctx.json) { ctx.io.write(`${JSON.stringify(report, null, 2)}\n`); return; }
+        if (ctx.outputMode === 'agent-v1') {
+          writeAgentRecord(ctx, ['RENAMED', report.id, report.slug, `rev=${report.revision}`, `rewritten=${report.rewritten.length}`]);
+          return;
+        }
         ctx.io.write(`${report.id} [${report.scope}] rev:${report.revision} ${report.slug}（原 slug：${report.old_slug}；id 不变）\n`);
         ctx.io.write(`link: ${report.link}\n`);
         if (report.rewritten.length === 0) ctx.io.write('全库没有引用旧 slug 的 wikilink，未改写任何文件\n');
@@ -915,6 +985,15 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       try {
         const report = await request<ExportReport>(ctx.base, 'POST', '/api/knowledge/export-legacy', body);
         if (ctx.json) { ctx.io.write(`${JSON.stringify(report, null, 2)}\n`); return; }
+        if (ctx.outputMode === 'agent-v1') {
+          writeAgentRecord(ctx, [
+            'EXPORT', `dry_run=${report.dry_run}`, `scope=${report.scope}`,
+            `total=${report.summary.total}`, `create=${report.summary.create}`, `unchanged=${report.summary.unchanged}`,
+            `conflicts=${report.summary.conflicts}`, `skipped=${report.summary.skipped}`, `duplicates=${report.summary.duplicates}`,
+          ]);
+          if (report.conflicts.length > 0) throw new CommanderError(2, 'agentboard.knowledge.export', '');
+          return;
+        }
         const mode = report.dry_run ? '（dry-run 预览，未写入任何文件）' : '（已写入）';
         ctx.io.write(`export-legacy ${mode}  scope=${report.scope}${report.workspace_id !== null ? ` workspace=${report.workspace_id}` : ''}\n`);
         ctx.io.write('源库分布：\n');
@@ -1028,6 +1107,11 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
         return;
       }
       const pages = Array.isArray(result.pages) ? result.pages : [];
+      if (ctx.outputMode === 'agent-v1') {
+        writeAgentList(ctx, 'PAGES', pages.map(agentPageRow));
+        for (const warning of result.warnings ?? []) ctx.io.writeErr(`warning: ${warning}\n`);
+        return;
+      }
       if (pages.length === 0) {
         ctx.io.write('（没有新建知识页）\n');
       } else {

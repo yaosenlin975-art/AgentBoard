@@ -1,8 +1,9 @@
 /** P2-02 export-legacy CLI：参数校验、dry-run 文本清单、409 冲突退出码 2、--json 透传。 */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => vi.stubEnv('KB_OUTPUT', 'legacy'));
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 function io(stdin = ''): { out: string[]; err: string[]; write: (s: string) => void; writeErr: (s: string) => void; readStdin: () => Promise<string> } {
   const out: string[] = [];

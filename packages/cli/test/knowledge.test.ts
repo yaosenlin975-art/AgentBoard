@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 const page = { id: 'p', scope: 'common', revision: 1, title: '缓存', body_md: '正文', sources: [{ source_id: 's' }], evidence: [{ locator: 'issue:1' }] };
 function io(stdin = '正文') { const out: string[] = []; const err: string[] = []; return { out, err, write: (s: string) => out.push(s), writeErr: (s: string) => err.push(s), readStdin: async () => stdin }; }
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => vi.stubEnv('KB_OUTPUT', 'legacy'));
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 /**
  * KBGUIDE：--help 的内容口径必须存在（多数人只看 --help；只有技能文档写口径会写出状态页）。
@@ -707,5 +708,142 @@ describe('knowledge CLI：page_commit 字段不再被读取（P2-04 文件事实
     const body = JSON.parse(stream.out.join('')) as Record<string, unknown>;
     expect((body.page_commit as { committed: boolean }).committed).toBe(false);
     expect(stream.err.join('')).toBe('');
+  });
+});
+
+describe('knowledge CLI：agent-v1', () => {
+  beforeEach(() => vi.stubEnv('KB_OUTPUT', 'agent-v1'));
+
+  it('list 输出 PAGES 行与 NEXT；空列表保留稳定头', async () => {
+    const id = '4f230d6f-409e-446e-abd7-dcea84edf5e2';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      items: [{ id, slug: 'cache-policy', title: '缓存策略', revision: 3, landed: 'partial', scope: 'common', workspace_id: 'w1', link_info: { text: 'large' }, created_by: 'agent:x', created_at: 1 }],
+      next_offset: 20,
+    }))));
+    const stream = io();
+    expect(await main(['node', 'kb', 'knowledge', 'list', '--scope', 'common'], stream)).toBe(0);
+    expect(stream.out.join('')).toBe(`PAGES 1\n${id} | cache-policy | 缓存策略 | 3 | partial\nNEXT 20\n`);
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [], next_offset: null }))));
+    const empty = io();
+    expect(await main(['node', 'kb', 'knowledge', 'list', '--scope', 'common'], empty)).toBe(0);
+    expect(empty.out.join('')).toBe('PAGES 0\n');
+  });
+
+  it('show 保留完整多行正文、先输出稳定元数据，并压缩 sources/evidence/history', async () => {
+    const id = '4f230d6f-409e-446e-abd7-dcea84edf5e2';
+    const body = '## 中文\n\n- 第一行\n- 😀';
+    const page = {
+      id, scope: 'common', workspace_id: 'w1', revision: 3, title: '缓存策略', slug: 'cache-policy',
+      landed: 'partial', category: 'design', domain: 'knowledge', body_md: body,
+      sources: [{ source_id: 'file:README.md', source_type: 'file', locator: 'README.md', content_hash: 'a'.repeat(64), captured_at: 1, snapshot: 'omitted' }],
+      evidence: [{ source_id: 'file:README.md', locator: 'README.md:1-4', snapshot: 'omitted' }],
+      link_info: { text: 'omitted' }, created_by: 'agent:x', created_at: 1, updated_at: 2,
+    };
+    const fetch = vi.fn(async (url: string) => String(url).includes('/revisions')
+      ? new Response(JSON.stringify({ items: [{ revision: 2, change_kind: 'edit', actor: 'agent:x', created_at: 1, title_snapshot: '旧标题' }] }))
+      : new Response(JSON.stringify(page)));
+    vi.stubGlobal('fetch', fetch);
+    const stream = io();
+    expect(await main(['node', 'kb', 'knowledge', 'show', id, '--scope', 'common', '--history'], stream)).toBe(0);
+    const out = stream.out.join('');
+    const bodyAt = out.indexOf(`BODY ${Array.from(body).length}\n`);
+    expect(out).toBe(`PAGE ${id}\nTITLE 缓存策略\nSLUG cache-policy\nMETA scope=common rev=3 landed=partial category=design domain=knowledge\nBODY ${Array.from(body).length}\n${body}\nSOURCES 1\nfile:README.md | file | README.md | ${'a'.repeat(64)}\nEVIDENCE 1\nfile:README.md | README.md:1-4\nREV 2 | edit | 旧标题\n`);
+    expect(bodyAt).toBeGreaterThan(out.indexOf('META'));
+    expect(out).not.toContain('link_info');
+    expect(out).not.toContain('captured_at');
+    expect(out).not.toContain('agent:x');
+  });
+
+  it('show 缺正文或坏 source 行时维持结构，不泄露响应元数据', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: 'bad-page-id', title: '坏页', slug: 'bad-page', scope: 'common', link_info: { text: 'hidden' }, created_at: 1,
+      sources: [null], evidence: [null],
+    }))));
+    const stream = io();
+    expect(await main(['node', 'kb', 'knowledge', 'show', 'bad-page-id', '--scope', 'common'], stream)).toBe(0);
+    expect(stream.out.join('')).toBe('PAGE bad-page-id\nTITLE 坏页\nSLUG bad-page\nMETA scope=common rev=- landed=- category=- domain=-\nBODY 0\n\nSOURCES 1\n- | - | - | -\nEVIDENCE 1\n- | -\n');
+    expect(stream.out.join('')).not.toContain('hidden');
+    expect(stream.out.join('')).not.toContain('created_at');
+  });
+
+  it('resolve/link/find-source 各输出单行回执', async () => {
+    const resolved = { id: 'p1', slug: 'cache-policy', title: '缓存策略', scope: 'common', revision: 3, status: 'active', link: 'knowledge:p1', link_info: { text: 'omitted' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(resolved))));
+    const resolveOut = io();
+    expect(await main(['node', 'kb', 'knowledge', 'resolve', 'cache-policy', '--scope', 'common'], resolveOut)).toBe(0);
+    expect(resolveOut.out.join('')).toBe('PAGE | p1 | cache-policy | 缓存策略 | rev=3\n');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(resolved))));
+    const linkOut = io();
+    expect(await main(['node', 'kb', 'knowledge', 'link', 'cache-policy', '--scope', 'common'], linkOut)).toBe(0);
+    expect(linkOut.out.join('')).toBe('[[cache-policy]]\n');
+
+    const found = { path: 'Docs/api.md', items: [{ id: 'p1', slug: 'cache-policy', title: '缓存策略', scope: 'common', revision: 3, status: 'active', link: 'knowledge:p1' }] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(found))));
+    const findOut = io();
+    expect(await main(['node', 'kb', 'knowledge', 'find-source', 'Docs/api.md', '--scope', 'common'], findOut)).toBe(0);
+    expect(findOut.out.join('')).toBe('SOURCE | Docs/api.md | pages=1 | p1:cache-policy\n');
+  });
+
+  it('--invalid 输出坏页紧凑行；raw-json 和 KB_OUTPUT=legacy 保持旧结构', async () => {
+    const invalid = { invalid: [{ slug: 'bad-page', file_name: 'bad-page.md', issues: ['content_hash 不符', 'front matter 错误'] }] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(invalid))));
+    const bad = io();
+    expect(await main(['node', 'kb', 'knowledge', 'list', '--scope', 'common', '--invalid'], bad)).toBe(0);
+    expect(bad.out.join('')).toBe('INVALID_PAGES 1\nbad-page | bad-page.md | content_hash 不符; front matter 错误\n');
+
+    const payload = { items: [{ id: 'p1', slug: 'cache', scope: 'common', revision: 2, title: '缓存', link: 'knowledge:p1' }], next_offset: null };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(payload))));
+    const raw = io();
+    expect(await main(['node', 'kb', '--raw-json', 'knowledge', 'list', '--scope', 'common'], raw)).toBe(0);
+    expect(JSON.parse(raw.out.join(''))).toEqual(payload);
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(payload))));
+    const legacy = io();
+    expect(await main(['node', 'kb', 'knowledge', 'list', '--scope', 'common'], legacy)).toBe(0);
+    expect(legacy.out.join('')).toBe('p1 [common] rev:2 缓存  link: knowledge:p1\n');
+  });
+
+  it('create/revise/action/rename/reconcile/export/import 只输出紧凑回执', async () => {
+    const page = { id: 'p1', slug: 'cache', scope: 'common', revision: 4, title: '缓存', status: 'active', body_md: 'long body', link_info: { text: 'large' } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(page))));
+    const created = io();
+    expect(await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 'cache', '--title', '缓存', '--stdin', '--sources', JSON.stringify([{ source_id: 's', source_type: 'file', locator: 'README.md', captured_at: 1, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 's', locator: 'README.md:1' }])], created)).toBe(0);
+    expect(created.out.join('')).toBe('PAGE | p1 | cache | rev=4 | status=active\n');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(page))));
+    const revised = io();
+    expect(await main(['node', 'kb', 'knowledge', 'revise', 'p1', '--scope', 'common', '--expected-revision', '3'], revised)).toBe(0);
+    expect(revised.out.join('')).toBe('PAGE | p1 | cache | rev=4 | status=active\n');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(page))));
+    const actioned = io();
+    expect(await main(['node', 'kb', 'knowledge', 'action', 'p1', 'archive', '--scope', 'common', '--expected-revision', '3'], actioned)).toBe(0);
+    expect(actioned.out.join('')).toBe('PAGE | p1 | cache | rev=4 | status=active\n');
+
+    const renameReport = { id: 'p1', slug: 'cache-v2', old_slug: 'cache', scope: 'common', revision: 5, title: '缓存', link: 'knowledge:p1', rewritten: [{ file_name: 'reader.md' }] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(renameReport))));
+    const renamed = io();
+    expect(await main(['node', 'kb', 'knowledge', 'rename', 'p1', 'cache-v2', '--scope', 'common', '--expected-revision', '4'], renamed)).toBe(0);
+    expect(renamed.out.join('')).toBe('RENAMED | p1 | cache-v2 | rev=5 | rewritten=1\n');
+
+    const reconcile = { checked: 2, valid: 1, issues: [{ fileName: 'bad.md' }], stale_tmp: [], stale_locks: [] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(reconcile))));
+    const reconciled = io();
+    expect(await main(['node', 'kb', 'knowledge', 'reconcile', '--scope', 'common'], reconciled)).toBe(0);
+    expect(reconciled.out.join('')).toBe('RECONCILE | checked=2 | valid=1 | issues=1 | stale_tmp=0 | stale_locks=0\n');
+
+    const exportReport = { dry_run: true, scope: 'all', workspace_id: null, sources: [], targets: [], pages: [], conflicts: [], manifests: [], summary: { total: 0, create: 0, unchanged: 0, conflicts: 0, skipped: 0, duplicates: 0 } };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(exportReport))));
+    const exported = io();
+    expect(await main(['node', 'kb', 'knowledge', 'export-legacy', '--dry-run'], exported)).toBe(0);
+    expect(exported.out.join('')).toBe('EXPORT | dry_run=true | scope=all | total=0 | create=0 | unchanged=0 | conflicts=0 | skipped=0 | duplicates=0\n');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ pages: [page], warnings: [] }))));
+    const imported = io();
+    expect(await main(['node', 'kb', 'knowledge', 'import', '../../README.md', '--scope', 'common', '--domain', 'knowledge'], imported)).toBe(0);
+    expect(imported.out.join('')).toBe('PAGES 1\np1 | cache | 缓存 | 4 | -\n');
   });
 });

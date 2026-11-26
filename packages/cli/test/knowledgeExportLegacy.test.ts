@@ -5,7 +5,7 @@
  * 冲突清单走 stderr 且退出码 2、--scope 非法值本地拦截不发请求、
  * --scope workspace 缺 --workspace 拦截、--workspace 误配 all 拦截、--help 关键口径。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 function io(): { out: string[]; err: string[]; write: (s: string) => void; writeErr: (s: string) => void } {
@@ -29,7 +29,8 @@ const baseReport = {
   summary: { total: 2, create: 1, unchanged: 1, conflicts: 0, skipped: 0 },
 };
 
-afterEach(() => { vi.unstubAllGlobals(); });
+beforeEach(() => vi.stubEnv('KB_OUTPUT', 'legacy'));
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('kb knowledge export-legacy：输出形态', () => {
   it('dry-run：POST dry_run=true，输出「未写入任何文件」与清单', async () => {

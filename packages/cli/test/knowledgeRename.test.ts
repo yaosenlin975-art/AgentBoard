@@ -4,7 +4,7 @@
  * 覆盖：成功路径（POST /rename 请求体 + 全库重写清单输出）、409 冲突退出码 2、
  * 403 退出码 2、非冲突错误退出码 1、--help 关键口径（id 不变 / reconcile 提示）。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 function io(): { out: string[]; err: string[]; write: (s: string) => void; writeErr: (s: string) => void } {
@@ -13,7 +13,8 @@ function io(): { out: string[]; err: string[]; write: (s: string) => void; write
   return { out, err, write: (s) => out.push(s), writeErr: (s) => err.push(s) };
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
+beforeEach(() => vi.stubEnv('KB_OUTPUT', 'legacy'));
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('kb knowledge rename：成功路径', () => {
   it('POST /pages/:id/rename 带 expected_revision/new_slug/actor；文本输出 old_slug 与重写清单', async () => {

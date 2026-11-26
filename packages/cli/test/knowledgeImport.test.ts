@@ -23,8 +23,8 @@ const fileOf = (name: string, content: string): string => {
   return path;
 };
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'kb-cli-import-')); });
-afterEach(() => { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }); });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'kb-cli-import-')); vi.stubEnv('KB_OUTPUT', 'legacy'); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
 
 describe('kb knowledge import：格式与请求体', () => {
   it('md：自动推断 format=md，filename 传绝对路径（sources 由服务端构造）', async () => {
