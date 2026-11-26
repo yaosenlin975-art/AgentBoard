@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import { request } from '../api.js';
 import type { Ctx } from '../io.js';
 import { CliExitError } from '../errors.js';
+import { escapeAgentField, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { resolveWorkspaceId } from '../workspace.js';
 import { normalizeIssueRef } from '../issueRef.js';
 import { formatDateTime } from '../render.js';
@@ -137,6 +138,21 @@ function printPage(ctx: Ctx, page: PageResponse<ChangeLogRecord>): void {
   if (page.next_offset !== null) ctx.io.write(`下一页：--offset ${page.next_offset}\n`);
 }
 
+function printAgentRecord(ctx: Ctx, record: ChangeLogRecord): void {
+  ctx.io.write(`LOG ${escapeAgentField(record.id)}\n`);
+  ctx.io.write(`TITLE ${escapeAgentField(record.title)}\n`);
+  ctx.io.write(`META type=${escapeAgentField(record.change_type)} issue=${escapeAgentField(record.issue_id)} revision=${record.revision}\n`);
+  writeAgentBlock(ctx, 'BODY', record.body_md);
+}
+
+function printAgentPage(ctx: Ctx, page: PageResponse<ChangeLogRecord>): void {
+  writeAgentList(ctx, 'LOGS', page.items.map(record => [record.id, record.change_type, record.issue_id, record.title]), page.next_offset);
+}
+
+function printAgentReceipt(ctx: Ctx, record: ChangeLogRecord): void {
+  writeAgentRecord(ctx, ['CHANGELOG', record.id, `revision=${record.revision}`, `type=${record.change_type}`]);
+}
+
 export function registerChangelogCommands(program: Command, context: () => Ctx): void {
   const changelog = program.command('changelog').description('工作区变更日志（活动工作区缺省按 cwd 解析，可用 --workspace 覆盖；归档读取需 --origin-workspace-id）');
 
@@ -183,6 +199,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
       const suffix = query({ change_type: normalizeType(opts.type), q: opts.query, offset: opts.offset, limit: opts.limit });
       const page = await request<PageResponse<ChangeLogRecord>>(ctx.base, 'GET', `${entriesPath(workspaceId)}?${suffix}`);
       if (ctx.json) ctx.io.write(`${JSON.stringify(page, null, 2)}\n`);
+      else if (ctx.outputMode === 'agent-v1') printAgentPage(ctx, page);
       else printPage(ctx, page);
     });
 
@@ -196,6 +213,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
       const logId = await resolveChangeLogId(ctx, workspaceId, id, entriesPath);
       const record = await request<ChangeLogRecord>(ctx.base, 'GET', `${entriesPath(workspaceId)}/${encodeURIComponent(logId)}`);
       if (ctx.json) ctx.io.write(`${JSON.stringify(record, null, 2)}\n`);
+      else if (ctx.outputMode === 'agent-v1') printAgentRecord(ctx, record);
       else printRecord(ctx, record);
     });
 
@@ -243,6 +261,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
         opts.requestId,
       );
       if (ctx.json) ctx.io.write(`${JSON.stringify(record, null, 2)}\n`);
+      else if (ctx.outputMode === 'agent-v1') printAgentReceipt(ctx, record);
       else printRecord(ctx, record);
     });
 
@@ -272,6 +291,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
       if (Object.keys(patch).length === 2) throw new Error('至少提供一个可修改字段：--title / --type / --body / --stdin / --occurred-at');
       const record = await request<ChangeLogRecord>(ctx.base, 'PATCH', `${entriesPath(workspaceId)}/${encodeURIComponent(await resolveChangeLogId(ctx, workspaceId, id, entriesPath))}`, patch, opts.requestId);
       if (ctx.json) ctx.io.write(`${JSON.stringify(record, null, 2)}\n`);
+      else if (ctx.outputMode === 'agent-v1') printAgentReceipt(ctx, record);
       else printRecord(ctx, record);
     });
 
@@ -290,6 +310,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
         actor: ctx.agentId,
       }, opts.requestId);
       if (ctx.json) ctx.io.write(`${JSON.stringify({ deleted: true, id: logId }, null, 2)}\n`);
+      else if (ctx.outputMode === 'agent-v1') writeAgentRecord(ctx, ['DELETED', logId, `revision=${Number(opts.expectedRevision)}`, 'type=-']);
       else ctx.io.write(`已删除变更日志: ${logId}\n`);
     });
 
@@ -307,6 +328,15 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
       );
       if (ctx.json) {
         ctx.io.write(`${JSON.stringify(page, null, 2)}\n`);
+        return;
+      }
+      if (ctx.outputMode === 'agent-v1') {
+        writeAgentList(ctx, 'ARCHIVED_WORKSPACES', page.items.map(item => [
+          item.origin_workspace_id,
+          item.origin_workspace_name,
+          item.entry_count,
+          item.origin_workspace_path,
+        ]), page.next_offset);
         return;
       }
       if (page.items.length === 0) ctx.io.write('（无归档变更日志）\n');
@@ -333,6 +363,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
         `/api/changelog/archived-workspaces/${encodeURIComponent(opts.originWorkspaceId)}/entries?${suffix}`,
       );
       if (ctx.json) ctx.io.write(`${JSON.stringify(page, null, 2)}\n`);
+      else if (ctx.outputMode === 'agent-v1') printAgentPage(ctx, page);
       else printPage(ctx, page);
     });
 
@@ -348,6 +379,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
         `/api/changelog/archived-workspaces/${encodeURIComponent(opts.originWorkspaceId)}/entries/${encodeURIComponent(id)}`,
       );
       if (ctx.json) ctx.io.write(`${JSON.stringify(record, null, 2)}\n`);
+      else if (ctx.outputMode === 'agent-v1') printAgentRecord(ctx, record);
       else printRecord(ctx, record);
     });
 

@@ -7,8 +7,9 @@ import { main } from '../src/index.js';
  */
 
 const WS = { id: 'w1', name: '项目', path: 'D:/project', created_at: 1 };
+const LOG_ID = '11111111-1111-4111-8111-111111111111';
 const RECORD = {
-  id: 'log-1',
+  id: LOG_ID,
   workspace_id: 'w1',
   origin_workspace_id: 'w1',
   origin_workspace_name: '项目',
@@ -75,6 +76,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.KB_AGENT;
+  delete process.env.KB_OUTPUT;
 });
 
 describe('kb changelog help 与 create 回归（卡 881f3824）', () => {
@@ -103,23 +105,35 @@ describe('kb changelog help 与 create 回归（卡 881f3824）', () => {
     const body = JSON.parse(calls[1]!.init.body as string);
     expect(body).toMatchObject({ title: '标题', change_type: '修复', body_md: '正文内容', actor: 'codex-test' });
     expect(calls[1]!.init.headers?.['Idempotency-Key']).toBe('uuid-1');
-    expect(stream.out.join('')).toContain('log-1');
+    expect(stream.out.join('')).toBe(`CHANGELOG | ${LOG_ID} | revision=1 | type=修复\n`);
   });
 });
 
 describe('kb changelog 活动日志', () => {
-  it('list 解析 workspace 名称并带类型/搜索/分页参数，--json 原样输出', async () => {
+  it('list 解析 workspace 名称并带类型/搜索/分页参数，--raw-json 原样输出', async () => {
     stubFetch(withWorkspaces([{ body: { items: [RECORD], next_offset: 50 } }]));
     const stream = io();
     expect(
-      await main(['node', 'kb', '--json', 'changelog', 'list', '--workspace', '项目', '--type', '修复', '--query', '缓存', '--limit', '10'], stream),
+      await main(['node', 'kb', '--raw-json', 'changelog', 'list', '--workspace', '项目', '--type', '修复', '--query', '缓存', '--limit', '10'], stream),
     ).toBe(0);
     expect(calls[0]!.url).toContain('/api/workspaces');
     expect(calls[1]!.url).toContain('/api/workspaces/w1/changelog?');
     expect(calls[1]!.url).toContain('change_type=%E4%BF%AE%E5%A4%8D');
     expect(calls[1]!.url).toContain('q=%E7%BC%93%E5%AD%98');
     expect(calls[1]!.url).toContain('limit=10');
-    expect(JSON.parse(stream.out.join('')).items[0]).toMatchObject({ id: 'log-1', revision: 1 });
+    expect(JSON.parse(stream.out.join(''))).toEqual({ items: [RECORD], next_offset: 50 });
+  });
+
+  it('list 默认输出稳定 LOGS 行、转义标题并标记下一页与空列表', async () => {
+    stubFetch(withWorkspaces([{ body: { items: [{ ...RECORD, title: '标题 | 第二列' }], next_offset: 10 } }]));
+    const page = io();
+    expect(await main(['node', 'kb', 'changelog', 'list', '--workspace', 'w1', '--limit', '1'], page)).toBe(0);
+    expect(page.out.join('')).toBe(`LOGS 1\n${LOG_ID} | 修复 | - | 标题 \\| 第二列\nNEXT 10\n`);
+
+    stubFetch(withWorkspaces([{ body: { items: [], next_offset: null } }]));
+    const empty = io();
+    expect(await main(['node', 'kb', 'changelog', 'list', '--workspace', 'w1'], empty)).toBe(0);
+    expect(empty.out.join('')).toBe('LOGS 0\n');
   });
 
   it('B：缺省按 cwd 解析当前工作区（不再强制 --workspace）', async () => {
@@ -129,6 +143,7 @@ describe('kb changelog 活动日志', () => {
     expect(await main(['node', 'kb', 'changelog', 'list'], stream)).toBe(0);
     expect(calls[0]!.url).toContain('/api/workspaces');
     expect(calls[1]!.url).toContain('/api/workspaces/w1/changelog');
+    expect(stream.out.join('')).toBe('LOGS 0\n');
   });
 
   it('B：cwd 解析不到工作区时报可读错误（不静默空列表）', async () => {
@@ -138,16 +153,17 @@ describe('kb changelog 活动日志', () => {
     expect(stream.err.join('')).toContain('--workspace');
   });
 
-  it('show 打单条路径；非 --json 输出含标题与正文', async () => {
-    stubFetch(withWorkspaces([{ body: RECORD }]));
+  it('show 输出完整多行正文与 Unicode 字符长度块', async () => {
+    const body = '第一行🙂\n第二行';
+    stubFetch(withWorkspaces([{ body: { ...RECORD, title: '标题 | 详情', body_md: body } }]));
     const stream = io();
-    expect(await main(['node', 'kb', 'changelog', 'show', 'log-1', '--workspace', 'w1'], stream)).toBe(0);
-    expect(calls[1]!.url).toContain('/api/workspaces/w1/changelog/log-1');
-    expect(stream.out.join('')).toContain('缓存失效修复');
-    expect(stream.out.join('')).toContain('正文内容');
+    expect(await main(['node', 'kb', 'changelog', 'show', LOG_ID, '--workspace', 'w1'], stream)).toBe(0);
+    expect(calls[1]!.url).toContain(`/api/workspaces/w1/changelog/${LOG_ID}`);
+    expect(stream.out.join('')).toBe(`LOG ${LOG_ID}\nTITLE 标题 \\| 详情\nMETA type=修复 issue=- revision=1\nBODY 8\n${body}\n`);
   });
 
-  it('N4-03：list/show 文本模式显示归属（无归属显示 -）', async () => {
+  it('KB_OUTPUT=legacy 保留 list/show 的旧文本归属字段', async () => {
+    process.env.KB_OUTPUT = 'legacy';
     const issueId = '11111111-1111-4111-8111-111111111111';
     stubFetch(withWorkspaces([{ body: { items: [{ ...RECORD, issue_id: issueId }], next_offset: null } }]));
     const listStream = io();
@@ -156,8 +172,19 @@ describe('kb changelog 活动日志', () => {
 
     stubFetch(withWorkspaces([{ body: RECORD }]));
     const showStream = io();
-    expect(await main(['node', 'kb', 'changelog', 'show', 'log-1', '--workspace', 'w1'], showStream)).toBe(0);
+    expect(await main(['node', 'kb', 'changelog', 'show', LOG_ID, '--workspace', 'w1'], showStream)).toBe(0);
     expect(showStream.out.join('')).toContain('归属:-');
+
+    stubFetch(withWorkspaces([{ body: RECORD }]));
+    const created = io();
+    expect(await main(['node', 'kb', 'changelog', 'create', '--workspace', 'w1', '--title', '旧模式', '--type', '修复', '--body', '正文'], created)).toBe(0);
+    expect(created.out.join('')).toContain(`${LOG_ID} [修复]`);
+    expect(created.out.join('')).toContain('正文内容');
+
+    stubFetch(withWorkspaces([{ status: 204 }]));
+    const deleted = io();
+    expect(await main(['node', 'kb', 'changelog', 'delete', LOG_ID, '--workspace', 'w1', '--expected-revision', '1'], deleted)).toBe(0);
+    expect(deleted.out.join('')).toBe(`已删除变更日志: ${LOG_ID}\n`);
   });
 
   it('create 从 stdin 读正文，actor 取 KB_AGENT，--request-id 透传幂等键', async () => {
@@ -187,31 +214,56 @@ describe('kb changelog 活动日志', () => {
     stubFetch(withWorkspaces([{ body: { ...RECORD, revision: 2, title: '改后标题' } }]));
     const stream = io();
     expect(
-      await main(['node', 'kb', 'changelog', 'update', 'log-1', '--workspace', 'w1', '--expected-revision', '1', '--title', '改后标题'], stream),
+      await main(['node', 'kb', 'changelog', 'update', LOG_ID, '--workspace', 'w1', '--expected-revision', '1', '--title', '改后标题'], stream),
     ).toBe(0);
     expect(calls[1]!.init.method).toBe('PATCH');
     expect(JSON.parse(calls[1]!.init.body!)).toEqual({ expected_revision: 1, actor: 'codex-test', title: '改后标题' });
+    expect(stream.out.join('')).toBe(`CHANGELOG | ${LOG_ID} | revision=2 | type=修复\n`);
 
     stubFetch(withWorkspaces([]));
     const empty = io();
-    expect(await main(['node', 'kb', 'changelog', 'update', 'log-1', '--workspace', 'w1', '--expected-revision', '1'], empty)).not.toBe(0);
+    expect(await main(['node', 'kb', 'changelog', 'update', LOG_ID, '--workspace', 'w1', '--expected-revision', '1'], empty)).not.toBe(0);
     expect(calls).toHaveLength(1); // 只有 workspace 解析
     expect(empty.err.join('')).toContain('至少提供一个可修改字段');
   });
 
-  it('delete 带 CAS revision 与幂等键，成功输出已删除', async () => {
+  it('delete 带 CAS revision 与幂等键，只输出删除回执', async () => {
     stubFetch(withWorkspaces([{ status: 204 }]));
     const stream = io();
     expect(
       await main(
-        ['node', 'kb', 'changelog', 'delete', 'log-1', '--workspace', 'w1', '--expected-revision', '3', '--request-id', '00000000-0000-4000-8000-000000000002'],
+        ['node', 'kb', 'changelog', 'delete', LOG_ID, '--workspace', 'w1', '--expected-revision', '3', '--request-id', '00000000-0000-4000-8000-000000000002'],
         stream,
       ),
     ).toBe(0);
     expect(calls[1]!.init.method).toBe('DELETE');
     expect(JSON.parse(calls[1]!.init.body!)).toEqual({ expected_revision: 3, actor: 'codex-test' });
     expect(calls[1]!.init.headers?.['Idempotency-Key']).toBe('00000000-0000-4000-8000-000000000002');
-    expect(stream.out.join('')).toContain('已删除变更日志: log-1');
+    expect(stream.out.join('')).toBe(`DELETED | ${LOG_ID} | revision=3 | type=-\n`);
+  });
+
+  it('delete CAS 冲突不输出成功回执并返回冲突退出码', async () => {
+    stubFetch(withWorkspaces([
+      { status: 409, body: { error: { code: 'CHANGELOG_REVISION_CONFLICT', message: '变更日志已更新，请重新读取' } } },
+    ]));
+    const stream = io();
+    expect(await main(['node', 'kb', 'changelog', 'delete', LOG_ID, '--workspace', 'w1', '--expected-revision', '3'], stream)).toBe(2);
+    expect(calls[1]!.init.method).toBe('DELETE');
+    expect(JSON.parse(calls[1]!.init.body!)).toEqual({ expected_revision: 3, actor: 'codex-test' });
+    expect(stream.out.join('')).toBe('');
+    expect(stream.err.join('')).toContain('变更日志已更新，请重新读取');
+  });
+
+  it('--raw-json 保留写命令的完整响应与删除确认', async () => {
+    stubFetch(withWorkspaces([{ body: RECORD }]));
+    const created = io();
+    expect(await main(['node', 'kb', '--raw-json', 'changelog', 'create', '--workspace', 'w1', '--title', '标题', '--type', '修复', '--body', '正文'], created)).toBe(0);
+    expect(JSON.parse(created.out.join(''))).toEqual(RECORD);
+
+    stubFetch(withWorkspaces([{ status: 204 }]));
+    const deleted = io();
+    expect(await main(['node', 'kb', '--raw-json', 'changelog', 'delete', LOG_ID, '--workspace', 'w1', '--expected-revision', '1'], deleted)).toBe(0);
+    expect(JSON.parse(deleted.out.join(''))).toEqual({ deleted: true, id: LOG_ID });
   });
 
   it('CAS 冲突：原样输出 CHANGELOG_REVISION_CONFLICT 且不误报「已被占用」，退出码 2', async () => {
@@ -221,7 +273,7 @@ describe('kb changelog 活动日志', () => {
       ]),
     );
     const stream = io();
-    expect(await main(['node', 'kb', 'changelog', 'update', 'log-1', '--workspace', 'w1', '--expected-revision', '1', '--title', 'x'], stream)).toBe(2);
+    expect(await main(['node', 'kb', 'changelog', 'update', LOG_ID, '--workspace', 'w1', '--expected-revision', '1', '--title', 'x'], stream)).toBe(2);
     expect(stream.err.join('')).toContain('变更日志已更新，请重新读取');
     expect(stream.err.join('')).not.toContain('已被占用');
   });
@@ -235,33 +287,35 @@ describe('kb changelog 活动日志', () => {
 });
 
 describe('kb changelog 归档只读', () => {
-  it('archived-workspaces 分页列出；list-archived 必须显式 --origin-workspace-id', async () => {
+  it('归档命令输出固定列表与详情；list-archived 必须显式 --origin-workspace-id', async () => {
     stubFetch([
       {
         body: {
           items: [{ origin_workspace_id: 'w0', origin_workspace_name: '旧项目', origin_workspace_path: 'D:/old', entry_count: 3, last_occurred_at: 1793000000000 }],
-          next_offset: null,
+          next_offset: 20,
         },
       },
     ]);
     const stream = io();
     expect(await main(['node', 'kb', 'changelog', 'archived-workspaces'], stream)).toBe(0);
     expect(calls[0]!.url).toContain('/api/changelog/archived-workspaces?offset=0&limit=50');
-    expect(stream.out.join('')).toContain('旧项目');
+    expect(stream.out.join('')).toBe('ARCHIVED_WORKSPACES 1\nw0 | 旧项目 | 3 | D:/old\nNEXT 20\n');
 
     stubFetch([
       { body: { items: [{ ...RECORD, workspace_id: null }], next_offset: null } },
     ]);
-    expect(await main(['node', 'kb', 'changelog', 'list-archived', '--origin-workspace-id', 'w0'], io())).toBe(0);
+    const archived = io();
+    expect(await main(['node', 'kb', 'changelog', 'list-archived', '--origin-workspace-id', 'w0'], archived)).toBe(0);
     expect(calls[0]!.url).toContain('/api/changelog/archived-workspaces/w0/entries?');
+    expect(archived.out.join('')).toBe(`LOGS 1\n${LOG_ID} | 修复 | - | 缓存失效修复\n`);
 
     stubFetch([
-      { body: { ...RECORD, workspace_id: null } },
+      { body: { ...RECORD, workspace_id: null, body_md: '归档正文🙂\n完整保留' } },
     ]);
     const shown = io();
-    expect(await main(['node', 'kb', 'changelog', 'show-archived', 'log-1', '--origin-workspace-id', 'w0'], shown)).toBe(0);
-    expect(calls[0]!.url).toContain('/api/changelog/archived-workspaces/w0/entries/log-1');
-    expect(shown.out.join('')).toContain('归档');
+    expect(await main(['node', 'kb', 'changelog', 'show-archived', LOG_ID, '--origin-workspace-id', 'w0'], shown)).toBe(0);
+    expect(calls[0]!.url).toContain(`/api/changelog/archived-workspaces/w0/entries/${LOG_ID}`);
+    expect(shown.out.join('')).toBe(`LOG ${LOG_ID}\nTITLE 缓存失效修复\nMETA type=修复 issue=- revision=1\nBODY 10\n归档正文🙂\n完整保留\n`);
   });
 
   it('写命令不接受 --origin-workspace-id（归档只读）', async () => {
