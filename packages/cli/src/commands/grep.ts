@@ -477,6 +477,30 @@ export async function grep(ctx: Ctx, pattern: string, options: GrepCliOptions): 
 
 /** 文本输出：命中 `path:line:col:text`，上下文 `path-line-text`，不同文件/不连续区间用 `--` 分隔 */
 function renderText(result: GrepResult, ctx: Ctx): void {
+  if (ctx.outputMode === 'agent-v1') {
+    ctx.io.write(`MATCHES ${result.matches.length} truncated=${result.truncated.hit} skipped=${result.stats.files_skipped}\n`);
+    let lastPath = '';
+    let lastLine = 0;
+    const emitContext = (path: string, line: number, text: string): void => {
+      if (line > lastLine) {
+        ctx.io.write(`CONTEXT ${path}:${line}:${text}\n`);
+        lastLine = line;
+      }
+    };
+    for (const item of result.matches) {
+      if (item.path !== lastPath) {
+        lastPath = item.path;
+        lastLine = 0;
+      }
+      const before = item.context.before;
+      for (let i = 0; i < before.length; i += 1) emitContext(item.path, item.line - before.length + i, before[i]!);
+      ctx.io.write(`${item.path}:${item.line}:${item.column}:${item.text}\n`);
+      lastLine = Math.max(lastLine, item.line);
+      const after = item.context.after;
+      for (let i = 0; i < after.length; i += 1) emitContext(item.path, item.line + 1 + i, after[i]!);
+    }
+    return;
+  }
   let lastPath = '';
   let lastLine = 0;
   const emitContext = (path: string, line: number, text: string): void => {

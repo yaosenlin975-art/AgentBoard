@@ -18,6 +18,7 @@
  */
 import { Command, CommanderError } from 'commander';
 import { CliHttpError, request } from '../api.js';
+import { escapeAgentField, formatAgentError, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { loadClaimedFence } from '../claimStore.js';
 import { describeError, errorJson } from '../errors.js';
 import type { Ctx, Io } from '../io.js';
@@ -67,6 +68,8 @@ function agentCapabilities(raw: Record<string, unknown> | undefined): Record<str
 function fail3(ctx: Ctx, message: string, code = 'INVALID_ARGUMENT', details?: unknown): never {
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ error: { code, message, ...(details === undefined ? {} : { details }) } })}\n`);
+  } else if (ctx.outputMode === 'agent-v1') {
+    ctx.io.writeErr(`${formatAgentError(code, message)}\n`);
   } else {
     ctx.io.writeErr(`${message}\n`);
   }
@@ -78,6 +81,7 @@ function rethrowDecisionError(ctx: Ctx, err: unknown): never {
   if (err instanceof CliHttpError && EXIT3_CODES.has(err.code)) {
     const described = describeError(err);
     if (ctx.json) ctx.io.write(`${errorJson(described)}\n`);
+    else if (ctx.outputMode === 'agent-v1') ctx.io.writeErr(`${formatAgentError(described.code, described.message)}\n`);
     else ctx.io.writeErr(`${described.message}\n`);
     throw new CommanderError(3, 'agentboard.decision', '');
   }
@@ -265,6 +269,11 @@ function emitAskResult(
     }, null, 2)}\n`);
     return;
   }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['DECISION', decision.id, decision.issue_id, `outcome=${outcome}`, `state=${decision.state}`]);
+    if (serverStillGrace) ctx.io.writeErr('注意：宽限已到但服务端尚未落锁（DEC-9 ticker 未接线时会出现），请用 kb decisions 复核\n');
+    return;
+  }
   if (outcome === 'answered') {
     ctx.io.write(`ANSWERED decision=${decision.id}\n${answer ?? '（无答案内容）'}\n`);
     return;
@@ -362,6 +371,16 @@ export async function decisions(ctx: Ctx, args: DecisionsArgs): Promise<void> {
     ctx.io.write(`${JSON.stringify(shaped, null, 2)}\n`);
     return;
   }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentList(ctx, 'DECISIONS', response.decisions.map(item => [
+      item.id,
+      item.issue_id,
+      item.question,
+      item.state,
+      item.remaining_grace_seconds === null ? '-' : item.remaining_grace_seconds,
+    ]));
+    return;
+  }
   if (response.decisions.length === 0) {
     ctx.io.write('（无决策）\n');
     return;
@@ -380,6 +399,23 @@ export async function showDecision(ctx: Ctx, ref: string): Promise<void> {
   const decision = await fetchDecision(ctx, id);
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ decision }, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [`DECISION ${decision.id}`]);
+    writeAgentRecord(ctx, [`ISSUE ${decision.issue_id}`]);
+    ctx.io.write(`QUESTION ${escapeAgentField(decision.question)}\n`);
+    writeAgentBlock(ctx, 'CONTEXT', decision.context_md);
+    writeAgentList(ctx, 'OPTIONS', decision.options.map(option => [
+      option.ord,
+      option.label,
+      option.consequence,
+      option.is_default !== 1 ? '-' : decision.on_expire === 'unlock_default' ? 'default=auto' : 'default=manual',
+    ]));
+    ctx.io.write(`META state=${escapeAgentField(decision.state)} grace_s=${decision.grace_seconds} grace_until=${decision.grace_until} on_expire=${escapeAgentField(decision.on_expire)}\n`);
+    if (decision.answer_revision > 0) writeAgentBlock(ctx, `ANSWER revision=${decision.answer_revision}`, answerText(decision) ?? '');
+    else if (decision.state === 'withdrawn') writeAgentRecord(ctx, ['WITHDRAWAL', decision.withdrawn_by, decision.withdrawn_reason]);
+    else writeAgentRecord(ctx, ['ANSWER', '-']);
     return;
   }
   ctx.io.write(`id: ${decision.id}\n任务: ${decision.issue_id}\n状态: ${decision.state}\n问题: ${decision.question}\n`);
@@ -449,6 +485,10 @@ export async function answer(ctx: Ctx, ref: string, args: AnswerArgs): Promise<v
     ctx.io.write(`${JSON.stringify({ decision: response.decision }, null, 2)}\n`);
     return;
   }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['ANSWERED', response.decision.id, `revision=${response.decision.answer_revision}`, `state=${response.decision.state}`]);
+    return;
+  }
   ctx.io.write(`ANSWERED decision=${id} revision=${response.decision.answer_revision}\n${answerText(response.decision) ?? ''}\n`);
 }
 
@@ -463,6 +503,10 @@ export async function withdraw(ctx: Ctx, ref: string, reason: string, actor?: st
   );
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ decision: response.decision }, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['WITHDRAWN', response.decision.id, `state=${response.decision.state}`]);
     return;
   }
   ctx.io.write(`WITHDRAWN decision=${id}\n`);
@@ -511,6 +555,7 @@ export async function askExtend(ctx: Ctx, ref: string, args: AskExtendArgs): Pro
     if (message.startsWith('决策不存在')) {
       const text = `${message}（用 kb decisions 查看）`;
       if (ctx.json) ctx.io.write(`${JSON.stringify({ error: { code: 'DECISION_NOT_FOUND', message: text } })}\n`);
+      else if (ctx.outputMode === 'agent-v1') ctx.io.writeErr(`${formatAgentError('DECISION_NOT_FOUND', text)}\n`);
       else ctx.io.writeErr(`${text}\n`);
       throw new CommanderError(1, 'agentboard.decision', '');
     }
@@ -539,6 +584,7 @@ export async function askExtend(ctx: Ctx, ref: string, args: AskExtendArgs): Pro
     if (err instanceof CliHttpError && err.status === 403) {
       const described = describeError(err);
       if (ctx.json) ctx.io.write(`${JSON.stringify({ error: { code: err.code, message: described.message } })}\n`);
+      else if (ctx.outputMode === 'agent-v1') ctx.io.writeErr(`${formatAgentError(err.code, described.message)}\n`);
       else ctx.io.writeErr(`${err.code}: ${described.message}\n`);
       throw new CommanderError(2, 'agentboard.decision', '');
     }
@@ -546,6 +592,16 @@ export async function askExtend(ctx: Ctx, ref: string, args: AskExtendArgs): Pro
   }
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(result, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'EXTENDED',
+      result.decision_id,
+      `state=${result.state}`,
+      `extended_s=${result.extended_seconds}`,
+      `count=${result.extension_count}`,
+    ]);
     return;
   }
   ctx.io.write(
@@ -563,6 +619,12 @@ export async function stopCheck(ctx: Ctx, id: string): Promise<void> {
       decision_id: stop.decision_id,
       reason: stop.reason,
     }, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, stop.stop_requested
+      ? ['STOP_REQUESTED', stop.decision_id, `issue=${stop.issue_id}`, `reason=${stop.reason}`]
+      : ['NOT_STOPPED', stop.issue_id]);
     return;
   }
   ctx.io.write(

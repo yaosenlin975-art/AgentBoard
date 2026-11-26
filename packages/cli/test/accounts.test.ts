@@ -25,8 +25,11 @@ let calls: Recorded[] = [];
 let handler: (method: string, url: string, body: unknown) => { status: number; body?: unknown } | undefined = () => undefined;
 let cwd: string;
 let oldCwd: string;
+let oldOutput: string | undefined;
 
 beforeEach(async () => {
+  oldOutput = process.env.KB_OUTPUT;
+  delete process.env.KB_OUTPUT;
   calls = [];
   handler = () => undefined;
   server = createServer((req, res) => {
@@ -55,6 +58,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  if (oldOutput === undefined) delete process.env.KB_OUTPUT;
+  else process.env.KB_OUTPUT = oldOutput;
   process.chdir(oldCwd);
   await new Promise<void>(resolve => server.close(() => resolve()));
   rmSync(cwd, { recursive: true, force: true });
@@ -77,9 +82,9 @@ describe('kb accounts switch', () => {
     expect(result.code).toBe(0);
     const posted = calls.find(call => call.url === `/api/cli-accounts/${ACCOUNT_ID}/switch`);
     expect(posted!.body).toEqual({ apply: false });
-    expect(result.out).toContain('dry-run（未写入；加 --apply 才执行切换）');
-    expect(result.out).toContain('~/.deepseek/config.toml');
-    expect(result.out).toContain('sha256:bbbbbbbbbbbb');
+    expect(result.out).toBe(`ACCOUNT_SWITCH | deepseek | ${ACCOUNT_ID} | status=dry_run | applied=false | already_current=false | error=-\n`);
+    expect(result.out).not.toContain('config.toml');
+    expect(result.out).not.toContain('sha256:');
   });
 
   it('--apply：POST apply=true，提示已写入并通过读回校验', async () => {
@@ -91,7 +96,7 @@ describe('kb accounts switch', () => {
     expect(result.code).toBe(0);
     const posted = calls.find(call => call.url === `/api/cli-accounts/${ACCOUNT_ID}/switch`);
     expect(posted!.body).toEqual({ apply: true });
-    expect(result.out).toContain('已写入并通过读回校验');
+    expect(result.out).toBe(`ACCOUNT_SWITCH | deepseek | ${ACCOUNT_ID} | status=switched | applied=true | already_current=false | error=-\n`);
   });
 
   it('dry-run 预检阻断：输出阻断原因码且不声称已写入', async () => {
@@ -99,7 +104,7 @@ describe('kb accounts switch', () => {
       ? { status: 200, body: { ...DRY, blocked_reason_code: 'DEEPSEEK_ENV_SHADOWS' } }
       : undefined);
     const result = await run(['accounts', 'switch', ACCOUNT_ID]);
-    expect(result.out).toContain('预检阻断 DEEPSEEK_ENV_SHADOWS');
+    expect(result.out).toBe(`ACCOUNT_SWITCH | deepseek | ${ACCOUNT_ID} | status=dry_run | applied=false | already_current=false | error=DEEPSEEK_ENV_SHADOWS\n`);
     expect(result.out).not.toContain('已写入');
   });
 
@@ -124,17 +129,35 @@ describe('kb accounts switch', () => {
 });
 
 describe('kb accounts list / capabilities', () => {
-  it('list 输出账号表格，不含凭据字段', async () => {
+  it('list 输出稳定账号字段，不含时间和凭据字段；支持空列表、raw-json 与 legacy', async () => {
+    const account = { id: ACCOUNT_ID, app_id: 'deepseek', identity_hint: 'sha256:aaaaaaaaaaaa', created_at: 1, last_seen_at: 2 };
     handler = (method, url) => (method === 'GET' && url === '/api/cli-accounts'
-      ? { status: 200, body: { items: [{ id: ACCOUNT_ID, app_id: 'deepseek', identity_hint: 'sha256:aaaaaaaaaaaa', created_at: 1, last_seen_at: 2 }] } }
+      ? { status: 200, body: { items: [account] } }
       : undefined);
     const result = await run(['accounts', 'list']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain(ACCOUNT_ID);
-    expect(result.out).toContain('sha256:aaaaaaaaaaaa');
+    expect(result.out).toBe(`ACCOUNTS 1\ndeepseek | ${ACCOUNT_ID} | sha256:aaaaaaaaaaaa | -\n`);
+    expect(result.out).not.toContain('last_seen_at');
+
+    handler = (method, url) => (method === 'GET' && url === '/api/cli-accounts'
+      ? { status: 200, body: { items: [] } }
+      : undefined);
+    expect((await run(['accounts', 'list'])).out).toBe('ACCOUNTS 0\n');
+
+    handler = (method, url) => (method === 'GET' && url === '/api/cli-accounts'
+      ? { status: 200, body: { items: [account] } }
+      : undefined);
+    const raw = await run(['--raw-json', 'accounts', 'list']);
+    expect(JSON.parse(raw.out)).toEqual({ items: [account], next_offset: null });
+    expect(Buffer.byteLength(result.out)).toBeLessThan(Buffer.byteLength(raw.out));
+
+    process.env.KB_OUTPUT = 'legacy';
+    const legacy = await run(['accounts', 'list']);
+    expect(legacy.out).toContain('identity_hint');
+    expect(legacy.out).toContain('last_seen_at');
   });
 
-  it('capabilities 明示 codex switch=false 与原因', async () => {
+  it('capabilities 固定 provider/switch/reason 字段并显示 codex 无权限原因', async () => {
     handler = (method, url) => (method === 'GET' && url === '/api/cli-accounts/switch-capabilities'
       ? {
         status: 200,
@@ -149,8 +172,24 @@ describe('kb accounts list / capabilities', () => {
       : undefined);
     const result = await run(['accounts', 'capabilities']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('codex');
-    expect(result.out).toContain('false');
-    expect(result.out).toContain('CODEX_OAUTH_WRITE_UNVERIFIED');
+    expect(result.out).toBe(
+      'ACCOUNT_CAPABILITIES 3\n'
+        + 'deepseek | switch=true | reason_code=OK | reason=-\n'
+        + 'opencode_go | switch=true | reason_code=OK | reason=-\n'
+        + 'codex | switch=false | reason_code=CODEX_OAUTH_WRITE_UNVERIFIED | reason=Codex 登录态是 OAuth 令牌，保持只读\n',
+    );
+  });
+
+  it('--raw-json 保留 accounts switch 的完整响应；legacy 保留写入说明', async () => {
+    handler = (method, url) => (method === 'POST' && url === `/api/cli-accounts/${ACCOUNT_ID}/switch`
+      ? { status: 200, body: DRY }
+      : undefined);
+    const raw = await run(['--raw-json', 'accounts', 'switch', ACCOUNT_ID]);
+    expect(JSON.parse(raw.out)).toEqual(DRY);
+
+    process.env.KB_OUTPUT = 'legacy';
+    const legacy = await run(['accounts', 'switch', ACCOUNT_ID]);
+    expect(legacy.out).toContain('dry-run（未写入；加 --apply 才执行切换）');
+    expect(legacy.out).toContain('~/.deepseek/config.toml');
   });
 });

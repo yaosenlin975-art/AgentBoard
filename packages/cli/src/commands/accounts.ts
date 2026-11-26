@@ -1,5 +1,6 @@
 import type { CliAccountAppId, PublicCliAccount } from '@agentboard/shared';
 import { request } from '../api.js';
+import { writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
 import { table } from '../render.js';
@@ -35,6 +36,10 @@ export async function accountsList(ctx: Ctx): Promise<void> {
     writeListJson(ctx, data.items);
     return;
   }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentList(ctx, 'ACCOUNTS', data.items.map(item => [item.app_id, item.id, item.identity_hint, item.source]));
+    return;
+  }
   if (data.items.length === 0) {
     ctx.io.write('（无 CLI 账号）\n');
     return;
@@ -49,6 +54,15 @@ export async function accountsCapabilities(ctx: Ctx): Promise<void> {
   const data = await request<{ items: CliSwitchCapabilityView[] }>(ctx.base, 'GET', '/api/cli-accounts/switch-capabilities');
   if (ctx.json) {
     writeListJson(ctx, data.items);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentList(ctx, 'ACCOUNT_CAPABILITIES', data.items.map(item => [
+      item.app_id,
+      `switch=${item.switch}`,
+      `reason_code=${item.reason_code}`,
+      `reason=${item.reason ?? '-'}`,
+    ]));
     return;
   }
   ctx.io.write(table(
@@ -69,6 +83,18 @@ export async function accountSwitch(ctx: Ctx, accountId: string, args: AccountSw
   );
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(result, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'ACCOUNT_SWITCH',
+      result.app_id,
+      result.account_id,
+      `status=${result.status}`,
+      `applied=${result.applied}`,
+      `already_current=${result.already_current}`,
+      `error=${result.blocked_reason_code ?? '-'}`,
+    ]);
     return;
   }
   const lines = [

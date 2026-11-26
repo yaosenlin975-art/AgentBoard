@@ -28,6 +28,7 @@ async function run(args: string[]): Promise<{ code: number; stdout: string; stde
 }
 
 let root = '';
+let oldOutput: string | undefined;
 
 function write(rel: string, content: string | Buffer): void {
   const abs = join(root, rel);
@@ -36,6 +37,8 @@ function write(rel: string, content: string | Buffer): void {
 }
 
 beforeEach(() => {
+  oldOutput = process.env.KB_OUTPUT;
+  delete process.env.KB_OUTPUT;
   root = mkdtempSync(join(tmpdir(), 'kb-grep-'));
   write('src/a.ts', 'const x = needle;\nconst y = 0;\n// needle again\n');
   write('src/b.js', 'needle in js\n');
@@ -51,21 +54,22 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (oldOutput === undefined) delete process.env.KB_OUTPUT;
+  else process.env.KB_OUTPUT = oldOutput;
   if (root !== '') rmSync(root, { recursive: true, force: true });
 });
 
 describe('退出码三态', () => {
-  it('命中 → 0，文本输出 文件:行:列:文本', async () => {
+  it('命中 → 0，输出 MATCHES 摘要与 path:line:column:text 行', async () => {
     const r = await run(['grep', 'needle', '--path', join(root, 'src'), '--glob', 'a.ts']);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain('a.ts:1:11:const x = needle;');
-    expect(r.stdout).toContain('a.ts:3:4:// needle again');
+    expect(r.stdout).toBe('MATCHES 2 truncated=false skipped=0\na.ts:1:11:const x = needle;\na.ts:3:4:// needle again\n');
   });
 
-  it('未命中 → 1，文本模式不写 stdout', async () => {
+  it('未命中 → 1，输出空 MATCHES 摘要', async () => {
     const r = await run(['grep', 'zzz_not_exist_xx', '--path', root, '--glob', '*.ts']);
     expect(r.code).toBe(1);
-    expect(r.stdout).toBe('');
+    expect(r.stdout).toBe('MATCHES 0 truncated=false skipped=0\n');
   });
 
   it('未命中 + --json → 1，仍输出单对象空结果', async () => {
@@ -119,6 +123,30 @@ describe('JSON 结构', () => {
     expect(body.matches[0]!.context.after).toEqual(['const y = 0;']);
     expect(body.matches[1]!.context.before).toEqual(['const y = 0;']);
     expect(body.matches[1]!.context.after).toEqual([]);
+  });
+
+  it('agent-v1 --context 保留上下文行并使用独立标记', async () => {
+    const r = await run(['grep', 'needle', '--path', join(root, 'src'), '--glob', 'a.ts', '--context', '1']);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(
+      'MATCHES 2 truncated=false skipped=0\n'
+        + 'a.ts:1:11:const x = needle;\n'
+        + 'CONTEXT a.ts:2:const y = 0;\n'
+        + 'a.ts:3:4:// needle again\n',
+    );
+  });
+
+  it('raw-json 与 legacy 保留原输出', async () => {
+    const agent = await run(['grep', 'needle', '--path', join(root, 'src'), '--glob', 'a.ts']);
+    const raw = await run(['grep', 'needle', '--path', join(root, 'src'), '--glob', 'a.ts', '--raw-json']);
+    expect(raw.code).toBe(0);
+    expect((JSON.parse(raw.stdout) as GrepResult).matches).toHaveLength(2);
+    expect(Buffer.byteLength(agent.stdout)).toBeLessThan(Buffer.byteLength(raw.stdout));
+
+    process.env.KB_OUTPUT = 'legacy';
+    const legacy = await run(['grep', 'needle', '--path', join(root, 'src'), '--glob', 'a.ts']);
+    expect(legacy.code).toBe(0);
+    expect(legacy.stdout).toBe('a.ts:1:11:const x = needle;\na.ts:3:4:// needle again\n');
   });
 });
 
@@ -189,6 +217,12 @@ describe('截断与上限（不算错误）', () => {
     expect(r.stderr).toContain('--max-matches');
   });
 
+  it('agent-v1 截断摘要仍退出 0', async () => {
+    const r = await run(['grep', 'needle', '--path', root, '--glob', 'many.ts', '--max-matches', '1']);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('MATCHES 1 truncated=true skipped=0\nmany.ts:1:1:needle\n');
+  });
+
   it('--max-count 限制单文件条数', async () => {
     const r = await run(['grep', 'needle', '--path', root, '--glob', 'many.ts', '--max-count', '1', '--json']);
     expect((JSON.parse(r.stdout) as GrepResult).matches.length).toBe(1);
@@ -220,6 +254,12 @@ describe('二进制与编码', () => {
     const body = JSON.parse(r.stdout) as GrepResult;
     expect(body.matches).toEqual([]);
     expect(body.stats.files_skipped).toBe(1);
+  });
+
+  it('agent-v1 将二进制跳过数放在 MATCHES 摘要并保留未命中退出码', async () => {
+    const r = await run(['grep', 'needle', '--path', root, '--glob', 'bin.dat']);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe('MATCHES 0 truncated=false skipped=1\n');
   });
 
   it('--binary list 仅在路径命中模式时列出（text 为空）', async () => {

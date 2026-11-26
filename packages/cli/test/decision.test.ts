@@ -50,8 +50,11 @@ let calls: Recorded[] = [];
 let handler: (method: string, url: string, body: unknown) => Reply = () => undefined;
 let cwd: string;
 let oldCwd: string;
+let oldOutput: string | undefined;
 
 beforeEach(async () => {
+  oldOutput = process.env.KB_OUTPUT;
+  delete process.env.KB_OUTPUT;
   calls = [];
   handler = () => undefined;
   server = createServer((req, res) => {
@@ -80,6 +83,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  if (oldOutput === undefined) delete process.env.KB_OUTPUT;
+  else process.env.KB_OUTPUT = oldOutput;
   process.chdir(oldCwd);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   rmSync(cwd, { recursive: true, force: true });
@@ -114,12 +119,11 @@ const baseHandlers = (extras: (method: string, url: string, body: unknown) => Re
   };
 
 describe('kb ask', () => {
-  it('grace 内回答先到：ANSWERED + 退出 0；请求体带 ≥2 选项与提问者', async () => {
+  it('grace 内回答先到：返回稳定决策回执；请求体带 ≥2 选项与提问者', async () => {
     handler = baseHandlers(() => undefined);
     const result = await run(['ask', 'iss-a', '--question', 'A 还是 B？', '--option', 'A 方案|按 A 继续', '--option', 'B 方案|按 B 继续']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('ANSWERED');
-    expect(result.out).toContain('A 方案');
+    expect(result.out).toBe(`DECISION | ${DECISION_ID} | iss-a | outcome=answered | state=answered\n`);
     const askCall = calls.find((c) => c.url === '/api/issues/iss-a/ask');
     const body = askCall!.body as { agent_id: string; options: unknown[]; question: string };
     expect(body.question).toBe('A 还是 B？');
@@ -140,7 +144,7 @@ describe('kb ask', () => {
     const started = Date.now();
     const result = await run(['ask', 'iss-a', '--question', '立即决定？', '--option', 'A|a', '--option', 'B|b', '--grace', '0']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('LOCKED');
+    expect(result.out).toBe(`DECISION | ${DECISION_ID} | iss-a | outcome=locked | state=open\n`);
     expect(Date.now() - started).toBeLessThan(2000);
     expect(calls.some((c) => c.url === `/api/decisions/${DECISION_ID}`)).toBe(false);
   });
@@ -149,7 +153,7 @@ describe('kb ask', () => {
     handler = baseHandlers(() => undefined);
     const result = await run(['ask', 'iss-a', '--question', '异步？', '--option', 'A|a', '--option', 'B|b', '--no-wait']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('PENDING');
+    expect(result.out).toBe(`DECISION | ${DECISION_ID} | iss-a | outcome=pending | state=grace\n`);
     expect(calls.some((c) => c.url === `/api/decisions/${DECISION_ID}`)).toBe(false);
   });
 
@@ -157,7 +161,7 @@ describe('kb ask', () => {
     handler = baseHandlers(() => undefined);
     const result = await run(['ask', 'iss-a', '--question', '只有一个？', '--option', 'A|a']);
     expect(result.code).toBe(3);
-    expect(result.err).toContain('至少需要 2 个');
+    expect(result.err).toBe('ERROR ASK_TOO_FEW_OPTIONS 至少需要 2 个 --option \'<label>|<consequence>\'（收到 1 个）\n');
     expect(calls.some((c) => c.url === '/api/issues/iss-a/ask')).toBe(false);
   });
 
@@ -186,6 +190,7 @@ describe('kb ask', () => {
     };
     const result = await run(['ask', 'iss-a', '--question', 'x', '--option', 'A|a', '--option', 'B|b']);
     expect(result.code).toBe(3);
+    expect(result.err).toBe('ERROR ASK_TOO_FEW_OPTIONS 至少需要 2 个选项\n');
   });
 });
 
@@ -200,9 +205,18 @@ describe('kb answer / decisions / stop-check / show', () => {
     };
     const result = await run(['answer', DECISION_ID, '--option', 'A 方案']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('ANSWERED');
+    expect(result.out).toBe(`ANSWERED | ${DECISION_ID} | revision=1 | state=answered\n`);
     const answerCall = calls.find((c) => c.url === `/api/decisions/${DECISION_ID}/answer`);
     expect((answerCall!.body as { option_id?: string }).option_id).toBe('opt-a');
+  });
+
+  it('withdraw 只输出决策状态回执', async () => {
+    handler = (method, url) => (method === 'POST' && url === `/api/decisions/${DECISION_ID}/withdraw`
+      ? { status: 200, body: { decision: decision({ state: 'withdrawn' }) } }
+      : undefined);
+    const result = await run(['decision', 'withdraw', DECISION_ID, '--reason', '输入有误']);
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(`WITHDRAWN | ${DECISION_ID} | state=withdrawn\n`);
   });
 
   it('重复 answer 服务端 409 → 退出码 2', async () => {
@@ -217,7 +231,7 @@ describe('kb answer / decisions / stop-check / show', () => {
     expect(result.code).toBe(2);
   });
 
-  it('decisions --issue 列出待决策；--json 输出 counts', async () => {
+  it('decisions --issue 输出稳定 DECISIONS 行，省略能力与详细计时字段', async () => {
     handler = (method, url) => {
       if (method === 'GET' && url === '/api/issues/iss-a') return { status: 200, body: ISSUE };
       if (method === 'GET' && url.startsWith('/api/decisions?workspace_id=ws1')) {
@@ -226,8 +240,10 @@ describe('kb answer / decisions / stop-check / show', () => {
           body: {
             decisions: [{
               ...decision(), issue_title: ISSUE.title, issue_status: ISSUE.status, option_count: 2,
+              capabilities: { can_answer: true },
             }],
             counts: { grace: 1, open: 0, stale: 0 },
+            capabilities: { can_answer: true },
           },
         };
       }
@@ -235,15 +251,15 @@ describe('kb answer / decisions / stop-check / show', () => {
     };
     const result = await run(['decisions', '--issue', 'iss-a']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('待决策卡');
-    expect(result.out).toContain('[grace]');
+    expect(result.out).toBe(`DECISIONS 1\n${DECISION_ID} | iss-a | A 还是 B？ | grace | 1\n`);
+    expect(result.out).not.toMatch(/capabilities|remaining_grace_seconds|waiting_seconds|generated_at/);
     // OPT-12：--issue 由服务端按 issue_id 过滤，不在客户端扫描 200 条前缀窗口
     const listCall = calls.find(c => c.method === 'GET' && c.url.startsWith('/api/decisions?workspace_id=ws1'));
     expect(listCall?.url).toContain('issue_id=iss-a');
     expect(listCall?.url).not.toContain('limit=');
   });
 
-  it('decisions 不带 --issue 时不传 issue_id（旧口径逐字不变）', async () => {
+  it('decisions 不带 --issue 时不传 issue_id', async () => {
     handler = (method, url) => {
       if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'ws', path: cwd }] };
       if (method === 'GET' && url.startsWith('/api/decisions?workspace_id=ws1')) {
@@ -257,7 +273,7 @@ describe('kb answer / decisions / stop-check / show', () => {
     expect(listCall?.url).not.toContain('issue_id=');
   });
 
-  it('decisions --issue 无该卡决策时输出空表并退出 0', async () => {
+  it('decisions --issue 无该卡决策时输出空列表并退出 0', async () => {
     handler = (method, url) => {
       if (method === 'GET' && url === '/api/issues/iss-a') return { status: 200, body: ISSUE };
       if (method === 'GET' && url.startsWith('/api/decisions?workspace_id=ws1')) {
@@ -267,10 +283,50 @@ describe('kb answer / decisions / stop-check / show', () => {
     };
     const result = await run(['decisions', '--issue', 'iss-a']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('（无决策）');
+    expect(result.out).toBe('DECISIONS 0\n');
   });
 
-  it('stop-check：落锁后输出 STOP_REQUESTED 与下一步协作式停止指引', async () => {
+  it('decision show 将问题、上下文、选项放在状态/宽限/答案前且省略 capabilities', async () => {
+    const shownDecision = decision({
+      state: 'answered',
+      context_md: '背景🙂\n说明',
+      answer_revision: 1,
+      answers: [{ revision: 1, option_id: 'opt-a', answer_text: null, answered_by: 'user', source: 'web', created_at: 2 }],
+      capabilities: { can_answer: false },
+    });
+    handler = (method, url) => (method === 'GET' && url === `/api/decisions/${DECISION_ID}`
+      ? { status: 200, body: { decision: shownDecision } }
+      : undefined);
+    const result = await run(['decision', 'show', DECISION_ID]);
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(
+      `DECISION ${DECISION_ID}\nISSUE iss-a\nQUESTION A 还是 B？\nCONTEXT 6\n背景🙂\n说明\nOPTIONS 2\n`
+        + '1 | A 方案 | 按 A 继续 | default=manual\n'
+        + '2 | B 方案 | 按 B 继续 | -\n'
+        + `META state=answered grace_s=1 grace_until=${shownDecision.grace_until} on_expire=stay_locked\n`
+        + 'ANSWER revision=1 12\nA 方案（按 A 继续）\n',
+    );
+    expect(result.out).not.toMatch(/capabilities|remaining_grace_seconds|waiting_seconds/);
+
+    const raw = await run(['--raw-json', 'decision', 'show', DECISION_ID]);
+    expect(raw.code).toBe(0);
+    expect(JSON.parse(raw.out)).toEqual({ decision: shownDecision });
+    expect(Buffer.byteLength(result.out)).toBeLessThan(Buffer.byteLength(raw.out));
+  });
+
+  it('KB_OUTPUT=legacy 保留决策详情旧文本输出', async () => {
+    process.env.KB_OUTPUT = 'legacy';
+    handler = (method, url) => (method === 'GET' && url === `/api/decisions/${DECISION_ID}`
+      ? { status: 200, body: { decision: decision() } }
+      : undefined);
+    const result = await run(['decision', 'show', DECISION_ID]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(`id: ${DECISION_ID}`);
+    expect(result.out).toContain('状态: grace');
+    expect(result.out).toContain('过期策略: stay_locked');
+  });
+
+  it('stop-check：以稳定回执返回停止信号与原因', async () => {
     handler = (method, url) => {
       if (method === 'GET' && url === '/api/issues/iss-a') return { status: 200, body: ISSUE };
       if (method === 'GET' && url === '/api/issues/iss-a/stop') {
@@ -280,8 +336,11 @@ describe('kb answer / decisions / stop-check / show', () => {
     };
     const result = await run(['stop-check', 'iss-a']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('STOP_REQUESTED');
-    expect(result.out).toContain('不提交');
+    expect(result.out).toBe(`STOP_REQUESTED | ${DECISION_ID} | issue=iss-a | reason=决策未回答\n`);
+
+    const raw = await run(['--raw-json', 'stop-check', 'iss-a']);
+    expect(raw.code).toBe(0);
+    expect(JSON.parse(raw.out)).toMatchObject({ stop_requested: true, decision_id: DECISION_ID, reason: '决策未回答' });
   });
 
   it('kb show 显示 open 决策锁标识；list-tasks 占用者后带 [待决策]', async () => {
@@ -317,7 +376,7 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
     max_extend_seconds: 300,
   };
 
-  it('成功：POST /api/decisions/:id/extend，默认 60 秒，文本含累计与次数', async () => {
+  it('成功：POST /api/decisions/:id/extend，输出稳定扩展回执', async () => {
     handler = (method, url) => {
       if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [] };
       if (method === 'POST' && url === `/api/decisions/${DECISION_ID}/extend`) return { status: 200, body: extended };
@@ -325,8 +384,8 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
     };
     const result = await run(['ask-extend', DECISION_ID]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('EXTENDED');
-    expect(result.out).toContain('60/300');
+    expect(result.out).toBe(`EXTENDED | ${DECISION_ID} | state=grace | extended_s=60 | count=1\n`);
+    expect(result.out).not.toMatch(/remaining_grace_seconds|waiting_seconds|grace_until/);
     const call = calls.find((c) => c.url === `/api/decisions/${DECISION_ID}/extend`);
     expect(call?.body).toMatchObject({ seconds: 60 });
     expect((call?.body as { by: string }).by).toBeTruthy();
@@ -338,7 +397,7 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
       if (method === 'POST' && url === `/api/decisions/${DECISION_ID}/extend`) return { status: 200, body: extended };
       return undefined;
     };
-    const result = await run(['ask-extend', DECISION_ID, '--seconds', '120', '--by', 'user', '--fence', '7', '--json']);
+    const result = await run(['--raw-json', 'ask-extend', DECISION_ID, '--seconds', '120', '--by', 'user', '--fence', '7']);
     expect(result.code).toBe(0);
     expect(JSON.parse(result.out)).toMatchObject({ decision_id: DECISION_ID, extended_seconds: 60 });
     const call = calls.find((c) => c.url === `/api/decisions/${DECISION_ID}/extend`);
@@ -382,7 +441,7 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
     };
     const result = await run(['ask-extend', DECISION_ID]);
     expect(result.code).toBe(2);
-    expect(result.err).toContain('FORBIDDEN');
+    expect(result.err).toBe('ERROR FORBIDDEN 跨区延长需要目标工作区写权限\n');
     const call = calls.find((c) => c.url === `/api/decisions/${DECISION_ID}/extend`);
     expect(call?.body).toMatchObject({ workspace_id: 'ws-local' });
   });
@@ -405,14 +464,14 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
     };
     const result = await run(['decision', 'show', 'deadbeef']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain(`id: ${target}`);
+    expect(result.out).toContain(`DECISION ${target}`);
     const listCalls = calls.filter((c) => c.url.startsWith('/api/decisions?'));
     expect(listCalls).toHaveLength(1);
     expect(listCalls[0]!.url).toContain('workspace_ids=ws1,ws2');
     expect(listCalls[0]!.url).toContain('limit=100000');
   });
 
-  it('N-06：显示实际 on_expire；stay_locked 时缺省项不再暗示会自动采用', async () => {
+  it('N-06：显示实际 on_expire；stay_locked 时缺省项标为手动', async () => {
     const target = 'deadbeef-2222-4222-8222-222222222222';
     handler = (method, url) => {
       if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }] };
@@ -422,9 +481,9 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
     };
     const result = await run(['decision', 'show', 'deadbeef']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('过期策略: stay_locked（宽限到期后保持锁定');
-    expect(result.out).not.toContain('宽限到期自动采用');
-    expect(result.out).not.toContain('未指定时的默认项');
+    expect(result.out).toContain('on_expire=stay_locked');
+    expect(result.out).toContain('default=manual');
+    expect(result.out).not.toContain('default=auto');
   });
 
   it('N-06：on_expire=unlock_default 时才标注缺省项会被自动采用', async () => {
@@ -439,8 +498,8 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
     };
     const result = await run(['decision', 'show', 'deadbeef']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('过期策略: unlock_default（宽限到期后自动采用缺省项）');
-    expect(result.out).toContain('on_expire=unlock_default，宽限到期自动采用');
+    expect(result.out).toContain('on_expire=unlock_default');
+    expect(result.out).toContain('default=auto');
   });
 
   it('N3-05：decisions --json 对 agent 身份把 capabilities.can_answer 覆写为 false', async () => {
@@ -458,7 +517,7 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
       }
       return undefined;
     };
-    const result = await run(['decisions', '--json']);
+    const result = await run(['--raw-json', 'decisions']);
     expect(result.code).toBe(0);
     const body = JSON.parse(result.out);
     expect(body.capabilities.can_answer).toBe(false);
