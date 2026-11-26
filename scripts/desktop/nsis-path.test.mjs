@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const TEST_NSI = join(ROOT, 'scripts', 'desktop', 'nsis-path-test.nsi');
+const HOOK = join(ROOT, 'desktop', 'src-tauri', 'windows', 'installer-hooks.nsh');
+const NSIS_ROOT = join(process.env.LOCALAPPDATA ?? '', 'tauri', 'NSIS');
+const MAKENSIS = join(NSIS_ROOT, 'makensis.exe');
+
+function command(file, args) {
+  const result = spawnSync(file, args, { encoding: 'utf8', timeout: 30000, windowsHide: true });
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, 0, `${file} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
+  return result.stdout;
+}
+
+function registry(args, expectedStatus = 0) {
+  const result = spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true });
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, expectedStatus, `reg.exe ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
+  return result.stdout;
+}
+
+function deleteRegistryKey(key) {
+  spawnSync('reg.exe', ['delete', `HKCU\\${key}`, '/f'], { encoding: 'utf8', windowsHide: true });
+}
+
+function writeRegistryString(key, valueName, value, type = 'REG_SZ') {
+  registry(['add', `HKCU\\${key}`, '/v', valueName, '/t', type, '/d', value, '/f']);
+}
+
+function readPath(key) {
+  const output = registry(['query', `HKCU\\${key}`, '/v', 'Path']);
+  const line = output.split(/\r?\n/).find((item) => /^\s*Path\s+REG_EXPAND_SZ(?:\s|$)/i.test(item));
+  assert.ok(line, `Path registry value is not REG_EXPAND_SZ:\n${output}`);
+  return line.replace(/^\s*Path\s+REG_EXPAND_SZ\s*/i, '');
+}
+
+test('NSIS PATH hooks are token exact and keep registry expansion type', { skip: process.platform !== 'win32' }, async (t) => {
+  assert.ok(existsSync(MAKENSIS), `makensis not found: ${MAKENSIS}`);
+  const hookText = readFileSync(HOOK, 'utf8');
+  assert.match(hookText, /ReadRegStr\s+\$AgentBoardOldInstallDir\s+SHCTX\s+"\$\{MANUPRODUCTKEY\}"/);
+  assert.match(hookText, /WriteRegExpandStr\s+SHCTX\s+"\$\{AGENTBOARD_ENVIRONMENT_KEY\}"/);
+  assert.match(hookText, /\$UpdateMode\s+!=\s+1/);
+  assert.match(hookText, /!macro NSIS_HOOK_PREUNINSTALL\s+!insertmacro AgentBoard_RemoveCliPath "un\."\s+!macroend/s);
+  assert.match(hookText, /SendMessageTimeoutW[\s\S]*\$\{WM_SETTINGCHANGE\}/);
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'agentboard-nsis-path-'));
+  const registryRoot = `Software\\AgentBoard\\NSISPathTests\\${randomUUID()}`;
+  const environmentKey = `${registryRoot}\\Environment`;
+  const productKey = `${registryRoot}\\Product`;
+  const installDir = join(tempDir, 'AgentBoard Install With Spaces');
+  const target = join(installDir, 'cli');
+  const installer = join(tempDir, 'path-test.exe');
+
+  function seedPath(value, oldInstallDir) {
+    deleteRegistryKey(registryRoot);
+    writeRegistryString(environmentKey, 'Path', value, 'REG_EXPAND_SZ');
+    if (oldInstallDir !== undefined) writeRegistryString(productKey, '', oldInstallDir);
+  }
+
+  function runInstaller() {
+    command(installer, ['/S']);
+  }
+
+  function assertPath(expected) {
+    assert.equal(readPath(environmentKey), expected);
+  }
+
+  try {
+    command(MAKENSIS, [
+      '/V2',
+      `/DNSIS_PATH_TEST_NSIS_ROOT=${NSIS_ROOT}`,
+      `/DNSIS_PATH_TEST_WORKSPACE_ROOT=${ROOT}`,
+      `/DNSIS_PATH_TEST_ENV_KEY=${environmentKey}`,
+      `/DNSIS_PATH_TEST_PRODUCT_KEY=${productKey}`,
+      `/DNSIS_PATH_TEST_INSTALL_DIR=${installDir}`,
+      `/DNSIS_PATH_TEST_OUTFILE=${installer}`,
+      TEST_NSI,
+    ]);
+
+    await t.test('empty PATH becomes one leading CLI token', () => {
+      seedPath('');
+      runInstaller();
+      assertPath(target);
+    });
+
+    await t.test('trailing separators and empty tokens are removed', () => {
+      seedPath('C:\\Tools;;');
+      runInstaller();
+      assertPath(`${target};C:\\Tools`);
+    });
+
+    await t.test('case variants and duplicates collapse; similar, spaced, and expandable tokens remain', () => {
+      const similar = `${target}-backup`;
+      seedPath(`${target.toUpperCase()};%SystemRoot%\\System32;C:\\Program Files\\Vendor;${target};${similar};${target.toLowerCase()}`);
+      runInstaller();
+      assertPath(`${target};%SystemRoot%\\System32;C:\\Program Files\\Vendor;${similar}`);
+    });
+
+    await t.test('upgrade removes the previous install token only', () => {
+      const oldInstallDir = join(tempDir, 'Previous Install');
+      const oldCli = join(oldInstallDir, 'cli');
+      seedPath(`${oldCli};${target.toUpperCase()};${oldCli.toUpperCase()};C:\\Other`, oldInstallDir);
+      runInstaller();
+      assertPath(`${target};C:\\Other`);
+    });
+
+    await t.test('uninstall preserves /UPDATE and otherwise removes only the full CLI token', () => {
+      const similar = `${target}-tools`;
+      seedPath(`${target};${similar};%SystemRoot%\\System32;${target.toUpperCase()}`);
+      runInstaller();
+      assertPath(`${target};${similar};%SystemRoot%\\System32`);
+
+      command(installer, ['/S', '/REMOVE', '/UPDATE']);
+      assertPath(`${target};${similar};%SystemRoot%\\System32`);
+
+      command(installer, ['/S', '/REMOVE']);
+      assertPath(`${similar};%SystemRoot%\\System32`);
+    });
+  } finally {
+    deleteRegistryKey(registryRoot);
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
