@@ -599,7 +599,7 @@ describe('claim', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'claim', 'iss1'], t.io);
     expect(code).toBe(2);
-    expect(t.err()).toBe('已被 board-web-accounts 占用；先 kb release <issue-id> 或换卡，勿重复 claim\n');
+    expect(t.err()).toBe('ERROR ISSUE_CLAIMED 已被 board-web-accounts 占用；先 kb release <issue-id> 或换卡，勿重复 claim\n');
   });
 
   it('CLAIM-MSG 状态不可领取：点明无人占用与当前状态，退出码 2', async () => {
@@ -2017,7 +2017,7 @@ describe('delete-issue', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'delete-issue', 'iss1', '--yes'], t.io);
     expect(code).toBe(2);
-    expect(t.err()).toBe('占用中禁止删除\n');
+    expect(t.err()).toBe('ERROR CONFLICT 占用中禁止删除\n');
     expect(t.err()).not.toContain('已被占用');
   });
 });
@@ -2058,7 +2058,7 @@ describe('delete-space', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'delete-space', 'ws1', '--yes'], t.io);
     expect(code).toBe(2);
-    expect(t.err()).toBe('该空间仍有 1 个知识页及 1 条历史 revision，请先删除或迁移知识页后再移除\n');
+    expect(t.err()).toBe('ERROR CONFLICT 该空间仍有 1 个知识页及 1 条历史 revision，请先删除或迁移知识页后再移除\n');
   });
 });
 
@@ -2203,7 +2203,7 @@ describe('幂等键透传（CLI-IDEM）', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'done', 'iss1', '--request-id', KEY], t.io);
     expect(code).toBe(2);
-    expect(t.err()).toBe('该幂等键已用于不同请求\n');
+    expect(t.err()).toBe('ERROR IDEMPOTENCY_KEY_REUSED 该幂等键已用于不同请求\n');
   });
 });
 

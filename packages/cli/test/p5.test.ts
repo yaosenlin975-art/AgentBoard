@@ -137,7 +137,7 @@ describe('C3：知识页 ≥8 位 id 前缀在四个命令上口径一致（P5�
     ]);
     const stream = io();
     expect(await main(['node', 'kb', 'knowledge', 'revise', 'no-such-slug', '--scope', 'common', '--expected-revision', '1'], stream)).toBe(1);
-    expect(stream.errText().trim()).toBe('知识页不存在');
+    expect(stream.errText().trim()).toBe('ERROR KNOWLEDGE_NOT_FOUND 知识页不存在');
     // 显式 --scope + 非前缀引用：保持旧路径，不发 resolve
     expect(calls.some((call) => call.url.includes('/api/knowledge/resolve'))).toBe(false);
   });

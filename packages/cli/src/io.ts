@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import type { AgentOutputMode } from './agentOutput.js';
 
 /** 输出/输入注入点：测试传入捕获实现，入口用 processIo */
 export interface Io {
@@ -12,6 +13,8 @@ export interface Io {
 /** 命令执行上下文 */
 export interface Ctx {
   base: string;
+  outputMode: AgentOutputMode;
+  /** Compatibility switch for existing command handlers; true only for raw JSON output. */
   json: boolean;
   agentId: string;
   io: Io;

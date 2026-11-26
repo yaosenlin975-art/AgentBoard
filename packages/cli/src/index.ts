@@ -2,8 +2,9 @@
 /** Task 10：kb CLI 入口（commander 装配 + 退出码映射）。 */
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { Command, CommanderError } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 import { normalizeBase } from './api.js';
+import { formatAgentError, resolveOutputMode } from './agentOutput.js';
 import { toExit } from './errors.js';
 import { normalizeIssueRef } from './issueRef.js';
 import { meterIo, processIo, type Ctx, type Io } from './io.js';
@@ -82,7 +83,7 @@ const EXIT_CODE_HELP = `
   3  kb dep 与待决策族（kb ask / answer / ask-extend）专用：依赖或决策参数错误（自环 / 跨工作区 / VALIDATION_ERROR / 选项不足 / 非法 grace 或 seconds）
   4  kb dep 专用：依赖边不存在
 kb grep（本地检索，不适用上表）：0 命中；1 未命中；2 出错（参数非法 / 根目录不存在 / 正则无效）
-约定：原因一律写 stderr（单行可读）；--json 时错误写 stdout 的 {"error":{"code","message","details"}}，退出码不变。
+  默认错误写 stderr：ERROR <code> <message>；--raw-json 输出完整 JSON；KB_OUTPUT=legacy 恢复旧文本输出。
 `;
 
 
@@ -134,10 +135,12 @@ function localizeCommanderError(text: string, argv: string[]): string {
 }
 
 function makeCtx(program: Command, io: Io): Ctx {
-  const opts = program.opts<{ server?: string; json?: boolean }>();
+  const opts = program.opts<{ server?: string; rawJson?: boolean; json?: boolean }>();
+  const outputMode = resolveOutputMode(opts.rawJson === true || opts.json === true);
   return {
     base: normalizeBase(opts.server),
-    json: opts.json === true,
+    outputMode,
+    json: outputMode === 'raw-json',
     agentId: process.env.KB_AGENT || 'kb-cli',
     io,
   };
@@ -162,10 +165,18 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     // 进程内调用可捕获 --help，help 文案才可被单测覆盖）
     .configureOutput({
       writeOut: (text: string) => ctxIo.write(text),
-      writeErr: (text: string) => ctxIo.writeErr(localizeCommanderError(text, argv)),
+      writeErr: (text: string) => {
+        const localized = localizeCommanderError(text, argv);
+        const opts = program.opts<{ rawJson?: boolean; json?: boolean }>();
+        const mode = resolveOutputMode(opts.rawJson === true || opts.json === true);
+        ctxIo.writeErr(text.startsWith('error:') && mode === 'agent-v1'
+          ? `${formatAgentError('INVALID_ARGUMENT', localized.trim())}\n`
+          : localized);
+      },
     })
     .option('--server <url>', '看板服务基址（默认取 KB_SERVER，再默认 http://127.0.0.1:8787）', process.env.KB_SERVER)
-    .option('--json', '输出原始 JSON 响应')
+    .option('--raw-json', '输出完整原始 JSON（调试与迁移）')
+    .addOption(new Option('--json').hideHelp())
     .addHelpText('after', EXIT_CODE_HELP);
 
   // ARCH-06：cmd 取本次真正执行到的顶层子命令（嵌套命令向上回溯到 program 的直接子命令），
@@ -190,7 +201,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--status <状态>', '走服务端过滤该状态全貌（含他人占用），不叠加无主筛选；非法值会列出可用状态')
     .option('--all-status', '全量，成本高（整区全状态、含他人占用与已关闭；实测量级 2.6 MB）')
     .option('--tree', '显示递归任务树；状态筛选保留祖先路径')
-    .option('--full', '表格输出完整列（labels/决策/评论/parent_issue_id）；--json 时一并输出 description 正文')
+    .option('--full', '表格输出完整列（labels/决策/评论/parent_issue_id）；--raw-json 时一并输出 description 正文')
     .action(async (opts: { workspace?: string; all?: boolean; status?: string; allStatus?: boolean; tree?: boolean; full?: boolean }) =>
       listTasks(makeCtx(program, ctxIo), { workspace: opts.workspace, all: opts.all === true, status: opts.status, allStatus: opts.allStatus === true, tree: opts.tree, full: opts.full === true }));
 
@@ -204,7 +215,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 示例：
   kb next
   kb next --limit 5                    # 最多 5 张
-  kb next --workspace e41eb0fb --json  # 机器可读：items[]，含 blockers/blocks/parent_issue_id
+  kb next --workspace e41eb0fb --raw-json  # 完整 JSON：items[]，含 blockers/blocks/parent_issue_id
 输出：每张卡含 状态/优先级/父卡(parent_issue_id)/前置(blockers，均应为已解除)/后继(blocked)/同标签相邻卡；
       前置未全部解除的卡不进入可派列表。
 退出码：0 成功（无可派卡时输出「（无可派卡）」仍为 0）；1 参数错误 / 工作区无法解析
@@ -221,7 +232,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .addHelpText('after', `
 示例：
   kb stats
-  kb stats --workspace e41eb0fb --json
+  kb stats --workspace e41eb0fb --raw-json
 输出：待规划/进行中/待验收/已关闭/已废弃 五行计数；无主（未完成）= 未完成且 claimed_by 为空；
       被阻塞（未完成，有未解除前置）= blocked_by_open_count > 0；末尾给一条复算命令。
 退出码：0 成功；1 工作区无法解析 / 服务端错误
@@ -261,7 +272,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 退出码（本地命令例外）：0 命中；1 未命中；2 出错（参数非法 / 根目录不存在 / 正则无效）。
 示例：
   kb grep "createIssue" --path packages/cli/src --glob "*.ts"
-  kb grep "TODO|FIXME" --glob "**/*.ts" -C 1 --max-matches 20 --json
+  kb grep "TODO|FIXME" --glob "**/*.ts" -C 1 --max-matches 20 --raw-json
   kb grep "kb.claim" --ignore "*.test.ts" -i
 `)
     .action(async (pattern: string, opts: {
@@ -342,7 +353,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .addHelpText('after', `
 示例：
   kb work 0f6ba9ab
-  kb --json work 0f6ba9ab
+  kb --raw-json work 0f6ba9ab
 退出码：0 成功；2 已被占用 / 状态不可领取 / 前置未解除 / 决策锁；1 任务不存在或参数错误
 `)
     .action(async (id: string, opts: { knowledge?: boolean; knowledgeQuery?: string; requestId?: string; comments?: string }) =>
@@ -743,7 +754,7 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
     .action(async () => installAutostart(ctxIo));
   autostart.command('uninstall').description('移除自启（Windows 仅删自家 Run 键值；macOS bootout 并删 plist；Linux disable 并删 unit）')
     .action(async () => uninstallAutostart(ctxIo));
-  autostart.command('status').description('自启安装状态（provider/加载态）+ 服务可达性 + 日志路径，支持 --json')
+  autostart.command('status').description('自启安装状态（provider/加载态）+ 服务可达性 + 日志路径，支持 --raw-json')
     .action(async () => statusAutostart(makeCtx(program, ctxIo)));
 
   const shortcut = program.command('shortcut').description('桌面快捷方式（Windows：AgentBoard.lnk 双击拉起服务并打开看板）');
@@ -870,7 +881,8 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
     return commandExitCode;
   } catch (err) {
     if (err instanceof CommanderError) return err.exitCode;
-    return toExit(err, ctxIo, program.opts<{ json?: boolean }>().json === true);
+    const opts = program.opts<{ rawJson?: boolean; json?: boolean }>();
+    return toExit(err, ctxIo, resolveOutputMode(opts.rawJson === true || opts.json === true));
   } finally {
     // ARCH-06：只写 stderr；未设 KB_METRICS 时一个字节都不输出（改造前后 stdout/stderr 逐字一致）
     if (metricsEnabled) {

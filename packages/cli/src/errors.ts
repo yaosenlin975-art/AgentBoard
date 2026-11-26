@@ -1,5 +1,6 @@
 /** CLI-04 / CLI-02：统一错误出口（退出码 + 文本 / --json 结构化错误体）。 */
 import { CliHttpError, ServerUnreachableError } from './api.js';
+import { formatAgentError, type AgentOutputMode } from './agentOutput.js';
 import type { Io } from './io.js';
 import { AmbiguousIssueRefError } from './issueRef.js';
 
@@ -88,11 +89,21 @@ export function errorJson(described: DescribedError): string {
   });
 }
 
-/** 错误 → (stdout JSON 或 stderr 单行, 退出码)：连接拒绝 1；409 冲突 2；前缀多命中 2；其余 1 */
-export function toExit(err: unknown, io: Io, json = false): number {
+/** 错误 → 输出 + 退出码：连接拒绝 1；409 冲突 2；前缀多命中 2；其余 1 */
+export function toExit(err: unknown, io: Io, outputMode: AgentOutputMode | boolean = 'legacy'): number {
   const described = describeError(err);
-  if (json) {
+  const mode = typeof outputMode === 'boolean' ? (outputMode ? 'raw-json' : 'legacy') : outputMode;
+  if (mode === 'raw-json') {
     io.write(`${errorJson(described)}\n`);
+    return described.exitCode;
+  }
+  if (mode === 'agent-v1') {
+    const message = described.exitCode === 2 && described.wrapConflict
+      ? described.message === '未被占用'
+        ? '未被占用：如需推进请先 kb claim，或使用 kb close（待验收 → 已关闭）'
+        : described.raw || described.message === '已被占用' ? described.message : `已被占用（${described.message}）`
+      : described.message;
+    io.writeErr(`${formatAgentError(described.code, message)}\n`);
     return described.exitCode;
   }
   if (described.exitCode === 2 && described.wrapConflict) {
