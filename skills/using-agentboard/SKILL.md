@@ -77,7 +77,7 @@ kb decisions [--state open|grace|answered] [--issue <id>] [--stale]
 kb stop-check <issue-id>
 ```
 
-`kb --json` 放子命令前；例如 `kb --json show <id>`。列表支持 ≥8 位唯一前缀，但卡面、依赖边和提交信息一律写完整 36 位 UUID。
+CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，不把默认输出当 JSON 解析。精确机器读数或排障时显式加全局选项 `--raw-json`，例如 `kb show <id> --raw-json`；设置 `KB_OUTPUT=legacy` 可回到旧文本输出，`--raw-json` 优先。格式细节见 `references/commands.md`。列表支持 ≥8 位唯一前缀，但卡面、依赖边和提交信息一律写完整 36 位 UUID。
 
 取数口径：`kb list-tasks` 缺省只取「未完成 · 无主」；`--status` 走服务端过滤该状态全貌（含他人占用），不叠加无主筛选；找可领卡用 `kb next`，不用 `list-tasks`。`--all-status`（全量，整区全状态）是逃生口，只在确需整盘时用，单次体量约 2.6 MB（本区 966 卡实测）。
 

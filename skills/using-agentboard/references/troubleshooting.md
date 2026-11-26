@@ -25,7 +25,7 @@
 - 参数含引号、`&`、`|`、反斜杠时用单引号，内部单引号写两次。
 - 多行正文走 `Get-Content -Raw file | kb ... --stdin`。
 - 设置 `$OutputEncoding = New-Object System.Text.UTF8Encoding($false)`。
-- 下游早退导致 EPIPE 时 CLI 静默结束且退出 0；需要业务结果就落盘或改用 `--json`。
+- 下游早退导致 EPIPE 时 CLI 静默结束且退出 0；需要精确机器结果就落盘或改用 `--raw-json`。
 
 ## 编码
 

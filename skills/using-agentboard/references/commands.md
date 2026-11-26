@@ -2,15 +2,18 @@
 
 ## 参数与退出码
 
-- 全局选项：`--server <url>`、`--json`。全局选项放子命令前。
-- `--json` 成功输出原始 JSON；失败输出 `{"error":{"code","message","details"}}`，退出码不变。
+- 全局选项：`--server <url>`、`--raw-json`；可放子命令前或后。
+- 默认输出为 agent-v1 文本；`--raw-json` 输出完整 JSON，`KB_OUTPUT=legacy` 恢复旧文本，`--raw-json` 优先于该环境变量。
+- 标准 agent-v1 记录与列表行以 ` | ` 分隔字段；字段内 `\`、`|`、TAB、CR、LF 分别写作 `\\`、`\|`、`\t`、`\r`、`\n`，空值写作 `-`。汇总行与长度块标题按各命令定义的字段顺序输出。
+- 列表头为 `<KIND> <count>`，后接记录行与可选 `NEXT <offset>`。长度块为 `<SECTION> <Unicode code point 数>`、换行、原文内容、换行；长度不含最后的分隔换行。
+- 默认错误写 stderr：`ERROR <code> <message>`；标准运行期错误在 `--raw-json` 模式输出 JSON error envelope 到 stdout，退出码不变。用法错误仍写 stderr。
 - 0 成功；1 参数/用法、404、400、服务不可达；2 冲突（占用、状态、依赖、CAS、幂等、知识文件冲突、前缀多命中）；3 `kb dep` 与待决策族参数错误；4 `dep rm` 边不存在。
-- `KB_METRICS=1` 在 stderr 追加 `[kb] cmd=<命令> out=<字节>B lines=<行数>`。
+- `KB_METRICS=1` 在 stderr 追加 `[kb] cmd=<命令> out=<UTF-8 字节>B lines=<行数>`。
 
 ## 工作区
 
 ```text
-kb list-spaces [--current] [--json]
+kb list-spaces [--current] [--raw-json]
 kb create-space <name> <path>
 kb delete-space <workspace> --yes
 kb workspace-db <enable|status|cleanup|revert|snapshot> [...]

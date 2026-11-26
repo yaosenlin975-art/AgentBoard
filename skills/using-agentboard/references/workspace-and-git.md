@@ -2,7 +2,7 @@
 
 ## 工作区绑定
 
-- 主路径 `kb list-spaces --current`；JSON 是 `{items,next_offset}`，单条命中。
+- 主路径 `kb list-spaces --current`；需要结构化字段时加 `--raw-json`，响应为 `{items,next_offset}`，单条命中。
 - 兜底 `kb list-spaces`，把每个 path 与 cwd 解成实体路径后比较：统一分隔符、去尾分隔符、Windows 大小写不敏感。
 - cwd 在某个根之下时取最长前缀；同时命中多个不同根或不属于任何工作区即停手。
 - 跨区任何写入都要先说明目标工作区、路径与数据影响，并取得当轮授权。

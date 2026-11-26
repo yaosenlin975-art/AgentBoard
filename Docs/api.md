@@ -31,7 +31,7 @@
 
 ## 2. 通用约定
 
-> CLI-UX（2026-11-03）：`400 VALIDATION_ERROR` 的 message 已中文化并附可用值（如 `priority: 取值必须是：低 / 中 / 高`）；`kb done` 支持 `--notes-stdin`，`kb list-tasks --full` 只对 `--json` 生效，`kb changelog` 时间按本地时区展示。
+> CLI-UX（2026-11-03）：`400 VALIDATION_ERROR` 的 message 已中文化并附可用值（如 `priority: 取值必须是：低 / 中 / 高`）；`kb done` 支持 `--notes-stdin`，`kb list-tasks --full` 只对 `--raw-json` 生效，`kb changelog` 时间按本地时区展示。
 >
 > ARCH-04：`kb done` 前置检查本卡（含父链）在 `issue:<uuid>` 来源/证据里关联的 `category=design` 知识页；若仍有 `landed=proposed`（非 pending/archived），报错退出 1 并列出页 id 与两个选项：`kb knowledge revise <页 id> --landed landed|partial`，或 `kb done ... --design-not-advanced`（声明写入 notes，跳过门禁）。
 
@@ -128,12 +128,12 @@
 | 端点 | CLI | 必填 | 备注 |
 | --- | --- | --- | --- |
 | `POST .../db/localize` + 轮询 | `kb workspace-db enable [workspace]` | `[workspace]`（id 或名称；缺省按 cwd 解析，「当前目录不在任何工作区且全库只有一个工作区」时回退到它并在 stderr 提示；也可用 `--workspace`） | `--dry-run` 只统计；`--overwrite` 清理后重来；`--resume` 透传 `resume:true`，先读 `GET .../db` 的 `localizeState.stage` 打印 `从<阶段>阶段继续`（同给 `--dry-run` 时不读不打印） |
-| `GET .../db` | `kb workspace-db status` | — | `--workspace <id\|名>`（缺省按 cwd 解析）；中文渲染模式（中心库 / 迁移中 / 已下沉 / 失败）、写闸门、生效库、行数合计与附件、快照落后、中间态、活动任务、解析依据；`disabled && needsRevert` 首行 `【警告】紧急开关已启用：该工作区数据在工作区库中，需 revert 才能回中心库`（`--json` 时该提示写 stderr）；failed 态末行提示 `enable --resume` / `cleanup` |
+| `GET .../db` | `kb workspace-db status` | — | `--workspace <id\|名>`（缺省按 cwd 解析）；中文渲染模式（中心库 / 迁移中 / 已下沉 / 失败）、写闸门、生效库、行数合计与附件、快照落后、中间态、活动任务、解析依据；`disabled && needsRevert` 首行 `【警告】紧急开关已启用：该工作区数据在工作区库中，需 revert 才能回中心库`（`--raw-json` 时该提示写 stderr）；failed 态末行提示 `enable --resume` / `cleanup` |
 | `POST .../db/localize/cleanup` + 轮询 | `kb workspace-db cleanup` | `--workspace <id\|名>` | 终态打印删除项数与中心库该区行数；`WORKSPACE_DB_NOTHING_TO_CLEAN`（job failed 或 POST 409）→ stderr `无可清理的半成品：<服务端文案>` |
 | `POST .../db/localize/revert` + 轮询 | `kb workspace-db revert` | `--workspace <id\|名>` | 进度按四阶段中文渲染（预检 / 回拷附件 / 回拷数据 / 收尾）；终态打印反向拷贝行数合计与 `工作区库已移入 .agentboard/backup/：<path>` |
 
 - 轮询：间隔 2s、总超时 10 分钟；超时退出码 1，stderr 给 jobId 与 GET 重查路径；网络抖动连续 15 次内重试，服务端明确应答（如 404）直接失败。
-- `--json`：stdout 只输出终态 JobView / StatusView 原文，进度行写 stderr；POST 409 走全局错误体，退出码不变。
+- `--raw-json`：stdout 只输出终态 JobView / StatusView 原文，进度行写 stderr；POST 409 走全局错误体，退出码不变。
 
 | 码 | 含义 |
 | --- | --- |
@@ -312,7 +312,7 @@ Node 24 的内置 `fetch` **默认不读** `HTTPS_PROXY`：必须 `NODE_USE_ENV_
 
 | 端点 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- |
-| `GET /api/knowledge/pages` | 同列表 | 每个列表项**新增** `link`（形状同上） | 列表文本与 `--json` 都能直接拿到引用串 |
+| `GET /api/knowledge/pages` | 同列表 | 每个列表项**新增** `link`（形状同上） | 原始响应含 `link`；CLI agent-v1 列表精简为 id/slug/title/revision/landed，需完整条目时用 `--raw-json` |
 | `POST /api/knowledge/pages`、`PUT /api/knowledge/pages/:id` | 同创建/修订 | 响应新增 `link` | CLI 文本输出在标题后补一行 `link: knowledge:<uuid>` |
 | `GET /api/knowledge/find-source` | `path`（必填，精确匹配 `sources[].locator` / `content_hash` / `source_id`）、`scope?`=`workspace\|common\|both`（默认 both，需 `workspace_id`） | 200 `{ path, items: [{ id, slug, title, scope, workspace_id, revision, status, link }] }` | **只读**：扫 front matter `sources[]`（文件事实源，P2-04）；归档页排除（软删即文件已撤）；不建表 |
 
@@ -403,12 +403,12 @@ Node 24 的内置 `fetch` **默认不读** `HTTPS_PROXY`：必须 `NODE_USE_ENV_
 **CLI（DEP-2，`packages/cli/src/commands/dep.ts`）**
 
 ```
-kb dep ls <issue-id>                 # 前置与被阻塞者（状态 + 解除标记），--json 出原始响应
+kb dep ls <issue-id>                 # 前置与被阻塞者（状态 + 解除标记），--raw-json 出完整响应
 kb dep add <issue-id> <blocker-id>   # 建边；blocker 解除后本卡才可 claim
 kb dep rm <issue-id> <blocker-id>    # 删边；缺边 404
 ```
 
-workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 `kb claim` 手法），写通道因此恒带 `workspace_id`。`--json` 输出原始响应。退出码**由本子命令自带映射，不改全局 `toExit`**：0 成功；2 `DEPENDENCY_CYCLE` / `DEPENDENCY_PARENT_CYCLE` / `DEPENDENCY_EXISTS` / `ISSUE_CLAIMED`；3 `CROSS_WORKSPACE_DEPENDENCY` / `DEPENDENCY_SELF` / `VALIDATION_ERROR`；**4 只用于 `dep rm` 的「依赖边不存在」**（任务不存在 `NOT_FOUND` / `TASK_NOT_FOUND` 交回全局口径落 **1**，与 `show` / `claim` 一致）；未映射的码交回全局 `toExit`（409 → 2、其余 → 1，用服务端原文）。每个已映射码一句中文文案，不会被包装成「已被占用（…）」：
+workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 `kb claim` 手法），写通道因此恒带 `workspace_id`。`--raw-json` 输出完整响应。退出码**由本子命令自带映射，不改全局 `toExit`**：0 成功；2 `DEPENDENCY_CYCLE` / `DEPENDENCY_PARENT_CYCLE` / `DEPENDENCY_EXISTS` / `ISSUE_CLAIMED`；3 `CROSS_WORKSPACE_DEPENDENCY` / `DEPENDENCY_SELF` / `VALIDATION_ERROR`；**4 只用于 `dep rm` 的「依赖边不存在」**（任务不存在 `NOT_FOUND` / `TASK_NOT_FOUND` 交回全局口径落 **1**，与 `show` / `claim` 一致）；未映射的码交回全局 `toExit`（409 → 2、其余 → 1，用服务端原文）。每个已映射码一句中文文案，不会被包装成「已被占用（…）」：
 
 | 错误码 | 退出码 | 文案 |
 | --- | --- | --- |
@@ -452,7 +452,7 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 
 **CLI**：`kb status ls [workspace]`、`kb status add [workspace] [name] [--kind …] [--sort-order N]`、`kb status rm [workspace] [status] --migrate-to <name>`。workspace 支持 id 或名称，缺省按 cwd 解析（`--workspace` 与位置参数等价，显式给出时优先）；只给一个位置参数时按状态名处理（缺省工作区）。409 的状态字典错误（`WORKSPACE_STATUS_*`）由子命令原样打印文案并退出 **2**（不被全局包装成「已被占用（…）」），其余失败退出 1。
 
-**CLI 列表口径（CLI-LIST-GUARD）**：`kb list-tasks --status <状态>` 先按该工作区（未指定 workspace 时按「任一工作区」）的状态字典校验，非法值 → 非 0 退出并列出可用状态（不再静默返回「（无任务）」）；`--json` **默认裁掉 `description` 正文**并标记 `description_omitted: true`，需要正文时显式 `--json --full`；表格模式本来就不输出正文。
+**CLI 列表口径（CLI-LIST-GUARD）**：`kb list-tasks --status <状态>` 先按该工作区（未指定 workspace 时按「任一工作区」）的状态字典校验，非法值 → 非 0 退出并列出可用状态（不再静默返回「（无任务）」）；`--raw-json` **默认裁掉 `description` 正文**并标记 `description_omitted: true`，需要正文时显式 `--raw-json --full`；agent-v1 列表本身不输出正文。
 
 **CLI 缺省工作区（OPT-02）**：`kb create-issue`、`kb status ls/add/rm`、`kb workspace-db enable`、`kb workspace-db snapshot export` 的工作区参数均可省略，缺省按 cwd 解析，并可用 `--workspace <id|名>` 显式指定（与位置参数等价，显式优先）。cwd 不属于任何工作区且全库只有一个工作区时回退到该区并在 stderr 提示；存在多个工作区时报错并列出候选（不猜）。`kb create-issue` 只给一个位置参数且它不匹配任何工作区时，按「当前工作区 + 该参数为标题」处理并在 stderr 提示。
 
@@ -624,12 +624,12 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 
 ### 11.1 CLI 对应命令（`kb knowledge *`，`packages/cli/src/commands/knowledge.ts`）
 
-数据源随文件事实源切换（P2-04）：`list/show/search` 读文件扫描（经 REST，响应形状不变）；`create/revise/action` 的 `--expected-revision` 比对 front matter `revision`；`--stdin`/`--sources-file`/`--evidence-file`/`--domain`/`--category`/`--landed` 参数面不变；`resolve/find-source` 保留（`find-source` 扫 front matter `sources[]`）；`link` **默认输出 `[[wikilink]]`**（`--format wikilink|token|markdown|plain`）；`action delete` 撤文件；新增 `rename`；新增 `reconcile`（只读报告，`--scope` 缺省 workspace、`--json` 出原始对象；有冲突 exit 0，冲突本身不是命令失败）。
+数据源随文件事实源切换（P2-04）：`list/show/search` 读文件扫描（经 REST，响应形状不变）；`create/revise/action` 的 `--expected-revision` 比对 front matter `revision`；`--stdin`/`--sources-file`/`--evidence-file`/`--domain`/`--category`/`--landed` 参数面不变；`resolve/find-source` 保留（`find-source` 扫 front matter `sources[]`）；`link` **默认输出 `[[wikilink]]`**（`--format wikilink|token|markdown|plain`）；`action delete` 撤文件；新增 `rename`；新增 `reconcile`（只读报告，`--scope` 缺省 workspace、`--raw-json` 出完整响应；有冲突 exit 0，冲突本身不是命令失败）。
 
 | 端点 | CLI | 必填 | 备注 |
 | --- | --- | --- | --- |
 | `GET /api/knowledge/search` | `kb knowledge search <query>` | `<query>` | `--scope both` 默认；`--limit` 1-20 |
-| `GET /api/knowledge/pages` | `kb knowledge list` | `--scope`（workspace\|common，`requiredOption`，缺省 exit 1，不按 cwd 猜） | 非 `--json` 每页一行，有下一页时打印 `下一页：--offset <n>` |
+| `GET /api/knowledge/pages` | `kb knowledge list` | `--scope`（workspace\|common，`requiredOption`，缺省 exit 1，不按 cwd 猜） | 默认 agent-v1 每页一行，有下一页时打印 `NEXT <offset>`；`--raw-json` 输出完整分页响应 |
 | `GET /api/knowledge/pages/:id` | `kb knowledge show <page-id>` | 无（`--scope` 可省略，省略时先 `resolve` 再取页） | `--history` 输出空历史（单页历史已退役）；显式 `--scope` 时行为与旧版一致 |
 | `POST /api/knowledge/pages` | `kb knowledge create` | `--scope`、`--title`、`--slug`、`--domain`（必填）、`--stdin`、`--sources`/`--sources-file`、`--evidence`/`--evidence-file` | 缺项一次列全；字段级中文报错 |
 | `PUT /api/knowledge/pages/:id` | `kb knowledge revise <page-id>` | `--scope`、`--expected-revision`、至少一个改动字段 | revision 冲突 / 文件冲突退出码 2 |
@@ -637,7 +637,7 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 | `POST /api/knowledge/pages/:id/rename` | `kb knowledge rename <page-id> <new-slug>` | `--scope`、`--expected-revision` | 全库重写 `[[old]]→[[new]]`（含 alias/heading 形态），id 不变；文本输出重写文件清单；409 → exit 2 |
 | `GET /api/knowledge/resolve` | `kb knowledge resolve <ref>` | `--scope` 可省（默认 both） | 退出码 404→1、409/403→2 |
 | `GET /api/knowledge/find-source` | `kb knowledge find-source <path>` | `--scope` 可省（默认 both） | 只读反查 front matter `sources[]` |
-| `GET /api/knowledge/reconcile` | `kb knowledge reconcile` | 无（`--scope` 缺省 workspace，按 cwd 解析；`both` 需 `--workspace`） | **只读**，不改任何 `.md`；文本模式 `N 页检查完成，M 处冲突` + 逐条 `[kind] slug / 文件 / 详情 / 建议`，无冲突打印 `（无冲突）`；有冲突仍 exit 0（冲突不是命令失败）；`--json` 出原始响应 |
+| `GET /api/knowledge/reconcile` | `kb knowledge reconcile` | 无（`--scope` 缺省 workspace，按 cwd 解析；`both` 需 `--workspace`） | **只读**，不改任何 `.md`；文本模式 `N 页检查完成，M 处冲突` + 逐条 `[kind] slug / 文件 / 详情 / 建议`，无冲突打印 `（无冲突）`；有冲突仍 exit 0（冲突不是命令失败）；`--raw-json` 输出完整响应 |
 
 create 最小用法（PowerShell 复制可用；`sources.json`/`evidence.json` 见 `kb knowledge create --help`）：
 
@@ -658,14 +658,24 @@ kb knowledge link cache-policy --scope common   # 默认输出 [[cache-policy]]�
 
 `import`（M11 语义反转）与 `export-legacy` 见 §18 与对应 `--help`：import 把外部 md 规范化为 `Docs/<slug>.md` 并补齐 front matter；`page_commit` 相关输出（KB-SNAP-SILENT / KB-SNAP-IMPORT）已整体删除，写文件成败即命令成败。
 
-### 11.1b CLI `--json` 输出形状（KB-CLI-3c，契约 knowledge:bb929054-1d44-4542-bb96-4530e42b0546）
+### 11.1a CLI 默认输出（agent-v1）
+
+- 模式选择：默认 agent-v1；全局 `--raw-json` 输出完整 JSON；`KB_OUTPUT=legacy` 恢复迁移前文本，且 `--raw-json` 优先。`--raw-json` 可放在子命令前或后。
+- agent-v1 结果写 stdout，协议编码为 UTF-8/LF；命令定义记录类型与字段顺序，不插入 ANSI 颜色或列宽填充。
+- 标准记录行与列表行以 ` | ` 分隔字段。字段值中的反斜杠、竖线、TAB、CR、LF 分别转义为 `\\`、`\|`、`\t`、`\r`、`\n`；null、undefined、空字符串写为 `-`。独立汇总行（如 `STATS`）按该命令列出的字段名与顺序输出。
+- 列表格式为 `<KIND> <count>` 头、记录行、可选 `NEXT <offset>`。`list-tasks` 行字段依次为 id/title/status/priority/parent/owner/labels/comment_count；`next` 行字段为 id/title/status/priority/parent；知识页行为 id/slug/title/revision/landed；变更日志行为 id/type/issue_id/title。`STATS` 单行字段依次为 workspace、五个内置状态计数、无主、被阻塞、总数。
+- 长度块格式为 `<SECTION> <Unicode code point 数>`、LF、未转义的原文内容、LF；长度按 Unicode code point 计，不含块尾分隔 LF。`show` 依次输出 `ISSUE`、`TITLE`、`META` 记录，`DESC` 长度块，`STATE` 记录、决策与子卡进度、评论数量行和 `COMMENT` 长度块；知识页详情用 `PAGE` / `TITLE` / `SLUG` / `META` 记录与 `BODY` 长度块。
+- 默认错误写 stderr，格式为 `ERROR <code> <message>`；错误消息中的 TAB、CR、LF 转义为 `\\t`、`\\r`、`\\n`。标准运行期错误在 `--raw-json` 模式写 stdout JSON error envelope；命令用法错误仍写 stderr。退出码不变。
+- `KB_METRICS=1` 时在 stderr 追加 `[kb] cmd=<顶层命令名> out=<stdout UTF-8 字节数>B lines=<行数>`，不污染 stdout。
+
+### 11.1b CLI `--raw-json` 完整 JSON 输出形状（KB-CLI-3c，契约 knowledge:bb929054-1d44-4542-bb96-4530e42b0546）
 
 - **列表类命令**（`list-tasks` / `list-spaces` / `knowledge list` / `changelog list` / `status ls` / `dep ls` / `accounts list`）→ `{ "items": [...], "next_offset": number | null }`；空结果是 `{"items": [], "next_offset": null}`，两个字段都出现，不省略。`dep ls` 的四组视图（blockers / blocked / related / duplicate）摊平成一条 `items`，每项多一个 `direction` 标明方向。`list-spaces --current` 同为该信封，`items` 恰为 1 条（不是裸数组）。`knowledge list` 额外带 `invalid_count: number` 与 `invalid: { slug, file_name, issues: string[] }[]`（K3：只列「文件存在但校验失败」的坏页，坏页不进 `items`；`--invalid` 时 `items` 恒空）。
 - **非 `items` 信封的特例**：`decisions` → `{ decisions: [...], counts: {...}, capabilities: {...} }`。它不是分页列表（`limit ≤ 500`、无游标），`counts` 是跨区逐区之和，改造成 `items` 会丢载荷且破坏 `apps/server` 与 CLI 的既有 shaping（`packages/cli/src/commands/decision.ts` 逐条覆写 `capabilities`，N3-05）。复算用 `.decisions.length`，不要用 `.items.length`。同形的还有 `knowledge search` / `knowledge revisions` / `changelog list`——它们本就返回分页视图并原样透传。
 - **单对象命令**（`show` / `claim` / `done` / `close` / `settings` / `knowledge show` / `decision` / `changelog show` / `workspace-db *`）→ 对象直出，不套 `items`。
 - 服务端本就返回 `{ items, next_offset }` 的分页视图（`knowledge search`、`knowledge revisions`、`changelog list`）原样透传，`next_offset` 缺省补 `null`；`decisions` 透传的是它自己的 `{ decisions, counts, capabilities }`（见上一条特例）。
-- stdout 只放 JSON；提示/警告一律走 stderr。复算命令要按信封取数：`kb list-tasks --json | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).items.length"`。
-- 输出体积观测（ARCH-06，环境变量 `KB_METRICS`）：设为 `1` 时命令结束前向 **stderr** 追加一行 `[kb] cmd=<顶层命令名> out=<写入 stdout 的 UTF-8 字节数>B lines=<行数>`；`0`/未设完全不输出（stdout/stderr 与改造前逐字一致）。该行只走 stderr，不破坏 `--json` 的 `JSON.parse`，不改变退出码；嵌套命令取顶层名（如 `kb knowledge search` → `knowledge`）。
+- stdout 只放 JSON；提示/警告一律走 stderr。精确计数示例（兼容 PowerShell 管道可能带入的 UTF-8 BOM）：`kb list-tasks --raw-json | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8').replace(/^\uFEFF/, '')).items.length"`。
+- 输出体积观测（ARCH-06，环境变量 `KB_METRICS`）：设为 `1` 时命令结束前向 **stderr** 追加一行 `[kb] cmd=<顶层命令名> out=<写入 stdout 的 UTF-8 字节数>B lines=<行数>`；`0`/未设完全不输出。该行只走 stderr，不污染 `--raw-json` 文档，不改变退出码；嵌套命令取顶层名（如 `kb knowledge search` → `knowledge`）。
 
 ### 11.2 CLI 退出码表（`kb --help` 末尾同源，`index.ts` `EXIT_CODE_HELP`）
 
@@ -677,10 +687,10 @@ kb knowledge link cache-policy --scope common   # 默认输出 [[cache-policy]]�
 | 3 | `kb dep` 与待决策族（`kb ask` / `kb answer` / `kb ask-extend`）专用：依赖或决策参数错误（自环 / 跨工作区 / `VALIDATION_ERROR` / 选项不足 / 非法 grace 或 seconds） | `kb dep add <id> <同一 id>` → `不能依赖自身…`；`kb ask <id> --grace abc` → 参数非法 |
 | 4 | `kb dep` 专用：依赖边不存在（仅 `dep rm`） | `kb dep rm <id> <无该边的前置>` → `依赖边不存在…` |
 
-**`kb done` 退出码例外（GIT-OBSERVABLE，卡 9fa0d16f）**：done 已生效（状态→待验收；`--close` 时→已关闭）但自动提交未完成时，CLI 把「未提交 + 原因 + 可照抄补救命令」写 stderr 并以 **1** 退出；`--json` 仍只输出单个 issue JSON（读 `git_commit.status/reason`），不改变 stdout 结构。`git_commit.status='unavailable'`（未装 git / 非仓库 / 仓库损坏）只警告、退出码 0。**纯看板任务用 `kb done --board-only`（MCP `board_only: true`）只提交看板快照**；未声明业务 scope 的普通 done 同样只提交 `.agentboard/snapshot`、`.agentboard/.gitignore`、`.agentboard/README.md`。`done --close` 遇到阻断性提交缺口会**跳过 close**（退出码 1），修复后执行 `kb close <id>`。
+**`kb done` 退出码例外（GIT-OBSERVABLE，卡 9fa0d16f）**：done 已生效（状态→待验收；`--close` 时→已关闭）但自动提交未完成时，CLI 把「未提交 + 原因 + 可照抄补救命令」写 stderr 并以 **1** 退出；`--raw-json` 仍只输出单个 issue JSON（读 `git_commit.status/reason`），不改变 stdout 结构。`git_commit.status='unavailable'`（未装 git / 非仓库 / 仓库损坏）只警告、退出码 0。**纯看板任务用 `kb done --board-only`（MCP `board_only: true`）只提交看板快照**；未声明业务 scope 的普通 done 同样只提交 `.agentboard/snapshot`、`.agentboard/.gitignore`、`.agentboard/README.md`。`done --close` 遇到阻断性提交缺口会**跳过 close**（退出码 1），修复后执行 `kb close <id>`。
 受影响面：仓库内 `scripts/` 没有解析 `kb done` 退出码的脚本；需要改判的是外部编排（把 `kb done` 放在 `&&` 链里、或把退出码 0 当作「工作树已干净」的 cron / CI / agent 工作流）——改为读 `git_commit.status`。MCP 工具直连 REST（`apps/mcp/src/tools/tasks.ts`），不经 CLI，退出码不变，可直接使用新增的 `git_commit` 字段。
 
-约定：原因一律写 stderr（`kb done` 的自动提交警告可多行，含补救命令）；`--json` 只改 stdout 结构，不改退出码。`done` 的「占用 2」与「参数 2」都以 2 上报，区别在文案（`未被占用：如需推进请先 kb claim…` vs 参数错误列表），脚本只按 2 判「当前不可完成」即可。
+约定：原因一律写 stderr（`kb done` 的自动提交警告可多行，含补救命令）；`--raw-json` 只改 stdout 结构，不改退出码。`done` 的「占用 2」与「参数 2」都以 2 上报，区别在文案（`未被占用：如需推进请先 kb claim…` vs 参数错误列表），脚本只按 2 判「当前不可完成」即可。
 
 **`kb done` 收尾选项与变更日志门禁（SK-05）**：`--close-record`（CLI 先写一条带本卡 `issue_id` 的 changelog，再 done，子步骤失败不落 done）、`--no-changelog`（显式声明没有用户可见变更，与 `--close-record` 互斥）、`--board-only`（纯看板任务只提交看板快照，与 `--scope` / `--all` 互斥）、`--all`（显式纳入全部未提交改动）。CLI 调 `POST /api/issues/:id/done` 时带 `client:'cli'` 与 `changelog_ack`（`--close-record` / `--no-changelog` 时为 true）。不带 ack 时服务端按顺序检查：请求里的 `changelog_id`（不存在 → 400 `CHANGELOG_NOT_FOUND`）、库中 `issue_id=本卡` 且 claim 之后创建的日志；都不满足 → 400 `CHANGELOG_ACK_REQUIRED`（CLI 退出码 1，done 未执行、状态不变）。先写日志走 `kb changelog create --issue <卡 id> --title … --type 修复 --stdin`。MCP 对应 `create_changelog` 的 `issue_id`、`complete_task` 的 `changelog_id` / `skip_changelog`。
 
@@ -1136,7 +1146,7 @@ app.use(express.json());
 CLI：
 
 ```
-kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fence <n>] [--json]
+kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fence <n>] [--raw-json]
 ```
 
 退出码：`0` 成功；`1` 决策不存在 / 服务不可达 / 其它；`2` 非宽限中、超上限（409）、跨区（403）；`3` `--seconds` 或 id 前缀非法（不发请求）。
@@ -1151,8 +1161,8 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 | --- | --- | --- | --- |
 | `kb list-spaces` | 有 | `list_workspaces` | 只读工作区清单；本机 path 刻意不暴露 |
 | `kb list-tasks` | 有 | `list_tasks` | 平铺/树两种读法；列表不含正文（正文走 `get_task`） |
-| `kb next` | 有 | `next_tasks` | 与 `kb next --json` 同形，共用 shared boardViews |
-| `kb stats` | 有 | `workspace_stats` | 与 `kb stats --json` 同形，共用 shared boardViews |
+| `kb next` | 有 | `next_tasks` | 与 `kb next --raw-json` 同形，共用 shared boardViews |
+| `kb stats` | 有 | `workspace_stats` | 与 `kb stats --raw-json` 同形，共用 shared boardViews |
 | `kb grep` | 永不提供 | — | 本机文件内容检索：需要本地路径与文件系统遍历，MCP 远程调用无意义 |
 | `kb show` | 有 | `get_task` / `get_task_comments` | 任务正文与评论分别提供窗口化读取 |
 | `kb claim` | 有 | `claim_task` | 原子领取，审计标签为 MCP 配置的 agent |

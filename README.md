@@ -323,7 +323,7 @@ kb next [--workspace <id|名>]      # 找可领卡入口（待规划 · 无占�
 kb stats --workspace <id>          # 五状态计数 + 未完成无主 + 被阻塞（收尾复算用）
 kb show <issue-id> [--mark-read]
 kb claim <issue-id>                # 原子领取；已被占用退出码 2
-kb work <issue-id>                 # 原子领取并返回有界卡面/依赖/最近评论工作包；--json 输出单个工作包
+kb work <issue-id>                 # 原子领取并返回有界卡面/依赖/最近评论工作包；--raw-json 输出完整 JSON
 kb comment <issue-id> "内容"       # 长文/中文用 --stdin
 kb accept <issue-id>               # 待验收卡写结构化验收记录（不改状态）
 kb done <issue-id> --notes "..."   # 完成 → 待验收；见下方「done 的三道门禁」
@@ -343,7 +343,7 @@ kb workspace-db status             # 工作区库下沉状态（enable/cleanup/r
 
 本表只列**首小时高频**命令。完整命令表（含 `grep` / `update` / `move-issue` / `delete-issue` / `delete-space` / `autostart` / `shortcut` / `stop-check` / `accounts` 等）与退出码表一律以 `kb --help` 为准，本文不复制——避免与 CLI 漂移。
 
-`--json` 是全局选项，**前置后置都行**（`kb --json list-tasks` 与 `kb list-tasks --json` 等价）；错误同样走 JSON 时统一为 stdout 的 `{"error":{"code","message","details"}}`，退出码不变。
+AgentBoard CLI 默认输出 agent-v1 文本：列表用 `<KIND> <count>` 与字段行，详情用带 Unicode 字符长度的正文块；记录字段按协议转义，错误写 stderr 为 `ERROR <code> <message>`。需要精确机器读数或排障时用全局 `--raw-json`，输出完整 JSON；标准运行期错误写为 JSON error envelope，退出码不变。`KB_OUTPUT=legacy` 恢复旧文本输出，且 `--raw-json` 优先于该环境变量。完整格式与 JSON 对象说明见 `Docs/api.md` §11.1a–b。
 
 ### `kb done` 的三道门禁
 

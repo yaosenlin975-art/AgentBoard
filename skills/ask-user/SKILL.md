@@ -111,7 +111,7 @@ kb ask-extend <decision-id|≥8 位前缀> --seconds 60 [--by <actor>] [--fence 
 | `kb answer <id> --option <ord\|label>` | 首次回答；`grace` 内放行，`open` 后解锁 |
 | `kb answer <id> --revise --expected-revision <n>` | 修订答案（CAS，冲突退出码 2） |
 | `kb decision withdraw <id> --reason "<text>"` | 撤回问题并解锁 |
-| `kb stop-check <issue-uuid> [--json]` | 步骤间 / 写文件前 / 提交前检查 `stop_requested`（2 秒级可读） |
+| `kb stop-check <issue-uuid> [--raw-json]` | 步骤间 / 写文件前 / 提交前检查 `stop_requested`（2 秒级可读） |
 
 退出码：`0` 成功（`answered` / `locked` / `pending` 都是正常结果，看结构化输出区分）；`1` 任务或决策不存在、服务不可达；
 `2` 409（非占用者、已有在途、限流、状态非进行中、已回答/已撤回、CAS 冲突、决策锁、延长上限）/ 403（跨区延长）；`3` 选项/grace/seconds 参数非法。
