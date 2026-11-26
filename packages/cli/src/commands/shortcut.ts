@@ -5,6 +5,7 @@
  */
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeAgentRecord } from '../agentOutput.js';
 import type { Ctx } from '../io.js';
 import { firstLine, type Runner, spawnRunner } from '../winrun.js';
 import { defaultPaths, isVbsConfigured, readVbsText, requireWindows, type AutostartPaths } from './autostart.js';
@@ -51,6 +52,8 @@ export interface ShortcutOptions {
   paths?: AutostartPaths;
 }
 
+const outputMode = (ctx: Ctx) => ctx.outputMode ?? (ctx.json ? 'raw-json' : 'legacy');
+
 /** 创建：ico 缺失报错；vbs 未配置（未 kb autostart install）报错；已存在同名 lnk 覆盖提示 */
 export async function createShortcut(ctx: Ctx, opts: ShortcutOptions = {}): Promise<void> {
   requireWindows();
@@ -63,11 +66,16 @@ export async function createShortcut(ctx: Ctx, opts: ShortcutOptions = {}): Prom
     throw new Error('scripts/agentboard.vbs 未配置（常量仍为占位符），先执行 kb autostart install');
   }
   const desktop = await getDesktopPath(run);
-  if (existsSync(join(desktop, SHORTCUT_NAME))) ctx.io.write(`桌面已存在 ${SHORTCUT_NAME}，覆盖\n`);
+  const lnkPath = join(desktop, SHORTCUT_NAME);
+  const replaced = existsSync(lnkPath);
+  const mode = outputMode(ctx);
+  if (replaced && mode !== 'agent-v1') ctx.io.write(`桌面已存在 ${SHORTCUT_NAME}，覆盖\n`);
   const script = buildShortcutScript(paths.vbsPath, paths.repoRoot, paths.iconPath);
   const res = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
   if (res.code !== 0) throw new Error(`创建快捷方式失败：${firstLine(res.stderr)}`);
-  ctx.io.write(`已创建桌面快捷方式：${res.stdout.trim() || join(desktop, SHORTCUT_NAME)}\n`);
+  const path = res.stdout.trim() || lnkPath;
+  if (mode === 'agent-v1') writeAgentRecord(ctx, ['SHORTCUT', `path=${path}`, `id=${SHORTCUT_NAME}`, 'provider=desktop', 'status=已创建桌面快捷方式', `replaced=${replaced}`]);
+  else ctx.io.write(`已创建桌面快捷方式：${path}\n`);
 }
 
 /** 移除：桌面存在 AgentBoard.lnk 才删 */
@@ -76,10 +84,13 @@ export async function removeShortcut(ctx: Ctx, opts: ShortcutOptions = {}): Prom
   const run = opts.runner ?? spawnRunner;
   const desktop = await getDesktopPath(run);
   const lnkPath = join(desktop, SHORTCUT_NAME);
+  const mode = outputMode(ctx);
   if (!existsSync(lnkPath)) {
-    ctx.io.write(`桌面不存在 ${SHORTCUT_NAME}，无需移除\n`);
+    if (mode === 'agent-v1') writeAgentRecord(ctx, ['SHORTCUT', `path=${lnkPath}`, `id=${SHORTCUT_NAME}`, 'provider=desktop', 'status=无需移除']);
+    else ctx.io.write(`桌面不存在 ${SHORTCUT_NAME}，无需移除\n`);
     return;
   }
   unlinkSync(lnkPath);
-  ctx.io.write(`已移除桌面快捷方式：${lnkPath}\n`);
+  if (mode === 'agent-v1') writeAgentRecord(ctx, ['SHORTCUT', `path=${lnkPath}`, `id=${SHORTCUT_NAME}`, 'provider=desktop', 'status=已移除']);
+  else ctx.io.write(`已移除桌面快捷方式：${lnkPath}\n`);
 }

@@ -43,8 +43,11 @@ let server: Server;
 let base = '';
 let calls: Recorded[] = [];
 let handler: Handler = () => undefined;
+let previousOutput: string | undefined;
 
 beforeEach(async () => {
+  previousOutput = process.env.KB_OUTPUT;
+  process.env.KB_OUTPUT = 'legacy';
   calls = [];
   handler = () => undefined;
   server = createServer((req, res) => {
@@ -71,6 +74,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));
+  if (previousOutput === undefined) delete process.env.KB_OUTPUT;
+  else process.env.KB_OUTPUT = previousOutput;
 });
 
 function makeIo() {
@@ -97,7 +102,7 @@ const run = async (args: string[]) => {
 /** 直接调命令（注入毫秒级轮询，测多阶段/超时路径） */
 const runDirect = async (args: { dryRun?: boolean; overwrite?: boolean; resume?: boolean } = {}, json = false) => {
   const t = makeIo();
-  const ctx: Ctx = { base, json, agentId: 'test', io: t.io };
+  const ctx: Ctx = { base, outputMode: json ? 'raw-json' : 'legacy', json, agentId: 'test', io: t.io };
   const code = await workspaceDbEnable(ctx, '下沉空间', { ...args, pollMs: 1, timeoutMs: 5000 })
     .then(() => 0)
     .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
@@ -147,7 +152,7 @@ const dbStatus = (overrides: Partial<WorkspaceDbStatusView> = {}): WorkspaceDbSt
 /** 直接调 cleanup / revert（注入毫秒级轮询） */
 const runOp = async (command: typeof workspaceDbRevert) => {
   const t = makeIo();
-  const ctx: Ctx = { base, json: false, agentId: 'test', io: t.io };
+  const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
   const code = await command(ctx, '下沉空间', { pollMs: 1, timeoutMs: 5000 })
     .then(() => 0)
     .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
@@ -155,6 +160,35 @@ const runOp = async (command: typeof workspaceDbRevert) => {
 };
 
 describe('kb workspace-db enable', () => {
+  it('默认 agent-v1：dry-run 输出单行 DB 回执并把标识和目标路径置前', async () => {
+    delete process.env.KB_OUTPUT;
+    handler = withWorkspaces((method, url) => (
+      method === 'POST' && url === LOCALIZE_PATH
+        ? { status: 202, body: job({ dryRun: true, status: 'done', stage: null, result: 'dry_run', counts: COUNTS, targetDbPath: 'D:/ws/localize/.agentboard/workspace.db', finishedAt: 2 }) }
+        : undefined
+    ));
+    const result = await run(['workspace-db', 'enable', '下沉空间', '--dry-run']);
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/^DB \| ws1 \| job=loc-ab12cd34 \| status=done \| dry_run=true/);
+    expect(result.out).toContain('result=dry_run_no_changes');
+    expect(result.out.match(/D:\/ws\/localize\/\.agentboard\/workspace\.db/g)).toHaveLength(1);
+    expect(result.out).not.toContain('{');
+    expect(result.out.split('\n')).toHaveLength(2);
+  });
+
+  it('默认 agent-v1：迁移失败保留失败码与原因并退出 1', async () => {
+    delete process.env.KB_OUTPUT;
+    handler = withWorkspaces((method, url) => (
+      method === 'POST' && url === LOCALIZE_PATH
+        ? { status: 202, body: job({ status: 'failed', stage: 'copy', errorCode: 'DB_WRITE_DENIED', lastError: '权限拒绝', finishedAt: 2 }) }
+        : undefined
+    ));
+    const result = await run(['workspace-db', 'enable', '下沉空间']);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('error_code=DB_WRITE_DENIED');
+    expect(result.out).toContain('error=权限拒绝');
+  });
+
   it('dry-run：请求体只有 {dryRun:true}，打印计数并明确未产生变更', async () => {
     handler = withWorkspaces((method, url) => (
       method === 'POST' && url === LOCALIZE_PATH
@@ -277,7 +311,7 @@ describe('kb workspace-db enable', () => {
       return undefined;
     });
     const t = makeIo();
-    const ctx: Ctx = { base, json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
     let thrown = '';
     const code = await workspaceDbEnable(ctx, '下沉空间', { pollMs: 1, timeoutMs: 30 })
       .then(() => 0)
@@ -401,6 +435,21 @@ describe('kb workspace-db enable --resume', () => {
 });
 
 describe('kb workspace-db status', () => {
+  it('默认 agent-v1：status 固定一行并保留状态、路径和错误尾部', async () => {
+    delete process.env.KB_OUTPUT;
+    handler = withWorkspaces((method, url) => (
+      method === 'GET' && url === DB_PATH
+        ? { status: 200, body: dbStatus({ dbMode: 'failed', writeGate: 'open', reason: 'localize_failed', error: '磁盘不可写', localizeState: { migrationId: 'mig-1', stage: 'copy', lastError: '权限拒绝', backupPath: null, startedAt: 1 } }) }
+        : undefined
+    ));
+    const result = await run(['workspace-db', 'status', '--workspace', '下沉空间']);
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/^STATUS \| ws1 \| mode=failed \| gate=open/);
+    expect(result.out).toContain('effective_db=D:/ws/localize/.agentboard/agentboard.db');
+    expect(result.out).toContain('error=磁盘不可写; 权限拒绝');
+    expect(result.out.split('\n')).toHaveLength(2);
+  });
+
   it('已下沉常态：--workspace 解析后 GET .../db，逐项中文渲染', async () => {
     handler = withWorkspaces((method, url) => (method === 'GET' && url === DB_PATH ? { status: 200, body: dbStatus() } : undefined));
     const result = await run(['workspace-db', 'status', '--workspace', '下沉空间']);
@@ -487,6 +536,19 @@ describe('kb workspace-db status', () => {
 });
 
 describe('kb workspace-db cleanup', () => {
+  it('默认 agent-v1：cleanup 成功只输出 DB 回执', async () => {
+    delete process.env.KB_OUTPUT;
+    handler = withWorkspaces((method, url) => (
+      method === 'POST' && url === CLEANUP_PATH
+        ? { status: 202, body: opJob({ jobId: 'cleanup-1', kind: 'cleanup', status: 'done', stage: null, counts: { removed: 4 }, finishedAt: 2 }) }
+        : undefined
+    ));
+    const result = await run(['workspace-db', 'cleanup', '--workspace', '下沉空间']);
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/^DB \| ws1 \| job=cleanup-1 \| status=done \| removed=4/);
+    expect(result.out.split('\n')).toHaveLength(2);
+  });
+
   it('清理成功：请求体 {}，打印删除项与中心库行数，退出码 0', async () => {
     handler = withWorkspaces((method, url) => (
       method === 'POST' && url === CLEANUP_PATH
@@ -556,6 +618,20 @@ describe('kb workspace-db cleanup', () => {
 });
 
 describe('kb workspace-db revert', () => {
+  it('默认 agent-v1：revert 成功只输出 DB 回执并保留备份路径', async () => {
+    delete process.env.KB_OUTPUT;
+    handler = withWorkspaces((method, url) => (
+      method === 'POST' && url === REVERT_PATH
+        ? { status: 202, body: opJob({ kind: 'revert', status: 'done', stage: 'finalize', counts: { rows_total: 3 }, backupPath: 'D:/ws/.agentboard/backup/db.sqlite' }) }
+        : undefined
+    ));
+    const result = await run(['workspace-db', 'revert', '--workspace', '下沉空间']);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('DB | ws1 | job=revert-ab12cd34 | status=done');
+    expect(result.out).toContain('backup=D:/ws/.agentboard/backup/db.sqlite');
+    expect(result.out.split('\n')).toHaveLength(2);
+  });
+
   it('按四阶段中文进度轮询，终态打印反向拷贝计数与 backup 路径', async () => {
     handler = withWorkspaces((method, url) => {
       if (method === 'POST' && url === REVERT_PATH) return { status: 202, body: opJob() };
@@ -670,7 +746,7 @@ describe('create-space 自动 enable（下沉默认化 · P1-03）', () => {
   it('POST /api/workspaces 后自动跑 enable；静默不渲染迁移文案', async () => {
     handler = createHandler(job({ status: 'done', stage: 'finalize', result: 'localized', counts: COUNTS, finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
     await createSpace(ctx, { name: '新区', path: 'D:/ws/new' });
     expect(t.out()).toContain('已创建工作空间: ws1 新区（D:/ws/new）');
     expect(t.out()).not.toContain('迁移完成');
@@ -682,7 +758,7 @@ describe('create-space 自动 enable（下沉默认化 · P1-03）', () => {
   it('--json：stdout 只有单个工作区 JSON，不被 enable 输出污染', async () => {
     handler = createHandler(job({ status: 'done', stage: null, result: 'localized', counts: COUNTS, finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, json: true, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'raw-json', json: true, agentId: 'test', io: t.io };
     await createSpace(ctx, { name: '新区', path: 'D:/ws/new' });
     expect(JSON.parse(t.out())).toEqual(newWs);
   });
@@ -690,14 +766,14 @@ describe('create-space 自动 enable（下沉默认化 · P1-03）', () => {
   it('autoEnableWorkspaceDb：失败抛 Error（供 createSpace 降级）', async () => {
     handler = createHandler(job({ status: 'failed', stage: 'preflight', lastError: '预检失败', finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
     await expect(autoEnableWorkspaceDb(ctx, 'ws1')).rejects.toThrow(/自动启用工作区库失败/);
   });
 
   it('autoEnable 失败：登记仍成功，stderr 给出可补做的 enable 命令', async () => {
     handler = createHandler(job({ status: 'failed', stage: 'preflight', lastError: '目标库已存在', finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
     await createSpace(ctx, { name: '新区', path: 'D:/ws/new' });
     expect(t.out()).toContain('已创建工作空间: ws1 新区');
     expect(t.err()).toContain('自动启用工作区库失败');

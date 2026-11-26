@@ -10,11 +10,26 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request } from '../api.js';
+import { formatAgentRecord, resolveOutputMode, writeAgentRecord } from '../agentOutput.js';
 import type { Ctx, Io } from '../io.js';
 import { firstLine, type Runner, spawnRunner } from '../winrun.js';
 
 /** 供命令层消费者复用（测试注入假 Runner）；类型本体在 winrun.ts */
 export type { Runner };
+
+function outputMode(ctx: Ctx) {
+  return ctx.outputMode ?? (ctx.json ? 'raw-json' : 'legacy');
+}
+
+function ioOutputMode() {
+  const rawJson = process.argv.some(arg => arg === '--raw-json' || arg === '--json');
+  return resolveOutputMode(rawJson);
+}
+
+function writeAutostartReceipt(io: Io, fields: readonly (string | number | boolean | null | undefined)[], legacyText: string): void {
+  if (ioOutputMode() !== 'agent-v1') io.write(legacyText);
+  else io.write(formatAgentRecord(['AUTOSTART', ...fields]));
+}
 
 /** HKCU Run 注册表键（用户级，无需管理员） */
 export const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
@@ -282,18 +297,21 @@ async function installWindowsAutostart(io: Io, opts: AutostartOptions): Promise<
   writeVbsText(paths.vbsPath, applyVbsConstants(template, { nodePath, repoRoot: paths.repoRoot, logDir: paths.logDir, port }));
   const current = await queryRunValue(run);
   if (current === desired) {
-    io.write(`开机自启已安装（Run 键值一致，无需变更）\n`);
-    io.write(`日志: ${paths.logFile}\n`);
-    io.write(`端口 ${port} 已写入 vbs；改端口后需重新执行 kb autostart install\n`);
+    writeAutostartReceipt(io, [
+      'provider=hkcu-run', `id=${RUN_VALUE_NAME}`, `path=${RUN_KEY}`, 'status=installed',
+      'result=开机自启已安装（Run 键值一致，无需变更）', `target=${desired}`, `log=${paths.logFile}`,
+      `port=${port}`, 'hint=改端口后需重新执行 kb autostart install',
+    ], `开机自启已安装（Run 键值一致，无需变更）\n日志: ${paths.logFile}\n端口 ${port} 已写入 vbs；改端口后需重新执行 kb autostart install\n`);
     return;
   }
-  if (current !== null) io.write(`覆盖已有 Run 键值：${current}\n`);
+  if (current !== null && ioOutputMode() === 'legacy') io.write(`覆盖已有 Run 键值：${current}\n`);
   const res = await run('reg.exe', buildRegAddArgs(desired));
   if (res.code !== 0) throw new Error(`写入注册表失败：${firstLine(res.stderr)}`);
-  io.write(`已安装开机自启：${RUN_KEY} → ${RUN_VALUE_NAME}\n`);
-  io.write(`启动: ${desired}\n`);
-  io.write(`日志: ${paths.logFile}\n`);
-  io.write(`端口 ${port} 已写入 vbs；改端口后需重新执行 kb autostart install\n`);
+  writeAutostartReceipt(io, [
+    'provider=hkcu-run', `id=${RUN_VALUE_NAME}`, `path=${RUN_KEY}`, 'status=installed',
+    'result=已安装开机自启', `target=${desired}`, `replaced=${current ?? '-'}`, `log=${paths.logFile}`,
+    `port=${port}`, 'hint=改端口后需重新执行 kb autostart install',
+  ], `${current === null ? '' : `覆盖已有 Run 键值：${current}\n`}已安装开机自启：${RUN_KEY} → ${RUN_VALUE_NAME}\n启动: ${desired}\n日志: ${paths.logFile}\n端口 ${port} 已写入 vbs；改端口后需重新执行 kb autostart install\n`);
 }
 
 /** 卸载：仅当 Run 键值含 agentboard.vbs 才删（非自家值不动）；vbs 文件保留 */
@@ -302,7 +320,7 @@ async function uninstallWindowsAutostart(io: Io, opts: AutostartOptions): Promis
   const run = opts.runner ?? spawnRunner;
   const current = await queryRunValue(run);
   if (current === null) {
-    io.write('未安装开机自启\n');
+    writeAutostartReceipt(io, ['provider=hkcu-run', `id=${RUN_VALUE_NAME}`, `path=${RUN_KEY}`, 'status=absent', 'result=未安装开机自启'], '未安装开机自启\n');
     return;
   }
   if (!ownsAutostartValue(current)) {
@@ -310,7 +328,7 @@ async function uninstallWindowsAutostart(io: Io, opts: AutostartOptions): Promis
   }
   const res = await run('reg.exe', buildRegDeleteArgs());
   if (res.code !== 0) throw new Error(`删除注册表失败：${firstLine(res.stderr)}`);
-  io.write('已移除开机自启（scripts/agentboard.vbs 文件保留）\n');
+  writeAutostartReceipt(io, ['provider=hkcu-run', `id=${RUN_VALUE_NAME}`, `path=${RUN_KEY}`, 'status=removed', 'result=已移除开机自启（scripts/agentboard.vbs 文件保留）'], '已移除开机自启（scripts/agentboard.vbs 文件保留）\n');
 }
 
 /** 状态：Run 键安装情况 + 服务可达性（GET /api/version，端口取 config.json）+ 日志路径 */
@@ -322,7 +340,8 @@ async function statusWindowsAutostart(ctx: Ctx, opts: AutostartOptions): Promise
   const base = `http://127.0.0.1:${port}`;
   const value = await queryRunValue(run);
   const probe = await probeService(base);
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     ctx.io.write(
       `${JSON.stringify(
         {
@@ -334,6 +353,15 @@ async function statusWindowsAutostart(ctx: Ctx, opts: AutostartOptions): Promise
         2,
       )}\n`,
     );
+    return;
+  }
+  if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'AUTOSTART', 'provider=hkcu-run', `id=${RUN_VALUE_NAME}`, `path=${RUN_KEY}`,
+      `log=${paths.logFile}`,
+      `target=${value ?? '-'}`, `status=自启: ${value !== null ? '已安装' : '未安装'}`,
+      `service=${probe.reachable ? `服务: 可达 ${base}${probe.version !== null ? `（版本 ${probe.version}）` : ''}` : `服务: 不可达 ${base}（${probe.error}）`}`,
+    ]);
     return;
   }
   ctx.io.write(`自启: ${value !== null ? `已安装（${value}）` : '未安装'}\n`);
@@ -478,11 +506,11 @@ async function installLaunchAgent(io: Io, opts: AutostartOptions): Promise<void>
   }
   const res = await run('launchctl', buildBootstrapArgs(uid, paths.plistPath));
   if (res.code !== 0) throw new Error(`launchctl bootstrap 失败：${firstLine(res.stderr)}`);
-  io.write(`已安装开机自启：LaunchAgent ${LAUNCH_LABEL}${existed ? '（覆盖已有 plist）' : ''}\n`);
-  io.write(`plist: ${paths.plistPath}\n`);
-  io.write(`启动: ${nodePath} ${paths.serverEntry}\n`);
-  io.write(`日志: ${paths.logFile}\n`);
-  io.write(`检查: launchctl list ${LAUNCH_LABEL}\n`);
+  writeAutostartReceipt(io, [
+    'provider=launchagent', `id=${LAUNCH_LABEL}`, `path=${paths.plistPath}`, 'status=installed',
+    `result=已安装开机自启${existed ? '（覆盖已有 plist）' : ''}`, `target=${nodePath} ${paths.serverEntry}`,
+    `log=${paths.logFile}`, `check=launchctl list ${LAUNCH_LABEL}`,
+  ], `已安装开机自启：LaunchAgent ${LAUNCH_LABEL}${existed ? '（覆盖已有 plist）' : ''}\nplist: ${paths.plistPath}\n启动: ${nodePath} ${paths.serverEntry}\n日志: ${paths.logFile}\n检查: launchctl list ${LAUNCH_LABEL}\n`);
 }
 
 /** 卸载：先 bootout（未加载不算失败），再删 plist；日志目录保留 */
@@ -491,7 +519,7 @@ async function uninstallLaunchAgent(io: Io, opts: AutostartOptions): Promise<voi
   const paths = opts.launchPaths ?? defaultLaunchPaths();
   const uid = requireUid(opts.uid);
   if (!existsSync(paths.plistPath)) {
-    io.write('未安装开机自启\n');
+    writeAutostartReceipt(io, ['provider=launchagent', `id=${LAUNCH_LABEL}`, `path=${paths.plistPath}`, 'status=absent', 'result=未安装开机自启'], '未安装开机自启\n');
     return;
   }
   const res = await run('launchctl', buildBootoutArgs(uid));
@@ -499,7 +527,7 @@ async function uninstallLaunchAgent(io: Io, opts: AutostartOptions): Promise<voi
     throw new Error(`launchctl bootout 失败：${firstLine(res.stderr)}`);
   }
   unlinkSync(paths.plistPath);
-  io.write('已移除开机自启（LaunchAgent 已卸载并删除 plist）\n');
+  writeAutostartReceipt(io, ['provider=launchagent', `id=${LAUNCH_LABEL}`, `path=${paths.plistPath}`, 'status=removed', 'result=已移除开机自启（LaunchAgent 已卸载并删除 plist）'], '已移除开机自启（LaunchAgent 已卸载并删除 plist）\n');
 }
 
 async function statusLaunchAgent(ctx: Ctx, opts: AutostartOptions): Promise<void> {
@@ -510,7 +538,8 @@ async function statusLaunchAgent(ctx: Ctx, opts: AutostartOptions): Promise<void
   const installed = existsSync(paths.plistPath);
   const loaded = installed ? await queryLaunchLoaded(run) : false;
   const probe = await probeService(base);
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     ctx.io.write(
       `${JSON.stringify(
         {
@@ -522,6 +551,15 @@ async function statusLaunchAgent(ctx: Ctx, opts: AutostartOptions): Promise<void
         2,
       )}\n`,
     );
+    return;
+  }
+  if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'AUTOSTART', 'provider=launchagent', `id=${LAUNCH_LABEL}`, `path=${paths.plistPath}`,
+      `log=${paths.logFile}`,
+      `status=自启: ${installed ? `已安装（LaunchAgent ${LAUNCH_LABEL}，${loaded ? '已加载' : '未加载'}）` : '未安装'}`,
+      `service=${probe.reachable ? `服务: 可达 ${base}${probe.version !== null ? `（版本 ${probe.version}）` : ''}` : `服务: 不可达 ${base}（${probe.error}）`}`,
+    ]);
     return;
   }
   ctx.io.write(`自启: ${installed ? `已安装（LaunchAgent ${LAUNCH_LABEL}${loaded ? '，已加载' : '，未加载'}）` : '未安装'}\n`);
@@ -644,11 +682,11 @@ async function installSystemdUnit(io: Io, opts: AutostartOptions): Promise<void>
   if (res.code !== 0) {
     throw new Error(`systemctl --user enable --now 失败：${firstLine(res.stderr)}（无用户 systemd 会话的容器/WSL 环境不可用）`);
   }
-  io.write(`已安装开机自启：systemd user unit ${SYSTEMD_UNIT_NAME}${existed ? '（覆盖已有 unit）' : ''}\n`);
-  io.write(`unit: ${paths.unitPath}\n`);
-  io.write(`启动: ${nodePath} ${paths.serverEntry}\n`);
-  io.write(`日志: ${paths.logFile}\n`);
-  io.write(`检查: systemctl --user status ${SYSTEMD_UNIT_NAME}\n`);
+  writeAutostartReceipt(io, [
+    'provider=systemd-user', `id=${SYSTEMD_UNIT_NAME}`, `path=${paths.unitPath}`, 'status=installed',
+    `result=已安装开机自启${existed ? '（覆盖已有 unit）' : ''}`, `target=${nodePath} ${paths.serverEntry}`,
+    `log=${paths.logFile}`, `check=systemctl --user status ${SYSTEMD_UNIT_NAME}`,
+  ], `已安装开机自启：systemd user unit ${SYSTEMD_UNIT_NAME}${existed ? '（覆盖已有 unit）' : ''}\nunit: ${paths.unitPath}\n启动: ${nodePath} ${paths.serverEntry}\n日志: ${paths.logFile}\n检查: systemctl --user status ${SYSTEMD_UNIT_NAME}\n`);
 }
 
 /** 卸载：disable --now → 删 unit 文件 → daemon-reload；日志目录保留 */
@@ -656,7 +694,7 @@ async function uninstallSystemdUnit(io: Io, opts: AutostartOptions): Promise<voi
   const run = opts.runner ?? spawnRunner;
   const paths = opts.systemdPaths ?? defaultSystemdPaths();
   if (!existsSync(paths.unitPath)) {
-    io.write('未安装开机自启\n');
+    writeAutostartReceipt(io, ['provider=systemd-user', `id=${SYSTEMD_UNIT_NAME}`, `path=${paths.unitPath}`, 'status=absent', 'result=未安装开机自启'], '未安装开机自启\n');
     return;
   }
   const res = await run('systemctl', buildSystemctlDisableArgs());
@@ -665,8 +703,12 @@ async function uninstallSystemdUnit(io: Io, opts: AutostartOptions): Promise<voi
   }
   unlinkSync(paths.unitPath);
   const reload = await run('systemctl', buildSystemctlDaemonReloadArgs());
-  if (reload.code !== 0) io.write(`提示：daemon-reload 未生效（${firstLine(reload.stderr)}），unit 文件已删除\n`);
-  io.write('已移除开机自启（systemd unit 已删除）\n');
+  const warning = reload.code !== 0 ? `提示：daemon-reload 未生效（${firstLine(reload.stderr)}），unit 文件已删除` : null;
+  if (warning !== null && ioOutputMode() === 'legacy') io.write(`${warning}\n`);
+  writeAutostartReceipt(io, [
+    'provider=systemd-user', `id=${SYSTEMD_UNIT_NAME}`, `path=${paths.unitPath}`, 'status=removed',
+    'result=已移除开机自启（systemd unit 已删除）', `warning=${warning}`,
+  ], `已移除开机自启（systemd unit 已删除）\n`);
 }
 
 async function statusSystemdUnit(ctx: Ctx, opts: AutostartOptions): Promise<void> {
@@ -678,7 +720,8 @@ async function statusSystemdUnit(ctx: Ctx, opts: AutostartOptions): Promise<void
   const enabled = installed ? (await run('systemctl', buildSystemctlIsEnabledArgs())).code === 0 : false;
   const active = installed ? (await run('systemctl', buildSystemctlIsActiveArgs())).code === 0 : false;
   const probe = await probeService(base);
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     ctx.io.write(
       `${JSON.stringify(
         {
@@ -690,6 +733,15 @@ async function statusSystemdUnit(ctx: Ctx, opts: AutostartOptions): Promise<void
         2,
       )}\n`,
     );
+    return;
+  }
+  if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'AUTOSTART', 'provider=systemd-user', `id=${SYSTEMD_UNIT_NAME}`, `path=${paths.unitPath}`,
+      `log=${paths.logFile}`,
+      `status=自启: ${installed ? `已安装（systemd ${SYSTEMD_UNIT_NAME}，${enabled ? '已启用' : '未启用'}，${active ? '运行中' : '未运行'}）` : '未安装'}`,
+      `service=${probe.reachable ? `服务: 可达 ${base}${probe.version !== null ? `（版本 ${probe.version}）` : ''}` : `服务: 不可达 ${base}（${probe.error}）`}`,
+    ]);
     return;
   }
   ctx.io.write(`自启: ${installed ? `已安装（systemd ${SYSTEMD_UNIT_NAME}，${enabled ? '已启用' : '未启用'}，${active ? '运行中' : '未运行'}）` : '未安装'}\n`);

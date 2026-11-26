@@ -31,8 +31,11 @@ let server: Server;
 let base = '';
 let calls: Recorded[] = [];
 let handler: Handler = () => undefined;
+let previousOutput: string | undefined;
 
 beforeEach(async () => {
+  previousOutput = process.env.KB_OUTPUT;
+  process.env.KB_OUTPUT = 'legacy';
   calls = [];
   handler = () => undefined;
   server = createServer((req, res) => {
@@ -58,6 +61,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));
+  if (previousOutput === undefined) delete process.env.KB_OUTPUT;
+  else process.env.KB_OUTPUT = previousOutput;
 });
 
 function makeIo() {
@@ -74,6 +79,32 @@ const run = async (args: string[]) => {
 };
 
 describe('STORE-5：kb workspace-db snapshot', () => {
+  it('默认 agent-v1：export 输出紧凑 SNAPSHOT 回执', async () => {
+    delete process.env.KB_OUTPUT;
+    handler = withWorkspaces((m, u) => (
+      m === 'POST' && u === `${BASE}/export` ? { status: 200, body: { dir: 'D:/ws/localize/.agentboard/snapshot', manifest: MANIFEST } } : undefined
+    ));
+    const result = await run(['workspace-db', 'snapshot', 'export', 'ws1']);
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/^SNAPSHOT \| ws1 \| path=D:\/ws\/localize\/\.agentboard\/snapshot \| operation=export/);
+    expect(result.out).toContain('source_db=D:/ws/localize/.agentboard/agentboard.db');
+    expect(result.out).toContain('omitted=attachments,messages');
+    expect(result.out).not.toContain('sha256');
+    expect(result.out).not.toContain('{');
+  });
+
+  it('默认 agent-v1：坏快照错误回执保留校验原因', async () => {
+    delete process.env.KB_OUTPUT;
+    handler = withWorkspaces((m, u) => (
+      m === 'GET' && u === `${BASE}/validate`
+        ? { status: 422, body: { error: { code: 'SNAPSHOT_INVALID', message: '快照不可导入：issues.jsonl 哈希不符' } } }
+        : undefined
+    ));
+    const result = await run(['workspace-db', 'snapshot', 'validate', 'ws1']);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('ERROR SNAPSHOT_INVALID 快照不可导入：issues.jsonl 哈希不符');
+  });
+
   it('export 默认不含消息，输出目录与行数摘要', async () => {
     handler = withWorkspaces((m, u) => (
       m === 'POST' && u === `${BASE}/export` ? { status: 200, body: { dir: 'D:/ws/localize/.agentboard/snapshot', manifest: MANIFEST } } : undefined

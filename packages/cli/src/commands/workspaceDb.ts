@@ -13,6 +13,7 @@ import { CommanderError } from 'commander';
 import type { WorkspaceDbOpJobView, WorkspaceDbStatusView, WorkspaceLocalizeJobView } from '@agentboard/shared';
 import { WORKSPACE_LOCALIZE_STAGES } from '@agentboard/shared';
 import { CliHttpError, request } from '../api.js';
+import { formatAgentError, writeAgentRecord } from '../agentOutput.js';
 import type { Ctx } from '../io.js';
 import { resolveWorkspaceId, resolveWorkspaceWithHint } from '../workspace.js';
 
@@ -144,8 +145,14 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 
 const dbPath = (workspaceId: string): string => `/api/workspaces/${encodeURIComponent(workspaceId)}/db`;
 
-/** 进度/提示行：文本模式写 stdout，--json 模式写 stderr（不污染 stdout 的 JSON） */
-const progressWriter = (ctx: Ctx) => (text: string): void => { (ctx.json ? ctx.io.writeErr : ctx.io.write)(`${text}\n`); };
+const outputMode = (ctx: Ctx) => ctx.outputMode ?? (ctx.json ? 'raw-json' : 'legacy');
+
+/** 进度/提示行：agent-v1 固定 DB 行，raw-json 写 stderr，legacy 保持原文本。 */
+const progressWriter = (ctx: Ctx, workspaceId: string, jobId: string) => (text: string): void => {
+  const mode = outputMode(ctx);
+  if (mode === 'agent-v1') writeAgentRecord(ctx, ['DB', workspaceId, `job=${jobId}`, `progress=${text}`]);
+  else (mode === 'raw-json' ? ctx.io.writeErr : ctx.io.write)(`${text}\n`);
+};
 
 const writeJson = (ctx: Ctx, value: unknown): void => { ctx.io.write(`${JSON.stringify(value, null, 2)}\n`); };
 
@@ -153,7 +160,7 @@ const exitWith = (code: number): void => {
   if (code !== 0) throw new CommanderError(code, 'agentboard.workspace_db', '');
 };
 
-/** POST 建任务；文本模式下 409 冲突写 stderr 退出 2（默认原样透出服务端自解释文案），--json 交给全局出口 */
+/** POST 建任务；非 raw-json 模式下 409 冲突写 stderr 退出 2。 */
 async function postJob<T>(
   ctx: Ctx,
   path: string,
@@ -163,8 +170,11 @@ async function postJob<T>(
   try {
     return await request<T>(ctx.base, 'POST', path, body);
   } catch (error) {
-    if (!ctx.json && error instanceof CliHttpError && error.status === 409) {
-      ctx.io.writeErr(`${conflictText(error)}\n`);
+    if (outputMode(ctx) !== 'raw-json' && error instanceof CliHttpError && error.status === 409) {
+      const message = conflictText(error);
+      ctx.io.writeErr(outputMode(ctx) === 'agent-v1'
+        ? `${formatAgentError(error.code || 'CONFLICT', message)}\n`
+        : `${message}\n`);
       throw new CommanderError(2, 'agentboard.workspace_db', '');
     }
     throw error;
@@ -184,7 +194,7 @@ async function waitForTerminal<T extends PolledJob>(
   if (job.status !== 'running') return job;
   const path = `${dbPath(job.workspaceId)}/localize/${encodeURIComponent(job.jobId)}`;
   // quiet（create-space 自动 enable / --all 批量）：不渲染逐阶段进度，避免污染 stdout（尤其 --json）
-  const progress = quiet ? (_text: string): void => {} : progressWriter(ctx);
+  const progress = quiet ? (_text: string): void => {} : progressWriter(ctx, job.workspaceId, job.jobId);
   progress(`${profile.action}已受理（jobId ${job.jobId}），轮询进度中（每 ${Math.round(pollMs / 100) / 10}s 一次，最长 ${Math.round(timeoutMs / 60000)} 分钟）…`);
   let lastStage: string | null = null;
   // 同步任务阻塞服务端事件循环时轮询会慢；网络层偶发抖动容忍连续重试，连不上才算失败
@@ -220,10 +230,19 @@ async function waitForTerminal<T extends PolledJob>(
   }
 }
 
-/** localize 终态渲染 + 退出码；--json 模式统一输出 JobView 原文 */
+/** localize 终态渲染 + 退出码；raw-json 模式统一输出 JobView 原文。 */
 function renderLocalize(ctx: Ctx, job: WorkspaceLocalizeJobView): number {
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, job);
+  } else if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'DB', job.workspaceId, `job=${job.jobId}`, `status=${job.status}`, `dry_run=${job.dryRun}`,
+      `stage=${job.stage ?? '-'}`, `error_code=${job.errorCode ?? '-'}`,
+      ...(job.dryRun ? ['result=dry_run_no_changes'] : []),
+      ...countsLines(job).map(line => `result=${line}`),
+      `error=${job.lastError ?? '-'}`,
+    ]);
   } else if (job.status === 'failed') {
     ctx.io.writeErr(`迁移失败（失败阶段：${stageLabel(LOCALIZE, job.stage)}${errorCodeTag(job.errorCode)}）：${job.lastError ?? '服务端未给出原因'}\n`);
     ctx.io.writeErr(job.dryRun
@@ -265,7 +284,7 @@ async function runEnableJob(ctx: Ctx, workspaceId: string, args: WorkspaceDbEnab
   // dry-run 优先于 resume（服务端忽略 resume），此时不提示续跑阶段
   const resumeStage = args.resume === true && args.dryRun !== true && !quiet ? await readResumeStage(ctx.base, workspaceId) : null;
   const started = await postJob<WorkspaceLocalizeJobView>(ctx, `${dbPath(workspaceId)}/localize`, body);
-  if (resumeStage !== null) progressWriter(ctx)(`从${stageLabel(LOCALIZE, resumeStage)}阶段继续（localize.json 记录的中断点）`);
+  if (resumeStage !== null) progressWriter(ctx, workspaceId, started.jobId)(`从${stageLabel(LOCALIZE, resumeStage)}阶段继续（localize.json 记录的中断点）`);
   return waitForTerminal(ctx, started, LOCALIZE, args.pollMs ?? DEFAULT_POLL_MS, args.timeoutMs ?? DEFAULT_POLL_TIMEOUT_MS, quiet);
 }
 
@@ -290,32 +309,41 @@ async function enableAll(ctx: Ctx, args: WorkspaceDbEnableArgs): Promise<void> {
   const modeOf = (row: WorkspaceRowLite): string => row.db_mode ?? 'center';
   const targets = spaces.filter(row => modeOf(row) === 'center');
   const skipped = spaces.filter(row => modeOf(row) !== 'center');
+  const mode = outputMode(ctx);
   const results: Array<Record<string, unknown>> = [];
   let failed = 0;
-  if (!ctx.json) {
+  if (mode === 'legacy') {
     ctx.io.write(`批量 enable：中心库共 ${spaces.length} 个工作区，待下沉（db_mode=center）${targets.length} 个，跳过 ${skipped.length} 个\n`);
     for (const row of skipped) ctx.io.write(`  跳过：${row.name}（${row.id}）当前 ${modeOf(row)}\n`);
+  } else if (mode === 'agent-v1') {
+    for (const row of skipped) writeAgentRecord(ctx, ['DB', row.id, `name=${row.name}`, 'status=skipped', `mode=${modeOf(row)}`]);
   }
   for (const row of targets) {
-    if (!ctx.json) ctx.io.write(`\n→ ${row.name}（${row.id}）\n`);
+    if (mode === 'legacy') ctx.io.write(`\n→ ${row.name}（${row.id}）\n`);
     try {
       const final = await runEnableJob(ctx, row.id, args, true);
       const ok = final.status === 'done' || final.status === 'already_localized';
       if (!ok) failed += 1;
       results.push({ workspaceId: row.id, name: row.name, status: final.status, dryRun: final.dryRun, errorCode: final.errorCode, lastError: final.lastError });
-      if (!ctx.json) {
+      if (mode === 'legacy') {
         ctx.io.write(ok
           ? `  ✓ ${final.dryRun ? 'dry-run 预览完成（未产生任何变更）' : '已启用工作区库'}（${final.status}）\n`
           : `  ✗ 失败（${final.status}）：${final.lastError ?? '服务端未给出原因'}\n`);
+      } else if (mode === 'agent-v1') {
+        writeAgentRecord(ctx, [
+          'DB', row.id, `name=${row.name}`, `job=${final.jobId}`, `status=${final.status}`,
+          `dry_run=${final.dryRun}`, `error_code=${final.errorCode ?? '-'}`, `error=${final.lastError ?? '-'}`,
+        ]);
       }
     } catch (error) {
       failed += 1;
       const message = error instanceof Error ? error.message : String(error);
       results.push({ workspaceId: row.id, name: row.name, status: 'failed', lastError: message });
-      if (!ctx.json) ctx.io.write(`  ✗ 失败：${message}\n`);
+      if (mode === 'legacy') ctx.io.write(`  ✗ 失败：${message}\n`);
+      else if (mode === 'agent-v1') writeAgentRecord(ctx, ['DB', row.id, `name=${row.name}`, 'status=failed', `error=${message}`]);
     }
   }
-  if (ctx.json) {
+  if (mode === 'raw-json') {
     writeJson(ctx, {
       total: spaces.length,
       targetCount: targets.length,
@@ -323,6 +351,8 @@ async function enableAll(ctx: Ctx, args: WorkspaceDbEnableArgs): Promise<void> {
       failed,
       results,
     });
+  } else if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, ['DB_BATCH', `total=${spaces.length}`, `target=${targets.length}`, `skipped=${skipped.length}`, `failed=${failed}`]);
   } else {
     ctx.io.write(`\n批量 enable 结束：成功 ${targets.length - failed} / ${targets.length}，失败 ${failed}\n`);
   }
@@ -396,9 +426,30 @@ function statusLines(s: WorkspaceDbStatusView): string[] {
 export async function workspaceDbStatus(ctx: Ctx, workspace?: string): Promise<void> {
   const workspaceId = await resolveWorkspaceId(ctx.base, workspace);
   const status = await request<WorkspaceDbStatusView>(ctx.base, 'GET', dbPath(workspaceId));
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, status);
     if (status.disabled && status.needsRevert) ctx.io.writeErr(`${NEEDS_REVERT_TEXT}\n`);
+    return;
+  }
+  if (mode === 'agent-v1') {
+    const state = status.localizeState;
+    const job = status.activeJob;
+    const rows = typeof status.counts['rows_total'] === 'number'
+      ? status.counts['rows_total']
+      : ROW_COUNT_KEYS.reduce((sum, key) => sum + (status.counts[key] ?? 0), 0);
+    const errors = [status.error, state?.lastError].filter((value): value is string => value !== null && value !== undefined);
+    writeAgentRecord(ctx, [
+      'STATUS', status.workspaceId, `mode=${status.dbMode}`, `gate=${status.writeGate}`,
+      `effective_db=${status.effectiveDbPath}`, `workspace_db=${status.workspaceDbPath ?? '-'}`,
+      `center_db=${status.centerDbPath}`, `exists=${status.workspaceDbExists}`, `rows=${rows}`,
+      `attachments=${status.attachments.rows}/${status.attachments.files}/${status.attachments.bytes}`,
+      `attachments_dir=${status.attachments.dir}`, `backup=${state?.backupPath ?? '-'}`,
+      `snapshot_lag=${status.snapshotLagRows ?? '-'}`, `migration=${state === null ? '-' : `${state.migrationId}:${state.stage}`}`,
+      `active_job=${job === null ? '-' : `${job.jobId}:${job.kind}:${job.status}:${job.stage ?? '-'}`}`,
+      `reason=${status.reason}`, `warning=${status.disabled && status.needsRevert ? NEEDS_REVERT_TEXT : '-'}`,
+      `error=${errors.length === 0 ? '-' : errors.join('; ')}`,
+    ]);
     return;
   }
   ctx.io.write(`${statusLines(status).join('\n')}\n`);
@@ -413,8 +464,14 @@ const nothingToClean = (detail: string): string => `无可清理的半成品：$
 
 function renderCleanup(ctx: Ctx, job: WorkspaceDbOpJobView): number {
   const nothing = job.status === 'failed' && job.errorCode === NOTHING_TO_CLEAN_CODE;
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, job);
+  } else if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'DB', job.workspaceId, `job=${job.jobId}`, `status=${nothing ? 'nothing_to_clean' : job.status}`,
+      `removed=${job.counts['removed'] ?? '-'}`, `error_code=${job.errorCode ?? '-'}`, `error=${job.lastError ?? '-'}`,
+    ]);
   } else if (nothing) {
     ctx.io.writeErr(`${nothingToClean(job.lastError ?? '')}\n`);
   } else if (job.status === 'failed') {
@@ -443,8 +500,16 @@ export async function workspaceDbCleanup(ctx: Ctx, workspace: string, args: Work
 }
 
 function renderRevert(ctx: Ctx, job: WorkspaceDbOpJobView): number {
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, job);
+  } else if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'DB', job.workspaceId, `job=${job.jobId}`, `status=${job.status}`, `stage=${job.stage ?? '-'}`,
+      `backup=${job.backupPath ?? '-'}`, `error_code=${job.errorCode ?? '-'}`,
+      `rows=${typeof job.counts['rows_total'] === 'number' ? job.counts['rows_total'] : rowsTotalLine('total', job.counts)}`,
+      `error=${job.lastError ?? '-'}`,
+    ]);
   } else if (job.status === 'failed') {
     const parts: string[] = [];
     if (job.stage !== null) parts.push(`失败阶段：${stageLabel(REVERT, job.stage)}`);
@@ -536,11 +601,27 @@ export async function workspaceDbSnapshotExport(ctx: Ctx, workspace: string | un
   if (args.includeMessages === true) body.includeMessages = true;
   if (args.includeAttachments === true) body.includeAttachments = true;
   const result = await postJob<SnapshotExportView>(ctx, `${dbPath(workspaceId)}/snapshot/export`, body);
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, result);
     return;
   }
   const files = result.manifest.files;
+  if (mode === 'agent-v1') {
+    const attachments = result.manifest.attachments ?? [];
+    const omitted = [
+      !result.manifest.included_tables.includes('attachment') ? 'attachments' : null,
+      !result.manifest.included_tables.includes('message') ? 'messages' : null,
+    ].filter((value): value is string => value !== null);
+    writeAgentRecord(ctx, [
+      'SNAPSHOT', workspaceId, `path=${result.dir}`, 'operation=export',
+      `schema=${result.manifest.schema_version}`, `files=${files.length}`, `rows=${snapshotTotal(files)}`,
+      `source_db=${result.manifest.source_db}`,
+      `attachments=${attachments.length}/${attachments.reduce((sum, item) => sum + item.bytes, 0)}`,
+      `omitted=${omitted.join(',') || '-'}`,
+    ]);
+    return;
+  }
   ctx.io.write(`快照已导出：${result.dir}\n`);
   ctx.io.write(`${snapshotMetaLine(result.manifest)}（来源：${result.manifest.source_db}）\n`);
   ctx.io.write(`行数合计：${snapshotTotal(files)}（${snapshotRowsSummary(files)}）\n`);
@@ -566,8 +647,17 @@ export async function workspaceDbSnapshotValidate(ctx: Ctx, workspace: string, a
   const workspaceId = await resolveWorkspaceId(ctx.base, workspace);
   const query = args.dir === undefined ? '' : `?dir=${encodeURIComponent(args.dir)}`;
   const result = await request<SnapshotValidateView>(ctx.base, 'GET', `${dbPath(workspaceId)}/snapshot/validate${query}`);
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, result);
+    return;
+  }
+  if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'SNAPSHOT', workspaceId, `path=${result.dir}`, 'operation=validated',
+      `schema=${result.manifest.schema_version}`, `files=${result.manifest.files.length}`,
+      `rows=${snapshotTotal(result.tables)}`, `source_db=${result.manifest.source_db}`,
+    ]);
     return;
   }
   ctx.io.write(`快照校验通过：${result.dir}\n`);
@@ -587,8 +677,16 @@ export async function workspaceDbSnapshotImport(ctx: Ctx, workspace: string, arg
   if (args.dir !== undefined) body.dir = args.dir;
   if (args.replace === true) body.replace = true;
   const result = await postJob<SnapshotImportView>(ctx, `${dbPath(workspaceId)}/snapshot/import`, body);
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, result);
+    return;
+  }
+  if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'SNAPSHOT', workspaceId, `path=${result.dir}`, 'operation=imported',
+      `rows=${result.rows}`, `tables=${snapshotRowsSummary(result.tables)}`, `backup=${result.backupPath ?? '-'}`,
+    ]);
     return;
   }
   ctx.io.write(`快照已导入：${result.dir}\n`);
@@ -626,8 +724,17 @@ export interface CenterSnapshotValidateView {
 /** kb workspace-db snapshot center-export：导出中心库全局快照（敏感引用脱敏为 ***） */
 export async function workspaceDbCenterSnapshotExport(ctx: Ctx): Promise<void> {
   const result = await postJob<CenterSnapshotExportView>(ctx, '/api/system/center-snapshot/export', {});
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, result);
+    return;
+  }
+  if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'SNAPSHOT', 'center', `path=${result.dir}`, 'operation=export',
+      `schema=${result.manifest.schema_version}`, `files=${result.manifest.files.length}`,
+      `rows=${snapshotTotal(result.manifest.files)}`, `source_db=${result.manifest.source_db}`,
+    ]);
     return;
   }
   ctx.io.write(`中心库快照已导出：${result.dir}\n`);
@@ -639,8 +746,17 @@ export async function workspaceDbCenterSnapshotExport(ctx: Ctx): Promise<void> {
 /** kb workspace-db snapshot center-validate：只读校验中心库快照（含脱敏自检） */
 export async function workspaceDbCenterSnapshotValidate(ctx: Ctx): Promise<void> {
   const result = await request<CenterSnapshotValidateView>(ctx.base, 'GET', '/api/system/center-snapshot/validate');
-  if (ctx.json) {
+  const mode = outputMode(ctx);
+  if (mode === 'raw-json') {
     writeJson(ctx, result);
+    return;
+  }
+  if (mode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'SNAPSHOT', 'center', `path=${result.dir}`, 'operation=validated',
+      `schema=${result.manifest.schema_version}`, `files=${result.manifest.files.length}`,
+      `rows=${snapshotTotal(result.tables)}`, `source_db=${result.manifest.source_db}`,
+    ]);
     return;
   }
   ctx.io.write(`中心库快照校验通过：${result.dir}\n`);
