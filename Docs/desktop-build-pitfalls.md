@@ -383,3 +383,46 @@ sha256      不同
 ```
 
 PE 时间戳读取：`PE+8` 处为 COFF `TimeDateStamp`（Unix 秒）。
+
+---
+
+## 坑 6：NSIS CLI/PATH 安装钩子（真实安装验收）
+
+`desktop/src-tauri/windows/installer-hooks.nsh` 在安装后把 `<安装目录>\cli` 写进 `HKCU\Environment\Path` 首位，卸载时删除该 token。真实静默安装暴露三类问题，验收脚本 `scripts/desktop/test-installed-cli.mjs` 逐项记录。
+
+### 判据 1：`NSIS_MAX_STRLEN` 截断超长 PATH【数据丢失级】
+
+tauri 自带 makensis（`%LOCALAPPDATA%\tauri\NSIS`）编译期 `NSIS_MAX_STRLEN=1024`。`ReadRegStr` 读超过该长度的值返回**空串**，不是截断。探针实测：
+
+| 读取值 | 长度 | `ReadRegStr` 结果 |
+|---|---|---|
+| `HKCU\Environment\Path`（本机） | 1272 | 空串（len=0） |
+| 自造 `REG_EXPAND_SZ` | 1023 | 完整读出 |
+| `HKCU\Environment\TEMP` | 32 | 完整读出 |
+
+后果链：钩子 `ReadRegStr $AgentBoardPathInput SHCTX "Environment" "Path"` 读到空 → `AgentBoard_FilterPath` 输入为空 → `WriteRegExpandStr` 写入的 PATH 只剩 `<安装目录>\cli`，用户原有 31 项 PATH 整段丢失；卸载再删掉唯一 token 后 PATH 变成空字符串。本机 26 项检查因此 3 项 FAIL（前置长度、安装后保留原内容、卸载后等于快照），其余 23 项 PASS。
+
+升级方向：钩子改为分段读取拼接、或 makensis 带 `/DNSIS_MAX_STRLEN=8192` 重编模板、或安装前把原 PATH 导出为 `.reg` 供回滚。当前未改源码。
+
+### 判据 2：`installMode=both` 必须 ShellExecute 提权
+
+`tauri.conf.json` 的 `installMode=both` 生成 `MULTIUSER_EXECUTIONLEVEL Highest` → `RequestExecutionLevel highest`。非提升进程用 `CreateProcess`（Node `spawnSync`）直接起安装包报 `EACCES`（`ERROR_ELEVATION_REQUIRED`）。必须走 ShellExecute：PowerShell `Start-Process -Verb` 默认按 manifest 提权。本机 `ConsentPromptBehaviorAdmin=0`（静默提权）才能无人值守跑通；该值为 5 时会弹 UAC 交互卡住。
+
+### 判据 3：`/D` 被注册表旧安装目录覆盖
+
+`installer.nsi` 的 `RestorePreviousInstallLocation`（`MULTIUSER_INSTALLMODE_FUNCTION`）在 `.onInit` 里读 `HKCU\Software\agentboard\AgentBoard` 默认值并覆盖 `$INSTDIR`，**优先级高于命令行 `/D=`**。探针实测：`/D=<临时目录>` 在 `.onInit` 开头生效，`MULTIUSER_INIT` 结束后变成注册表里的旧目录。
+
+因此把包打到临时目录的正确做法不是只给 `/D=`，而是先把 `HKCU\Software\agentboard\AgentBoard` 默认值预置成临时目录（验收脚本 `reg add … /ve /d <临时目录>`），让安装器自己的恢复机制把 INSTDIR 钉在临时目录。
+
+### 静默模式跳过 Page custom（生产安装不被卸载）
+
+`Page custom PageReinstall PageLeaveReinstall` 在检测到旧安装时会 `ExecWait` 旧卸载器。探针实测：`/S` 静默模式下 custom page 的 create 与 leave 函数**都不执行**，只有 Section 执行。所以 `/S` 安装不会触发旧卸载器，`D:\Program Files\AgentBoard` 生产安装不被卸载——但 Section 仍会覆盖写 `Uninstall\AgentBoard`、`agentboard\AgentBoard`、快捷方式与 HKCU Run，验收脚本必须先 `reg export` 快照、结束后回灌。
+
+### 复现命令
+
+```powershell
+# 逐项验收（快照 + 无论成败一律回灌）
+node scripts/desktop/test-installed-cli.mjs --run --sha256 <安装包哈希>
+# 探针：NSIS_MAX_STRLEN 与 ReadRegStr 超长值行为
+& "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe" /V2 .logs\nsis-cli-4-probe\probe-strlen.nsi
+```

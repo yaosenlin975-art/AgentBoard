@@ -2,13 +2,13 @@
 id: 30504ca7-a505-4ed1-ad90-2138508937cb
 slug: windows-nsis-cli-install
 title: "Windows NSIS 安装 kb CLI"
-revision: 6
+revision: 9
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: infra
 category: design
-landed: partial
+landed: landed
 sources:
   - source_id: "file:desktop/src-tauri/tauri.conf.json"
     source_type: file
@@ -73,6 +73,16 @@ sources:
     locator: scripts/desktop/cli-payload.test.mjs
     captured_at: 1795683354621
     content_hash: dc008a47d045ab363e917193d3960bf59737cb8a7d8856a983ea782e18a33ce3
+  - source_id: "file:scripts/desktop/test-installed-cli.mjs"
+    source_type: file
+    locator: scripts/desktop/test-installed-cli.mjs
+    captured_at: 1795704949332
+    content_hash: 919cf45d2cb561e069e20a25dd044fbe389458118525479dc392194275ed7ed3
+  - source_id: "file:Docs/desktop-build-pitfalls.md"
+    source_type: file
+    locator: Docs/desktop-build-pitfalls.md
+    captured_at: 1795704949332
+    content_hash: 942ccfc00fb94daba86c7ffe7618e21de133d07483b7cd7b14ed5bc585aa5096
 evidence:
   - source_id: "file:desktop/src-tauri/tauri.conf.json"
     locator: "desktop/src-tauri/tauri.conf.json:15-31"
@@ -98,10 +108,14 @@ evidence:
     locator: "packages/cli/package.json:1-8"
   - source_id: "file:scripts/desktop/cli-payload.test.mjs"
     locator: "scripts/desktop/cli-payload.test.mjs:1-60"
-content_hash: 8353efa660002eef7987c01f5b41c88a64209506a3772f4ca16f8b4e0e05ca56
+  - source_id: "file:scripts/desktop/test-installed-cli.mjs"
+    locator: "scripts/desktop/test-installed-cli.mjs:1-289"
+  - source_id: "file:Docs/desktop-build-pitfalls.md"
+    locator: "Docs/desktop-build-pitfalls.md:387-428"
+content_hash: a344119ac23d58abb9e2433bb111ad05dac08bd1e0eea0983626c8b4fc8e2a8a
 expires_at: null
 created_at: 1795680797413
-updated_at: 1795683481058
+updated_at: 1795705075030
 created_by: kb-cli
 updated_by: nsis-cli-w1
 change_note: ""
@@ -260,3 +274,20 @@ PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持
 - 对应构建/NSIS 测试与 README/Docs 安装说明
 
 不改 `packages/cli/src/**`、服务端、MCP、Web、数据库 schema、依赖版本或产品版本号。
+
+## 11. 实际验收结果（NSIS-CLI-4，2026-11-26）
+
+验收对象 `AgentBoard_0.1.0_x64-setup.exe`（SHA256 8FA2D0544328EAFB8A347F10ECE8B879A6E7601A9CE262BD4C575BEC66F17DB0），脚本 `scripts/desktop/test-installed-cli.mjs`，安装到 `.logs\nsis-cli-4-install\AgentBoard`，26 项检查 23 PASS / 3 FAIL。
+
+通过：静默安装退出码 0（`installMode=both` + `MULTIUSER_EXECUTIONLEVEL Highest` → `RequestExecutionLevel highest`，必须 ShellExecute 提权，非提升进程 CreateProcess 直接起报 EACCES）；文件落进临时目录；`cli\kb.cmd` 与 `runtime\node.exe` 就位；PATH 保持 `REG_EXPAND_SZ`、cli 目录唯一且最前、新进程可见；重复安装 PATH 幂等；`where kb` 指向临时目录 `cli\kb.cmd`；`kb list-spaces --current` 输出 agent-v1（首行 `SPACES 1`）；`--raw-json` 可 JSON.parse（items=1）；静默卸载退出码 0、cli 目录移除；HKLM PATH 与 `D:\Program Files\AgentBoard` 未被触碰；快照回灌全部有效。
+
+失败（安装包源码缺陷，本卡按边界只记录根因、不先改后补）：
+
+- tauri 自带 makensis 编译期 `NSIS_MAX_STRLEN=1024`。本机 HKCU PATH 长 1272，`ReadRegStr` 读超过上限的值返回空串（探针实测：1023 字符自造值可完整读出，1272 字符真实 PATH 读出 len=0）。POSTINSTALL 钩子因此把 PATH 写成只剩 cli 目录，原 31 项整段丢失；卸载删掉该 token 后 PATH 变成空字符串。「静默卸载后 PATH 恢复到快照」验收项未过。
+- 修复方向（另建卡）：makensis 带 `/DNSIS_MAX_STRLEN=8192`；或钩子分段读取拼接；或安装前导出 PATH 备份并在失败时回滚。
+
+与 §6/§7 的差异：token 算法与 `WriteRegExpandStr` 口径符合设计，但整套逻辑隐含「`ReadRegStr` 能读到完整 PATH」前提，该前提仅对长度 ≤1024 成立。
+
+实测补充：`RestorePreviousInstallLocation` 用 `HKCU\Software\agentboard\AgentBoard` 默认值覆盖命令行 `/D=`，验收脚本先把该默认值预置为临时目录以钉死 INSTDIR；`/S` 静默模式跳过 `Page custom`，`PageReinstall` 不会 ExecWait 旧卸载器，生产安装不被卸载，但 Section 仍覆盖卸载键、快捷方式与 HKCU Run，测试必须快照回灌。
+
+遗留：所有用户模式仅静态确认（`tauri.conf.json` `installMode=both` + hooks 全程用 `SHCTX`，随选择映射 HKCU/HKLM），未真实写 HKLM PATH；PATH 超长缺陷未修。
