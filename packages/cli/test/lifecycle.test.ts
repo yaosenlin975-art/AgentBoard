@@ -129,7 +129,7 @@ describe('kb close / reopen / update', () => {
 });
 
 describe('CLOSE-FLOW：done --close 与 close 自动释放自有占用', () => {
-  it('done --close 成功路径直接关闭并输出两阶段回执', async () => {
+  it('done --close 成功路径直接关闭并输出 agent-v1 回执', async () => {
     handler = (m, u) => {
       if (m === 'POST' && u === '/api/issues/iss1/done') return { status: 200, body: { ...ISSUE, status: '待验收' } };
       if (m === 'POST' && u === '/api/issues/iss1/close') return { status: 200, body: { ...ISSUE, status: '已关闭' } };
@@ -137,8 +137,7 @@ describe('CLOSE-FLOW：done --close 与 close 自动释放自有占用', () => {
     };
     const result = await run(['done', 'iss1', '--close']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('已完成: iss1');
-    expect(result.out).toContain('已关闭: iss1');
+    expect(result.out).toBe('OK done id=iss1 | status=已关闭 | owner=- | commit=- | changelog_id=- | decision_id=-\n');
     expect(calls.map(c => `${c.method} ${c.url}`)).toEqual([
       'POST /api/issues/iss1/done',
       'POST /api/issues/iss1/close',
@@ -278,7 +277,7 @@ describe('ARCH-04：done 设计页 landed 回改门禁', () => {
     expect(shown.out).toContain('landed: landed');
     const result = await run(['done', TASK_ID, '--notes', '改完']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('状态: 待验收');
+    expect(result.out).toContain('status=待验收');
     expect(calls.some(c => c.method === 'POST' && c.url === `/api/issues/${TASK_ID}/done`)).toBe(true);
   });
 
@@ -286,7 +285,7 @@ describe('ARCH-04：done 设计页 landed 回改门禁', () => {
     handler = designHandler(() => 'partial');
     const result = await run(['done', TASK_ID]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('状态: 待验收');
+    expect(result.out).toContain('status=待验收');
   });
 
   it('③ --design-not-advanced：done 通过，声明与页 id 写入 notes', async () => {
@@ -338,7 +337,7 @@ describe('GIT-OBSERVABLE：done 自动提交未完成必须可感知（卡 9fa0d
       : undefined);
     const result = await run(['done', 'iss1', '--scope', 'src/feature.ts']);
     expect(result.code).toBe(1);
-    expect(result.out).toContain('已完成: iss1');
+    expect(result.out).toContain('OK done id=iss1 | status=待验收 | owner=- | commit=not-committed');
     expect(result.err).toContain('自动提交未完成');
     expect(result.err).toContain('git add -- src/feature.ts');
   });

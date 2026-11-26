@@ -1,4 +1,5 @@
 import type { Issue } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
 import { clearClaimedFence, loadClaimedFence } from '../claimStore.js';
 import type { Ctx } from '../io.js';
@@ -36,6 +37,15 @@ export async function fail(ctx: Ctx, id: string, args: FailArgs): Promise<void> 
   const issue = await failIssue(ctx, id, args);
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(issue, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      `OK fail id=${issue.id}`,
+      `status=${issue.status}`,
+      `owner=${issue.claimed_by ?? '-'}`,
+      `decision_id=${issue.open_decision_id ?? '-'}`,
+    ]);
     return;
   }
   ctx.io.write(`已标记失败: ${issue.id}\n状态: ${issue.status}（占用已释放，reason 落评论流）\n`);

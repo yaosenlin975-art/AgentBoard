@@ -3,6 +3,7 @@
  * 只复用评论流，不改数据库 schema、不改卡片状态；关闭仍走 `kb close`。
  */
 import type { IssueComment } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
 import { CliExitError } from '../errors.js';
 import type { Ctx } from '../io.js';
@@ -62,6 +63,10 @@ export async function accept(ctx: Ctx, id: string, args: AcceptArgs): Promise<vo
   );
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(res, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [`OK accept id=${issue.id}`, `verdict=${verdict}`, `reviewer=${reviewer}`]);
     return;
   }
   ctx.io.write(`验收记录已写入: ${res.comment.id}\n`);

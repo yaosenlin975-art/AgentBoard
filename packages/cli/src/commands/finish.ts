@@ -12,5 +12,5 @@ export async function finish(ctx: Ctx, id: string, args: FinishArgs): Promise<vo
   await done(ctx, id, {
     ...args,
     closeRecord: args.noChangelog === true ? false : true,
-  });
+  }, 'finish');
 }

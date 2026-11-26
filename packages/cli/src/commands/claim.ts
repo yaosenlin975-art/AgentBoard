@@ -1,4 +1,5 @@
 import type { Issue, IssueComment, Workspace, TaskKnowledge } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
 import { saveClaimedFence } from '../claimStore.js';
 import type { Ctx } from '../io.js';
@@ -42,6 +43,15 @@ export async function claim(
   if (issue.knowledge?.warning) ctx.io.writeErr('警告：知识检索不可用，任务领取已成功。\n');
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(issue, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      `OK claim id=${issue.id}`,
+      `status=${issue.status}`,
+      `owner=${issue.claimed_by ?? '-'}`,
+      `decision_id=${issue.open_decision_id ?? '-'}`,
+    ]);
     return;
   }
   const comments = await request<IssueComment[]>(

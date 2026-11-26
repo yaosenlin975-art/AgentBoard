@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Issue, KnowledgeHint } from '@agentboard/shared';
 import { CommanderError } from 'commander';
+import { writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import { clearClaimedFence, loadClaimedFence } from '../claimStore.js';
 import type { Ctx } from '../io.js';
@@ -183,7 +184,7 @@ function designGateMessage(issueId: string, pages: PendingDesignPage[]): string 
   return `设计页未回改：本卡（含父链）关联了仍为 proposed 的设计页，done 未执行\n${lines.join('\n')}`;
 }
 
-export async function done(ctx: Ctx, id: string, args: DoneArgs): Promise<void> {
+export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' | 'finish' = 'done'): Promise<void> {
   // CLI-02：允许 ≥8 位前缀；fence 与接口都用解析后的真实 id
   const target = await normalizeIssueRef(ctx, id);
   const issueId = target.id;
@@ -325,6 +326,17 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs): Promise<void> 
       ctx.io.write(`${JSON.stringify(closeRecordInfo === null ? issue : { ...issue, close_record: closeRecordInfo }, null, 2)}\n`);
       return;
     }
+    if (ctx.outputMode === 'agent-v1') {
+      writeAgentRecord(ctx, [
+        `OK ${action} id=${issue.id}`,
+        `status=${issue.status}`,
+        `owner=${issue.claimed_by ?? '-'}`,
+        `commit=${gitCommit?.status ?? '-'}`,
+        `changelog_id=${closeRecordInfo?.changelog_id ?? '-'}`,
+        `decision_id=${issue.open_decision_id ?? '-'}`,
+      ]);
+      return;
+    }
     ctx.io.write(`已完成: ${issue.id}\n状态: ${issue.status}（占用已释放，notes 落评论流）\n`);
     ctx.io.write(`占用者: ${issue.claimed_by ?? '（未占用）'}\n`);
     if (closeRecordInfo !== null) {
@@ -357,6 +369,18 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs): Promise<void> 
     const closed = outcome.issue;
     if (ctx.json) {
       ctx.io.write(`${JSON.stringify(closeRecordInfo === null ? { done: issue, close: closed } : { done: issue, close: closed, close_record: closeRecordInfo }, null, 2)}\n`);
+      warnCommit();
+      return;
+    }
+    if (ctx.outputMode === 'agent-v1') {
+      writeAgentRecord(ctx, [
+        `OK ${action} id=${closed.id}`,
+        `status=${closed.status}`,
+        `owner=${closed.claimed_by ?? '-'}`,
+        `commit=${gitCommit?.status ?? '-'}`,
+        `changelog_id=${closeRecordInfo?.changelog_id ?? '-'}`,
+        `decision_id=${closed.open_decision_id ?? '-'}`,
+      ]);
       warnCommit();
       return;
     }

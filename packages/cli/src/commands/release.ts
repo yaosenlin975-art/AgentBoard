@@ -1,4 +1,5 @@
 import type { Issue, IssueComment } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
 import { clearClaimedFence, loadClaimedFence } from '../claimStore.js';
 import type { Ctx } from '../io.js';
@@ -37,6 +38,15 @@ export async function release(ctx: Ctx, id: string, args: ReleaseArgs): Promise<
   const issue = await releaseIssue(ctx, id, args);
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(issue, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      `OK release id=${issue.id}`,
+      `status=${issue.status}`,
+      `owner=${issue.claimed_by ?? '-'}`,
+      `decision_id=${issue.open_decision_id ?? '-'}`,
+    ]);
     return;
   }
   ctx.io.write(`已释放: ${issue.id}\n状态: ${issue.status}（占用已清空，退回待规划，不是失败）\n`);

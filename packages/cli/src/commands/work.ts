@@ -1,4 +1,5 @@
 import type { Issue } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
 import type { Ctx } from '../io.js';
 import { resolveIssueByRef } from '../issueRef.js';
@@ -34,8 +35,8 @@ export interface WorkArgs {
  * 而是明确告诉调用方卡已被占用、可用 `kb show` 继续。
  */
 export async function work(ctx: Ctx, id: string, args: WorkArgs = {}): Promise<void> {
-  if (ctx.json) {
-    // claim 的 --json 输出是领取对象；工作包只能输出一个 JSON 文档，因此用静默翻转捕获其输出。
+  if (ctx.json || ctx.outputMode === 'agent-v1') {
+    // work 用自己的完整 JSON 或短回执覆盖 claim 的中间回执。
     const quietIo = { ...ctx.io, write: () => {} };
     await claim({ ...ctx, io: quietIo, json: false }, id, args);
   } else {
@@ -59,6 +60,15 @@ export async function work(ctx: Ctx, id: string, args: WorkArgs = {}): Promise<v
       blockers: deps.blockers,
       blocked: deps.blocked,
     }, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      `OK work id=${issue.id}`,
+      `status=${issue.status}`,
+      `owner=${issue.claimed_by ?? '-'}`,
+      `decision_id=${issue.open_decision_id ?? '-'}`,
+    ]);
     return;
   }
   ctx.io.write(`工作包: ${issue.id}\n`);

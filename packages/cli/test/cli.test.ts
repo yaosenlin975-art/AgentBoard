@@ -559,7 +559,7 @@ describe('show', () => {
 describe('claim', () => {
   const claimed = { ...ISSUE, status: '进行中', claimed_by: 'kb-cli', claimed_at: 9 };
 
-  it('POST claim 体 {agent_id}（默认 kb-cli）+ 领取结果/任务详情/工作空间路径', async () => {
+  it('POST claim 体 {agent_id}（默认 kb-cli）+ agent-v1 短回执', async () => {
     handler = (m, u) => {
       if (m === 'POST' && u === '/api/issues/iss1/claim') return { status: 200, body: claimed };
       if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
@@ -570,11 +570,25 @@ describe('claim', () => {
     const code = await main(['node', 'kb', '--server', base, 'claim', 'iss1'], t.io);
     expect(code).toBe(0);
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/issues/iss1/claim', body: { agent_id: 'kb-cli' } });
-    const out = t.out();
-    expect(out).toContain('领取成功（agent: kb-cli）');
-    expect(out).toContain('状态: 进行中');
-    expect(out).toContain('工作空间路径: D:/ws/frontend');
-    expect(out).toMatch(/- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[user\] 开工前注意兼容旧数据/); // KB-CLI-3b：评论行补时间
+    expect(t.out()).toBe('OK claim id=iss1 | status=进行中 | owner=kb-cli | decision_id=-\n');
+    expect(t.out()).not.toContain('描述');
+    expect(t.out()).not.toContain('开工前注意兼容旧数据');
+    expect(calls.map(call => call.url)).toEqual(['/api/issues/iss1/claim']);
+  });
+
+  it('KB_OUTPUT=legacy claim 保留旧详情、工作空间路径和评论', async () => {
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    handler = (m, u) => {
+      if (m === 'POST' && u === '/api/issues/iss1/claim') return { status: 200, body: claimed };
+      if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
+      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      return undefined;
+    };
+    const t = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'claim', 'iss1'], t.io)).toBe(0);
+    expect(t.out()).toContain('领取成功（agent: kb-cli）');
+    expect(t.out()).toContain('工作空间路径: D:/ws/frontend');
+    expect(t.out()).toContain('开工前注意兼容旧数据');
   });
 
   it('KB_AGENT 环境变量覆盖 agent_id', async () => {
@@ -583,7 +597,7 @@ describe('claim', () => {
     const t = makeIo();
     process.env.KB_AGENT = 'coder-bot';
     try {
-      const code = await main(['node', 'kb', '--server', base, '--json', 'claim', 'iss1'], t.io);
+      const code = await main(['node', 'kb', '--server', base, '--raw-json', 'claim', 'iss1'], t.io);
       expect(code).toBe(0);
       expect(calls[0]?.body).toEqual({ agent_id: 'coder-bot' });
       expect(JSON.parse(t.out())).toEqual(claimed);
@@ -639,7 +653,7 @@ describe('claim', () => {
 
 describe('work / finish', () => {
   const claimed = { ...ISSUE, status: '进行中', claimed_by: 'kb-cli', claimed_at: 9, claim_fence: 4 };
-  it('work claims and returns bounded card plus dependencies', async () => {
+  it('work claims and returns only an agent-v1 lifecycle receipt', async () => {
     handler = (m, u) => {
       if (m === 'POST' && u === '/api/issues/iss1/claim') return { status: 200, body: claimed };
       if (m === 'GET' && u === '/api/issues/iss1?description_offset_chars=0&description_max_chars=12000') return { status: 200, body: claimed };
@@ -652,8 +666,26 @@ describe('work / finish', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'work', 'iss1', '--no-knowledge'], t.io);
     expect(code).toBe(0);
+    expect(t.out()).toBe('OK work id=iss1 | status=进行中 | owner=kb-cli | decision_id=-\n');
+    expect(t.out()).not.toContain('描述');
+    expect(t.out()).not.toContain('前置');
+    expect(calls.some(call => call.url.endsWith('/comments') || call.url.endsWith('/workspaces'))).toBe(false);
+  });
+
+  it('KB_OUTPUT=legacy work 保留卡片正文和依赖视图', async () => {
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    handler = (m, u) => {
+      if (m === 'POST' && u === '/api/issues/iss1/claim') return { status: 200, body: claimed };
+      if (m === 'GET' && u === '/api/issues/iss1?description_offset_chars=0&description_max_chars=12000') return { status: 200, body: claimed };
+      if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: claimed };
+      if (m === 'GET' && u === '/api/issues/iss1/dependencies?workspace_id=ws1') return { status: 200, body: { blockers: [{ issue_id: 'iss0', title: '前置', status: '已关闭', resolved: true }], blocked: [] } };
+      if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
+      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      return undefined;
+    };
+    const t = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'work', 'iss1', '--no-knowledge'], t.io)).toBe(0);
     expect(t.out()).toContain('工作包: iss1');
-    expect(t.out()).toContain('状态: 进行中');
     expect(t.out()).toContain('已完成解析层');
     expect(t.out()).toContain('前置（1）');
   });
@@ -688,8 +720,30 @@ describe('work / finish', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'finish', 'iss1', '--notes', 'ok', '--title', '标题', '--type', '调整', '--knowledge-page', 'page-1'], t.io);
     expect(code).toBe(0);
+    expect(t.out()).toBe('OK finish id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=log-1 | decision_id=-\n');
     expect(calls.some(c => c.method === 'POST' && c.url === '/api/workspaces/ws1/changelog')).toBe(true);
     expect(calls.some(c => c.method === 'POST' && c.url === '/api/issues/iss1/done')).toBe(true);
+  });
+
+  it('finish raw-json and legacy keep their full and human-readable outputs', async () => {
+    handler = (m, u) => {
+      if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: claimed };
+      if (m === 'GET' && u === '/api/knowledge/resolve?scope=both&workspace_id=ws1&ref=page-1') return { status: 200, body: { id: 'page-1' } };
+      if (m === 'POST' && u === '/api/workspaces/ws1/changelog') return { status: 200, body: { id: 'log-1' } };
+      if (m === 'POST' && u === '/api/issues/iss1/done') return { status: 200, body: { ...ISSUE, status: '待验收', claimed_by: null } };
+      if (m === 'GET' && u.startsWith('/api/knowledge/pages?')) return { status: 200, body: { items: [], next_offset: null } };
+      return undefined;
+    };
+    const args = ['finish', 'iss1', '--notes', 'ok', '--title', '标题', '--type', '调整', '--knowledge-page', 'page-1'];
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', ...args], raw.io)).toBe(0);
+    expect(JSON.parse(raw.out())).toMatchObject({ id: 'iss1', description: '描述\n多行', close_record: { changelog_id: 'log-1', knowledge_id: 'page-1' } });
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = makeIo();
+    expect(await main(['node', 'kb', '--server', base, ...args], legacy.io)).toBe(0);
+    expect(legacy.out()).toContain('已完成: iss1');
+    expect(legacy.out()).toContain('收尾记录: changelog=log-1 knowledge=page-1');
   });
 });
 
@@ -826,7 +880,7 @@ describe('done / fail', () => {
         changelog_ack: false,
       },
     });
-    expect(t.out()).toContain('状态: 待验收');
+    expect(t.out()).toContain('status=待验收');
   });
 
   it('OPT-08 done 输出自带 status/占用者，与回读一致', async () => {
@@ -837,8 +891,20 @@ describe('done / fail', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'done', 'iss1', '--notes', 'ok'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toContain('状态: 待验收');
-    expect(t.out()).toContain('占用者: （未占用）');
+    expect(t.out()).toBe('OK done id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=- | decision_id=-\n');
+  });
+
+  it('done raw-json 与 legacy 保持完整对象和原文本', async () => {
+    const completed = { ...ISSUE, status: '待验收', claimed_by: null };
+    handler = (m, u) => m === 'POST' && u === '/api/issues/iss1/done' ? { status: 200, body: completed } : undefined;
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', 'done', 'iss1'], raw.io)).toBe(0);
+    expect(JSON.parse(raw.out())).toEqual(completed);
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'done', 'iss1'], legacy.io)).toBe(0);
+    expect(legacy.out()).toBe('已完成: iss1\n状态: 待验收（占用已释放，notes 落评论流）\n占用者: （未占用）\n');
   });
 
   it('OPT-08 完成后状态不符：报错退出 1，不打印已完成', async () => {
@@ -870,7 +936,7 @@ describe('done / fail', () => {
     ]);
     expect(calls[2]!.body as Record<string, unknown>).toMatchObject({ title: '日志标题', change_type: '调整', body_md: '改完' });
     expect((calls[3]!.body as { notes: string }).notes).toContain('close-record: changelog=log-1 knowledge=page-1');
-    expect(t.out()).toContain('收尾记录: changelog=log-1 knowledge=page-1');
+    expect(t.out()).toContain('changelog_id=log-1');
   });
 
   it('OPT-09 close-record：changelog 失败 → done 不执行、退出 1', async () => {
@@ -987,7 +1053,7 @@ describe('done / fail', () => {
     });
   });
 
-  it('done 带 knowledge_hint：输出「提示:」建议行，退出码仍 0 且不出现错误字样', async () => {
+  it('done agent-v1 不带知识建议正文，只输出状态回执', async () => {
     handler = (m, u) =>
       m === 'POST' && u === '/api/issues/iss1/done'
         ? {
@@ -1001,9 +1067,7 @@ describe('done / fail', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'done', 'iss1'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toContain('状态: 待验收');
-    expect(t.out()).toContain('提示: 本任务还没有写知识页');
-    expect(t.out()).not.toMatch(/ERROR|错误/);
+    expect(t.out()).toBe('OK done id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=- | decision_id=-\n');
   });
 
   it('fail：POST 体 {agent_id, reason}，输出待规划；缺 --reason → 退出码 1', async () => {
@@ -1019,12 +1083,25 @@ describe('done / fail', () => {
       url: '/api/issues/iss1/fail',
       body: { agent_id: 'kb-cli', reason: '依赖缺失' },
     });
-    expect(t.out()).toContain('状态: 待规划');
+    expect(t.out()).toBe('OK fail id=iss1 | status=待规划 | owner=- | decision_id=-\n');
 
     const missing = makeIo();
     const code2 = await main(['node', 'kb', '--server', base, 'fail', 'iss1'], missing.io);
     expect(code2).toBe(1);
     expect(calls).toHaveLength(1);
+  });
+
+  it('fail raw-json 与 legacy 保持完整对象和原文本', async () => {
+    const failed = { ...ISSUE, status: '待规划', claimed_by: null };
+    handler = (m, u) => m === 'POST' && u === '/api/issues/iss1/fail' ? { status: 200, body: failed } : undefined;
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', 'fail', 'iss1', '--reason', '依赖缺失'], raw.io)).toBe(0);
+    expect(JSON.parse(raw.out())).toEqual(failed);
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'fail', 'iss1', '--reason', '依赖缺失'], legacy.io)).toBe(0);
+    expect(legacy.out()).toBe('已标记失败: iss1\n状态: 待规划（占用已释放，reason 落评论流）\n');
   });
 });
 

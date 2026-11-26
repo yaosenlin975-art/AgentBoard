@@ -13,6 +13,7 @@ import {
 } from '../src/render.js';
 
 const workspace = { id: 'workspace-1', name: 'Demo', path: 'D:\\demo', created_at: 1 };
+const urls: string[] = [];
 
 function issue(id: string) {
   return {
@@ -28,10 +29,10 @@ function comment(index: number, extra: { is_new?: boolean; content?: string } = 
   };
 }
 
-function context(json = false) {
+function context(json = false, outputMode: Ctx['outputMode'] = json ? 'raw-json' : 'agent-v1') {
   let output = '';
   const ctx: Ctx = {
-    base: 'http://agentboard.test', json, agentId: 'codex',
+    base: 'http://agentboard.test', outputMode, json, agentId: 'codex',
     io: { write: (line) => { output += line; }, writeErr: () => {}, readStdin: async () => '' },
   };
   return { ctx, get output() { return output; } };
@@ -98,8 +99,10 @@ describe('OPT-04 评论选择与截断（纯函数）', () => {
 
 describe('OPT-04 kb show / kb claim 接线', () => {
   function stubFetch(comments: ReturnType<typeof comment>[]) {
+    urls.length = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      urls.push(url);
       const headers = { 'x-agentboard-version': '0.1.0' };
       if (init?.method === 'POST' && url.endsWith('/api/issues/card-1/claim')) return Response.json(issue('card-1'), { headers });
       if (url.split('?')[0]!.endsWith('/api/issues/card-1')) return Response.json(issue('card-1'), { headers });
@@ -131,9 +134,17 @@ describe('OPT-04 kb show / kb claim 接线', () => {
     expect(harness.output).not.toContain('已截断');
   });
 
-  it('claim 默认同样收敛，且保留状态/占用/工作空间路径等判定字段', async () => {
+  it('claim 默认只回生命周期收据', async () => {
     stubFetch(twelve());
     const harness = context();
+    await claim(harness.ctx, 'card-1');
+    expect(harness.output).toBe('OK claim id=card-1 | status=进行中 | owner=codex | decision_id=-\n');
+    expect(urls.some(url => url.endsWith('/comments') || url.endsWith('/workspaces'))).toBe(false);
+  });
+
+  it('KB_OUTPUT=legacy claim 保留工作区路径与最近评论', async () => {
+    stubFetch(twelve());
+    const harness = context(false, 'legacy');
     await claim(harness.ctx, 'card-1');
     expect(harness.output).toContain('领取成功（agent: codex）');
     expect(harness.output).toContain('状态: 进行中');
@@ -159,9 +170,6 @@ describe('OPT-04 kb show / kb claim 接线', () => {
     stubFetch(twelve());
     const harness = context();
     expect(await main(['node', 'kb', 'claim', 'card-1', '--comments', '2', '--no-knowledge'], harness.ctx.io)).toBe(0);
-    expect(harness.output).toContain('领取成功（agent: ');
-    expect(harness.output).toContain('状态: 进行中');
-    expect(harness.output).toContain('评论（2/12）:');
-    expect(harness.output).toContain('另有 10 条，--comments all 查看');
+    expect(harness.output).toBe('OK claim id=card-1 | status=进行中 | owner=codex | decision_id=-\n');
   });
 });

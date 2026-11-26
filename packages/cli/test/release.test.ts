@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 interface Recorded { method: string; url: string; body: unknown; requestId?: string }
@@ -57,6 +57,7 @@ afterEach(async () => {
   process.chdir(oldCwd);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   rmSync(cwd, { recursive: true, force: true });
+  vi.unstubAllEnvs();
 });
 
 const claimFile = () => join(cwd, '.agentboard', 'claims', 'iss-release.json');
@@ -83,13 +84,26 @@ describe('kb release', () => {
     const key = '44444444-4444-4444-8444-444444444444';
     const result = await run(['release', 'iss-release', '--request-id', key]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('已释放: iss-release');
-    expect(result.out).toContain('待规划');
-    expect(result.out).toContain('不是失败');
+    expect(result.out).toBe('OK release id=iss-release | status=待规划 | owner=- | decision_id=-\n');
     const posted = calls.find((c) => c.url === '/api/issues/iss-release/release');
     expect(posted!.body).toEqual({ agent_id: 'kb-cli', workspace_id: 'ws1', fence: 5 });
     expect(posted!.requestId).toBe(key);
     expect(existsSync(claimFile())).toBe(false);
+  });
+
+  it('raw-json 保留完整 issue，legacy 保留原人类可读回执', async () => {
+    const released = { ...ISSUE, status: '待规划', claimed_by: null, claimed_at: null };
+    handler = withIssue((method, url) => (
+      method === 'POST' && url === '/api/issues/iss-release/release' ? { status: 200, body: released } : undefined
+    ));
+    const raw = await run(['--raw-json', 'release', 'iss-release']);
+    expect(raw.code).toBe(0);
+    expect(JSON.parse(raw.out)).toEqual(released);
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = await run(['release', 'iss-release']);
+    expect(legacy.code).toBe(0);
+    expect(legacy.out).toBe('已释放: iss-release\n状态: 待规划（占用已清空，退回待规划，不是失败）\n');
   });
 
   it('未被占用：409 NOT_TASK_OWNER → exit 2，文案原样透传', async () => {
