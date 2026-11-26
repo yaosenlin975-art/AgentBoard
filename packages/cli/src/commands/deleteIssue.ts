@@ -1,4 +1,5 @@
 import { request } from '../api.js';
+import { writeAgentRecord } from '../agentOutput.js';
 import type { Ctx } from '../io.js';
 import { normalizeIssueRef, resolveIssueByRef } from '../issueRef.js';
 
@@ -24,6 +25,10 @@ export async function deleteIssue(ctx: Ctx, id: string, args: DeleteIssueArgs): 
   await request<void>(ctx.base, 'DELETE', `/api/issues/${encodeURIComponent(target.id)}`);
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ deleted: true, id: target.id }, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['OK delete', `id=${target.id}`]);
     return;
   }
   ctx.io.write(`已删除任务: ${target.id}（不可恢复）\n`);

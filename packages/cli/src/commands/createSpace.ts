@@ -1,4 +1,5 @@
 import type { Workspace } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import type { Ctx } from '../io.js';
 import { autoEnableWorkspaceDb } from './workspaceDb.js';
@@ -41,6 +42,10 @@ export async function createSpace(ctx: Ctx, args: CreateSpaceArgs): Promise<void
   }
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(ws, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['OK create-space', `id=${ws.id}`]);
     return;
   }
   ctx.io.write(`已创建工作空间: ${ws.id} ${ws.name}（${ws.path}）\n`);

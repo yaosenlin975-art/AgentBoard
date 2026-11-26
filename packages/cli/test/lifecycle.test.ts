@@ -3,7 +3,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 interface Recorded { method: string; url: string; body: unknown; requestId?: string }
@@ -38,7 +38,10 @@ beforeEach(async () => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-afterEach(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
+afterEach(async () => {
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  vi.unstubAllEnvs();
+});
 
 function makeIo() {
   const out: string[] = []; const err: string[] = [];
@@ -47,11 +50,11 @@ function makeIo() {
 const run = async (args: string[]) => { const t = makeIo(); const code = await main(['node', 'kb', '--server', base, ...args], t.io); return { code, out: t.out(), err: t.err() }; };
 
 describe('kb close / reopen / update', () => {
-  it('close posts to /close and prints status', async () => {
+  it('close posts to /close and prints a short receipt', async () => {
     handler = (m, u) => (m === 'POST' && u === '/api/issues/iss1/close' ? { status: 200, body: { ...ISSUE, status: '已关闭' } } : undefined);
     const result = await run(['close', 'iss1']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('已关闭: iss1');
+    expect(result.out).toBe('OK close | id=iss1 | status=已关闭 | released=false\n');
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/issues/iss1/close', body: { agent_id: 'kb-cli' } });
   });
 
@@ -66,13 +69,31 @@ describe('kb close / reopen / update', () => {
     expect(result.err).not.toContain('已被占用（');
   });
 
-  it('reopen sends --to and request id', async () => {
+  it('reopen sends --to and request id, then prints a short receipt', async () => {
     handler = (m, u) => (m === 'POST' && u === '/api/issues/iss1/reopen' ? { status: 200, body: { ...ISSUE, status: '进行中' } } : undefined);
     const key = '33333333-3333-4333-8333-333333333333';
     const result = await run(['reopen', 'iss1', '--to', '进行中', '--request-id', key]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('状态: 进行中');
+    expect(result.out).toBe('OK reopen | id=iss1 | status=进行中\n');
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/issues/iss1/reopen', body: { agent_id: 'kb-cli', status: '进行中' }, requestId: key });
+  });
+
+  it('close/reopen raw-json and legacy keep their previous outputs', async () => {
+    handler = (m, u) => {
+      if (m === 'POST' && u === '/api/issues/iss1/close') return { status: 200, body: { ...ISSUE, status: '已关闭' } };
+      if (m === 'POST' && u === '/api/issues/iss1/reopen') return { status: 200, body: { ...ISSUE, status: '进行中' } };
+      return undefined;
+    };
+    const closeRaw = await run(['--raw-json', 'close', 'iss1']);
+    expect(closeRaw.code).toBe(0);
+    expect(JSON.parse(closeRaw.out)).toEqual({ ...ISSUE, status: '已关闭' });
+    const reopenRaw = await run(['--raw-json', 'reopen', 'iss1', '--to', '进行中']);
+    expect(reopenRaw.code).toBe(0);
+    expect(JSON.parse(reopenRaw.out)).toEqual({ ...ISSUE, status: '进行中' });
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    expect((await run(['close', 'iss1'])).out).toBe('已关闭: iss1\n状态: 已关闭\n');
+    expect((await run(['reopen', 'iss1', '--to', '进行中'])).out).toBe('已重开: iss1\n状态: 进行中\n');
   });
 
   it('update patches fields without status and supports --description-stdin', async () => {
@@ -163,8 +184,7 @@ describe('CLOSE-FLOW：done --close 与 close 自动释放自有占用', () => {
     };
     const result = await run(['close', 'iss1']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('已释放自有占用后关闭');
-    expect(result.out).toContain('已关闭: iss1');
+    expect(result.out).toBe('OK close | id=iss1 | status=已关闭 | released=true\n');
     const releaseCall = calls.find(c => c.url === '/api/issues/iss1/release');
     expect(releaseCall?.body).toMatchObject({ agent_id: 'kb-cli', workspace_id: 'ws1' });
     expect(calls.filter(c => c.url === '/api/issues/iss1/close')).toHaveLength(2);

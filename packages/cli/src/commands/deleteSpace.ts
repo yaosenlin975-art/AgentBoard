@@ -1,4 +1,5 @@
 import type { Workspace } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
 import type { Ctx } from '../io.js';
 import { matchWorkspace } from '../workspace.js';
@@ -25,6 +26,10 @@ export async function deleteSpace(ctx: Ctx, workspace: string, args: DeleteSpace
   await request<void>(ctx.base, 'DELETE', `/api/workspaces/${encodeURIComponent(match.id)}`);
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ deleted: true, id: match.id, name: match.name, path: match.path }, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['OK delete-space', `id=${match.id}`]);
     return;
   }
   ctx.io.write(`已删除工作空间: ${match.id} ${match.name}（${match.path}；磁盘目录未动）\n`);

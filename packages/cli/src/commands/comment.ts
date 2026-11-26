@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { Issue, IssueComment } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request, requestBinary, verifyCommentStoredText } from '../api.js';
 import type { Ctx } from '../io.js';
 import { normalizeIssueRef, shortIssueId, withNotFoundSuggestion } from '../issueRef.js';
@@ -18,7 +19,6 @@ export interface CommentArgs {
 }
 
 interface StagedAttachment { id: string }
-interface IssueWorkspace { workspace_id: string }
 interface CommentResult { comment: IssueComment; woke: boolean; warning?: string }
 
 function imageMime(bytes: Buffer): string {
@@ -92,6 +92,18 @@ export async function comment(ctx: Ctx, id: string, args: CommentArgs): Promise<
   if (ctx.json) {
     const summary = receipt === null ? res : { ...res, issue: { id: issue!.id, title: issue!.title, status: issue!.status } };
     ctx.io.write(`${JSON.stringify(summary, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'OK comment',
+      `issue_id=${issueId}`,
+      `comment_id=${res.comment.id}`,
+      `woke=${res.woke}`,
+    ]);
+    if (res.warning === 'IMAGE_DELIVERY_UNVERIFIED') {
+      ctx.io.writeErr('WARNING IMAGE_DELIVERY_UNVERIFIED 图片已保存；图片交付能力未验证，评论保留为待读\n');
+    }
     return;
   }
   ctx.io.write(`评论已写入: ${res.comment.id}\n`);

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Issue, Workspace } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request, requestWithMeta, verifyIssueStoredText } from '../api.js';
 import { singleLine } from '../render.js';
 import type { Ctx } from '../io.js';
@@ -212,6 +213,10 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   await verifyIssueStoredText(ctx.base, issue.id, { title, description: args.description });
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ ...issue, replayed }, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['OK create', `id=${issue.id}`, `status=${issue.status}`, `replayed=${replayed}`]);
     return;
   }
   const dueLine = issue.due_date === null || issue.due_date === undefined

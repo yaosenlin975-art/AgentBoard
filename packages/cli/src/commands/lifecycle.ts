@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Issue } from '@agentboard/shared';
 import { CommanderError } from 'commander';
+import { formatAgentError, writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request, verifyIssueStoredText } from '../api.js';
 import { clearClaimedFence, loadClaimedFence } from '../claimStore.js';
 import { releaseAdvice } from '../errors.js';
@@ -94,6 +95,15 @@ export async function close(ctx: Ctx, id: string, args: RequestIdArg = {}): Prom
     ctx.io.write(`${JSON.stringify(outcome.issue, null, 2)}\n`);
     return;
   }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'OK close',
+      `id=${outcome.issue.id}`,
+      `status=${outcome.issue.status}`,
+      `released=${outcome.released}`,
+    ]);
+    return;
+  }
   if (outcome.released) ctx.io.write('已释放自有占用后关闭\n');
   ctx.io.write(`已关闭: ${outcome.issue.id}\n状态: ${outcome.issue.status}\n`);
 }
@@ -109,6 +119,10 @@ export async function reopen(ctx: Ctx, id: string, args: ReopenArgs = {}): Promi
     .catch(error => mapConflict(ctx, error));
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(issue, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['OK reopen', `id=${issue.id}`, `status=${issue.status}`]);
     return;
   }
   ctx.io.write(`已重开: ${issue.id}\n状态: ${issue.status}\n`);
@@ -248,6 +262,10 @@ export async function runBulk(ctx: Ctx, args: BulkRunArgs): Promise<void> {
       ctx.io.write(`${JSON.stringify({ action: args.action, dry_run: true, count: entries.length, ids: entries }, null, 2)}\n`);
       return;
     }
+    if (ctx.outputMode === 'agent-v1') {
+      writeAgentRecord(ctx, ['OK bulk', `action=${args.action}`, 'dry_run=true', `count=${entries.length}`]);
+      return;
+    }
     ctx.io.write(`[dry-run] ${args.action}：将处理 ${entries.length} 张（未写入任何数据）\n`);
     for (const ref of entries) ctx.io.write(`  - ${ref}\n`);
     return;
@@ -268,6 +286,10 @@ export async function runBulk(ctx: Ctx, args: BulkRunArgs): Promise<void> {
       results.push({ ref, outcome: '成功' });
     } catch (error) {
       results.push({ ref, outcome: '失败', reason: bulkFailureReason(error) });
+      if (ctx.outputMode === 'agent-v1') {
+        const code = error instanceof CliHttpError ? error.code : 'INVALID_ARGUMENT';
+        ctx.io.writeErr(`${formatAgentError(code, `${ref}: ${bulkFailureReason(error)}`)}\n`);
+      }
     }
   }
 
@@ -277,6 +299,15 @@ export async function runBulk(ctx: Ctx, args: BulkRunArgs): Promise<void> {
 
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ action: args.action, success: succeeded, failed: failed.length, skipped: skipped.length, results }, null, 2)}\n`);
+  } else if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [
+      'OK bulk',
+      `action=${args.action}`,
+      `success=${succeeded}`,
+      `failed=${failed.length}`,
+      `skipped=${skipped.length}`,
+      `failed_ids=${failed.map(item => item.ref).join(',') || '-'}`,
+    ]);
   } else {
     ctx.io.write(`批量 ${args.action}：成功 ${succeeded} / 失败 ${failed.length} / 跳过 ${skipped.length}\n`);
     if (failed.length > 0) {

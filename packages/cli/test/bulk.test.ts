@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 import { deriveBulkRequestId } from '../src/commands/lifecycle.js';
 
@@ -51,6 +51,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));
   rmSync(dir, { recursive: true, force: true });
+  vi.unstubAllEnvs();
 });
 
 function makeIo() {
@@ -65,7 +66,7 @@ const idsFile = (lines: string[]) => {
 };
 
 describe('BULK-OPS：close --ids-file', () => {
-  it('3 张待验收卡逐个串行关闭，汇总 成功 3 / 失败 0', async () => {
+  it('3 张待验收卡逐个串行关闭，输出 agent-v1 计数', async () => {
     handler = (m, u) => {
       if (m === 'POST' && /^\/api\/issues\/[^/]+\/close$/.test(u)) return { status: 200, body: issue(u.split('/')[3]!, '已关闭') };
       return undefined;
@@ -73,7 +74,7 @@ describe('BULK-OPS：close --ids-file', () => {
     const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'];
     const result = await run(['close', '--ids-file', idsFile(ids)]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('批量 close：成功 3 / 失败 0 / 跳过 0');
+    expect(result.out).toBe('OK bulk | action=close | success=3 | failed=0 | skipped=0 | failed_ids=-\n');
     expect(calls.map(c => `${c.method} ${c.url}`)).toEqual(ids.map(id => `POST /api/issues/${id}/close`));
   });
 
@@ -88,19 +89,18 @@ describe('BULK-OPS：close --ids-file', () => {
     };
     const result = await run(['close', '--ids-file', idsFile([busy, good])]);
     expect(result.code).toBe(1);
-    expect(result.out).toContain('批量 close：成功 1 / 失败 1 / 跳过 0');
-    expect(result.out).toContain(`- ${busy}：任务正被 other-agent 占用`);
+    expect(result.out).toBe(`OK bulk | action=close | success=1 | failed=1 | skipped=0 | failed_ids=${busy}\n`);
+    expect(result.err).toContain(`ERROR ISSUE_CLAIMED ${busy}: 任务正被 other-agent 占用`);
     // 他人占用不自动 release，但后面的卡照常处理
     expect(calls.some(c => c.url.endsWith('/release'))).toBe(false);
     expect(calls.some(c => c.method === 'POST' && c.url === `/api/issues/${good}/close`)).toBe(true);
   });
 
-  it('--dry-run 只打印清单，零请求零写入', async () => {
+  it('--dry-run 输出计数，零请求零写入', async () => {
     const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
     const result = await run(['close', '--ids-file', idsFile(ids), '--dry-run']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('[dry-run] close：将处理 2 张（未写入任何数据）');
-    for (const id of ids) expect(result.out).toContain(id);
+    expect(result.out).toBe('OK bulk | action=close | dry_run=true | count=2\n');
     expect(calls).toHaveLength(0);
   });
 
@@ -133,7 +133,7 @@ describe('BULK-OPS：close --ids-file', () => {
     };
     const result = await run(['close', '--ids-file', idsFile(['# 待关闭', '', full.slice(0, 8), '  '])]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('批量 close：成功 1 / 失败 0 / 跳过 0');
+    expect(result.out).toContain('OK bulk | action=close | success=1 | failed=0 | skipped=0');
     expect(calls.some(c => c.method === 'POST' && c.url === `/api/issues/${full}/close`)).toBe(true);
   });
 
@@ -142,8 +142,7 @@ describe('BULK-OPS：close --ids-file', () => {
     handler = (m, u) => (m === 'POST' && u === `/api/issues/${id}/close` ? { status: 200, body: issue(id, '已关闭') } : undefined);
     const result = await run(['close', '--ids-file', idsFile([id, id])]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('批量 close：成功 1 / 失败 0 / 跳过 1');
-    expect(result.out).toContain(`- ${id}：重复 id`);
+    expect(result.out).toBe('OK bulk | action=close | success=1 | failed=0 | skipped=1 | failed_ids=-\n');
     expect(calls.filter(c => c.method === 'POST')).toHaveLength(1);
   });
 });
@@ -158,7 +157,7 @@ describe('BULK-OPS：release / fail --ids-file 接线', () => {
     };
     const result = await run(['release', '--ids-file', idsFile([id])]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('批量 release：成功 1 / 失败 0 / 跳过 0');
+    expect(result.out).toContain('OK bulk | action=release | success=1 | failed=0 | skipped=0');
     expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ agent_id: 'kb-cli', workspace_id: 'ws1' });
   });
 
@@ -167,7 +166,21 @@ describe('BULK-OPS：release / fail --ids-file 接线', () => {
     handler = (m, u) => (m === 'POST' && /\/fail$/.test(u) ? { status: 200, body: issue(u.split('/')[3]!, '待规划') } : undefined);
     const result = await run(['fail', '--ids-file', idsFile(ids), '--reason', '批量退回']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('批量 fail：成功 2 / 失败 0 / 跳过 0');
+    expect(result.out).toContain('OK bulk | action=fail | success=2 | failed=0 | skipped=0');
     expect(calls.filter(c => c.method === 'POST').map(c => (c.body as { reason: string }).reason)).toEqual(['批量退回', '批量退回']);
+  });
+
+  it('bulk raw-json and legacy preserve their previous result formats', async () => {
+    const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'];
+    handler = (m, u) => (m === 'POST' && u === `/api/issues/${ids[0]}/close` ? { status: 200, body: issue(ids[0]!, '已关闭') } : undefined);
+    const file = idsFile(ids);
+    const raw = await run(['--raw-json', 'close', '--ids-file', file]);
+    expect(raw.code).toBe(0);
+    expect(JSON.parse(raw.out)).toEqual({ action: 'close', success: 1, failed: 0, skipped: 0, results: [{ ref: ids[0], outcome: '成功' }] });
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = await run(['close', '--ids-file', file]);
+    expect(legacy.code).toBe(0);
+    expect(legacy.out).toBe('批量 close：成功 1 / 失败 0 / 跳过 0\n');
   });
 });

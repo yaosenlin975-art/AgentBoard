@@ -748,7 +748,7 @@ describe('work / finish', () => {
 });
 
 describe('comment', () => {
-  it('未设 KB_AGENT → POST 体 {content, agent_id: "kb-cli"}；woke=true 打印唤醒', async () => {
+  it('未设 KB_AGENT → POST 体 {content, agent_id: "kb-cli"}；输出短回执', async () => {
     handler = (m, u, body) => {
       if (m === 'POST' && u === '/api/issues/iss1/comments')
         return {
@@ -763,8 +763,7 @@ describe('comment', () => {
     const code = await main(['node', 'kb', '--server', base, 'comment', 'iss1', '你好 世界'], t.io);
     expect(code).toBe(0);
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/issues/iss1/comments', body: { content: '你好 世界', agent_id: 'kb-cli' } });
-    expect(t.out()).toContain('评论已写入: c9');
-    expect(t.out()).toContain('已唤醒占用 agent');
+    expect(t.out()).toBe('OK comment | issue_id=iss1 | comment_id=c9 | woke=true\n');
   });
 
   it('KB_AGENT 置位 → POST 体带 agent_id（服务端作者记为 agent:<KB_AGENT>）', async () => {
@@ -780,7 +779,7 @@ describe('comment', () => {
       const code = await main(['node', 'kb', '--server', base, 'comment', 'iss1', '进展'], t.io);
       expect(code).toBe(0);
       expect(calls[0]?.body).toEqual({ content: '进展', agent_id: 'coder-bot' });
-      expect(t.out()).toContain('评论已写入，对方下次读取时可见');
+      expect(t.out()).toBe('OK comment | issue_id=iss1 | comment_id=c1 | woke=false\n');
     } finally {
       delete process.env.KB_AGENT;
     }
@@ -795,11 +794,10 @@ describe('comment', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'comment', 'iss1', '进展'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toContain('评论已写入，对方下次读取时可见');
-    expect(t.out()).not.toContain('未唤醒');
+    expect(t.out()).toBe('OK comment | issue_id=iss1 | comment_id=c8 | woke=false\n');
   });
 
-  it('图片评论先上传原始字节，再以幂等键绑定附件并保留未验证提示', async () => {
+  it('图片评论先上传原始字节，再以幂等键绑定附件；短回执保留未验证提示', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'agentboard-cli-image-'));
     const imagePath = join(dir, 'screen.png');
     writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -826,7 +824,8 @@ describe('comment', () => {
       expect(calls[1]?.headers).toMatchObject({ contentType: 'image/png', fileName: 'screen.png' });
       expect(calls[2]?.body).toEqual({ content: '', agent_id: 'kb-cli', attachment_ids: ['attachment-1'], workspace_id: 'ws1' });
       expect(calls[2]?.headers?.requestId).toBe('44444444-4444-4444-8444-444444444444');
-      expect(t.out()).toContain('图片交付能力未验证');
+      expect(t.out()).toBe('OK comment | issue_id=iss1 | comment_id=c-image | woke=false\n');
+      expect(t.err()).toContain('WARNING IMAGE_DELIVERY_UNVERIFIED 图片已保存；图片交付能力未验证');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -844,6 +843,24 @@ describe('comment', () => {
     const code = await main(['node', 'kb', '--server', base, 'comment', 'iss1', '--stdin'], t.io);
     expect(code).toBe(0);
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/issues/iss1/comments', body: { content: stdinText, agent_id: 'kb-cli' } });
+    expect(t.out()).toBe('OK comment | issue_id=iss1 | comment_id=c10 | woke=true\n');
+  });
+
+  it('comment raw-json and legacy keep their previous output shapes', async () => {
+    const result = { comment: { id: 'c-mode', issue_id: 'iss1', author: 'user', content: 'body', ts: 7 }, woke: false };
+    handler = (m, u) => {
+      if (m === 'POST' && u === '/api/issues/iss1/comments') return { status: 200, body: result };
+      if (m === 'GET' && u === '/api/issues/iss1/comments/c-mode') return { status: 200, body: { content: 'body' } };
+      return undefined;
+    };
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', 'comment', 'iss1', 'body'], raw.io)).toBe(0);
+    expect(JSON.parse(raw.out())).toEqual(result);
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'comment', 'iss1', 'body'], legacy.io)).toBe(0);
+    expect(legacy.out()).toBe('评论已写入: c-mode\n评论已写入，对方下次读取时可见\n');
   });
 
   it('text 与 --stdin 同时给 → 退出码 1；两者都缺 → 退出码 1', async () => {
@@ -1106,7 +1123,7 @@ describe('done / fail', () => {
 });
 
 describe('create-space / create-issue', () => {
-  it('create-space：POST 体 {name, path}，输出 id/name/path', async () => {
+  it('create-space：POST 体 {name, path}，只输出短回执', async () => {
     handler = (m, u, body) =>
       m === 'POST' && u === '/api/workspaces'
         ? {
@@ -1123,19 +1140,19 @@ describe('create-space / create-issue', () => {
     const code = await main(['node', 'kb', '--server', base, 'create-space', '新空间', 'D:/ws/new'], t.io);
     expect(code).toBe(0);
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/workspaces', body: { name: '新空间', path: 'D:/ws/new' } });
-    expect(t.out()).toContain('已创建工作空间: ws2 新空间（D:/ws/new）');
+    expect(t.out()).toBe('OK create-space | id=ws2\n');
   });
 
-  it('create-space --json 输出原始 Workspace', async () => {
+  it('create-space --raw-json 输出原始 Workspace', async () => {
     const created = { id: 'ws2', name: '新空间', path: 'D:/ws/new', created_at: 9 };
     handler = (m, u) => (m === 'POST' && u === '/api/workspaces' ? { status: 200, body: created } : undefined);
     const t = makeIo();
-    const code = await main(['node', 'kb', '--server', base, '--json', 'create-space', '新空间', 'D:/ws/new'], t.io);
+    const code = await main(['node', 'kb', '--server', base, '--raw-json', 'create-space', '新空间', 'D:/ws/new'], t.io);
     expect(code).toBe(0);
     expect(JSON.parse(t.out())).toEqual(created);
   });
 
-  it('create-issue 按名称解析（GET workspaces 命中）→ POST 体 workspace_id 为 id + 状态行', async () => {
+  it('create-issue 按名称解析（GET workspaces 命中）→ POST 体 workspace_id 为 id + 短回执', async () => {
     handler = (m, u, body) => {
       if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues')
@@ -1149,11 +1166,10 @@ describe('create-space / create-issue', () => {
     expect(code).toBe(0);
     expect(calls[0]).toEqual({ method: 'GET', url: '/api/workspaces', body: undefined });
     expect(calls[1]).toEqual({ method: 'POST', url: '/api/issues', body: { workspace_id: 'ws1', title: '实现导出', description: '正文与验收' } });
-    expect(t.out()).toContain('已创建任务: iss1 实现导出');
-    expect(t.out()).toContain('状态: 待规划');
+    expect(t.out()).toBe('OK create | id=iss1 | status=待规划 | replayed=false\n');
   });
 
-  it('create-issue 传 id 同样可用；--json 输出原始 Issue', async () => {
+  it('create-issue 传 id 同样可用；--raw-json 输出原始 Issue', async () => {
     handler = (m, u) => {
       if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues') return { status: 200, body: ISSUE };
@@ -1161,11 +1177,51 @@ describe('create-space / create-issue', () => {
       return undefined;
     };
     const t = makeIo();
-    const code = await main(['node', 'kb', '--server', base, '--json', 'create-issue', 'ws1', '实现导出', '-d', '正文与验收'], t.io);
+    const code = await main(['node', 'kb', '--server', base, '--raw-json', 'create-issue', 'ws1', '实现导出', '-d', '正文与验收'], t.io);
     expect(code).toBe(0);
     expect(calls[1]?.body).toEqual({ workspace_id: 'ws1', title: '实现导出', description: '正文与验收' });
     // KB-CLI-1：JSON 模式输出带 replayed 字段（非重放 = false）
     expect(JSON.parse(t.out())).toEqual({ ...ISSUE, replayed: false });
+  });
+
+  it('create-space and create-issue legacy keep the previous human-readable output', async () => {
+    handler = (m, u, body) => {
+      if (m === 'POST' && u === '/api/workspaces') return { status: 201, body: { id: 'ws2', name: (body as { name: string }).name, path: (body as { path: string }).path, created_at: 9 } };
+      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'POST' && u === '/api/issues') return { status: 201, body: { ...ISSUE, title: (body as { title: string }).title } };
+      if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: { ...ISSUE, title: '实现导出', description: '正文与验收' } };
+      return undefined;
+    };
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const space = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'create-space', '新空间', 'D:/ws/new'], space.io)).toBe(0);
+    expect(space.out()).toBe('已创建工作空间: ws2 新空间（D:/ws/new）\n');
+
+    const issue = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'create-issue', '前端', '实现导出', '-d', '正文与验收'], issue.io)).toBe(0);
+    expect(issue.out()).toBe('已创建任务: iss1 实现导出\n状态: 待规划\n优先级: 高\n标签: p1\n父卡: （根任务）\n截止: （未设置）\n');
+  });
+
+  it('move returns only target and parent ids by default; raw-json and legacy keep prior output', async () => {
+    const moved = { ...ISSUE, parent_issue_id: null };
+    handler = (m, u) => {
+      if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: ISSUE };
+      if (m === 'PATCH' && u === '/api/issues/iss1') return { status: 200, body: moved };
+      return undefined;
+    };
+    const args = ['move-issue', 'iss1', '--root'];
+    const agent = makeIo();
+    expect(await main(['node', 'kb', '--server', base, ...args], agent.io)).toBe(0);
+    expect(agent.out()).toBe('OK move | id=iss1 | parent_id=-\n');
+
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', ...args], raw.io)).toBe(0);
+    expect(JSON.parse(raw.out())).toEqual(moved);
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = makeIo();
+    expect(await main(['node', 'kb', '--server', base, ...args], legacy.io)).toBe(0);
+    expect(legacy.out()).toBe('已移动任务: iss1 实现登录\n父任务: （根任务）\n');
   });
 
   it('create-issue 未命中 → 退出码 1 + stderr 工作空间不存在，不发 POST', async () => {
@@ -1223,7 +1279,7 @@ describe('create-space / create-issue', () => {
     const ok = makeIo();
     expect(await main(['node', 'kb', '--server', base, 'create-issue', '前端', '记录型卡', '-d', '验收标准：可查', '--status', '待验收'], ok.io)).toBe(0);
     expect(calls[1]?.body).toEqual({ workspace_id: 'ws1', title: '记录型卡', description: '验收标准：可查', status: '待验收' });
-    expect(ok.out()).toContain('状态: 待验收');
+    expect(ok.out()).toContain('status=待验收');
 
     for (const args of [['--status', '待验收'], ['--allow-empty', '--status', '待验收'], ['--status', '进行中', '-d', '正文'], ['--status', '已关闭', '-d', '正文']]) {
       const t = makeIo();
@@ -1244,7 +1300,7 @@ describe('create-space / create-issue', () => {
     const code = await main(['node', 'kb', '--server', base, 'create-issue', '前端', '纯父卡', '--allow-empty'], t.io);
     expect(code).toBe(0);
     expect(calls[1]?.body).toEqual({ workspace_id: 'ws1', title: '纯父卡', allow_empty: true });
-    expect(t.out()).toContain('已跳过空面校验');
+    expect(t.out()).toContain('OK create | id=iss1 | status=待规划 | replayed=false');
   });
 });
 
@@ -2092,21 +2148,29 @@ describe('delete-issue', () => {
     }
   });
 
-  it('--yes：发 DELETE、输出已删除、退出码 0', async () => {
+  it('--yes：发 DELETE、仅输出短回执、退出码 0', async () => {
     handler = (m, u) => (m === 'DELETE' && u === '/api/issues/iss1' ? { status: 204, body: undefined } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'delete-issue', 'iss1', '--yes'], t.io);
     expect(code).toBe(0);
     expect(calls[0]).toMatchObject({ method: 'DELETE', url: '/api/issues/iss1' });
-    expect(t.out()).toContain('已删除任务: iss1');
+    expect(t.out()).toBe('OK delete | id=iss1\n');
   });
 
-  it('--yes --json：输出 {deleted,id}', async () => {
+  it('--yes --raw-json：输出 {deleted,id}', async () => {
     handler = (m, u) => (m === 'DELETE' && u === '/api/issues/iss1' ? { status: 204, body: undefined } : undefined);
     const t = makeIo();
-    const code = await main(['node', 'kb', '--json', '--server', base, 'delete-issue', 'iss1', '--yes'], t.io);
+    const code = await main(['node', 'kb', '--raw-json', '--server', base, 'delete-issue', 'iss1', '--yes'], t.io);
     expect(code).toBe(0);
     expect(JSON.parse(t.out())).toEqual({ deleted: true, id: 'iss1' });
+  });
+
+  it('delete-issue legacy preserves the previous text', async () => {
+    handler = (m, u) => (m === 'DELETE' && u === '/api/issues/iss1' ? { status: 204 } : undefined);
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const t = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'delete-issue', 'iss1', '--yes'], t.io)).toBe(0);
+    expect(t.out()).toBe('已删除任务: iss1（不可恢复）\n');
   });
 
   it('409 文案原样透传、退出码 2', async () => {
@@ -2144,7 +2208,23 @@ describe('delete-space', () => {
     const code = await main(['node', 'kb', '--server', base, 'delete-space', 'kb-docs-sandbox', '--yes'], t.io);
     expect(code).toBe(0);
     expect(calls.filter(call => call.method === 'DELETE')[0]).toMatchObject({ url: '/api/workspaces/ws1' });
-    expect(t.out()).toContain('已删除工作空间: ws1 kb-docs-sandbox');
+    expect(t.out()).toBe('OK delete-space | id=ws1\n');
+  });
+
+  it('delete-space raw-json and legacy keep their previous outputs', async () => {
+    handler = (m, u) => {
+      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: SPACES };
+      if (m === 'DELETE' && u === '/api/workspaces/ws1') return { status: 204 };
+      return undefined;
+    };
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', 'delete-space', 'ws1', '--yes'], raw.io)).toBe(0);
+    expect(JSON.parse(raw.out())).toEqual({ deleted: true, id: 'ws1', name: SPACES[0]!.name, path: SPACES[0]!.path });
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'delete-space', 'ws1', '--yes'], legacy.io)).toBe(0);
+    expect(legacy.out()).toBe('已删除工作空间: ws1 kb-docs-sandbox（D:\\tmp\\kb-docs-sandbox；磁盘目录未动）\n');
   });
 
   it('被阻塞 409：服务端原因原样透传（非空可读），退出码 2', async () => {
@@ -2358,7 +2438,7 @@ describe('CLI-RECEIPT：comment/update 回执回显卡标题 + id 写错给候�
   const FULL = '11111111-2222-4333-8444-555555555555';
   const fullIssue = { ...ISSUE, id: FULL, title: '实现导出', status: '待验收' };
 
-  it('comment 成功回执追加卡标题与状态', async () => {
+  it('comment 默认回执仅保留 issue_id 与 comment_id', async () => {
     handler = (m, u) => {
       if (m === 'POST' && u === `/api/issues/${FULL}/comments`) {
         return { status: 200, body: { comment: { id: 'c20', issue_id: FULL, author: 'user', content: '进展', ts: 9 }, woke: false } };
@@ -2370,8 +2450,8 @@ describe('CLI-RECEIPT：comment/update 回执回显卡标题 + id 写错给候�
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'comment', FULL, '进展'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toContain('评论已写入: c20');
-    expect(t.out()).toContain('卡：11111111 实现导出（待验收）');
+    expect(t.out()).toBe(`OK comment | issue_id=${FULL} | comment_id=c20 | woke=false\n`);
+    expect(t.out()).not.toContain('实现导出');
   });
 
   it('comment --json 带 issue 摘要字段', async () => {
@@ -2384,7 +2464,7 @@ describe('CLI-RECEIPT：comment/update 回执回显卡标题 + id 写错给候�
       return undefined;
     };
     const t = makeIo();
-    const code = await main(['node', 'kb', '--server', base, '--json', 'comment', FULL, '进展'], t.io);
+    const code = await main(['node', 'kb', '--server', base, '--raw-json', 'comment', FULL, '进展'], t.io);
     expect(code).toBe(0);
     const parsed = JSON.parse(t.out()) as { issue?: { id: string; title: string; status: string }; woke: boolean };
     expect(parsed.issue).toEqual({ id: FULL, title: '实现导出', status: '待验收' });

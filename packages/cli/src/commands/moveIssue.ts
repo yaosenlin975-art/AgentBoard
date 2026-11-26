@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Issue } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
 import type { Ctx } from '../io.js';
 import { normalizeIssueIdArg, resolveIssueByRef } from '../issueRef.js';
@@ -24,6 +25,10 @@ export async function moveIssue(ctx: Ctx, id: string, args: MoveIssueArgs): Prom
   }, args.requestId ?? randomUUID());
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(issue, null, 2)}\n`);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, ['OK move', `id=${issue.id}`, `parent_id=${issue.parent_issue_id ?? '-'}`]);
     return;
   }
   ctx.io.write(`已移动任务: ${issue.id} ${issue.title}\n父任务: ${issue.parent_issue_id ?? '（根任务）'}\n`);
