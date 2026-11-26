@@ -1,5 +1,6 @@
 import type { Issue, IssueTreeItem, Workspace } from '@agentboard/shared';
 import { CliHttpError, request } from '../api.js';
+import { type AgentField, writeAgentList } from '../agentOutput.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
 import { table } from '../render.js';
@@ -292,6 +293,20 @@ function decisionMark(issue: Issue): string {
   return issue.decision_locked === true || issue.decision_grace_until != null ? '[待决策]' : '-';
 }
 
+function agentTaskFields(
+  issue: Issue,
+  full: boolean,
+  tree?: Pick<VisibleTreeItem, 'tree_depth' | 'tree_context'>,
+  title = issue.title,
+): AgentField[] {
+  return [
+    issue.id, title, issue.status, issue.priority, issue.parent_issue_id, issue.claimed_by,
+    issue.labels.join(','), issue.comment_count,
+    ...(full ? [decisionMark(issue)] : []),
+    ...(tree === undefined ? [] : [tree.tree_depth, tree.tree_context]),
+  ];
+}
+
 /**
  * PERF-4c：list-tasks 展示所需字段（不含 `description`）。
  * 表格模式本就不输出正文，`--json` 非 `--full` 也会由 `projectForJson` 摘除正文；
@@ -483,6 +498,10 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
       writeListJson(ctx, projectForJson(visible, args.full === true));
       return;
     }
+    if (ctx.outputMode === 'agent-v1') {
+      writeAgentList(ctx, 'TASKS', visible.map(issue => agentTaskFields(issue, args.full === true, issue)));
+      return;
+    }
     if (visible.length === 0) {
       ctx.io.write('（无任务）\n');
       return;
@@ -530,6 +549,12 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
   const filtered = args.status ? issues.filter((i) => i.status === args.status) : issues;
   if (ctx.json) {
     writeListJson(ctx, projectForJson(filtered, args.full === true));
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentList(ctx, 'TASKS', filtered.map(issue => agentTaskFields(
+      issue, args.full === true, undefined, titleWithChildProgress(issue),
+    )));
     return;
   }
   if (filtered.length === 0) {

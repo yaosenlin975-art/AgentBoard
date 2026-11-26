@@ -4,7 +4,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 interface Recorded { method: string; url: string }
@@ -62,6 +62,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));
+  vi.unstubAllEnvs();
 });
 
 function makeIo(): { io: Parameters<typeof main>[1]; out: () => string; err: () => string } {
@@ -84,20 +85,11 @@ describe('kb stats 汇总计数（OPT-11）', () => {
   it('五状态计数、未完成无主、被阻塞与覆盖总数口径正确', async () => {
     const result = await run([]);
     expect(result.code).toBe(0);
-    expect(result.out()).toContain('待规划: 2');
-    expect(result.out()).toContain('进行中: 1');
-    expect(result.out()).toContain('待验收: 1');
-    expect(result.out()).toContain('已关闭: 1');
-    expect(result.out()).toContain('已废弃: 1');
-    // 未完成无主 = i-1 + i-4（i-2/i-3 有占用；已关闭/已废弃/自定义不算未完成）
-    expect(result.out()).toContain('无主（未完成）: 2');
-    // 被阻塞 = 未完成且 blocked_by_open_count > 0
-    expect(result.out()).toContain('被阻塞（未完成，有未解除前置）: 1');
-    // 自定义状态不计入五行，但计入总数
-    expect(result.out()).toContain('覆盖卡总数: 7');
+    expect(result.out()).toBe('STATS workspace=ws1 待规划=2 进行中=1 待验收=1 已关闭=1 已废弃=1 无主=2 被阻塞=1 总数=7\n');
   });
 
-  it('counts 路由返回 404 时整区回落，输出仍含生成时间和复算命令', async () => {
+  it('counts 路由返回 404 时整区回落；legacy 保留生成时间和复算命令', async () => {
+    vi.stubEnv('KB_OUTPUT', 'legacy');
     const result = await run([]);
     expect(result.out()).toContain('工作区: ws1');
     expect(result.out()).toMatch(/生成时间: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}/);
@@ -139,6 +131,10 @@ describe('kb stats 汇总计数（OPT-11）', () => {
       blocked_open: 1,
       total: 7,
     });
+
+    const raw = await run(['--raw-json']);
+    expect(raw.code).toBe(0);
+    expect(JSON.parse(raw.out())).toMatchObject({ workspace_id: 'ws1', total: 7 });
   });
 
   it('老服务端不认 fields（400）→ 回落整对象请求，计数不变', async () => {
@@ -149,7 +145,7 @@ describe('kb stats 汇总计数（OPT-11）', () => {
     };
     const result = await run([]);
     expect(result.code).toBe(0);
-    expect(result.out()).toContain('待规划: 2');
+    expect(result.out()).toContain('待规划=2');
     expect(calls.filter(c => c.url.startsWith('/api/issues?workspace=ws1'))).toHaveLength(2);
   });
 });

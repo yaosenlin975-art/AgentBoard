@@ -1,4 +1,4 @@
-/** CLI-UX：--notes-stdin / --full 提示 / changelog 本地时区。 */
+/** CLI-UX：--notes-stdin / agent-v1 --full 字段 / changelog 本地时区。 */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -54,23 +54,22 @@ describe('CLI-UX：done --notes-stdin', () => {
   });
 });
 
-describe('CLI-UX：--full 表格列', () => {
-  it('表格模式带 --full → 输出完整列（不提示、不忽略）', async () => {
+describe('CLI-UX：agent-v1 --full 字段', () => {
+  it('带 --full 时在 TASKS 记录增加决策字段（不提示、不忽略）', async () => {
     handler = (m, u) => (m === 'GET' && u.startsWith('/api/workspaces/ws1/statuses') ? { status: 200, body: [] }
       : m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [{ id: 'ws1', name: 'ws', path: 'D:/ws', created_at: 1 }] }
         : m === 'GET' && u.startsWith('/api/issues?workspace=ws1') ? { status: 200, body: [ISSUE] } : undefined);
     const result = await run(['list-tasks', '--workspace', 'ws1', '--full']);
     expect(result.code).toBe(0);
     expect(result.err).not.toContain('只对 --json 输出生效');
-    expect(result.out).toContain('iss1');
-    expect(result.out.split('\n')[0]).toContain('labels');
+    expect(result.out).toBe('TASKS 1\niss1 | t | 待验收 | 中 | - | - | - | 0 | -\n');
   });
 
-  it('默认表格不带 --full → 只输出 5 列', async () => {
+  it('默认 TASKS 不带 --full → 省略决策字段', async () => {
     handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [{ id: 'ws1', name: 'ws', path: 'D:/ws', created_at: 1 }] }
       : m === 'GET' && u.startsWith('/api/issues?workspace=ws1') ? { status: 200, body: [ISSUE] } : undefined);
     const result = await run(['list-tasks', '--workspace', 'ws1']);
     expect(result.code).toBe(0);
-    expect(result.out.split('\n')[0]!.split(/\s{2,}/).filter(Boolean)).toEqual(['id', '状态', '优先级', '占用者', '标题']);
+    expect(result.out).toBe('TASKS 1\niss1 | t | 待验收 | 中 | - | - | - | 0\n');
   });
 });

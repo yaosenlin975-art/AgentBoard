@@ -15,6 +15,7 @@ import {
   type NextItem,
 } from '@agentboard/shared';
 import { CliHttpError, request } from '../api.js';
+import { writeAgentList } from '../agentOutput.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
 import { resolveWorkspaceWithHint } from '../workspace.js';
@@ -93,6 +94,12 @@ export async function next(ctx: Ctx, args: NextArgs = {}): Promise<number> {
   const { items: visible, total } = buildNextItems(all, candidates, views, limit);
   if (ctx.json) {
     writeListJson(ctx, visible);
+    return 0;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentList(ctx, 'NEXT', visible.map(item => [
+      item.id, item.title, item.status, item.priority, item.parent_issue_id,
+    ]), visible.length < total ? visible.length : null);
     return 0;
   }
   if (visible.length === 0) {

@@ -4,7 +4,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 interface Recorded { method: string; url: string }
@@ -80,6 +80,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));
+  vi.unstubAllEnvs();
 });
 
 function makeIo(): { io: Parameters<typeof main>[1]; out: () => string; err: () => string } {
@@ -103,11 +104,15 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     const result = await run([]);
     expect(result.code).toBe(0);
     // 1/5/6 可派；2 已占用、3 非待规划、4 前置未解除、7 已关闭都被排除
-    expect(result.out()).toContain('可派卡 3 张');
-    expect(result.out()).toContain('【1】aaaaaaaa');
-    expect(result.out()).toContain('标题-aaaaaaaa-0000-4000-8000-000000000001');
-    expect(result.out()).not.toContain('标题-aaaaaaaa-0000-4000-8000-000000000002');
-    expect(result.out()).not.toContain('标题-aaaaaaaa-0000-4000-8000-000000000004');
+    expect(result.out()).toBe([
+      'NEXT 3',
+      'aaaaaaaa-0000-4000-8000-000000000001 | 标题-aaaaaaaa-0000-4000-8000-000000000001 | 待规划 | 中 | cccccccc-0000-4000-8000-000000000001',
+      'aaaaaaaa-0000-4000-8000-000000000005 | 标题-aaaaaaaa-0000-4000-8000-000000000005 | 待规划 | 中 | -',
+      'aaaaaaaa-0000-4000-8000-000000000006 | 标题-aaaaaaaa-0000-4000-8000-000000000006 | 待规划 | 中 | -',
+      '',
+    ].join('\n'));
+    expect(result.out()).not.toContain('aaaaaaaa-0000-4000-8000-000000000002');
+    expect(result.out()).not.toContain('aaaaaaaa-0000-4000-8000-000000000004');
   });
 
   it('先列可续做的进行中无主卡，再列待规划无主卡', async () => {
@@ -129,13 +134,19 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     expect(calls.some(call => call.url.includes('/owned/dependencies'))).toBe(false);
     const text = await run([]);
     expect(text.code).toBe(0);
-    expect(text.out()).toContain('续做 1 张、新开 1 张');
+    expect(text.out()).toBe('NEXT 2\nresumable | 标题-resumable | 进行中 | 中 | -\nplanned | 标题-planned | 待规划 | 中 | -\n');
   });
 
-  it('输出含父卡 parent_issue_id 与前置（blocker）id', async () => {
+  it('默认输出含父卡并省略依赖细节，raw-json 保留 blockers/blocks/siblings', async () => {
     const result = await run([]);
-    expect(result.out()).toContain('父卡: cccccccc');
-    expect(result.out()).toContain('前置: bbbbbbbb(待验收)');
+    expect(result.out()).toContain(' | cccccccc-0000-4000-8000-000000000001\n');
+    expect(result.out()).not.toContain('bbbbbbbb-0000-4000-8000-000000000001');
+    const raw = await run(['--raw-json']);
+    expect(raw.code).toBe(0);
+    expect((JSON.parse(raw.out()) as { items: Array<Record<string, unknown>> }).items[0]).toMatchObject({
+      blockers: [{ issue_id: 'bbbbbbbb-0000-4000-8000-000000000001', resolved: true }],
+      blocks: [{ issue_id: 'dddddddd-0000-4000-8000-000000000001' }],
+    });
     // 只为候选卡取依赖：已占用/非待规划/已关闭的卡不发 dep 请求
     expect(calls.some(c => c.url.includes('000000000002/dependencies'))).toBe(false);
     expect(calls.some(c => c.url.includes('000000000003/dependencies'))).toBe(false);
@@ -208,10 +219,15 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     ]);
   });
 
-  it('--limit 截断文本条数与 --json items，但总数行仍报真实可派数', async () => {
+  it('--limit 截断 agent-v1 与 --json items，agent-v1 标记下页 offset', async () => {
     const text = await run(['--limit', '1']);
     expect(text.code).toBe(0);
-    expect(text.out()).toContain('可派卡 3 张（显示 1 张');
+    expect(text.out()).toBe([
+      'NEXT 1',
+      'aaaaaaaa-0000-4000-8000-000000000001 | 标题-aaaaaaaa-0000-4000-8000-000000000001 | 待规划 | 中 | cccccccc-0000-4000-8000-000000000001',
+      'NEXT 1',
+      '',
+    ].join('\n'));
     const json = await run(['--limit', '2', '--json']);
     const payload = JSON.parse(json.out()) as { items: Array<Record<string, unknown>>; next_offset: number | null };
     expect(payload.items).toHaveLength(2);
@@ -228,7 +244,7 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     };
     const text = await run([]);
     expect(text.code).toBe(0);
-    expect(text.out()).toBe('（无可派卡）\n');
+    expect(text.out()).toBe('NEXT 0\n');
     const json = await run(['--json']);
     expect(JSON.parse(json.out())).toEqual({ items: [], next_offset: null });
   });
@@ -238,5 +254,13 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     expect(result.code).toBe(1);
     expect(result.err()).toContain('--limit');
     expect(calls).toHaveLength(0);
+  });
+
+  it('KB_OUTPUT=legacy 保留 next 详细文本', async () => {
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const result = await run([]);
+    expect(result.code).toBe(0);
+    expect(result.out()).toContain('可派卡 3 张');
+    expect(result.out()).toContain('前置: bbbbbbbb(待验收)');
   });
 });

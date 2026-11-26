@@ -13,10 +13,10 @@ function issue(id: string, title: string, parent_issue_id: string | null) {
     sort_order: 0, parent_issue_id, claimed_by: null, claimed_at: null, session_id: null, comment_count: 0, created_at: 1, updated_at: 1,
   };
 }
-function context(json = true) {
+function context(json = true, outputMode: Ctx['outputMode'] = json ? 'raw-json' : 'legacy') {
   let output = '';
   const ctx: Ctx = {
-    base: 'http://agentboard.test', json, agentId: 'codex',
+    base: 'http://agentboard.test', outputMode, json, agentId: 'codex',
     io: { write: (line) => { output += line; }, writeErr: () => {}, readStdin: async () => '' },
   };
   return { ctx, get output() { return output; } };
@@ -111,6 +111,27 @@ describe('CLI task hierarchy', () => {
       expect.objectContaining({ id: 'root-1', tree_depth: 0, tree_context: true, descendant_count: 1, descendants_closed_count: 1 }),
       expect.objectContaining({ id: 'done-1', tree_depth: 1, tree_context: false, child_count: 0, descendants_closed_count: 0 }),
     ]);
+  });
+
+  it('agent-v1 tree keeps full task rows with depth and context fields', async () => {
+    const root = issue('root-1', 'Root', null);
+    const child = issue('child-1', 'Child', 'root-1');
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (url.includes(`/api/issues?workspace=${workspace.id}`)) {
+        return Response.json([root, child], { headers: { 'x-agentboard-version': '0.1.0' } });
+      }
+      return Response.json({ error: { code: 'NOT_FOUND', message: 'mock 未匹配：' + url } }, { status: 404 });
+    }));
+    const harness = context(false, 'agent-v1');
+    await listTasks(harness.ctx, { workspace: workspace.id, tree: true });
+    expect(harness.output).toBe([
+      'TASKS 2',
+      'root-1 | Root | 待规划 | 中 | - | - | - | 0 | 0 | false',
+      'child-1 | Child | 待规划 | 中 | root-1 | - | - | 0 | 1 | false',
+      '',
+    ].join('\n'));
   });
 
   it('CLI-TREE-TITLE：树表格标题列与 title 逐字一致（普通 / 超长 / 纯 CJK）', async () => {

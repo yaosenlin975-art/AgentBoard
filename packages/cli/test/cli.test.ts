@@ -95,6 +95,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  vi.unstubAllEnvs();
 });
 
 function makeIo(stdin = '') {
@@ -267,14 +268,23 @@ describe('版本', () => {
 });
 
 describe('list-spaces', () => {
-  it('GET /api/workspaces，表格含 id name path', async () => {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
+  it('GET /api/workspaces，默认输出稳定的 SPACES 记录', async () => {
+    const workspace = { ...WS, id: '11111111-1111-4111-8111-111111111111' };
+    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [workspace] } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'list-spaces'], t.io);
     expect(code).toBe(0);
     expect(calls).toEqual([{ method: 'GET', url: '/api/workspaces', body: undefined }]);
-    expect(t.out()).toContain('ws1');
-    expect(t.out()).toContain('前端');
+    expect(t.out()).toBe('SPACES 1\n11111111-1111-4111-8111-111111111111 | 前端 | D:/ws/frontend\n');
+  });
+
+  it('KB_OUTPUT=legacy 保留 list-spaces 表格输出', async () => {
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
+    const t = makeIo();
+    const code = await main(['node', 'kb', '--server', base, 'list-spaces'], t.io);
+    expect(code).toBe(0);
+    expect(t.out()).toContain('id');
     expect(t.out()).toContain('D:/ws/frontend');
   });
 
@@ -293,7 +303,7 @@ describe('list-tasks', () => {
     { ...ISSUE, id: 'iss2', title: '已占用任务', status: '进行中', claimed_by: 'agent:codebuddy', labels: [], comment_count: 0 },
   ];
 
-  it('--workspace 按名称解析后查任务，输出含 id/状态/优先级/占用者/标题', async () => {
+  it('--workspace 按名称解析后查任务，输出 TASKS 的稳定字段', async () => {
     handler = (m, u) => {
       if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: issues };
@@ -310,13 +320,15 @@ describe('list-tasks', () => {
     expect(fields).not.toContain('description');
     expect(fields).toContain('decision_grace_until');
     expect(fields).toContain('children_total');
-    expect(t.out()).toContain('实现登录');
-    expect(t.out()).toContain('agent:codebuddy');
-    expect(t.out()).toContain('待规划');
-    expect(t.out()).toContain('高');
+    expect(t.out()).toBe([
+      'TASKS 2',
+      'iss1 | 实现登录 | 待规划 | 高 | - | - | p1,bug | 2',
+      'iss2 | 已占用任务 | 进行中 | 高 | - | agent:codebuddy | - | 0',
+      '',
+    ].join('\n'));
   });
 
-  it('默认表格只输出 5 列（id/状态/优先级/占用者/标题）', async () => {
+  it('默认 TASKS 输出使用完整字段顺序与 - 空值', async () => {
     handler = (m, u) => {
       if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: issues };
@@ -325,16 +337,11 @@ describe('list-tasks', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', '前端'], t.io);
     expect(code).toBe(0);
-    const header = t.out().split('\n')[0]!.split(/\s{2,}/).filter(Boolean);
-    expect(header).toEqual(['id', '状态', '优先级', '占用者', '标题']);
-    expect(header).not.toContain('labels');
-    expect(header).not.toContain('评论');
-    const row = (id: string) => t.out().split('\n').find((r) => r.includes(id))!.split(/\s{2,}/).filter(Boolean);
-    expect(row('iss1')).toHaveLength(5);
-    expect(row('iss1')[3]).toBe('-'); // 默认无占用者
+    expect(t.out()).toContain('TASKS 2\n');
+    expect(t.out()).toContain('iss1 | 实现登录 | 待规划 | 高 | - | - | p1,bug | 2\n');
   });
 
-  it('--full 表格恢复 labels/决策/评论/parent_issue_id 列', async () => {
+  it('--full 在 TASKS 记录末尾增加决策标记', async () => {
     handler = (m, u) => {
       if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: issues };
@@ -345,18 +352,8 @@ describe('list-tasks', () => {
     expect(code).toBe(0);
     // OPT-07：表格模式传 --full 不再被忽略，也不打提示
     expect(t.err()).not.toContain('只对 --json 输出生效');
-    const header = t.out().split('\n')[0]!;
-    expect(header).toContain('labels');
-    expect(header).toContain('评论');
-    const row = (id: string) => t.out().split('\n').find((r) => r.includes(id))!.split(/\s{2,}/).filter(Boolean);
-    const iss1 = row('iss1');
-    // DEC-4 加「决策」列（占用者后）：评论 5→6（KB-CLI-3b 同步既有偏移遗留；扁平表列序 id0/状态1/优先级2/labels3/占用者4/决策5/评论6）
-    expect(iss1[3]).toBe('p1,bug'); // 多标签逗号连接
-    expect(iss1[5]).toBe('-'); // 无在途决策
-    expect(iss1[6]).toBe('2'); // 评论数
-    const iss2 = row('iss2');
-    expect(iss2[3]).toBe('-'); // 空标签显示 -
-    expect(iss2[6]).toBe('0');
+    expect(t.out()).toContain('iss1 | 实现登录 | 待规划 | 高 | - | - | p1,bug | 2 | -\n');
+    expect(t.out()).toContain('iss2 | 已占用任务 | 进行中 | 高 | - | agent:codebuddy | - | 0 | -\n');
   });
 
   it('--workspace 传 id 同样可用', async () => {
@@ -368,7 +365,32 @@ describe('list-tasks', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', 'ws1'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toContain('（无任务）');
+    expect(t.out()).toBe('TASKS 0\n');
+  });
+
+  it('TASKS uses complete issue UUID; raw-json and legacy remain available', async () => {
+    const workspaceId = '11111111-1111-4111-8111-111111111111';
+    const issueId = '22222222-2222-4222-8222-222222222222';
+    const workspace = { ...WS, id: workspaceId };
+    const issue = { ...ISSUE, id: issueId, workspace_id: workspaceId, title: 'UUID task', priority: '中', labels: [], comment_count: 0 };
+    handler = (m, u) => {
+      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [workspace] };
+      if (m === 'GET' && u.startsWith(`/api/issues?workspace=${workspaceId}`)) return { status: 200, body: [issue] };
+      return undefined;
+    };
+
+    const agent = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', workspaceId], agent.io)).toBe(0);
+    expect(agent.out()).toBe(`TASKS 1\n${issueId} | UUID task | 待规划 | 中 | - | - | - | 0\n`);
+
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', 'list-tasks', '--workspace', workspaceId], raw.io)).toBe(0);
+    expect((JSON.parse(raw.out()) as { items: Array<{ id: string }> }).items[0]!.id).toBe(issueId);
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = makeIo();
+    expect(await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', workspaceId], legacy.io)).toBe(0);
+    expect(legacy.out()).toContain(issueId.slice(0, 8));
   });
 
   it('未知工作空间名 → 退出码 1 + stderr', async () => {

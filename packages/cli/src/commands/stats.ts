@@ -12,6 +12,7 @@ import {
   type Issue,
 } from '@agentboard/shared';
 import { CliHttpError, request } from '../api.js';
+import { escapeAgentField } from '../agentOutput.js';
 import type { Ctx } from '../io.js';
 import { resolveWorkspaceWithHint } from '../workspace.js';
 
@@ -70,6 +71,17 @@ export async function stats(ctx: Ctx, args: StatsArgs = {}): Promise<number> {
   const result = await readScopedStats(ctx, workspaceId) ?? computeStats(workspaceId, await readIssues(ctx, workspaceId));
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(result, null, 2)}\n`);
+    return 0;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    const fields = [
+      `workspace=${escapeAgentField(result.workspace_id)}`,
+      ...BUILTIN_STATUSES.map(status => `${status}=${escapeAgentField(result.statuses[status])}`),
+      `无主=${escapeAgentField(result.unclaimed_open)}`,
+      `被阻塞=${escapeAgentField(result.blocked_open)}`,
+      `总数=${escapeAgentField(result.total)}`,
+    ];
+    ctx.io.write(`STATS ${fields.join(' ')}\n`);
     return 0;
   }
   ctx.io.write(`工作区: ${result.workspace_id}\n`);

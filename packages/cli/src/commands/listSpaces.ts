@@ -1,5 +1,6 @@
 import type { Workspace } from '@agentboard/shared';
 import { request } from '../api.js';
+import { writeAgentList } from '../agentOutput.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
 import { table } from '../render.js';
@@ -16,6 +17,10 @@ export async function listSpaces(ctx: Ctx, args: ListSpacesArgs = {}): Promise<v
   const spaces = args.current === true ? [matchCurrentWorkspace(all)] : all;
   if (ctx.json) {
     writeListJson(ctx, spaces);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentList(ctx, 'SPACES', spaces.map(space => [space.id, space.name, space.path]));
     return;
   }
   if (spaces.length === 0) {

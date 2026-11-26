@@ -8,9 +8,10 @@
  * workspace 支持 id 或名称（与 `kb list-tasks --workspace` 同款解析）。
  * 退出码沿用全局约定（409 → 2、其余失败 → 1），每条错误文案由服务端给出且可解释。
  */
-import type { WorkspaceStatus } from '@agentboard/shared';
+import type { WorkspaceStatusKind } from '@agentboard/shared';
 import { CommanderError } from 'commander';
 import { CliHttpError, request } from '../api.js';
+import { writeAgentList } from '../agentOutput.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
 import { table } from '../render.js';
@@ -32,7 +33,7 @@ export interface StatusRow {
   id: string;
   workspace_id: string;
   name: string;
-  kind: WorkspaceStatus;
+  kind: WorkspaceStatusKind;
   sort_order: number;
   is_builtin: number;
 }
@@ -55,6 +56,10 @@ export async function statusList(ctx: Ctx, workspace?: string): Promise<void> {
   const rows = await request<StatusRow[]>(ctx.base, 'GET', `/api/workspaces/${encodeURIComponent(workspaceId)}/statuses`);
   if (ctx.json) {
     writeListJson(ctx, rows);
+    return;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentList(ctx, 'STATUSES', rows.map(row => [row.id, row.name, row.kind, row.sort_order, row.is_builtin]));
     return;
   }
   ctx.io.write(`工作区 ${workspaceId} 的状态（${rows.length} 个）：\n`);

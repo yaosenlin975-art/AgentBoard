@@ -3,7 +3,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 interface Recorded { method: string; url: string; body: unknown }
@@ -49,6 +49,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));
+  vi.unstubAllEnvs();
 });
 
 function makeIo() {
@@ -73,17 +74,38 @@ const run = async (args: string[]) => {
 };
 
 describe('kb status', () => {
-  it('lists statuses with kind and builtin marker', async () => {
+  it('defaults to stable STATUSES records with full field order', async () => {
+    const rows = STATUSES.map((row, index) => ({
+      ...row,
+      id: `33333333-3333-4333-8333-33333333333${index + 1}`,
+    }));
     handler = withWorkspaces((method, url) => (
-      method === 'GET' && url === '/api/workspaces/ws1/statuses' ? { status: 200, body: STATUSES } : undefined
+      method === 'GET' && url === '/api/workspaces/ws1/statuses' ? { status: 200, body: rows } : undefined
     ));
     const result = await run(['status', 'ls', '状态空间']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('工作区 ws1 的状态（3 个）');
-    expect(result.out).toContain('待规划');
-    expect(result.out).toContain('内置');
-    expect(result.out).toContain('待复测');
-    expect(result.out).toContain('自定义');
+    expect(result.out).toBe([
+      'STATUSES 3',
+      '33333333-3333-4333-8333-333333333331 | 待规划 | open | 0 | 1',
+      '33333333-3333-4333-8333-333333333332 | 进行中 | started | 10 | 1',
+      '33333333-3333-4333-8333-333333333333 | 待复测 | review | 50 | 0',
+      '',
+    ].join('\n'));
+  });
+
+  it('status ls 保留 raw-json 和 legacy 输出模式', async () => {
+    handler = withWorkspaces((method, url) => (
+      method === 'GET' && url === '/api/workspaces/ws1/statuses' ? { status: 200, body: STATUSES } : undefined
+    ));
+    const raw = await run(['--raw-json', 'status', 'ls', 'ws1']);
+    expect(raw.code).toBe(0);
+    expect(JSON.parse(raw.out)).toEqual({ items: STATUSES, next_offset: null });
+
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    const legacy = await run(['status', 'ls', 'ws1']);
+    expect(legacy.code).toBe(0);
+    expect(legacy.out).toContain('工作区 ws1 的状态（3 个）');
+    expect(legacy.out).toContain('自定义');
   });
 
   it('adds a custom status with kind and sort order', async () => {
