@@ -1,0 +1,237 @@
+---
+id: 30504ca7-a505-4ed1-ad90-2138508937cb
+slug: windows-nsis-cli-install
+title: "Windows NSIS 安装 kb CLI"
+revision: 1
+scope: workspace
+workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
+status: active
+domain: infra
+category: design
+landed: proposed
+sources:
+  - source_id: "file:desktop/src-tauri/tauri.conf.json"
+    source_type: file
+    locator: desktop/src-tauri/tauri.conf.json
+    captured_at: 1795680791854
+    content_hash: 43aab3e79b622d4c4a298e004ed9284a734685a578039462ac516b7e42d89163
+  - source_id: "file:desktop/package.json"
+    source_type: file
+    locator: desktop/package.json
+    captured_at: 1795680791854
+    content_hash: f3d966553551c7aa2afa21aaaf783f78119babbb2930029bbb1c6dbd98e8a035
+  - source_id: "file:scripts/desktop/build-windows.mjs"
+    source_type: file
+    locator: scripts/desktop/build-windows.mjs
+    captured_at: 1795680791854
+    content_hash: 9b7f82459b6d1a370c370b22cd9b9a9791e7a17a9575c4c24132735880212f4b
+  - source_id: "file:scripts/assemble-payload.mjs"
+    source_type: file
+    locator: scripts/assemble-payload.mjs
+    captured_at: 1795680791854
+    content_hash: 1e8284cd5efc29c3123816c29105581e3515e219c5da9289309a95d8c0a67b4b
+  - source_id: "file:scripts/portable/kb.cmd"
+    source_type: file
+    locator: scripts/portable/kb.cmd
+    captured_at: 1795680791854
+    content_hash: 1b40fe4f7994a6aaae0bf45544281f5e7732c95b1bb2bc87a90e122fdd41a6ee
+  - source_id: "file:scripts/desktop/build-all.mjs"
+    source_type: file
+    locator: scripts/desktop/build-all.mjs
+    captured_at: 1795680791854
+    content_hash: 0d1dfe81bdb690e99b73fbfcc69e4044d83b7d221a11c3dc520bd6c733d3f94b
+  - source_id: "url:tauri-windows-installer"
+    source_type: url
+    locator: "https://v2.tauri.app/distribute/windows-installer/"
+    captured_at: 1795680791854
+    content_hash: 7013f26989f8618b5fad2505091f7698f35635488102f83e5ffd8e73ff99db80
+    snapshot: "Tauri v2 Windows Installer: NSIS installerHooks and installMode both/currentUser/perMachine; POSTINSTALL and PREUNINSTALL hooks; perMachine requires admin."
+  - source_id: "url:tauri-nsis-installer-source"
+    source_type: url
+    locator: "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi"
+    captured_at: 1795680791854
+    content_hash: 13396182dc1d8050cdeb7b513f24be685d730f39209d04f8003ee52e5a02f20b
+    snapshot: "Tauri NSIS template includes hooks before constants, runs POSTINSTALL after resource copy, and uses SHCTX with MultiUser install mode."
+  - source_id: "url:nsis-environment-variables"
+    source_type: url
+    locator: "https://nsis.sourceforge.io/Environmental_Variables:_append,_prepend,_and_remove_entries"
+    captured_at: 1795680791854
+    content_hash: 2209c91f74028f2eaadd7d0c02575dbb8c8047c82656112a5a8cb61430d0d234
+    snapshot: "NSIS environment variable append/prepend/remove guidance; registry PATH updates and uninstall cleanup."
+evidence:
+  - source_id: "file:desktop/src-tauri/tauri.conf.json"
+    locator: "desktop/src-tauri/tauri.conf.json:15-24"
+  - source_id: "file:desktop/package.json"
+    locator: "desktop/package.json:10-13"
+  - source_id: "file:scripts/desktop/build-windows.mjs"
+    locator: "scripts/desktop/build-windows.mjs:302-327"
+  - source_id: "file:scripts/assemble-payload.mjs"
+    locator: "scripts/assemble-payload.mjs:183-223"
+  - source_id: "file:scripts/portable/kb.cmd"
+    locator: "scripts/portable/kb.cmd:1-2"
+  - source_id: "file:scripts/desktop/build-all.mjs"
+    locator: "scripts/desktop/build-all.mjs:1110-1227"
+  - source_id: "url:tauri-windows-installer"
+    locator: "cmd:webfetch https://v2.tauri.app/distribute/windows-installer/"
+  - source_id: "url:tauri-nsis-installer-source"
+    locator: "cmd:webfetch https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi"
+  - source_id: "url:nsis-environment-variables"
+    locator: "cmd:webfetch https://nsis.sourceforge.io/Environmental_Variables:_append,_prepend,_and_remove_entries"
+content_hash: 4d193274cbfff9f9f8ac587b7207c048475571203aaee71a8aafefaf11e25c92
+expires_at: null
+created_at: 1795680797413
+updated_at: 1795680797413
+created_by: kb-cli
+updated_by: kb-cli
+change_note: ""
+---
+
+# Windows NSIS 安装 kb CLI
+
+## 1. 意图与批准
+
+让 Windows NSIS 安装包在安装或升级时携带并更新 `kb` CLI，安装时由用户选择“当前用户”或“所有用户”。用户已批准方案 A，并允许在临时目录执行可回滚的真实安装/卸载测试。
+
+## 2. 目标与非目标
+
+目标：
+
+- NSIS 安装包含 `kb` CLI，不依赖系统 Node 或 npm。
+- 安装页提供当前用户 / 所有用户选择。
+- 对应 PATH 精确去重并前置 `$INSTDIR\cli`。
+- 升级覆盖 CLI；安装目录变化时清理旧路径。
+- 卸载只删除完全匹配的 AgentBoard 路径，保留其它 PATH 项。
+- 便携包行为不变。
+
+非目标：
+
+- 不修改 CLI 命令语义、agent-v1 输出协议或服务端 API。
+- 不修改数据库、依赖版本或产品版本号。
+- 不为 macOS 增加等价安装器。
+- 不删除或改写用户已有的全局 npm CLI；安装版通过 PATH 优先级生效。
+
+## 3. 现状与约束
+
+- `tauri.conf.json` 当前只映射 server、web、node，NSIS 安装目录没有 CLI。
+- 便携包已有 `app/cli/index.js` 与 `app/cli/kb.cmd`；包装器调用 `../../runtime/node.exe`，该相对布局同样适用于安装版 `$INSTDIR\cli`。
+- `scripts/assemble-payload.mjs` 已用 esbuild 将 CLI 打成单文件，目标 `node20`。
+- `scripts/desktop/build-windows.mjs` 在出 NSIS 前预置 `bundle-stage`，由 `bundle.resources` 收集。
+- Tauri CLI 实际版本为 `2.12.4`，官方支持 `bundle.windows.nsis.installerHooks` 与 `installMode: both`。
+- PATH 必须保持 `REG_EXPAND_SZ`；不能使用会把类型改成 `REG_SZ` 的写入方式。
+- 安装器钩子可以使用运行时 `SHCTX`，它随当前用户 / 所有用户选择映射到 HKCU / HKLM。
+
+## 4. 方案选择
+
+采用方案 A：Tauri 双模式安装 + NSIS 钩子管理 PATH。
+
+备选方案：
+
+- 始终只配置 HKCU：与“所有用户”选择不一致，否决。
+- 只安装文件不改 PATH：用户不能直接运行 `kb`，否决。
+
+依赖调研：
+
+- `@tauri-apps/cli 2.12.4`：内置 NSIS 安装钩子，MIT / Apache-2.0；官方文档和源码已验证，直接复用，无移植成本。
+- NSIS 注册表与字符串函数：使用现有构建工具，不新增运行依赖。
+- 外部 `EnvVarUpdate`：版本和许可证不明确，且检索到 PATH 损坏案例，不采用。
+
+## 5. 安装包布局与接口
+
+安装后新增：
+
+```text
+$INSTDIR\cli\index.js
+$INSTDIR\cli\kb.cmd
+$INSTDIR\runtime\node.exe   # 已存在
+```
+
+`kb.cmd` 复用便携包模板：
+
+```bat
+@echo off
+"%~dp0..\..\runtime\node.exe" "%~dp0index.js" %*
+```
+
+Tauri 配置增加：
+
+- `bundle.resources` 映射 `bundle-stage/cli` → `cli`。
+- `bundle.windows.nsis.installMode` → `both`。
+- `bundle.windows.nsis.installerHooks` → `./windows/installer-hooks.nsh`。
+
+构建脚本增加 CLI 暂存与清单信息：
+
+- `bundle-stage/cli/index.js`：由共享 CLI bundling helper 生成。
+- `bundle-stage/cli/kb.cmd`：复制现有包装器。
+- `runtime-manifest.json` 增加 `cli` 的入口、包装器、字节数与 SHA256。
+- 构建记录增加 NSIS CLI 产物校验结果。
+
+## 6. PATH 数据与算法
+
+PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持 `REG_EXPAND_SZ`。
+
+规则：
+
+- 以 `;` 拆分 PATH，逐项比较；比较不区分大小写。
+- 忽略空项；其它项保持原顺序和原文本。
+- 删除所有与 `$INSTDIR\cli` 完全相同的项。
+- 将 `$INSTDIR\cli` 放到结果最前，不产生重复项。
+- 使用边界完整的 token 比较，不使用子串替换。
+- 写入后广播 `WM_SETTINGCHANGE`，超时 5 秒。
+- 卸载使用同一 token 算法，只移除 AgentBoard 路径。
+
+## 7. 关键流程
+
+### 构建
+
+1. `pnpm -r build` 生成当前 CLI dist。
+2. `build-windows.mjs` 预置 runtime 时打包 CLI 并复制 `kb.cmd`。
+3. Tauri 将 `bundle-stage/cli` 作为资源收集进 NSIS。
+4. `build-all.mjs` 校验暂存 CLI 与 NSIS 内嵌 CLI 存在且哈希一致。
+
+### 安装与升级
+
+1. PREINSTALL 记录旧安装目录（若存在）。
+2. Tauri 按用户选择设置 `SHCTX` 与 `$INSTDIR`，复制新资源。
+3. POSTINSTALL 读取对应 PATH，移除旧安装目录的 CLI 路径（若变化），前置新 `$INSTDIR\cli`。
+4. 重复安装幂等；不产生重复 PATH 项。
+
+### 卸载
+
+1. PREUNINSTALL 在非更新模式下移除 `$INSTDIR\cli`。
+2. `/UPDATE` 流程保留 PATH，避免升级失败时丢失入口。
+3. POSTUNINSTALL 广播环境变量变化。
+
+## 8. 验收
+
+- `node scripts/desktop/build-all.mjs` 退出 0，NSIS 内含 `cli/index.js` 与 `cli/kb.cmd`。
+- `node scripts/desktop/build-all.mjs --verify-only` 退出 0，校验暂存与内嵌 CLI 哈希。
+- 包内规则自检退出 0。
+- 临时目录静默安装当前用户模式：新进程 `where.exe kb` 指向 `$INSTDIR\cli\kb.cmd`；`kb list-spaces --current` 为 agent-v1；`--raw-json` 可解析。
+- 静默卸载后 HKCU PATH 恢复到安装前快照。
+- PATH token 单元测试覆盖：空 PATH、末尾分号、大小写不同、重复项、相似前缀、含空格路径、`%SystemRoot%` 展开项保留。
+- `git diff --check`、BOM、相关 ESLint 与构建脚本测试通过。
+
+测试前保存 HKCU/HKLM PATH 快照；测试失败立即恢复对应快照。测试安装目录位于工作区 `.logs` 下，不触碰现有 `D:\Program Files\AgentBoard` 安装。
+
+## 9. 风险与回滚
+
+- PATH 写入错误会影响用户命令解析：使用完整 token 算法、`REG_EXPAND_SZ` 与快照回滚。
+- 升级切换安装目录可能留下旧路径：PREINSTALL 记录旧目录并在 POSTINSTALL 清理。
+- 旧版安装器没有 PATH 钩子：新版首次安装时只清理当前目录；已有旧路径若与当前目录不同，由 PREINSTALL 捕获的旧目录处理。
+- 安装器模式从 currentUser 改为 both：所有用户模式需要管理员权限，安装页明确提示。
+- 回滚代码后重新构建安装包即可；PATH 清理仍由已安装的卸载器执行。
+
+## 10. 实现边界
+
+预计改动集中在：
+
+- `desktop/src-tauri/tauri.conf.json`
+- `desktop/src-tauri/windows/installer-hooks.nsh`（新增）
+- `scripts/assemble-payload.mjs`
+- `scripts/desktop/build-windows.mjs`
+- `scripts/desktop/build-all.mjs`
+- `scripts/verify-agent-output.mjs`（仅在需要复用 CLI 探针时）
+- 对应构建/NSIS 测试与 README/Docs 安装说明
+
+不改 `packages/cli/src/**`、服务端、MCP、Web、数据库 schema、依赖版本或产品版本号。
+
