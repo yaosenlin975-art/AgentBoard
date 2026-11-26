@@ -10,6 +10,8 @@
 //!
 //! owner 判定看入口内容指向谁：桌面应用（exe + `--autostart`）→ `desktop`；
 //! `agentboard.vbs` / node 起 `apps/server/dist/index.js` 的旧串 → `cli`；同键指向别的东西 → `other`。
+//! Windows 读 HKCU 与 HKLM 两个 Run 键（同名值），HKCU 优先；HKLM 只读，桌面端只写删 HKCU。
+//! `enabled` 只表示桌面端是自启目标（owner==desktop），owner=cli 时为 false、走接管。
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::fs;
@@ -21,6 +23,9 @@ use serde::Serialize;
 /// Windows Run 键（用户级，免管理员）
 #[cfg(windows)]
 const WIN_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+/// Windows Run 键（机器级，AllUsers 安装写入；只读探测，桌面端不写不删）
+#[cfg(windows)]
+const WIN_HKLM_RUN_KEY: &str = r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run";
 /// Windows Run 键下的值名（与 CLI 共用）
 #[cfg(windows)]
 const WIN_VALUE_NAME: &str = "AgentBoard";
@@ -207,6 +212,28 @@ fn parse_reg_query_value(stdout: &str) -> Option<String> {
     None
 }
 
+/// HKCU / HKLM 两个 Run 值的仲裁（纯函数，键名由调用方传入以便跨平台单测）：
+/// HKCU 有值以它为准（用户级入口，也是桌面端唯一可写的）；HKCU 无值时看 HKLM
+/// （AllUsers 安装的桌面项）。返回 (owner, 来源键, 命中的值)；都无值 → ("none", "", "")。
+fn classify_windows_hives<'a>(
+    hkcu: Option<&'a str>,
+    hklm: Option<&'a str>,
+    hkcu_key: &'a str,
+    hklm_key: &'a str,
+    exe: &Path,
+) -> (&'static str, &'a str, &'a str) {
+    match (hkcu, hklm) {
+        (Some(value), _) => (classify_windows_value(value, exe), hkcu_key, value),
+        (None, Some(value)) => (classify_windows_value(value, exe), hklm_key, value),
+        (None, None) => ("none", "", ""),
+    }
+}
+
+/// 开关语义：只有桌面端自己是自启目标才算「已启用」；owner=cli（含 HKLM 的 CLI 项）为 false。
+fn desktop_enabled(owner: &str) -> bool {
+    owner == "desktop"
+}
+
 /// 桌面写入的 Run 值：`"<exe>" --autostart`（路径含空格必须带双引号）。
 fn build_windows_value(exe: &Path) -> String {
     format!("\"{}\" --autostart", exe.display())
@@ -286,32 +313,33 @@ fn read_windows(status: &mut AutoStartStatus) {
             return;
         }
     };
-    let output = match run(
-        "reg.exe",
-        &["query", WIN_RUN_KEY, "/v", WIN_VALUE_NAME],
-    ) {
-        Ok(output) => output,
+    let hkcu = match run("reg.exe", &["query", WIN_RUN_KEY, "/v", WIN_VALUE_NAME]) {
+        Ok(output) => parse_reg_query_value(&output.stdout),
         Err(error) => {
             status.owner = "unknown";
             status.error = Some(error);
             return;
         }
     };
-    match parse_reg_query_value(&output.stdout) {
-        Some(value) => {
-            status.owner = classify_windows_value(&value, &exe);
-            status.enabled = status.owner == "desktop" || status.owner == "cli";
-            status.detail = Some(format!("注册表 {WIN_RUN_KEY}\\{WIN_VALUE_NAME} = {value}"));
+    // HKLM 只读：AllUsers 安装的桌面项写在机器级 Run 下，桌面端不写也不删它。
+    // 起不了 reg.exe 时按「未命中」继续（HKCU 结论仍可用），异常记进 error。
+    let hklm = match run("reg.exe", &["query", WIN_HKLM_RUN_KEY, "/v", WIN_VALUE_NAME]) {
+        Ok(output) => parse_reg_query_value(&output.stdout),
+        Err(error) => {
+            status.error = Some(error);
+            None
         }
-        None => {
-            // reg query 对「值不存在」返回 1：按未安装处理（与 CLI 同口径），不当读取失败。
-            status.owner = "none";
-            status.enabled = false;
-            status.detail = Some(format!(
-                "注册表 {WIN_RUN_KEY} 下没有 {WIN_VALUE_NAME} 值（未安装）"
-            ));
-        }
-    }
+    };
+    let (owner, key, value) =
+        classify_windows_hives(hkcu.as_deref(), hklm.as_deref(), WIN_RUN_KEY, WIN_HKLM_RUN_KEY, &exe);
+    status.owner = owner;
+    // enabled 只表示「桌面端是自启目标」；owner=cli 时为 false，开关显示 OFF、点击走接管。
+    status.enabled = desktop_enabled(owner);
+    status.detail = Some(if owner == "none" {
+        format!("注册表 {WIN_RUN_KEY} 与 {WIN_HKLM_RUN_KEY} 下都没有 {WIN_VALUE_NAME} 值（未安装）")
+    } else {
+        format!("注册表 {key}\\{WIN_VALUE_NAME} = {value}")
+    });
 }
 
 #[cfg(windows)]
@@ -431,7 +459,7 @@ fn read_macos(status: &mut AutoStartStatus) {
     match fs::read_to_string(&path) {
         Ok(content) => {
             status.owner = classify_launch_plist(&content);
-            status.enabled = status.owner == "desktop" || status.owner == "cli";
+            status.enabled = desktop_enabled(status.owner);
             let loaded = matches!(run("launchctl", &["list", LAUNCH_LABEL]), Ok(output) if output.code == 0);
             status.detail = Some(format!(
                 "LaunchAgent {LAUNCH_LABEL}（{}，launchctl {})",
@@ -591,7 +619,7 @@ fn read_linux(status: &mut AutoStartStatus) {
         run("systemctl", &["--user", "is-enabled", SYSTEMD_UNIT]),
         Ok(output) if output.code == 0
     );
-    status.enabled = enabled && (status.owner == "desktop" || status.owner == "cli");
+    status.enabled = enabled && desktop_enabled(status.owner);
     status.detail = Some(format!(
         "systemd user unit {SYSTEMD_UNIT}（{}，{}）",
         path.display(),
@@ -764,6 +792,36 @@ mod tests {
             Some(r#""C:\App\AgentBoard.exe" --autostart"#)
         );
         assert_eq!(parse_reg_query_value("未找到"), None);
+    }
+
+    #[test]
+    fn hive_arbitration_prefers_hkcu_and_falls_back_to_hklm() {
+        let exe = Path::new(r"C:\Program Files\AgentBoard\AgentBoard.exe");
+        let desktop = r#""C:\Program Files\AgentBoard\AgentBoard.exe" --autostart"#;
+        let vbs = r#"wscript.exe "D:\repo\scripts\agentboard.vbs" autostart"#;
+
+        // HKCU 有值以它为准，即使 HKLM 指向桌面（用户入口优先，接管语义不变）。
+        assert_eq!(
+            classify_windows_hives(Some(vbs), Some(desktop), "HKCU", "HKLM", exe),
+            ("cli", "HKCU", vbs)
+        );
+        // AllUsers 安装：HKCU 无、HKLM 有桌面项 → desktop，来源键是 HKLM。
+        assert_eq!(
+            classify_windows_hives(None, Some(desktop), "HKCU", "HKLM", exe),
+            ("desktop", "HKLM", desktop)
+        );
+        // HKLM 指向其它程序 → other（只读，不会被改动）。
+        assert_eq!(
+            classify_windows_hives(None, Some(r#""C:\Other\OtherApp.exe""#), "HKCU", "HKLM", exe),
+            ("other", "HKLM", r#""C:\Other\OtherApp.exe""#)
+        );
+        assert_eq!(classify_windows_hives(None, None, "HKCU", "HKLM", exe), ("none", "", ""));
+
+        // enabled 语义：HKLM 桌面项（AllUsers 安装）→ true；cli/other/none → false。
+        let (owner, _, _) = classify_windows_hives(None, Some(desktop), "HKCU", "HKLM", exe);
+        assert!(desktop_enabled(owner));
+        let (owner, _, _) = classify_windows_hives(Some(vbs), None, "HKCU", "HKLM", exe);
+        assert!(!desktop_enabled(owner));
     }
 
     #[test]

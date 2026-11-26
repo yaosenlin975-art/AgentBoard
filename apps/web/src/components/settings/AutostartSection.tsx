@@ -56,10 +56,17 @@ export function AutostartSection() {
 
   const enabled = status?.enabled === true;
   const unavailable = invoke === null || status === null || !status.supported;
-  const disabled = unavailable || pending;
+  // owner=other：入口指向别人的程序，开关禁用，桌面端不覆盖也不删除。
+  const disabled = unavailable || pending || status?.owner === 'other';
 
   const toggle = (): void => {
-    if (disabled || status?.owner === 'cli') return;
+    if (disabled) return;
+    if (status?.owner === 'cli') {
+      // owner=cli：开关显示 OFF；点击即接管（与「由桌面应用接管」按钮同一确认与调用）。
+      if (!window.confirm(AUTOSTART_TAKEOVER_CONFIRM)) return;
+      void apply(true, true);
+      return;
+    }
     void apply(!enabled, false);
   };
 
@@ -100,7 +107,7 @@ export function AutostartSection() {
             data-testid="settings-autostart-toggle"
             aria-checked={enabled}
             aria-labelledby="settings-autostart-label"
-            disabled={disabled || status?.owner === 'cli'}
+            disabled={disabled}
             onClick={toggle}
             className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-40 ${
               enabled ? 'border-accent bg-accent' : 'border-hairline bg-surface-raised'

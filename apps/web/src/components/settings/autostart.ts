@@ -124,7 +124,7 @@ export function autostartErrorText(failure: AutostartFailure): string {
 
 const OWNER_TEXT: Record<AutostartOwner, string> = {
   desktop: '由桌面应用管理',
-  cli: '由 CLI（kb autostart）注册',
+  cli: '由 CLI（kb autostart）注册，未接管',
   other: '入口指向其他程序',
   none: '未注册',
   unknown: '状态未知',

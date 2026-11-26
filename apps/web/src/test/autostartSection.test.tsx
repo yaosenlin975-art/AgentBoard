@@ -18,12 +18,13 @@ function installInvoke(handler: Handler) {
 
 const NONE = { supported: true, enabled: false, owner: 'none', provider: 'hkcu-run' };
 const DESKTOP_ON = { supported: true, enabled: true, owner: 'desktop', provider: 'hkcu-run' };
+// 新语义：owner=cli 时壳回读 enabled=false（桌面端不是自启目标），开关显示 OFF 但可点。
 const CLI_ON = {
   supported: true,
-  enabled: true,
+  enabled: false,
   owner: 'cli',
   provider: 'hkcu-run',
-  detail: 'C:\\AgentBoard\\scripts\\agentboard.vbs autostart',
+  detail: '注册表 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\AgentBoard = wscript.exe "C:\\AgentBoard\\scripts\\agentboard.vbs" autostart',
 };
 
 afterEach(() => {
@@ -83,31 +84,46 @@ describe('AutostartSection', () => {
     expect(invoke).toHaveBeenCalledWith('autostart_set', { enabled: false });
   });
 
-  it('owner=cli 且已启用：取消不写；确认后带 takeOver:true 接管并更新状态', async () => {
+  it('owner=cli：开关显示 OFF 且可点；取消不写，确认后带 takeOver:true 接管并更新状态', async () => {
     const invoke = installInvoke(async (cmd) =>
       cmd === 'autostart_status' ? CLI_ON : DESKTOP_ON,
     );
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<AutostartSection />);
     const toggle = screen.getByTestId('settings-autostart-toggle');
-    await waitFor(() => expect(toggle).toBeChecked());
-    expect(toggle).toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId('autostart-status')).toBeInTheDocument());
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(screen.getByTestId('autostart-status')).toHaveTextContent('未启用 · 由 CLI（kb autostart）注册，未接管');
 
-    const takeover = screen.getByRole('button', { name: '由桌面应用接管' });
-    await userEvent.click(takeover);
+    await userEvent.click(toggle);
     expect(confirm).toHaveBeenCalledOnce();
     expect(invoke).not.toHaveBeenCalledWith('autostart_set', expect.anything());
-    expect(toggle).toBeChecked();
+    expect(toggle).not.toBeChecked();
 
     confirm.mockReturnValue(true);
-    await userEvent.click(takeover);
+    await userEvent.click(toggle);
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('autostart_set', { enabled: true, takeOver: true }),
     );
     await waitFor(() =>
       expect(screen.getByTestId('autostart-status')).toHaveTextContent('已启用 · 由桌面应用管理'),
     );
+    expect(screen.getByTestId('settings-autostart-toggle')).toBeChecked();
     expect(screen.queryByRole('button', { name: '由桌面应用接管' })).not.toBeInTheDocument();
+  });
+
+  it('owner=other：开关禁用、点击不写，保留他人启动项', async () => {
+    const invoke = installInvoke(async (cmd) =>
+      cmd === 'autostart_status'
+        ? { supported: true, enabled: false, owner: 'other', provider: 'hkcu-run' }
+        : DESKTOP_ON,
+    );
+    render(<AutostartSection />);
+    const toggle = screen.getByTestId('settings-autostart-toggle');
+    await waitFor(() => expect(toggle).toBeDisabled());
+    fireEvent.click(toggle);
+    expect(invoke).not.toHaveBeenCalledWith('autostart_set', expect.anything());
   });
 
   it('写入时 owner 变化为 CLI：显示未接管原因并保持开关原状态', async () => {
