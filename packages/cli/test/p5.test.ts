@@ -82,7 +82,7 @@ describe('C3：知识页 ≥8 位 id 前缀在四个命令上口径一致（P5�
     expect(await main(['node', 'kb', 'knowledge', 'rename', 'bcdb3a62', 'parallel-v2', '--workspace', 'w1', '--expected-revision', '3'], stream)).toBe(0);
     const post = calls.find((call) => call.method === 'POST')!;
     expect(post.url).toContain(encodeURIComponent(PAGE_ID));
-    expect(stream.outText()).toContain('parallel-v2（原 slug：parallel；id 不变）');
+    expect(stream.outText()).toBe(`RENAMED | ${PAGE_ID} | parallel-v2 | rev=4 | rewritten=0\n`);
   });
 
   it('show <前缀> --scope：显式 scope 也要 resolve（改前直接 404）', async () => {
@@ -178,7 +178,7 @@ describe('小问题 6：changelog show/update/delete 支持 ≥8 位前缀（P5�
     const stream = io();
     expect(await main(['node', 'kb', 'changelog', 'delete', '1ae7ccb1', '--workspace', 'w1', '--expected-revision', '1'], stream)).toBe(0);
     expect(calls.at(-1)!.url).toContain(LOG_ID);
-    expect(stream.outText()).toContain(`已删除变更日志: ${LOG_ID}`);
+    expect(stream.outText()).toBe(`DELETED | ${LOG_ID} | revision=1 | type=-\n`);
   });
 
   it('前缀不足 8 位 → exit 1，文案点名位数', async () => {

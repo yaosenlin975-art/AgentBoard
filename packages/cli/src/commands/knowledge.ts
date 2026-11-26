@@ -632,7 +632,10 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
         const scope = await scopeFor(ctx, opts, true);
         const res = await request<{ id: string; title: string; slug: string; scope: string; revision: number; status: string; link: string; link_info: { markdown: string; text: string } }>(ctx.base, 'GET', `/api/knowledge/resolve?${query({ ...scope, ref })}`);
         if (ctx.json) { ctx.io.write(`${JSON.stringify(res)}\n`); return; }
-        if (ctx.outputMode === 'agent-v1') { writeAgentRecord(ctx, ['PAGE', res.id, res.slug, res.title, `rev=${res.revision}`]); return; }
+        if (ctx.outputMode === 'agent-v1') {
+          writeAgentRecord(ctx, ['PAGE', res.id, res.slug, res.title, `rev=${res.revision}`, `scope=${res.scope}`, `link=${linkRef(res)}`]);
+          return;
+        }
         ctx.io.write(`${res.id} [${res.scope}] rev:${res.revision} ${res.title}\n`);
         ctx.io.write(`link: ${linkRef(res)}\n`);
       } catch (error) {

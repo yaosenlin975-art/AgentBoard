@@ -194,7 +194,7 @@ describe('MOJI-GUARD 写入回读校验', () => {
     const created = await run(['create-issue', 'ws1', '导出功能验收', '-d', '目标：导出 CSV？两问?? 号合法\n验收：中文与 emoji 🙂 一致']);
     expect(created.code).toBe(0);
     expect(created.err).not.toContain('写入校验失败');
-    expect(created.out).toContain('已创建任务');
+    expect(created.out).toBe(`OK create | id=${ISSUE_ID} | status=待规划 | replayed=false\n`);
 
     const updated = await run(['update', ISSUE_ID, '--description-stdin'], '改后正文：仍含合法问号 ??? 与中文\n');
     expect(updated.code).toBe(0);
@@ -202,7 +202,7 @@ describe('MOJI-GUARD 写入回读校验', () => {
 
     const commented = await run(['comment', ISSUE_ID, '中文评论一行', '第二词']);
     expect(commented.code).toBe(0);
-    expect(commented.out).toContain('评论已写入');
+    expect(commented.out).toContain(`OK comment | issue_id=${ISSUE_ID} | comment_id=c1 | woke=false`);
   });
 
   it('提交原文本身就含连续 ? 时不判失败（合法问号不误伤）', async () => {

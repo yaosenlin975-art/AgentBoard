@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main } from '../src/index.js';
 import { commentLines, issueLines } from '../src/render.js';
 
-interface Recorded { method: string; url: string; body: unknown }
 type MockReply = { status: number; body?: unknown } | undefined;
 type Handler = (method: string, url: string) => MockReply;
 

@@ -1,6 +1,6 @@
 /**
  * ARCH-06：CLI 输出体积可观测（KB_METRICS）。
- * - 未设 / 设为 0：stdout 与 stderr 与改造前逐字一致（埋点层透明）；
+ * - 未设 / 设为 0：stdout 与 stderr 逐字一致（埋点层透明）；
  * - 设为 1：stdout 不变，stderr 恰好新增一行 `[kb] cmd=<cmd> out=<n>B lines=<m>`；
  * - `--json`：stdout 仍可被 JSON.parse，指标行只走 stderr；
  * - 失败路径：退出码不变，指标行仍只追加在 stderr 末尾。
@@ -109,7 +109,8 @@ describe('ARCH-06 KB_METRICS 输出体积埋点', () => {
     const baseline = await run(['show', 'iss1']);
     expect(baseline.code).toBe(0);
     expect(baseline.err).toBe('');
-    expect(baseline.out).toContain('id: iss1');
+    expect(baseline.out).toContain('ISSUE iss1');
+    expect(baseline.out).not.toContain('generated_at');
 
     const zero = await run(['show', 'iss1'], '0');
     expect(zero.code).toBe(baseline.code);

@@ -181,12 +181,12 @@ describe('幂等重放回显', () => {
     };
   });
 
-  it('文本模式标「（幂等重放）」；JSON 模式加 replayed:true；非重放无标记', async () => {
+  it('agent-v1 标 replayed=true；raw JSON 加 replayed:true；非重放无标记', async () => {
     const text = await run(['create-issue', 'ws1', '标题', '-d', '正文与验收']);
     expect(text.code).toBe(0);
-    expect(text.out).toContain('（幂等重放）已创建任务');
+    expect(text.out).toBe('OK create | id=iss-new | status=待规划 | replayed=true\n');
 
-    const json = await run(['--json', 'create-issue', 'ws1', '标题', '-d', '正文与验收']);
+    const json = await run(['--raw-json', 'create-issue', 'ws1', '标题', '-d', '正文与验收']);
     expect(json.code).toBe(0);
     expect(JSON.parse(json.out)).toMatchObject({ id: 'iss-new', replayed: true });
   });
@@ -200,7 +200,7 @@ describe('幂等重放回显', () => {
     };
     const text = await run(['create-issue', 'ws1', '标题', '-d', '正文与验收']);
     expect(text.out).not.toContain('（幂等重放）');
-    const json = await run(['--json', 'create-issue', 'ws1', '标题', '-d', '正文与验收']);
+    const json = await run(['--raw-json', 'create-issue', 'ws1', '标题', '-d', '正文与验收']);
     expect(JSON.parse(json.out)).toMatchObject({ id: 'iss-new', replayed: false });
   });
 });

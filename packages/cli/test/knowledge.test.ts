@@ -772,7 +772,7 @@ describe('knowledge CLI：agent-v1', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(resolved))));
     const resolveOut = io();
     expect(await main(['node', 'kb', 'knowledge', 'resolve', 'cache-policy', '--scope', 'common'], resolveOut)).toBe(0);
-    expect(resolveOut.out.join('')).toBe('PAGE | p1 | cache-policy | 缓存策略 | rev=3\n');
+    expect(resolveOut.out.join('')).toBe('PAGE | p1 | cache-policy | 缓存策略 | rev=3 | scope=common | link=knowledge:p1\n');
 
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(resolved))));
     const linkOut = io();

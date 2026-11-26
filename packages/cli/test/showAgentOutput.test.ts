@@ -44,7 +44,9 @@ describe('kb show agent-v1', () => {
   it('emits escaped metadata, raw length blocks, state, decisions, child progress, then full comments', async () => {
     const current = issue() as Issue & Record<string, unknown>;
     const comments: IssueComment[] = [
-      { id: 'comment-1', issue_id: 'card-1', author: 'agent:codex', content: 'reply\n文|\\尾', ts: 100 },
+      { id: 'comment-1', issue_id: 'card-1', author: 'agent:codex', content: 'reply\n文|\\尾', ts: 100, attachments: [
+        { id: 'attachment-1', file_name: 'screen.png', mime_type: 'image/png', size_bytes: 123, url: '/api/issues/card-1/attachments/attachment-1' },
+      ] },
       { id: 'comment-2', issue_id: 'card-1', author: 'user', content: 'second', ts: 200 },
     ];
     stubFetch(current, comments);
@@ -62,8 +64,9 @@ describe('kb show agent-v1', () => {
       '',
     ].join('\n'));
     expect(harness.output).toContain('STATE status=待规划 owner=owner\\|one comments=2 updated_at=111\n');
-    expect(harness.output).toContain('COMMENT comment-1 agent:codex 100 10\nreply\n文|\\尾\n');
-    expect(harness.output).toContain('COMMENT comment-2 user 200 6\nsecond\n');
+    expect(harness.output).toContain('COMMENT comment-1 agent:codex 100 new=false 10\nreply\n文|\\尾\n');
+    expect(harness.output).toContain('ATTACHMENT | comment=comment-1 | file=screen.png | mime=image/png | bytes=123 | url=/api/issues/card-1/attachments/attachment-1 | delivery=unverified\n');
+    expect(harness.output).toContain('COMMENT comment-2 user 200 new=false 6\nsecond\n');
     expect(harness.output.indexOf('决策: LOCKED')).toBeGreaterThan(stableEnd);
     expect(harness.output.indexOf('子卡：')).toBeGreaterThan(harness.output.indexOf('决策: LOCKED'));
     expect(harness.output.indexOf('COMMENT comment-1')).toBeGreaterThan(harness.output.indexOf('子卡：'));
@@ -83,5 +86,14 @@ describe('kb show agent-v1', () => {
     expect(harness.output).toContain(`全文 501 字符`);
     expect(harness.output).toContain('x'.repeat(500));
     expect(harness.output).not.toContain('x'.repeat(501));
+  });
+
+  it('reports consumed new comments in the COMMENT header', async () => {
+    stubFetch(issue({ children_total: 0, comment_count: 1 }) as Issue & Record<string, unknown>, [
+      { id: 'new-comment', issue_id: 'card-1', author: 'user', content: 'new', ts: 1, is_new: true } as IssueComment & { is_new: boolean },
+    ]);
+    const harness = context();
+    expect(await show(harness.ctx, 'card-1')).toBe(0);
+    expect(harness.output).toContain('COMMENT new-comment user 1 new=true 3\nnew\n');
   });
 });

@@ -161,7 +161,13 @@ function writeAgentShow(
   if (hidden > 0) ctx.io.write(`另有 ${hidden} 条，--comments all 查看\n`);
   for (const comment of comments) {
     const content = agentCommentContent(comment.content, issue.id, comment.id, limit);
-    writeAgentBlock(ctx, `COMMENT ${escapeAgentField(comment.id)} ${escapeAgentField(comment.author)} ${comment.ts}`, content);
+    writeAgentBlock(ctx, `COMMENT ${escapeAgentField(comment.id)} ${escapeAgentField(comment.author)} ${comment.ts} new=${comment.is_new === true}`, content);
+    for (const attachment of comment.attachments ?? []) {
+      writeAgentRecord(ctx, [
+        'ATTACHMENT', `comment=${comment.id}`, `file=${attachment.file_name}`, `mime=${attachment.mime_type}`,
+        `bytes=${attachment.size_bytes}`, `url=${attachment.url}`, 'delivery=unverified',
+      ]);
+    }
   }
 }
 

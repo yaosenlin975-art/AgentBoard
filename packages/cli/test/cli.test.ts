@@ -465,17 +465,16 @@ describe('show', () => {
       { method: 'GET', url: '/api/issues/iss1/comments', body: undefined },
     ]);
     const out = t.out();
-    expect(out).toContain('标题: 实现登录');
-    expect(out).toContain('优先级: 高');
-    expect(out).toContain('标签: p1');
-    expect(out).toContain('占用者: （未占用）');
+    expect(out).toContain('TITLE 实现登录');
+    expect(out).toContain('META priority=高 labels=p1 parent=-');
+    expect(out).toContain('STATE status=待规划 owner=- comments=2 updated_at=3');
     expect(out).toContain('评论（2）:');
-    expect(out).toMatch(/- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[user\] 开工前注意兼容旧数据/); // KB-CLI-3b：评论行补时间
-    expect(out).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[agent:codebuddy\] 已完成解析层/);
+    expect(out).toContain('COMMENT c1 user 5 new=false 10\n开工前注意兼容旧数据');
+    expect(out).toContain('COMMENT c2 agent:codebuddy 6 new=false 6\n已完成解析层');
     expect(out).not.toContain('[新]');
   });
 
-  it('--mark-read：POST consume 标注新评论，文本模式 [新] 前缀', async () => {
+  it('--mark-read：POST consume 标注新评论，agent-v1 COMMENT 标记 new=true', async () => {
     mockShow();
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'show', 'iss1', '--mark-read'], t.io);
@@ -485,8 +484,8 @@ describe('show', () => {
       { method: 'POST', url: '/api/issues/iss1/comments/consume', body: undefined },
     ]);
     const out = t.out();
-    expect(out).toMatch(/\[新\] - \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[agent:codebuddy\] 已完成解析层/);
-    expect(out).not.toMatch(/\[新\] - \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[user\]/);
+    expect(out).toContain('COMMENT c2 agent:codebuddy 6 new=true 6\n已完成解析层');
+    expect(out).not.toContain('COMMENT c1 user 5 new=true');
   });
 
   it('show 展示附件名、MIME、大小与服务器URL元数据', async () => {
@@ -502,7 +501,7 @@ describe('show', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'show', 'iss1'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toContain('图片（交付未验证）: screen.png (image/png, 123 bytes) /api/issues/iss1/attachments/a1');
+    expect(t.out()).toContain('ATTACHMENT | comment=c1 | file=screen.png | mime=image/png | bytes=123 | url=/api/issues/iss1/attachments/a1 | delivery=unverified');
   });
 
   it('--json 默认纯读：issue 响应 + comments 内嵌，不带 is_new', async () => {
@@ -1603,7 +1602,7 @@ describe('autostart install / uninstall（假 Runner + 临时仓库）', () => {
       expect(raw[0]).toBe(0xff);
       expect(raw[1]).toBe(0xfe);
       expect(t.out()).toContain('已安装开机自启');
-      expect(t.out()).toContain(env.paths.logFile);
+      expect(t.out()).toContain(`log=${env.paths.logFile.split('\\').join('\\\\')}`);
       expect(t.out()).toContain('改端口');
     } finally {
       env.cleanup();
@@ -1809,7 +1808,7 @@ describe('autostart launchd（mac 分支纯逻辑 + 假 Runner）', () => {
       expect(plist).toContain(env.paths.serverEntry);
       expect(r1.calls.find((c) => c.cmd === 'launchctl' && c.args[0] === 'bootstrap')!.args).toEqual(['bootstrap', 'gui/501', env.paths.plistPath]);
       expect(t1.out()).toContain('已安装开机自启');
-      expect(t1.out()).toContain(env.paths.logFile);
+      expect(t1.out()).toContain(`log=${env.paths.logFile.split('\\').join('\\\\')}`);
       expect(t1.out()).toContain(LAUNCH_LABEL);
 
       // 已加载：先 bootout 再 bootstrap（否则 bootstrap 会因重复失败）
@@ -1983,7 +1982,7 @@ describe('autostart systemd（Linux user unit，单元级）', () => {
       expect(readFileSync(env.paths.unitPath, 'utf8')).toContain('ExecStart="/usr/local/bin/node"');
       expect(calls.map((c) => c.args[1])).toEqual(['daemon-reload', 'enable']);
       expect(t.out()).toContain('已安装开机自启');
-      expect(t.out()).toContain(env.paths.unitPath);
+      expect(t.out()).toContain(`path=${env.paths.unitPath.split('\\').join('\\\\')}`);
 
       // enable 失败必须报错（无用户 systemd 会话的容器/WSL 常见）
       const bad = fakeSystemctl({ enableCode: 1 });
@@ -2398,8 +2397,7 @@ describe('knowledge resolve/link（BORROW-3.1 D10 + CLI-07）', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'knowledge', 'resolve', 'p1', '--scope', 'common'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toContain('p1 [common] rev:3 标题页');
-    expect(t.out()).toContain('link: knowledge:p1');
+    expect(t.out()).toBe('PAGE | p1 | - | 标题页 | rev=3 | scope=common | link=knowledge:p1\n');
   });
 
   it('resolve 409 歧义：退出码 2 且错误流打印候选 id 列表（CLI-07）', async () => {

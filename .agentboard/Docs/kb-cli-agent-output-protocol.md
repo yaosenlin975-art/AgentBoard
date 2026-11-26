@@ -2,13 +2,13 @@
 id: 4f230d6f-409e-446e-abd7-dcea84edf5e2
 slug: kb-cli-agent-output-protocol
 title: "kb CLI agent-v1 文本输出协议"
-revision: 3
+revision: 8
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: infra
 category: design
-landed: partial
+landed: landed
 sources:
   - source_id: "file:packages/cli/src/index.ts"
     source_type: file
@@ -68,10 +68,10 @@ evidence:
     locator: "skills/swing-dev/SKILL.md:41-109"
   - source_id: "agent:kb-cli-output-measure-2026-11-25"
     locator: "cmd:KB_METRICS=1 node packages/cli/dist/index.js <read-only commands>"
-content_hash: 6efc0bda8a4fbe5f9d9ad9c2a51901b73db15cdf6deb37ea98fd3fff2a146ec8
+content_hash: 1303b28af1073c3fe46ae4bccb58790c0385adee4a3f994733d24cf7c30e41b7
 expires_at: null
 created_at: 1795620732439
-updated_at: 1795654893321
+updated_at: 1795669532099
 created_by: kb-cli
 updated_by: swing-w1
 change_note: ""
@@ -79,50 +79,76 @@ change_note: ""
 
 # kb CLI agent-v1 文本输出协议
 
-## 1. 目标与已定决策
+## 1. 目标与决策
 
-目标：减少 agent 消费 kb CLI 输出的 token 数，并让稳定字段保持固定顺序，以提高 prompt cache 命中率。
+减少 agent 消费 kb CLI 输出的字节数，并让可缓存字段保持固定顺序。
 
-已定决策：
+- 默认输出为 `agent-v1`，允许默认文本格式 breaking change。
+- 使用命令专用文本协议；不使用紧凑 JSONL 或有状态增量协议。
+- `--raw-json` 输出完整 JSON；隐藏兼容别名 `--json` 与 `--raw-json` 输出逐字节一致。
+- `KB_OUTPUT=legacy` 恢复旧文本输出。
+- 服务端 REST、MCP、Web API 不属于 CLI 文本协议。
 
-- 优化 agent 消费内容；默认输出允许 breaking change。
-- 使用命令专用 agent 文本协议，不使用紧凑 JSONL 或有状态增量协议。
-- 默认输出模式为 `agent-v1`；`--raw-json` 提供完整 JSON 调试出口；旧 `--json` 保留为隐藏兼容别名。
-- `KB_OUTPUT=legacy` 恢复旧输出行为。
-- 服务端 REST、MCP、Web API 不属于本设计范围。
+## 2. 输出模式
 
-## 2. 输出模式与上下文
+优先级：
 
-模式按以下优先级解析：
-
-1. `--raw-json` 或隐藏别名 `--json` → `raw-json`。
+1. `--raw-json` 或 `--json` → `raw-json`。
 2. 未请求 JSON 且 `KB_OUTPUT=legacy` → `legacy`。
 3. 其他情况 → `agent-v1`。
 
-命令上下文持有 `outputMode`。兼容字段 `json` 仅在 `raw-json` 模式为 `true`，现有命令处理器可继续用它选择 JSON 分支。
+命令上下文携带 `outputMode`；兼容字段 `json` 仅在 raw-json 模式为 true。
 
-## 3. 公共编码器
+## 3. 编码器与错误
 
 `packages/cli/src/agentOutput.ts` 提供：
 
-- `escapeAgentField`：空值编码为 `-`；字段内反斜杠、竖线、TAB、CR、LF 分别转义。
-- `formatAgentRecord` / `writeAgentRecord`：按 ` | ` 分隔固定字段并以 LF 结束。
-- `formatAgentList` / `writeAgentList`：输出 `<KIND> <count>`、记录行与可选 `NEXT <offset>`。
-- `formatAgentBlock` / `writeAgentBlock`：输出 `<SECTION> <unicode_chars>`，长度按 Unicode code point 计数，正文后追加 LF。
-- `formatAgentError`：将错误编码为单行 `ERROR <code> <message>`；TAB、CR、LF 转义，空消息编码为 `-`。
+- `escapeAgentField`：空值编码为 `-`；反斜杠、竖线、TAB、CR、LF 转义。
+- `formatAgentRecord` / `writeAgentRecord`：字段以 ` | ` 分隔，行尾为 LF。
+- `formatAgentList` / `writeAgentList`：首行为 `<KIND> <count>`，随后为记录行；有下一页时追加 `NEXT <offset>`。
+- `formatAgentBlock` / `writeAgentBlock`：首行为 `<SECTION> <unicode_chars>`，随后原样输出正文和 LF；长度按 Unicode code point 计数。
+- `formatAgentError`：输出单行 `ERROR <code> <message>`；TAB、CR、LF 转义，空消息为 `-`。
 
-协议文本使用 UTF-8 与 LF，不加入 ANSI 颜色或对齐填充。列表和记录字段顺序由各命令族定义。
+agent-v1 使用 UTF-8 与 LF，不含 ANSI 颜色或对齐填充。JSON 使用两空格缩进和末尾 LF；列表为 `{ items, next_offset }`，单对象直出。agent-v1 错误写入 stderr，raw-json 错误 envelope 写入 stdout；0/1/2/3/4 退出码语义保持。进度、警告和 metrics 写入 stderr。
 
-## 4. JSON 与错误出口
+## 4. 命令输出合同
 
-`raw-json` 通过 `writeRawJson` 输出单个完整 JSON 文档，保留两空格缩进及末尾 LF；列表保持 `{ items, next_offset }`，单对象保持对象直出。错误以 JSON error envelope 输出到 stdout。
+- `list-spaces` → `SPACES`；`status ls` → `STATUSES`；`list-tasks` → `TASKS`；`next` → `NEXT`。
+- `stats` → 单行 `STATS workspace=...` 和五状态、无主、被阻塞、总数；默认不输出 `generated_at`。
+- `show` → 固定 `ISSUE`、`TITLE`、`META`、`DESC`、`STATE` 前缀；`STATE` 承载可变的 status、owner、comment_count、updated_at。评论以 `COMMENT <id> <author> <ts> new=<bool> <unicode_chars>` 表示，正文紧随其后。附件追加 `ATTACHMENT` 记录，保留评论 id、文件名、MIME、字节数、URL 和未验证交付状态。
+- `dep ls` → `BLOCKERS` / `BLOCKER` 与 `BLOCKED` 记录。
+- knowledge list/show/resolve → `PAGES` / `PAGE`、`TITLE`、`SLUG`、`META`、`LINK`、`BODY`、`SOURCES`、`EVIDENCE`；resolve 回执保留 scope 与 link。
+- changelog list/show → `LOGS` / `LOG`、`TITLE`、`META`、`BODY`。
+- decisions list → `DECISIONS`；accounts list → `ACCOUNTS`；grep → `MATCHES` 摘要及 path/line/column 命中行。
+- 成功写操作输出 `OK` 或命令专用单行回执；workspace database、自启、快捷方式分别使用 `DB`、`AUTOSTART`、`SHORTCUT`。
+- 其余跨命令 golden 由 `packages/cli/test/agentOutputContract.test.ts` 与命令定向测试固定，覆盖 `SPACES/STATUSES/TASKS/NEXT/STATS/ISSUE/BLOCKERS/PAGES/LOGS/DECISIONS/ACCOUNTS/MATCHES/OK/ERROR`。
 
-`agent-v1` 错误输出到 stderr，格式为 `ERROR <code> <message>`；错误退出码沿用既有 0/1/2/3/4 口径。`legacy` 保持原文本错误和原命令输出。
+show 的 ISSUE/TITLE/META/DESC 前缀不受 status、owner、comment_count、updated_at 变化影响；变化写入 STATE 行。
 
-进度、警告和 metrics 继续使用 stderr。stdout 仅承载命令结果。
+## 5. 兼容与运行时指标
 
-## 5. 命令迁移边界
+- `--raw-json` 是完整数据出口；旧 `--json` 隐藏别名逐字节兼容。
+- `KB_OUTPUT=legacy` 恢复旧文本与旧文本错误。
+- `KB_METRICS=1` 在 stderr 追加 `[kb] cmd=<cmd> out=<bytes>B lines=<count>`；stdout 不变。
+- skills 文档中 JSON 解析示例必须显式使用 `--raw-json`。
 
-本阶段实现输出模式解析、公共编码器、JSON 写入出口与统一错误格式。命令族逐步改用公共编码器；迁移期间未改造的处理器继续使用兼容 JSON 分支或既有文本输出。任务、依赖、知识页、变更日志、决策、账号、grep、自启与工作区数据库等命令由后续迁移任务分别完成，并为每类输出维护 golden tests。
+## 6. 验收结果
 
-命令族迁移不得改变数据查询、排序、筛选、分页、退出码或业务写入语义。回滚时设置 `KB_OUTPUT=legacy`；`--raw-json` 始终提供 JSON 诊断出口。
+`node scripts/verify-agent-output.mjs` 使用构建后的 CLI 和本机确定性 HTTP fixture，复算 agent-v1 / raw-json 字节数及比例，检查 raw-json 与 `--json` 字节一致性（stats 比较时归一化动态 `generated_at`）、legacy 回滚、错误退出码、stats 时间字段和 skills 示例。实测：
+
+| 命令 | agent-v1 | raw-json | 比例 | 门槛 |
+| --- | ---: | ---: | ---: | ---: |
+| list-tasks --all-status | 1,226 B | 14,701 B | 8.3% | ≤30% |
+| next --limit 4 | 226 B | 1,615 B | 14.0% | ≤20% |
+| knowledge list | 512 B | 10,107 B | 5.1% | ≤20% |
+| changelog list --limit 1 | 54 B | 651 B | 8.3% | ≤20% |
+| show --comments all | 611 B | 1,528 B | 40.0% | ≤75% |
+
+- CLI 全套测试：45 个文件、634 项通过。
+- CLI build：通过。
+- 本卡全部修改的 TypeScript/JavaScript 文件 ESLint：通过。
+- BOM 扫描：1,455 个已跟踪文本文件，新增 BOM 0；本卡新文件另做无 BOM 检查。
+- `skills_default_json_parse_examples=0`；发现的 2 个 JSON 解析示例均显式使用 `--raw-json`。
+- 体量读数来自固定本地 fixture；真实工作区数据分布未测量。
+- 全仓 lint 发现 12 条未纳入 baseline 的违规，位于本卡文件之外的 apps/mcp、apps/server、apps/web、packages/shared；本卡修改文件单独 ESLint 通过。
+- Docs refs / taxonomy 检查报告仓库现有悬空引用及知识页索引错误；本卡以外的知识页与文档不在本卡范围。

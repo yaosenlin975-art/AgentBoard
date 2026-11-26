@@ -294,7 +294,7 @@ describe('ARCH-04：done 设计页 landed 回改门禁', () => {
     ]);
     expect(revised.code).toBe(0);
     const shown = await run(['knowledge', 'show', PAGE_ID, '--scope', 'workspace', '--workspace', 'ws1']);
-    expect(shown.out).toContain('landed: landed');
+    expect(shown.out).toContain('META scope=workspace rev=1 landed=landed category=design');
     const result = await run(['done', TASK_ID, '--notes', '改完']);
     expect(result.code).toBe(0);
     expect(result.out).toContain('status=待验收');
