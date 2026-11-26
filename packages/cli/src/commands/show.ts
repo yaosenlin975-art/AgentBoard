@@ -1,4 +1,5 @@
 import type { Issue, IssueComment } from '@agentboard/shared';
+import { escapeAgentField, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import type { Ctx } from '../io.js';
 import { COMMENT_DEFAULT_LIMIT, COMMENT_PREVIEW_CHARS, commentLines, issueLines, selectRecentComments, singleLine } from '../render.js';
@@ -104,7 +105,7 @@ async function showMany(ctx: Ctx, ids: string[]): Promise<number> {
       ? { id: result.ref, error: result.error }
       : { id: result.ref, issue: result.issue });
     ctx.io.write(`${JSON.stringify({ items }, null, 2)}\n`);
-  } else {
+  } else if (ctx.outputMode !== 'agent-v1') {
     const blocks = results.map((result, index) => {
       const head = `【${index + 1}/${results.length}】${result.ref}`;
       if (result.issue === undefined) return `${head}\n错误: ${result.error}`;
@@ -119,8 +120,49 @@ async function showMany(ctx: Ctx, ids: string[]): Promise<number> {
       ].join('\n');
     });
     ctx.io.write(`${blocks.join('\n\n')}\n`);
+  } else {
+    writeAgentList(ctx, 'ISSUES', results.map((result) => result.issue === undefined
+      ? [`ERROR ref=${result.ref} message=${result.error}`]
+      : [
+        result.issue.id,
+        `title=${result.issue.title}`,
+        `status=${result.issue.status}`,
+        `owner=${result.issue.claimed_by ?? '-'}`,
+        `comments=${result.issue.comment_count}`,
+      ]));
   }
   return results.some((result) => result.issue === undefined) ? 1 : 0;
+}
+
+function agentCommentContent(content: string, issueId: string, commentId: string, limit: number | 'all'): string {
+  if (limit === 'all') return content;
+  const chars = Array.from(content);
+  if (chars.length <= COMMENT_PREVIEW_CHARS) return content;
+  return `${chars.slice(0, COMMENT_PREVIEW_CHARS).join('')}…（已截断，全文 ${chars.length} 字符；续读：GET /api/issues/${encodeURIComponent(issueId)}/comments/${encodeURIComponent(commentId)}?content_offset_chars=${COMMENT_PREVIEW_CHARS}）`;
+}
+
+function writeAgentShow(
+  ctx: Ctx,
+  issue: Issue,
+  comments: Array<IssueComment & { is_new?: boolean }>,
+  limit: number | 'all',
+  hidden: number,
+  progress: string | null,
+): void {
+  writeAgentRecord(ctx, [`ISSUE ${issue.id}`]);
+  writeAgentRecord(ctx, [`TITLE ${issue.title}`]);
+  const due = issue.due_date == null ? '-' : `${issue.due_date}${issue.due_time == null ? '' : ` ${issue.due_time}`}`;
+  writeAgentRecord(ctx, [`META priority=${issue.priority} labels=${issue.labels.join(',')} parent=${issue.parent_issue_id ?? '-'} due=${due} sort=${issue.sort_order}`]);
+  writeAgentBlock(ctx, 'DESC', issue.description);
+  writeAgentRecord(ctx, [`STATE status=${issue.status} owner=${issue.claimed_by ?? '-'} comments=${issue.comment_count} updated_at=${issue.updated_at}`]);
+  for (const line of [...descriptionHintLines(issue), ...decisionLines(issue)]) ctx.io.write(`${line}\n`);
+  if (progress !== null) ctx.io.write(`${progress}\n`);
+  ctx.io.write(`评论（${comments.length}${hidden > 0 ? `/${comments.length + hidden}` : ''}）:\n`);
+  if (hidden > 0) ctx.io.write(`另有 ${hidden} 条，--comments all 查看\n`);
+  for (const comment of comments) {
+    const content = agentCommentContent(comment.content, issue.id, comment.id, limit);
+    writeAgentBlock(ctx, `COMMENT ${escapeAgentField(comment.id)} ${escapeAgentField(comment.author)} ${comment.ts}`, content);
+  }
 }
 
 export async function show(ctx: Ctx, id: string | string[], args: ShowArgs = {}): Promise<number> {
@@ -141,6 +183,10 @@ export async function show(ctx: Ctx, id: string | string[], args: ShowArgs = {})
   const limit = args.comments ?? COMMENT_DEFAULT_LIMIT;
   const selection = selectRecentComments(comments, limit);
   const progress = await childProgressLine(ctx, issue);
+  if (ctx.outputMode === 'agent-v1') {
+    writeAgentShow(ctx, issue, selection.visible, limit, selection.hidden, progress);
+    return 0;
+  }
   ctx.io.write(`${[
     ...issueLines(issue),
     ...descriptionHintLines(issue),

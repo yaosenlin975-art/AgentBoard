@@ -21,13 +21,20 @@ function baseIssue(description: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-function context(json = false) {
+function context(json = false, outputMode: 'agent-v1' | 'raw-json' | 'legacy' = json ? 'raw-json' : 'agent-v1') {
   let output = '';
   const ctx: Ctx = {
-    base: 'http://agentboard.test', json, agentId: 'codex',
+    base: 'http://agentboard.test', outputMode, json, agentId: 'codex',
     io: { write: (line) => { output += line; }, writeErr: () => {}, readStdin: async () => '' },
   };
   return { ctx, get output() { return output; } };
+}
+
+function descriptionOf(output: string): string {
+  const header = /^DESC (\d+)\n/m.exec(output);
+  if (header === null) throw new Error('DESC block missing');
+  const start = header.index + header[0].length;
+  return Array.from(output.slice(start)).slice(0, Number(header[1])).join('');
 }
 
 const urls: string[] = [];
@@ -60,6 +67,7 @@ describe('OPT-05 kb show 描述窗口', () => {
     expect(urls[0]).toContain('description_offset_chars=0');
     expect(urls[0]).toContain(`description_max_chars=${DESCRIPTION_WINDOW_CHARS}`);
     expect(harness.output).toContain('描述已截断，续读：kb show card-1 --description-offset 12000');
+    expect(harness.output).toContain(`DESC ${DESCRIPTION_WINDOW_CHARS}\n`);
     expect(harness.output).toContain('A'.repeat(100));
   });
 
@@ -72,7 +80,6 @@ describe('OPT-05 kb show 描述窗口', () => {
     await show(second.ctx, 'card-1', { descriptionOffset: DESCRIPTION_WINDOW_CHARS });
     expect(details()[1]).toContain(`description_offset_chars=${DESCRIPTION_WINDOW_CHARS}`);
 
-    const descriptionOf = (output: string) => output.split('\n').find((line) => line.startsWith('描述: '))!.slice('描述: '.length);
     expect(descriptionOf(first.output) + descriptionOf(second.output)).toBe(FULL);
     expect(second.output).not.toContain('描述已截断');
 
@@ -91,7 +98,7 @@ describe('OPT-05 kb show 描述窗口', () => {
       if (url.includes('/comments')) return Response.json([], { headers });
       return Response.json(short, { headers });
     }));
-    const harness = context();
+    const harness = context(false, 'legacy');
     await show(harness.ctx, 'card-1');
     expect(harness.output).toBe(`${[...issueLines(short), '评论（0）:（无）'].join('\n')}\n`);
   });

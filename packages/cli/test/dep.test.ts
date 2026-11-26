@@ -4,7 +4,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
 interface Recorded { method: string; url: string; body: unknown }
@@ -52,6 +52,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await new Promise<void>(resolve => server.close(() => resolve()));
 });
 
@@ -73,7 +74,8 @@ function withIssue(inner: Handler): Handler {
   };
 }
 
-const run = async (args: string[]) => {
+const run = async (args: string[], outputMode: 'agent-v1' | 'legacy' = 'agent-v1') => {
+  vi.stubEnv('KB_OUTPUT', outputMode === 'legacy' ? 'legacy' : 'agent-v1');
   const t = makeIo();
   const code = await main(['node', 'kb', '--server', base, ...args], t.io);
   return { code, out: t.out(), err: t.err() };
@@ -90,7 +92,7 @@ describe('kb dep', () => {
     expect(result.code).toBe(0);
     const post = calls.find(c => c.method === 'POST' && c.url === '/api/issues/iss1/dependencies');
     expect((post!.body as { relation?: string }).relation).toBe('related');
-    expect(result.out).toContain('已建立依赖（related）');
+    expect(result.out).toBe('OK dep-add iss1 blk9\n');
   });
 
   it('depAddWithBogusTypeFailsWithWhitelistAndNoRequest', async () => {
@@ -114,7 +116,7 @@ describe('kb dep', () => {
       if (method === 'GET' && url.startsWith('/api/issues/iss1/dependencies')) return { status: 200, body: grouped };
       return undefined;
     });
-    const result = await run(['dep', 'ls', 'iss1']);
+    const result = await run(['dep', 'ls', 'iss1'], 'legacy');
     expect(result.code).toBe(0);
     expect(result.out).toContain('关联（related，不阻塞领取）：1 个');
     expect(result.out).toContain('重复（duplicate，不阻塞领取）：1 个');
@@ -126,7 +128,7 @@ describe('kb dep', () => {
     handler = withIssue((method, url) => (
       method === 'GET' && url === '/api/issues/iss1/dependencies?workspace_id=ws1' ? { status: 200, body: VIEW } : undefined
     ));
-    const result = await run(['dep', 'ls', 'iss1']);
+    const result = await run(['dep', 'ls', 'iss1'], 'legacy');
     expect(result.code).toBe(0);
     expect(result.out).toContain('前置（blockers，1 个）');
     expect(result.out).toContain('前置卡');
@@ -145,7 +147,7 @@ describe('kb dep', () => {
     handler = withIssue((method, url) => (
       method === 'GET' && url === '/api/issues/iss1/dependencies?workspace_id=ws1' ? { status: 200, body: VIEW } : undefined
     ));
-    const result = await run(['--json', 'dep', 'ls', 'iss1']);
+    const result = await run(['dep', 'ls', 'iss1', '--raw-json']);
     expect(result.code).toBe(0);
     // KB-CLI-3c：dep ls 输出信封，四组视图摊平成 items（direction 标方向）
     const groups = ['blockers', 'blocked', 'related', 'duplicate'] as const;
@@ -158,7 +160,7 @@ describe('kb dep', () => {
     handler = withIssue((method, url) => (
       method === 'POST' && url === '/api/issues/iss1/dependencies' ? { status: 201, body: VIEW } : undefined
     ));
-    const result = await run(['dep', 'add', 'iss1', 'blk1']);
+    const result = await run(['dep', 'add', 'iss1', 'blk1'], 'legacy');
     expect(result.code).toBe(0);
     expect(result.out).toContain('已建立依赖（blocks）：iss1 ← blk1');
     expect(calls[1]).toEqual({ method: 'POST', url: '/api/issues/iss1/dependencies', body: { workspace_id: 'ws1', blocker_issue_id: 'blk1' } });
@@ -170,8 +172,24 @@ describe('kb dep', () => {
     ));
     const result = await run(['dep', 'rm', 'iss1', 'blk1']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('已移除依赖：iss1 ← blk1');
+    expect(result.out).toBe('OK dep-rm iss1 blk1\n');
     expect(calls[1]).toEqual({ method: 'DELETE', url: '/api/issues/iss1/dependencies/blk1?workspace_id=ws1', body: undefined });
+  });
+
+  it('dep add/rm keep their raw-json and legacy receipts', async () => {
+    handler = withIssue((method, url) => (
+      method === 'POST' && url === '/api/issues/iss1/dependencies' ? { status: 201, body: VIEW } : undefined
+    ));
+    const rawAdd = await run(['dep', 'add', 'iss1', 'blk1', '--raw-json']);
+    expect(JSON.parse(rawAdd.out)).toEqual(VIEW);
+
+    handler = withIssue((method, url) => (
+      method === 'DELETE' && url === '/api/issues/iss1/dependencies/blk1?workspace_id=ws1' ? { status: 204 } : undefined
+    ));
+    const rawRemove = await run(['dep', 'rm', 'iss1', 'blk1', '--raw-json']);
+    expect(JSON.parse(rawRemove.out)).toEqual({ removed: true, issue_id: 'iss1', blocker_issue_id: 'blk1' });
+    const legacyRemove = await run(['dep', 'rm', 'iss1', 'blk1'], 'legacy');
+    expect(legacyRemove.out).toBe('已移除依赖：iss1 ← blk1\n');
   });
 
   it('mapsDependencyErrorCodesToOwnExitCodesAndMessages', async () => {
@@ -222,8 +240,32 @@ describe('kb dep', () => {
         ? { status: 200, body: { blockers: [], blocked: [] } }
         : undefined
     ));
-    const result = await run(['dep', 'ls', 'iss1']);
+    const result = await run(['dep', 'ls', 'iss1'], 'legacy');
     expect(result.code).toBe(0);
     expect(result.out).toContain('（无）');
+  });
+
+  it('dep ls agent-v1 prints open/total counts and only unresolved blocker edges', async () => {
+    const grouped = {
+      blockers: [
+        { issue_id: 'blk-open-full-id', title: '待解决前置', status: '待规划', resolved: false },
+        { issue_id: 'blk-closed-full-id', title: '已解除前置', status: '已关闭', resolved: true },
+      ],
+      blocked: [
+        { issue_id: 'dep-open-full-id', title: '待解决下游', status: '进行中', resolved: false },
+        { issue_id: 'dep-closed-full-id', title: '已解除下游', status: '已关闭', resolved: true },
+      ],
+    };
+    handler = withIssue((method, url) => (
+      method === 'GET' && url.startsWith('/api/issues/iss1/dependencies') ? { status: 200, body: grouped } : undefined
+    ));
+    const result = await run(['dep', 'ls', 'iss1']);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('BLOCKERS open=1 total=2');
+    expect(result.out).toContain('BLOCKER blk-open-full-id');
+    expect(result.out).toContain('BLOCKED open=1 total=2');
+    expect(result.out).toContain('BLOCKED dep-open-full-id');
+    expect(result.out).not.toContain('已解除前置');
+    expect(result.out).not.toContain('已解除下游');
   });
 });

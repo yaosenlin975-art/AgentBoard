@@ -10,6 +10,7 @@
  * workspace 解析照 `commands/claim.ts:17-21`：先读 issue 的 workspace_id 再上送（写通道强制 workspace_id）。
  */
 import type { DependencyRef, DependencyView } from '@agentboard/shared';
+import { writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
@@ -103,6 +104,19 @@ const dependencyLines = (view: DependencyView): string[] => {
   return lines;
 };
 
+function writeAgentDependencies(ctx: Ctx, view: DependencyView): void {
+  for (const [label, edgeLabel, items] of [
+    ['BLOCKERS', 'BLOCKER', view.blockers],
+    ['BLOCKED', 'BLOCKED', view.blocked],
+  ] as const) {
+    const open = items.filter(item => !item.resolved);
+    writeAgentRecord(ctx, [`${label} open=${open.length} total=${items.length}`]);
+    for (const item of open) {
+      writeAgentRecord(ctx, [`${edgeLabel} ${item.issue_id}`]);
+    }
+  }
+}
+
 /** kb dep ls <issue-id>：列出 blockers 与被阻塞者（含状态与解除标记） */
 export async function depLs(ctx: Ctx, issueId: string): Promise<number> {
   try {
@@ -116,6 +130,10 @@ export async function depLs(ctx: Ctx, issueId: string): Promise<number> {
       const groups = ['blockers', 'blocked', 'related', 'duplicate'] as const;
       const rowsByGroup = view as unknown as Record<string, Array<Record<string, unknown>> | undefined>;
       writeListJson(ctx, groups.flatMap(direction => (rowsByGroup[direction] ?? []).map(item => ({ direction, ...item }))));
+      return 0;
+    }
+    if (ctx.outputMode === 'agent-v1') {
+      writeAgentDependencies(ctx, view);
       return 0;
     }
     ctx.io.write(`${dependencyLines(view).join('\n')}\n`);
@@ -158,6 +176,10 @@ export async function depAdd(ctx: Ctx, issueId: string, blockerId: string, opts:
       ctx.io.write(`${JSON.stringify(view, null, 2)}\n`);
       return 0;
     }
+    if (ctx.outputMode === 'agent-v1') {
+      ctx.io.write(`OK dep-add ${target.id} ${blocker}\n`);
+      return 0;
+    }
     ctx.io.write(`已建立依赖（${relation ?? 'blocks'}）：${target.id} ← ${blocker}\n`);
     ctx.io.write(`${dependencyLines(view).join('\n')}\n`);
     return 0;
@@ -196,6 +218,10 @@ export async function depRemove(ctx: Ctx, issueId: string, blockerId: string): P
     }
     if (ctx.json) {
       ctx.io.write(`${JSON.stringify({ removed: true, issue_id: target.id, blocker_issue_id: blocker }, null, 2)}\n`);
+      return 0;
+    }
+    if (ctx.outputMode === 'agent-v1') {
+      ctx.io.write(`OK dep-rm ${target.id} ${blocker}\n`);
       return 0;
     }
     ctx.io.write(`已移除依赖：${target.id} ← ${blocker}\n`);
