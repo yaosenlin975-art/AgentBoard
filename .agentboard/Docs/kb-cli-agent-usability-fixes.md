@@ -2,7 +2,7 @@
 id: 3ee6961b-5d99-47b8-8189-075947adca4d
 slug: kb-cli-agent-usability-fixes
 title: "kb CLI 与技能族 agent 可用性修复"
-revision: 1
+revision: 2
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -70,6 +70,12 @@ sources:
     locator: scripts/check-agent-context.mjs
     captured_at: 1795697216508
     content_hash: add9377a2bbd9b40afd6c20f96dbc44fb214a7110837626e5820bd9b72254b09
+  - source_id: "agent:kbfix-review-2026-11-26"
+    source_type: agent
+    locator: kb-cli
+    captured_at: 1795697647722
+    content_hash: d36aac2105196a3c4401f38e5e32e0f5686ff81a9d937404833e59de83cbfbfa
+    snapshot: "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
 evidence:
   - source_id: "file:packages/cli/src/index.ts"
     locator: "packages/cli/src/index.ts:144"
@@ -123,10 +129,13 @@ evidence:
     locator: "skills/handoff/SKILL.md:81"
   - source_id: "file:scripts/check-agent-context.mjs"
     locator: "scripts/check-agent-context.mjs:81-85"
-content_hash: aa60a85e54edc1fe95a6af887fe9c392933235b33f264f17d43c1a127388de1f
+  - source_id: "agent:kbfix-review-2026-11-26"
+    locator: "issue:1043ac20-077f-4438-a523-4f7238bf7d81"
+    snapshot: "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
+content_hash: 6cb18123d2e7c260e3c7053564bbe8e9e34762762bf5d1d6db6f3fe3f26cb199
 expires_at: null
 created_at: 1795697235913
-updated_at: 1795697235913
+updated_at: 1795697648079
 created_by: kb-cli
 updated_by: kb-cli
 change_note: ""
