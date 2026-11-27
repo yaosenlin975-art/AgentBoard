@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,8 +13,8 @@ const HOOK = join(ROOT, 'desktop', 'src-tauri', 'windows', 'installer-hooks.nsh'
 const NSIS_ROOT = join(process.env.LOCALAPPDATA ?? '', 'tauri', 'NSIS');
 const MAKENSIS = join(NSIS_ROOT, 'makensis.exe');
 
-function command(file, args) {
-  const result = spawnSync(file, args, { encoding: 'utf8', timeout: 30000, windowsHide: true });
+function command(file, args, env = process.env) {
+  const result = spawnSync(file, args, { encoding: 'utf8', timeout: 30000, windowsHide: true, env });
   assert.equal(result.error, undefined, result.error?.message);
   assert.equal(result.status, 0, `${file} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
@@ -50,7 +50,14 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
   // 类型仍必须是 REG_EXPAND_SZ，且整条链不得把完整 PATH 装进 NSIS 变量（NSIS_MAX_STRLEN=1024）。
   assert.match(hookText, /RegistryValueKind\]::ExpandString/);
   assert.match(hookText, /DoNotExpandEnvironmentNames/);
-  assert.match(hookText, /nsExec::ExecToStack\s+'powershell\.exe/);
+  assert.match(hookText, /GetTempFileName\s+\$AgentBoardPathScriptReservation\s+"\$TEMP"/);
+  assert.match(hookText, /Rename\s+"\$AgentBoardPathScriptReservation"\s+"\$AgentBoardPathScript"/);
+  assert.match(hookText, /GetTempFileName\s+\$AgentBoardPathArgs\s+"\$TEMP"/);
+  assert.match(hookText, /FileWrite \$9[\s\S]*FileClose \$9[\s\S]*writing the isolated PowerShell script failed/);
+  assert.match(hookText, /FileWrite \$8[\s\S]*FileClose \$8[\s\S]*writing the isolated PowerShell argument file failed/);
+  assert.match(hookText, /nsExec::ExecToStack\s+'"\$SYSDIR\\WindowsPowerShell\\v1\.0\\powershell\.exe"/);
+  assert.match(hookText, /AgentBoardPath(?:Script|Reservation|Args)Owned/);
+  assert.doesNotMatch(hookText, /agentboard-path\.(?:ps1|args)/i);
   assert.doesNotMatch(hookText, /ReadRegStr\s+\$\w+\s+SHCTX\s+"\$\{AGENTBOARD_ENVIRONMENT_KEY\}"/);
   assert.match(hookText, /\$UpdateMode\s+!=\s+1/);
   assert.match(hookText, /!macro NSIS_HOOK_PREUNINSTALL\s+!insertmacro AgentBoard_RemoveCliPath "un\."\s+!macroend/s);
@@ -70,8 +77,8 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
     if (oldInstallDir !== undefined) writeRegistryString(productKey, '', oldInstallDir);
   }
 
-  function runInstaller() {
-    command(installer, ['/S']);
+  function runInstaller(args = ['/S'], envOverrides = {}) {
+    command(installer, args, { ...process.env, ...envOverrides });
   }
 
   function assertPath(expected) {
@@ -115,6 +122,29 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
       seedPath(`${oldCli};${target.toUpperCase()};${oldCli.toUpperCase()};C:\\Other`, oldInstallDir);
       runInstaller();
       assertPath(`${target};C:\\Other`);
+    });
+
+    await t.test('fixed legacy temp filenames are ignored and remain untouched', () => {
+      const isolatedTempDir = join(tempDir, 'isolated-temp');
+      mkdirSync(isolatedTempDir);
+      const legacyScript = join(isolatedTempDir, 'agentboard-path.ps1');
+      const legacyArgs = join(isolatedTempDir, 'agentboard-path.args');
+      const sentinels = new Map([
+        [legacyScript, Buffer.from("throw 'legacy fixed script executed'\\r\\n", 'utf8')],
+        [legacyArgs, Buffer.from('legacy fixed arguments\\r\\n', 'utf8')],
+      ]);
+      for (const [file, contents] of sentinels) writeFileSync(file, contents);
+      const tempEnvironment = { TEMP: isolatedTempDir, TMP: isolatedTempDir };
+
+      seedPath('C:\\Tools');
+      runInstaller(['/S'], tempEnvironment);
+      assertPath(`${target};C:\\Tools`);
+      for (const [file, contents] of sentinels) assert.deepEqual(readFileSync(file), contents);
+
+      runInstaller(['/S', '/REMOVE'], tempEnvironment);
+      assertPath('C:\\Tools');
+      for (const [file, contents] of sentinels) assert.deepEqual(readFileSync(file), contents);
+      assert.deepEqual(readdirSync(isolatedTempDir).sort(), ['agentboard-path.args', 'agentboard-path.ps1']);
     });
 
     // AUTO-5：HKCU PATH 超过 NSIS_MAX_STRLEN=1024 时 ReadRegStr 读空，旧钩子会整段丢弃 PATH。

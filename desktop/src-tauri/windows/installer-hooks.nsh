@@ -12,6 +12,13 @@ Var AgentBoardPathHive
 Var AgentBoardPathMode
 Var AgentBoardPathTarget
 Var AgentBoardPathOld
+Var AgentBoardPathScript
+Var AgentBoardPathScriptReservation
+Var AgentBoardPathArgs
+Var AgentBoardPathScriptOwned
+Var AgentBoardPathReservationOwned
+Var AgentBoardPathArgsOwned
+Var AgentBoardPathStatus
 
 !macro AgentBoard_NotifyEnvironment
   System::Call 'user32::SendMessageTimeoutW(p ${HWND_BROADCAST}, i ${WM_SETTINGCHANGE}, p 0, t "Environment", i ${AGENTBOARD_SMTO_ABORTIFHUNG}, i 5000, *p .r0) p.r1'
@@ -27,24 +34,34 @@ Var AgentBoardPathOld
 ; PS 被策略拦截或不存在时退出码非 0、PATH 原样保留——宁可不加 cli 目录，不能丢用户 PATH。
 !macro AgentBoard_DefinePathScript PREFIX
 Function ${PREFIX}AgentBoard_WritePathScript
-  FileOpen $9 "$TEMP\agentboard-path.ps1" w
-  FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
-  FileWrite $9 "$$lines = [IO.File]::ReadAllLines($$args[0], [Text.Encoding]::UTF8)$\r$\n"
-  FileWrite $9 "if ($$lines[0] -eq 'HKLM') { $$root = [Microsoft.Win32.Registry]::LocalMachine } else { $$root = [Microsoft.Win32.Registry]::CurrentUser }$\r$\n"
-  FileWrite $9 "$$key = $$root.OpenSubKey($$lines[1], $$true)$\r$\n"
-  FileWrite $9 "if ($$null -eq $$key) { $$key = $$root.CreateSubKey($$lines[1]) }$\r$\n"
-  FileWrite $9 "$$raw = $$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)$\r$\n"
-  FileWrite $9 "if ($$raw -isnot [string]) { $$raw = '' }$\r$\n"
-  FileWrite $9 "$$cli = $$lines[3]$\r$\n"
-  FileWrite $9 "$$old = $$lines[4]$\r$\n"
-  FileWrite $9 "$$keep = @()$\r$\n"
-  FileWrite $9 "foreach ($$token in ($$raw -split ';')) {$\r$\n"
-  FileWrite $9 "  if ($$token.Length -gt 0 -and $$token -ine $$cli -and $$token -ine $$old) { $$keep = $$keep + ,$$token }$\r$\n"
-  FileWrite $9 "}$\r$\n"
-  FileWrite $9 "if ($$lines[2] -eq 'remove') { $$out = $$keep } else { $$out = @($$cli) + $$keep }$\r$\n"
-  FileWrite $9 "$$key.SetValue('Path', ($$out -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)$\r$\n"
-  FileWrite $9 "exit 0$\r$\n"
-  FileClose $9
+  StrCpy $AgentBoardPathStatus ""
+  ClearErrors
+  FileOpen $9 "$AgentBoardPathScript" w
+  ${If} ${Errors}
+    StrCpy $AgentBoardPathStatus "cannot open the isolated PowerShell script"
+  ${Else}
+    ClearErrors
+    FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
+    FileWrite $9 "$$lines = [IO.File]::ReadAllLines($$args[0], [Text.Encoding]::UTF8)$\r$\n"
+    FileWrite $9 "if ($$lines[0] -eq 'HKLM') { $$root = [Microsoft.Win32.Registry]::LocalMachine } else { $$root = [Microsoft.Win32.Registry]::CurrentUser }$\r$\n"
+    FileWrite $9 "$$key = $$root.OpenSubKey($$lines[1], $$true)$\r$\n"
+    FileWrite $9 "if ($$null -eq $$key) { $$key = $$root.CreateSubKey($$lines[1]) }$\r$\n"
+    FileWrite $9 "$$raw = $$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)$\r$\n"
+    FileWrite $9 "if ($$raw -isnot [string]) { $$raw = '' }$\r$\n"
+    FileWrite $9 "$$cli = $$lines[3]$\r$\n"
+    FileWrite $9 "$$old = $$lines[4]$\r$\n"
+    FileWrite $9 "$$keep = @()$\r$\n"
+    FileWrite $9 "foreach ($$token in ($$raw -split ';')) {$\r$\n"
+    FileWrite $9 "  if ($$token.Length -gt 0 -and $$token -ine $$cli -and $$token -ine $$old) { $$keep = $$keep + ,$$token }$\r$\n"
+    FileWrite $9 "}$\r$\n"
+    FileWrite $9 "if ($$lines[2] -eq 'remove') { $$out = $$keep } else { $$out = @($$cli) + $$keep }$\r$\n"
+    FileWrite $9 "$$key.SetValue('Path', ($$out -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)$\r$\n"
+    FileWrite $9 "exit 0$\r$\n"
+    FileClose $9
+    ${If} ${Errors}
+      StrCpy $AgentBoardPathStatus "writing the isolated PowerShell script failed"
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 !macroend
 
@@ -67,23 +84,88 @@ FunctionEnd
 !macroend
 
 ; 参数文件行序：hive / 键 / 模式(add|remove) / cli 目录 / 旧安装 cli 目录（可空）。
-; 落盘用 $TEMP 绝对路径：探针实测 FileOpen 写 $PLUGINSDIR 的文件在 nsExec 子进程里 Test-Path=False
-; 且拷不出，写 $TEMP 绝对路径则子进程可见、PS 正常执行（makensis 3.13 x86-unicode）。
+; GetTempFileName 先原子创建本次调用的独占临时文件；脚本占位文件原子改名为 .ps1，参数文件保留 .tmp。
+; 只有创建、打开和 FileWrite 错误检查全部成功才执行；owned 标记限制清理范围。使用 $TEMP 绝对路径，
+; 因 FileOpen 写 $PLUGINSDIR 的文件在 nsExec 子进程不可见（makensis 3.13 x86-unicode 实测）。
 !macro AgentBoard_RunPathOp PREFIX
   !insertmacro AgentBoard_ResolveEnvHive
-  Call ${PREFIX}AgentBoard_WritePathScript
-  FileOpen $8 "$TEMP\agentboard-path.args" w
-  FileWrite $8 "$AgentBoardPathHive$\r$\n"
-  FileWrite $8 "${AGENTBOARD_ENVIRONMENT_KEY}$\r$\n"
-  FileWrite $8 "$AgentBoardPathMode$\r$\n"
-  FileWrite $8 "$AgentBoardPathTarget$\r$\n"
-  FileWrite $8 "$AgentBoardPathOld$\r$\n"
-  FileClose $8
-  nsExec::ExecToStack 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\agentboard-path.ps1" "$TEMP\agentboard-path.args"'
-  Pop $0
-  Pop $1
-  Delete "$TEMP\agentboard-path.ps1"
-  Delete "$TEMP\agentboard-path.args"
+  StrCpy $AgentBoardPathScript ""
+  StrCpy $AgentBoardPathScriptReservation ""
+  StrCpy $AgentBoardPathArgs ""
+  StrCpy $AgentBoardPathScriptOwned "0"
+  StrCpy $AgentBoardPathReservationOwned "0"
+  StrCpy $AgentBoardPathArgsOwned "0"
+  StrCpy $AgentBoardPathStatus ""
+
+  ClearErrors
+  GetTempFileName $AgentBoardPathScriptReservation "$TEMP"
+  ${If} ${Errors}
+    StrCpy $AgentBoardPathStatus "cannot reserve a unique PowerShell script path"
+  ${Else}
+    StrCpy $AgentBoardPathReservationOwned "1"
+    StrCpy $AgentBoardPathScript $AgentBoardPathScriptReservation -4
+    StrCpy $AgentBoardPathScript "$AgentBoardPathScript.ps1"
+    ClearErrors
+    Rename "$AgentBoardPathScriptReservation" "$AgentBoardPathScript"
+    ${If} ${Errors}
+      StrCpy $AgentBoardPathStatus "cannot reserve the isolated .ps1 filename"
+    ${Else}
+      StrCpy $AgentBoardPathReservationOwned "0"
+      StrCpy $AgentBoardPathScriptOwned "1"
+      ClearErrors
+      GetTempFileName $AgentBoardPathArgs "$TEMP"
+      ${If} ${Errors}
+        StrCpy $AgentBoardPathStatus "cannot reserve a unique PowerShell argument path"
+      ${Else}
+        StrCpy $AgentBoardPathArgsOwned "1"
+        Call ${PREFIX}AgentBoard_WritePathScript
+        ${If} $AgentBoardPathStatus == ""
+          ClearErrors
+          FileOpen $8 "$AgentBoardPathArgs" w
+          ${If} ${Errors}
+            StrCpy $AgentBoardPathStatus "cannot open the isolated PowerShell argument file"
+          ${Else}
+            ClearErrors
+            FileWrite $8 "$AgentBoardPathHive$\r$\n"
+            FileWrite $8 "${AGENTBOARD_ENVIRONMENT_KEY}$\r$\n"
+            FileWrite $8 "$AgentBoardPathMode$\r$\n"
+            FileWrite $8 "$AgentBoardPathTarget$\r$\n"
+            FileWrite $8 "$AgentBoardPathOld$\r$\n"
+            FileClose $8
+            ${If} ${Errors}
+              StrCpy $AgentBoardPathStatus "writing the isolated PowerShell argument file failed"
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+        ${If} $AgentBoardPathStatus == ""
+          nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$AgentBoardPathScript" "$AgentBoardPathArgs"'
+          Pop $0
+          Pop $1
+          ${If} $0 == 0
+            DetailPrint "AgentBoard PATH updated."
+          ${Else}
+            StrCpy $AgentBoardPathStatus "system PowerShell failed (exit code $0)"
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $AgentBoardPathStatus != ""
+    DetailPrint "AgentBoard PATH was left unchanged: $AgentBoardPathStatus"
+    IfSilent +2
+    MessageBox MB_ICONEXCLAMATION|MB_OK "AgentBoard PATH was left unchanged: $AgentBoardPathStatus"
+  ${EndIf}
+
+  ${If} $AgentBoardPathArgsOwned == "1"
+    Delete "$AgentBoardPathArgs"
+  ${EndIf}
+  ${If} $AgentBoardPathScriptOwned == "1"
+    Delete "$AgentBoardPathScript"
+  ${EndIf}
+  ${If} $AgentBoardPathReservationOwned == "1"
+    Delete "$AgentBoardPathScriptReservation"
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
