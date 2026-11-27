@@ -43,7 +43,8 @@ const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const HKLM_ENV = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment';
 const POLICY_KEY = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System';
 const PROD_DIR = 'D:\\Program Files\\AgentBoard';
-// tauri 自带 makensis 的编译期字符串上限，HKCU PATH 超过它时 ReadRegStr 直接返回空串。
+// tauri 自带 makensis 的编译期字符串上限。AUTO-5 前 ReadRegStr 读超过它的 PATH 返回空串并整段丢弃；
+// AUTO-5 后钩子改走 PowerShell 读写，超长 PATH 必须原样保留——本机正是超长场景（回归守卫）。
 const NSIS_MAX_STRLEN = 1024;
 
 assert.ok(INSTALL_DIR.startsWith(join(ROOT, '.logs')), `install dir 必须在 .logs 下: ${INSTALL_DIR}`);
@@ -181,7 +182,9 @@ for (const lnk of [join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu
 const prodBefore = { exe: hashIf(join(PROD_DIR, 'agentboard-desktop.exe')), uninstall: hashIf(join(PROD_DIR, 'uninstall.exe')) };
 const startMenuBefore = existsSync(join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'AgentBoard.lnk'));
 log(`[snapshot] hkcuPath type=${snapshot.hkcuPath.type} len=${snapshot.hkcuPath.data.length} productKey=${Boolean(snapshot.productKeyReg)} uninstKey=${Boolean(snapshot.uninstKeyReg)} run=${Boolean(snapshot.runValue)} lnk=${snapshot.lnks.filter((l) => l.bak).length}`);
-check('前置：HKCU PATH 长度在 NSIS_MAX_STRLEN 内', snapshot.hkcuPath.data.length <= NSIS_MAX_STRLEN, `len=${snapshot.hkcuPath.data.length} > ${NSIS_MAX_STRLEN} 时安装器 ReadRegStr 读空，会丢弃原有 PATH`);
+// AUTO-5 前这项是「PATH 必须 ≤ NSIS_MAX_STRLEN」的缺陷前提；修复后超长 PATH 属受支持的回归场景，
+// 前置只校验快照可读且类型正确，超长无损由「安装后 PATH 保留原有内容」「卸载后 PATH 等于快照」断言。
+check('前置：HKCU PATH 快照可读且为 REG_EXPAND_SZ', snapshot.hkcuPath.type === 'REG_EXPAND_SZ', `len=${snapshot.hkcuPath.data.length}（> ${NSIS_MAX_STRLEN} 为 AUTO-5 回归场景）`);
 
 let restored = false;
 function restore(opts = {}) {

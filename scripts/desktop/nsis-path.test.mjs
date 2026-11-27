@@ -46,7 +46,12 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
   assert.ok(existsSync(MAKENSIS), `makensis not found: ${MAKENSIS}`);
   const hookText = readFileSync(HOOK, 'utf8');
   assert.match(hookText, /ReadRegStr\s+\$AgentBoardOldInstallDir\s+SHCTX\s+"\$\{MANUPRODUCTKEY\}"/);
-  assert.match(hookText, /WriteRegExpandStr\s+SHCTX\s+"\$\{AGENTBOARD_ENVIRONMENT_KEY\}"/);
+  // AUTO-5：超长 PATH 不再经 ReadRegStr/WriteRegExpandStr，改由 PowerShell .NET Registry API 读写，
+  // 类型仍必须是 REG_EXPAND_SZ，且整条链不得把完整 PATH 装进 NSIS 变量（NSIS_MAX_STRLEN=1024）。
+  assert.match(hookText, /RegistryValueKind\]::ExpandString/);
+  assert.match(hookText, /DoNotExpandEnvironmentNames/);
+  assert.match(hookText, /nsExec::ExecToStack\s+'powershell\.exe/);
+  assert.doesNotMatch(hookText, /ReadRegStr\s+\$\w+\s+SHCTX\s+"\$\{AGENTBOARD_ENVIRONMENT_KEY\}"/);
   assert.match(hookText, /\$UpdateMode\s+!=\s+1/);
   assert.match(hookText, /!macro NSIS_HOOK_PREUNINSTALL\s+!insertmacro AgentBoard_RemoveCliPath "un\."\s+!macroend/s);
   assert.match(hookText, /SendMessageTimeoutW[\s\S]*\$\{WM_SETTINGCHANGE\}/);
@@ -110,6 +115,28 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
       seedPath(`${oldCli};${target.toUpperCase()};${oldCli.toUpperCase()};C:\\Other`, oldInstallDir);
       runInstaller();
       assertPath(`${target};C:\\Other`);
+    });
+
+    // AUTO-5：HKCU PATH 超过 NSIS_MAX_STRLEN=1024 时 ReadRegStr 读空，旧钩子会整段丢弃 PATH。
+    // 修复后超长 PATH 必须原样保留（含 CJK、空格、%VAR%、尾反斜杠），卸载后精确还原。
+    await t.test('PATH longer than NSIS_MAX_STRLEN survives install and uninstall intact', () => {
+      const segs = [];
+      let len = 0;
+      let i = 0;
+      while (len <= 1272) {
+        i += 1;
+        const seg = `C:\\Long Path\\Segment-${i}-Padding`;
+        segs.push(seg);
+        len += seg.length + 1;
+      }
+      const long = `C:\\工具\\bin;%SystemRoot%\\System32;${segs.join(';')};D:\\尾杠\\`;
+      assert.ok(long.length > 1272, `用例 PATH 必须超过 NSIS_MAX_STRLEN：len=${long.length}`);
+      seedPath(long);
+      runInstaller();
+      assertPath(`${target};${long}`);
+
+      command(installer, ['/S', '/REMOVE']);
+      assertPath(long);
     });
 
     await t.test('uninstall preserves /UPDATE and otherwise removes only the full CLI token', () => {

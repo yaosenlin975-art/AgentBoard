@@ -8,62 +8,83 @@
 !define /ifndef AGENTBOARD_SMTO_ABORTIFHUNG 0x0002
 
 Var AgentBoardOldInstallDir
-Var AgentBoardPathInput
-Var AgentBoardPathResult
+Var AgentBoardPathHive
+Var AgentBoardPathMode
 Var AgentBoardPathTarget
 Var AgentBoardPathOld
-Var AgentBoardPathPrefix
-Var AgentBoardPathToken
-Var AgentBoardPathLength
-Var AgentBoardPathIndex
-Var AgentBoardPathChar
 
 !macro AgentBoard_NotifyEnvironment
   System::Call 'user32::SendMessageTimeoutW(p ${HWND_BROADCAST}, i ${WM_SETTINGCHANGE}, p 0, t "Environment", i ${AGENTBOARD_SMTO_ABORTIFHUNG}, i 5000, *p .r0) p.r1'
 !macroend
 
-!macro AgentBoard_DefinePathFilter PREFIX
-Function ${PREFIX}AgentBoard_FilterPath
-  StrCpy $AgentBoardPathResult "$AgentBoardPathPrefix"
-  StrCpy $AgentBoardPathInput "$AgentBoardPathInput;"
-  StrCpy $AgentBoardPathToken ""
-  StrCpy $AgentBoardPathIndex 0
-  StrLen $AgentBoardPathLength "$AgentBoardPathInput"
-
-agentboard_path_loop:
-  IntCmp $AgentBoardPathIndex $AgentBoardPathLength agentboard_path_done agentboard_path_read agentboard_path_done
-agentboard_path_read:
-  StrCpy $AgentBoardPathChar "$AgentBoardPathInput" 1 $AgentBoardPathIndex
-  StrCmp $AgentBoardPathChar ";" agentboard_path_token
-  StrCpy $AgentBoardPathToken "$AgentBoardPathToken$AgentBoardPathChar"
-  IntOp $AgentBoardPathIndex $AgentBoardPathIndex + 1
-  Goto agentboard_path_loop
-
-agentboard_path_token:
-  StrCmp $AgentBoardPathToken "" agentboard_path_next
-  StrCmp $AgentBoardPathToken $AgentBoardPathTarget agentboard_path_next
-  StrCmp $AgentBoardPathOld "" agentboard_path_append
-  StrCmp $AgentBoardPathToken $AgentBoardPathOld agentboard_path_next
-
-agentboard_path_append:
-  StrCmp $AgentBoardPathResult "" agentboard_path_append_first
-  StrCpy $AgentBoardPathResult "$AgentBoardPathResult;$AgentBoardPathToken"
-  Goto agentboard_path_next
-
-agentboard_path_append_first:
-  StrCpy $AgentBoardPathResult "$AgentBoardPathToken"
-
-agentboard_path_next:
-  StrCpy $AgentBoardPathToken ""
-  IntOp $AgentBoardPathIndex $AgentBoardPathIndex + 1
-  Goto agentboard_path_loop
-
-agentboard_path_done:
+; AUTO-5：tauri 自带 makensis 编译期 NSIS_MAX_STRLEN=1024，ReadRegStr 读更长的值返回空串，
+; 旧钩子因此把用户超长 PATH 整段抹掉（数据丢失级，见 Docs/desktop-build-pitfalls.md 坑6）。
+; 修复：PATH 的读-改-写整体交给 PowerShell（.NET Registry API 无字符串长度上限），NSIS 只生成
+; 脚本与参数文件，全程不把完整 PATH 装进 NSIS 变量。
+; 转义口径（makensis 3.13 探针实测）：脚本正文纯 ASCII、只用单引号（`"` 转义不可靠），`$` 写成
+; `$$`，不用 `$_`（NSIS 会按变量解析）；动态值（hive/键/模式/cli/旧目录）走 UTF-8 参数文件——
+; FileWrite 实测按 UTF-8 写出，CJK 无损，而命令行参数引号/编码不可控。
+; PS 被策略拦截或不存在时退出码非 0、PATH 原样保留——宁可不加 cli 目录，不能丢用户 PATH。
+!macro AgentBoard_DefinePathScript PREFIX
+Function ${PREFIX}AgentBoard_WritePathScript
+  FileOpen $9 "$TEMP\agentboard-path.ps1" w
+  FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
+  FileWrite $9 "$$lines = [IO.File]::ReadAllLines($$args[0], [Text.Encoding]::UTF8)$\r$\n"
+  FileWrite $9 "if ($$lines[0] -eq 'HKLM') { $$root = [Microsoft.Win32.Registry]::LocalMachine } else { $$root = [Microsoft.Win32.Registry]::CurrentUser }$\r$\n"
+  FileWrite $9 "$$key = $$root.OpenSubKey($$lines[1], $$true)$\r$\n"
+  FileWrite $9 "if ($$null -eq $$key) { $$key = $$root.CreateSubKey($$lines[1]) }$\r$\n"
+  FileWrite $9 "$$raw = $$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)$\r$\n"
+  FileWrite $9 "if ($$raw -isnot [string]) { $$raw = '' }$\r$\n"
+  FileWrite $9 "$$cli = $$lines[3]$\r$\n"
+  FileWrite $9 "$$old = $$lines[4]$\r$\n"
+  FileWrite $9 "$$keep = @()$\r$\n"
+  FileWrite $9 "foreach ($$token in ($$raw -split ';')) {$\r$\n"
+  FileWrite $9 "  if ($$token.Length -gt 0 -and $$token -ine $$cli -and $$token -ine $$old) { $$keep = $$keep + ,$$token }$\r$\n"
+  FileWrite $9 "}$\r$\n"
+  FileWrite $9 "if ($$lines[2] -eq 'remove') { $$out = $$keep } else { $$out = @($$cli) + $$keep }$\r$\n"
+  FileWrite $9 "$$key.SetValue('Path', ($$out -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)$\r$\n"
+  FileWrite $9 "exit 0$\r$\n"
+  FileClose $9
 FunctionEnd
 !macroend
 
-!insertmacro AgentBoard_DefinePathFilter ""
-!insertmacro AgentBoard_DefinePathFilter "un."
+!insertmacro AgentBoard_DefinePathScript ""
+!insertmacro AgentBoard_DefinePathScript "un."
+
+; SHCTX 只在 NSIS 内有语义，PowerShell 需要真实 hive 名。向 SHCTX 写一个哨兵值再从 HKLM 回读，
+; 判定当前 SHCTX 指向哪个 hive——与模板安装模式（both/perMachine/currentUser）解耦，测试壳也能跑。
+; 无权限写 HKLM 时哨兵读不到 → 按 HKCU 处理，只碰当前用户 PATH，不会误伤系统 PATH。
+; 键名沿用 ${AGENTBOARD_ENVIRONMENT_KEY}：per-machine 时与旧钩子写 HKLM\Environment 的行为 1:1，
+; 系统 PATH 语义不在本卡范围。
+!macro AgentBoard_ResolveEnvHive
+  StrCpy $AgentBoardPathHive "HKCU"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}" "AgentBoardEnvHiveProbe" "1"
+  ReadRegStr $0 HKLM "${MANUPRODUCTKEY}" "AgentBoardEnvHiveProbe"
+  ${If} $0 == "1"
+    StrCpy $AgentBoardPathHive "HKLM"
+  ${EndIf}
+  DeleteRegValue SHCTX "${MANUPRODUCTKEY}" "AgentBoardEnvHiveProbe"
+!macroend
+
+; 参数文件行序：hive / 键 / 模式(add|remove) / cli 目录 / 旧安装 cli 目录（可空）。
+; 落盘用 $TEMP 绝对路径：探针实测 FileOpen 写 $PLUGINSDIR 的文件在 nsExec 子进程里 Test-Path=False
+; 且拷不出，写 $TEMP 绝对路径则子进程可见、PS 正常执行（makensis 3.13 x86-unicode）。
+!macro AgentBoard_RunPathOp PREFIX
+  !insertmacro AgentBoard_ResolveEnvHive
+  Call ${PREFIX}AgentBoard_WritePathScript
+  FileOpen $8 "$TEMP\agentboard-path.args" w
+  FileWrite $8 "$AgentBoardPathHive$\r$\n"
+  FileWrite $8 "${AGENTBOARD_ENVIRONMENT_KEY}$\r$\n"
+  FileWrite $8 "$AgentBoardPathMode$\r$\n"
+  FileWrite $8 "$AgentBoardPathTarget$\r$\n"
+  FileWrite $8 "$AgentBoardPathOld$\r$\n"
+  FileClose $8
+  nsExec::ExecToStack 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\agentboard-path.ps1" "$TEMP\agentboard-path.args"'
+  Pop $0
+  Pop $1
+  Delete "$TEMP\agentboard-path.ps1"
+  Delete "$TEMP\agentboard-path.args"
+!macroend
 
 !macro NSIS_HOOK_PREINSTALL
   ReadRegStr $AgentBoardOldInstallDir SHCTX "${MANUPRODUCTKEY}" ""
@@ -71,25 +92,21 @@ FunctionEnd
 
 !macro NSIS_HOOK_POSTINSTALL
   StrCpy $AgentBoardPathTarget "$INSTDIR\cli"
-  StrCpy $AgentBoardPathPrefix "$AgentBoardPathTarget"
   StrCpy $AgentBoardPathOld ""
-  StrCmp $AgentBoardOldInstallDir "" agentboard_no_old_install
-  StrCpy $AgentBoardPathOld "$AgentBoardOldInstallDir\cli"
-agentboard_no_old_install:
-  ReadRegStr $AgentBoardPathInput SHCTX "${AGENTBOARD_ENVIRONMENT_KEY}" "Path"
-  Call AgentBoard_FilterPath
-  WriteRegExpandStr SHCTX "${AGENTBOARD_ENVIRONMENT_KEY}" "Path" "$AgentBoardPathResult"
+  ${If} $AgentBoardOldInstallDir != ""
+    StrCpy $AgentBoardPathOld "$AgentBoardOldInstallDir\cli"
+  ${EndIf}
+  StrCpy $AgentBoardPathMode "add"
+  !insertmacro AgentBoard_RunPathOp ""
   !insertmacro AgentBoard_NotifyEnvironment
 !macroend
 
 !macro AgentBoard_RemoveCliPath PREFIX
   ${If} $UpdateMode != 1
     StrCpy $AgentBoardPathTarget "$INSTDIR\cli"
-    StrCpy $AgentBoardPathPrefix ""
     StrCpy $AgentBoardPathOld ""
-    ReadRegStr $AgentBoardPathInput SHCTX "${AGENTBOARD_ENVIRONMENT_KEY}" "Path"
-    Call ${PREFIX}AgentBoard_FilterPath
-    WriteRegExpandStr SHCTX "${AGENTBOARD_ENVIRONMENT_KEY}" "Path" "$AgentBoardPathResult"
+    StrCpy $AgentBoardPathMode "remove"
+    !insertmacro AgentBoard_RunPathOp "${PREFIX}"
   ${EndIf}
 !macroend
 

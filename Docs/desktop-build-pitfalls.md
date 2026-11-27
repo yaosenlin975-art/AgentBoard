@@ -402,7 +402,27 @@ tauri 自带 makensis（`%LOCALAPPDATA%\tauri\NSIS`）编译期 `NSIS_MAX_STRLEN
 
 后果链：钩子 `ReadRegStr $AgentBoardPathInput SHCTX "Environment" "Path"` 读到空 → `AgentBoard_FilterPath` 输入为空 → `WriteRegExpandStr` 写入的 PATH 只剩 `<安装目录>\cli`，用户原有 31 项 PATH 整段丢失；卸载再删掉唯一 token 后 PATH 变成空字符串。本机 26 项检查因此 3 项 FAIL（前置长度、安装后保留原内容、卸载后等于快照），其余 23 项 PASS。
 
-升级方向：钩子改为分段读取拼接、或 makensis 带 `/DNSIS_MAX_STRLEN=8192` 重编模板、或安装前把原 PATH 导出为 `.reg` 供回滚。当前未改源码。
+升级方向（AUTO-5 已落地，见下）：钩子改为分段读取拼接、或 makensis 带 `/DNSIS_MAX_STRLEN=8192` 重编模板、或安装前把原 PATH 导出为 `.reg` 供回滚。
+
+### AUTO-5 修复口径（已落地）
+
+三条候选路线的实测结论：
+
+- `/DNSIS_MAX_STRLEN=8192` **不可行**：该宏是 makensis 自身的编译期常量，脚本层取不到值（`!warning "${NSIS_MAX_STRLEN}"` 输出空），命令行 `/D` 注入不改变已编译好的 makensis 行为；Tauri 也不暴露 makensis 参数入口。
+- 钩子内改用 `reg.exe query` 解析**同样不可行**：探针证实 `reg query` 对 1272/2000/4000/8000 字符都能单行完整返回、PS 侧解析无损，但解析结果仍要存进 NSIS 变量才能交给 `AgentBoard_FilterPath`，照样撞 1024 上限。任何「读进 NSIS 变量再写回」的形态都走不通。
+- 落地方案：PATH 的读-改-写整体交给 PowerShell（.NET Registry API 无字符串长度上限），NSIS 只用 `FileWrite` 生成脚本与 UTF-8 参数文件，全程不把完整 PATH 装进 NSIS 变量。
+
+实施中三个 makensis 3.13 的坑（探针实测，否则下次必踩）：
+
+1. `FileOpen "$PLUGINSDIR\x.ps1"` 写出的文件，`nsExec` 子进程**看不到**：`-File` 报「argument does not exist」、`Test-Path` 返回 `False`、`CopyFiles` 拷出空目录；改写 `$TEMP` 绝对路径后子进程可见、PS 正常执行。
+2. `FileWrite` 字符串里 `$` 必须写成 `$$`，且不能用 `$_`（NSIS 按变量解析）；`$"` 转义双引号不可靠 → 生成脚本正文纯 ASCII、只用单引号；动态值（hive/键/模式/cli 目录/旧安装目录）走 UTF-8 参数文件而非命令行（实测 `FileWrite` 按 UTF-8 写出，CJK 无损；命令行参数的引号与编码在 `nsExec` 下不可控）。
+3. 本机 `[Microsoft.Win32.Registry]` 类型只有 `GetValue`/`SetValue` 两个静态方法（无 `OpenBaseKey`）→ 用静态属性 `::CurrentUser` / `::LocalMachine` 取根键。
+
+SHCTX→hive 映射：NSIS 的 `SHCTX` 在 PowerShell 里没有对应物。钩子向 SHCTX 的 `${MANUPRODUCTKEY}` 写哨兵值再从 HKLM 回读判定当前 hive，与模板安装模式（both/perMachine/currentUser）解耦，测试壳同样可跑；无权限写 HKLM 时读不到哨兵 → 按 HKCU 处理，只碰当前用户 PATH。
+
+安全降级：PowerShell 被策略拦截或不存在时退出码非 0、PATH 原样保留——宁可不加 cli 目录，不能丢用户 PATH（旧行为是读空后整段抹掉）。
+
+验收证据（本机 HKCU PATH 长 1272，超长场景）：`node scripts/desktop/test-installed-cli.mjs --run` 全绿；安装后 PATH = cli + 原 31 项、类型 `REG_EXPAND_SZ` 保持、重复安装幂等（长度 1331 > 1024）；卸载后精确等于快照。单测 `node --test scripts/desktop/nsis-path.test.mjs` 7 项全绿（含新增超长 PATH 用例，临时键，测后清理）。
 
 ### 判据 2：`installMode=both` 必须 ShellExecute 提权
 
