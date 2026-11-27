@@ -60,7 +60,7 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
   assert.doesNotMatch(hookText, /agentboard-path\.(?:ps1|args)/i);
   assert.doesNotMatch(hookText, /ReadRegStr\s+\$\w+\s+SHCTX\s+"\$\{AGENTBOARD_ENVIRONMENT_KEY\}"/);
   assert.match(hookText, /\$UpdateMode\s+!=\s+1/);
-  assert.match(hookText, /!macro NSIS_HOOK_PREUNINSTALL\s+!insertmacro AgentBoard_RemoveCliPath "un\."\s+!macroend/s);
+  assert.match(hookText, /!macro NSIS_HOOK_PREUNINSTALL\s+!insertmacro AgentBoard_RemoveCliPath "un\."\s+!insertmacro AgentBoard_RemoveAutostart\s+!macroend/s);
   assert.match(hookText, /SendMessageTimeoutW[\s\S]*\$\{WM_SETTINGCHANGE\}/);
 
   const tempDir = mkdtempSync(join(tmpdir(), 'agentboard-nsis-path-'));

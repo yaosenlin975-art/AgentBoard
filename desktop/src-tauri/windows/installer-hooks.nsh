@@ -19,6 +19,82 @@ Var AgentBoardPathScriptOwned
 Var AgentBoardPathReservationOwned
 Var AgentBoardPathArgsOwned
 Var AgentBoardPathStatus
+Var AgentBoardAutostartDialog
+Var AgentBoardAutostartCheckbox
+Var AgentBoardAutostartSelected
+
+!ifndef AGENTBOARD_AUTOSTART_KEY
+  !define AGENTBOARD_AUTOSTART_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!endif
+
+; Tauri includes this file before its page declarations. Extend the directory macro so this page
+; lands immediately after Directory without patching the generated installer template.
+!ifmacrodef MUI_PAGE_DIRECTORY
+  !macro /redef MUI_PAGE_DIRECTORY
+    !verbose push
+    !verbose ${MUI_VERBOSE}
+    !insertmacro MUI_PAGE_INIT
+    !insertmacro MUI_PAGEDECLARATION_DIRECTORY
+    PageEx custom
+      PageCallbacks AgentBoard_AutostartPage AgentBoard_AutostartPageLeave
+    PageExEnd
+    !verbose pop
+  !macroend
+  Function AgentBoard_AutostartPage
+    ${If} $PassiveMode == 1
+      Abort
+    ${EndIf}
+    ${If} $UpdateMode == 1
+      Abort
+    ${EndIf}
+
+    !insertmacro MUI_HEADER_TEXT "开机自启" "选择 AgentBoard 是否随 Windows 登录启动"
+    nsDialogs::Create 1018
+    Pop $AgentBoardAutostartDialog
+    ${If} $AgentBoardAutostartDialog == error
+      Abort
+    ${EndIf}
+
+    ${If} $AgentBoardAutostartSelected == ""
+      StrCpy $AgentBoardAutostartSelected "1"
+    ${EndIf}
+    ${NSD_CreateCheckbox} 0 18u 100% 12u "登录 Windows 后自动启动 AgentBoard"
+    Pop $AgentBoardAutostartCheckbox
+    ${NSD_SetState} $AgentBoardAutostartCheckbox $AgentBoardAutostartSelected
+    nsDialogs::Show
+  FunctionEnd
+
+  Function AgentBoard_AutostartPageLeave
+    ${NSD_GetState} $AgentBoardAutostartCheckbox $AgentBoardAutostartSelected
+  FunctionEnd
+!endif
+
+!macro AgentBoard_DefaultAutostartSelection
+  ${If} $AgentBoardAutostartSelected == ""
+    StrCpy $AgentBoardAutostartSelected "1"
+  ${EndIf}
+!macroend
+
+!macro AgentBoard_WriteAutostart
+  ${If} $UpdateMode != 1
+    ${If} $AgentBoardAutostartSelected == "1"
+      WriteRegStr SHCTX "${AGENTBOARD_AUTOSTART_KEY}" "AgentBoard" "$\"$INSTDIR\agentboard-desktop.exe$\" --autostart"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro AgentBoard_RemoveAutostart
+  ${If} $UpdateMode != 1
+    ClearErrors
+    ReadRegStr $0 SHCTX "${AGENTBOARD_AUTOSTART_KEY}" "AgentBoard"
+    ${IfNot} ${Errors}
+      StrCpy $1 "$\"$INSTDIR\agentboard-desktop.exe$\" --autostart"
+      ${If} $0 == $1
+        DeleteRegValue SHCTX "${AGENTBOARD_AUTOSTART_KEY}" "AgentBoard"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 !macro AgentBoard_NotifyEnvironment
   System::Call 'user32::SendMessageTimeoutW(p ${HWND_BROADCAST}, i ${WM_SETTINGCHANGE}, p 0, t "Environment", i ${AGENTBOARD_SMTO_ABORTIFHUNG}, i 5000, *p .r0) p.r1'
@@ -170,6 +246,7 @@ FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
   ReadRegStr $AgentBoardOldInstallDir SHCTX "${MANUPRODUCTKEY}" ""
+  !insertmacro AgentBoard_DefaultAutostartSelection
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -180,6 +257,7 @@ FunctionEnd
   ${EndIf}
   StrCpy $AgentBoardPathMode "add"
   !insertmacro AgentBoard_RunPathOp ""
+  !insertmacro AgentBoard_WriteAutostart
   !insertmacro AgentBoard_NotifyEnvironment
 !macroend
 
@@ -194,6 +272,7 @@ FunctionEnd
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro AgentBoard_RemoveCliPath "un."
+  !insertmacro AgentBoard_RemoveAutostart
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
