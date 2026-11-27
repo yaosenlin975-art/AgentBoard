@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -10,6 +9,7 @@ import { test } from 'node:test';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TEST_NSI = join(ROOT, 'scripts', 'desktop', 'nsis-path-test.nsi');
 const HOOK = join(ROOT, 'desktop', 'src-tauri', 'windows', 'installer-hooks.nsh');
+const LOG_DIR = join(ROOT, '.logs');
 const NSIS_ROOT = join(process.env.LOCALAPPDATA ?? '', 'tauri', 'NSIS');
 const MAKENSIS = join(NSIS_ROOT, 'makensis.exe');
 
@@ -50,11 +50,14 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
   // 类型仍必须是 REG_EXPAND_SZ，且整条链不得把完整 PATH 装进 NSIS 变量（NSIS_MAX_STRLEN=1024）。
   assert.match(hookText, /RegistryValueKind\]::ExpandString/);
   assert.match(hookText, /DoNotExpandEnvironmentNames/);
+  assert.match(hookText, /!define AGENTBOARD_SYSTEM_ENVIRONMENT_KEY "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"/);
+  assert.match(hookText, /AgentBoard_WriteEnvironmentKeyLine HANDLE[\s\S]*\$AgentBoardPathHive == "HKLM"[\s\S]*\$\{AGENTBOARD_SYSTEM_ENVIRONMENT_KEY\}[\s\S]*\$\{AGENTBOARD_ENVIRONMENT_KEY\}/);
+  assert.match(hookText, /FileWrite \$\{HANDLE\}[\s\S]*FileWrite \$\{HANDLE\}/);
   assert.match(hookText, /GetTempFileName\s+\$AgentBoardPathScriptReservation\s+"\$TEMP"/);
   assert.match(hookText, /Rename\s+"\$AgentBoardPathScriptReservation"\s+"\$AgentBoardPathScript"/);
   assert.match(hookText, /GetTempFileName\s+\$AgentBoardPathArgs\s+"\$TEMP"/);
   assert.match(hookText, /FileWrite \$9[\s\S]*FileClose \$9[\s\S]*writing the isolated PowerShell script failed/);
-  assert.match(hookText, /FileWrite \$8[\s\S]*FileClose \$8[\s\S]*writing the isolated PowerShell argument file failed/);
+  assert.match(hookText, /!insertmacro AgentBoard_WriteEnvironmentKeyLine \$8[\s\S]*FileClose \$8[\s\S]*writing the isolated PowerShell argument file failed/);
   assert.match(hookText, /nsExec::ExecToStack\s+'"\$SYSDIR\\WindowsPowerShell\\v1\.0\\powershell\.exe"/);
   assert.match(hookText, /AgentBoardPath(?:Script|Reservation|Args)Owned/);
   assert.doesNotMatch(hookText, /agentboard-path\.(?:ps1|args)/i);
@@ -63,13 +66,16 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
   assert.match(hookText, /!macro NSIS_HOOK_PREUNINSTALL\s+!insertmacro AgentBoard_RemoveCliPath "un\."\s+!insertmacro AgentBoard_RemoveAutostart\s+!macroend/s);
   assert.match(hookText, /SendMessageTimeoutW[\s\S]*\$\{WM_SETTINGCHANGE\}/);
 
-  const tempDir = mkdtempSync(join(tmpdir(), 'agentboard-nsis-path-'));
-  const registryRoot = `Software\\AgentBoard\\NSISPathTests\\${randomUUID()}`;
+  mkdirSync(LOG_DIR, { recursive: true });
+  const tempDir = mkdtempSync(join(LOG_DIR, 'agentboard-nsis-path-'));
+  const registryRoot = `Software\\AgentBoard-NSISPathTests-${randomUUID()}`;
   const environmentKey = `${registryRoot}\\Environment`;
+  const systemEnvironmentKey = `${registryRoot}\\SystemEnvironment`;
   const productKey = `${registryRoot}\\Product`;
   const installDir = join(tempDir, 'AgentBoard Install With Spaces');
   const target = join(installDir, 'cli');
   const installer = join(tempDir, 'path-test.exe');
+  const keyProbeFile = join(tempDir, 'path-key-selection.txt');
 
   function seedPath(value, oldInstallDir) {
     deleteRegistryKey(registryRoot);
@@ -91,11 +97,20 @@ test('NSIS PATH hooks are token exact and keep registry expansion type', { skip:
       `/DNSIS_PATH_TEST_NSIS_ROOT=${NSIS_ROOT}`,
       `/DNSIS_PATH_TEST_WORKSPACE_ROOT=${ROOT}`,
       `/DNSIS_PATH_TEST_ENV_KEY=${environmentKey}`,
+      `/DNSIS_PATH_TEST_SYSTEM_ENV_KEY=${systemEnvironmentKey}`,
+      `/DNSIS_PATH_TEST_KEY_PROBE_FILE=${keyProbeFile}`,
       `/DNSIS_PATH_TEST_PRODUCT_KEY=${productKey}`,
       `/DNSIS_PATH_TEST_INSTALL_DIR=${installDir}`,
       `/DNSIS_PATH_TEST_OUTFILE=${installer}`,
       TEST_NSI,
     ]);
+
+    await t.test('HKCU and HKLM select their matching isolated Environment subkeys', () => {
+      seedPath('');
+      runInstaller();
+      assertPath(target);
+      assert.equal(readFileSync(keyProbeFile, 'utf8'), `${environmentKey}\r\n${systemEnvironmentKey}\r\n`);
+    });
 
     await t.test('empty PATH becomes one leading CLI token', () => {
       seedPath('');

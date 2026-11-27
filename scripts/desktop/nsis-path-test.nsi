@@ -9,6 +9,12 @@ Unicode true
 !ifndef NSIS_PATH_TEST_ENV_KEY
   !error "NSIS_PATH_TEST_ENV_KEY is required"
 !endif
+!ifndef NSIS_PATH_TEST_SYSTEM_ENV_KEY
+  !error "NSIS_PATH_TEST_SYSTEM_ENV_KEY is required"
+!endif
+!ifndef NSIS_PATH_TEST_KEY_PROBE_FILE
+  !error "NSIS_PATH_TEST_KEY_PROBE_FILE is required"
+!endif
 !ifndef NSIS_PATH_TEST_PRODUCT_KEY
   !error "NSIS_PATH_TEST_PRODUCT_KEY is required"
 !endif
@@ -26,6 +32,7 @@ Unicode true
 !include WinMessages.nsh
 
 !define AGENTBOARD_ENVIRONMENT_KEY "${NSIS_PATH_TEST_ENV_KEY}"
+!define AGENTBOARD_SYSTEM_ENVIRONMENT_KEY "${NSIS_PATH_TEST_SYSTEM_ENV_KEY}"
 !define MANUPRODUCTKEY "${NSIS_PATH_TEST_PRODUCT_KEY}"
 !include "${NSIS_PATH_TEST_WORKSPACE_ROOT}\desktop\src-tauri\windows\installer-hooks.nsh"
 
@@ -41,6 +48,21 @@ Page InstFiles
 Function .onInit
   SetShellVarContext current
   SetRegView 64
+  ClearErrors
+  FileOpen $8 "${NSIS_PATH_TEST_KEY_PROBE_FILE}" w
+  ${If} ${Errors}
+    Abort
+  ${EndIf}
+  StrCpy $AgentBoardPathHive "HKCU"
+  !insertmacro AgentBoard_WriteEnvironmentKeyLine $8
+  StrCpy $AgentBoardPathHive "HKLM"
+  !insertmacro AgentBoard_WriteEnvironmentKeyLine $8
+  FileClose $8
+  ${If} ${Errors}
+    Abort
+  ${EndIf}
+  ; PATH tests must not create the user's real Run value.
+  StrCpy $AgentBoardAutostartSelected "0"
   StrCpy $INSTDIR "${NSIS_PATH_TEST_INSTALL_DIR}"
   ClearErrors
   ${GetOptions} $CMDLINE "/UPDATE" $UpdateMode

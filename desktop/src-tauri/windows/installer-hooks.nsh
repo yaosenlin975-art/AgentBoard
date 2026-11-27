@@ -5,6 +5,9 @@
 !ifndef AGENTBOARD_ENVIRONMENT_KEY
   !define AGENTBOARD_ENVIRONMENT_KEY "Environment"
 !endif
+!ifndef AGENTBOARD_SYSTEM_ENVIRONMENT_KEY
+  !define AGENTBOARD_SYSTEM_ENVIRONMENT_KEY "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+!endif
 !define /ifndef AGENTBOARD_SMTO_ABORTIFHUNG 0x0002
 
 Var AgentBoardOldInstallDir
@@ -22,6 +25,14 @@ Var AgentBoardPathStatus
 Var AgentBoardAutostartDialog
 Var AgentBoardAutostartCheckbox
 Var AgentBoardAutostartSelected
+
+!macro AgentBoard_WriteEnvironmentKeyLine HANDLE
+  ${If} $AgentBoardPathHive == "HKLM"
+    FileWrite ${HANDLE} "${AGENTBOARD_SYSTEM_ENVIRONMENT_KEY}$\r$\n"
+  ${Else}
+    FileWrite ${HANDLE} "${AGENTBOARD_ENVIRONMENT_KEY}$\r$\n"
+  ${EndIf}
+!macroend
 
 !ifndef AGENTBOARD_AUTOSTART_KEY
   !define AGENTBOARD_AUTOSTART_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -147,8 +158,7 @@ FunctionEnd
 ; SHCTX 只在 NSIS 内有语义，PowerShell 需要真实 hive 名。向 SHCTX 写一个哨兵值再从 HKLM 回读，
 ; 判定当前 SHCTX 指向哪个 hive——与模板安装模式（both/perMachine/currentUser）解耦，测试壳也能跑。
 ; 无权限写 HKLM 时哨兵读不到 → 按 HKCU 处理，只碰当前用户 PATH，不会误伤系统 PATH。
-; 键名沿用 ${AGENTBOARD_ENVIRONMENT_KEY}：per-machine 时与旧钩子写 HKLM\Environment 的行为 1:1，
-; 系统 PATH 语义不在本卡范围。
+; SHCTX→hive 映射后按 hive 选择用户或系统 Environment 子键。
 !macro AgentBoard_ResolveEnvHive
   StrCpy $AgentBoardPathHive "HKCU"
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "AgentBoardEnvHiveProbe" "1"
@@ -203,7 +213,7 @@ FunctionEnd
           ${Else}
             ClearErrors
             FileWrite $8 "$AgentBoardPathHive$\r$\n"
-            FileWrite $8 "${AGENTBOARD_ENVIRONMENT_KEY}$\r$\n"
+            !insertmacro AgentBoard_WriteEnvironmentKeyLine $8
             FileWrite $8 "$AgentBoardPathMode$\r$\n"
             FileWrite $8 "$AgentBoardPathTarget$\r$\n"
             FileWrite $8 "$AgentBoardPathOld$\r$\n"
