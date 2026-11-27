@@ -10,6 +10,7 @@ import { installClientErrorHooks } from './lib/errorBuffer';
 import { fetchInstanceId, installErrorReporting } from './lib/errorReporting';
 import { WEB_VERSION } from './api/version';
 import { initTheme } from './theme';
+import { TaskWidgetWindow } from './components/taskWidget/TaskWidgetWindow';
 import './index.css';
 
 // CHUNK-RECOVER-W：旧页面引用已不存在的 chunk（dist 重建过）→ 自动刷新一次，再失败只提示不循环
@@ -28,6 +29,19 @@ installErrorReporting({ resolveInstanceId: fetchInstanceId, appVersion: WEB_VERS
 
 initTheme();
 
+if (window.location.pathname === '/task-widget') {
+  document.documentElement.style.backgroundColor = 'transparent';
+  document.documentElement.style.height = '100%';
+  document.body.style.backgroundColor = 'transparent';
+  document.body.style.height = '100%';
+  document.body.style.overflow = 'hidden';
+  const root = document.getElementById('root');
+  if (root) {
+    root.style.height = '100%';
+    root.style.width = '100%';
+  }
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -44,6 +58,7 @@ createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <Routes>
+            <Route path="/task-widget" element={<TaskWidgetWindow />} />
             <Route path="*" element={<App />} />
           </Routes>
         </BrowserRouter>

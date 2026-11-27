@@ -90,4 +90,12 @@ describe('主题：系统跟随与显式选择（E3 口径）', () => {
     setTheme('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
+
+  it('跨 WebView 的 storage 变化同步主题偏好', () => {
+    installMatchMedia(false);
+    initTheme();
+    localStorage.setItem('agentboard.theme', 'dark');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'agentboard.theme', newValue: 'dark' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+  });
 });

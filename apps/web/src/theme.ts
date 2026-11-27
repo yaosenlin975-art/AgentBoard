@@ -40,6 +40,7 @@ export function applyTheme(theme: Theme): void {
 /** 主题单一状态源（模块级）：设置弹窗显式选择后顶栏循环按钮等订阅者同步刷新 */
 let currentTheme: Theme = getStoredTheme();
 const listeners = new Set<() => void>();
+let storageListenerInstalled = false;
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -48,20 +49,33 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+function updateTheme(theme: Theme): void {
+  currentTheme = theme;
+  applyTheme(theme);
+  for (const listener of listeners) listener();
+}
+
 export function setTheme(theme: Theme): void {
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch {
     // localStorage 不可用（隐私模式等）时仅本次会话生效
   }
-  currentTheme = theme;
-  applyTheme(theme);
-  for (const listener of listeners) listener();
+  updateTheme(theme);
 }
 
 /** 应用初始主题并监听系统变化（App 生命周期内注册一次） */
 export function initTheme(): void {
-  applyTheme(getStoredTheme());
+  currentTheme = getStoredTheme();
+  applyTheme(currentTheme);
+  if (!storageListenerInstalled && typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => {
+      if (event.key !== THEME_KEY) return;
+      const theme = getStoredTheme();
+      if (theme !== currentTheme) updateTheme(theme);
+    });
+    storageListenerInstalled = true;
+  }
   if (typeof window.matchMedia === 'function') {
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
       if (getStoredTheme() === 'system') applyTheme('system');
