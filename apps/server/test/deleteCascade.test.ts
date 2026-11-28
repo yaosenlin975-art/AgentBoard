@@ -112,10 +112,9 @@ describe('DELETE /api/issues/:id 级联清理', () => {
     expect(getSessionRow(t.db, other)).toBeDefined();
     expect(listMessagesBySession(t.db, other)).toHaveLength(1);
 
-    // 广播：issue.deleted 一条；RETIRE-CHAT 后不再广播 session.deleted
+    // 广播：issue.deleted 一条（RETIRE-CHAT 后 session.deleted 事件类型已从联合类型移除）
     const types = spy.mock.calls.map(([e]) => e.type);
     expect(types).toContain('issue.deleted');
-    expect(types.filter((x) => x === 'session.deleted')).toHaveLength(0);
     expect(spy.mock.calls.map(([e]) => e).find((e) => e.type === 'issue.deleted')).toEqual({
       type: 'issue.deleted',
       issue_id: issue.id,

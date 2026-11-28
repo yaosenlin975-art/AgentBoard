@@ -4,7 +4,7 @@ import { useNavStore } from '../state/navStore';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
-import type { Issue, Session, WsEvent } from '@agentboard/shared';
+import type { Issue, WsEvent } from '@agentboard/shared';
 import { eventToQueryKeys } from '../api/ws';
 import { columnDroppableId, commitDrop, resolveDrop } from '../lib/dnd';
 import { Board } from '../components/board/Board';
@@ -213,29 +213,6 @@ const boardIssues: Issue[] = [
   makeIssue('i5', { title: '收尾任务', status: '已关闭', sort_order: 0 }),
 ];
 
-const boardSessions: Session[] = [
-  {
-    id: 's1',
-    workspace_id: 'ws-1',
-    issue_id: 'i3',
-    cli: 'codex',
-    model: null,
-    status: '运行中',
-    adapter_session_id: null,
-    created_at: 1,
-  },
-  {
-    id: 's2',
-    workspace_id: 'ws-1',
-    issue_id: 'i4',
-    cli: 'dsh',
-    model: null,
-    status: '已结束',
-    adapter_session_id: null,
-    created_at: 2,
-  },
-];
-
 function renderBoard(): ReturnType<typeof render> & { qc: QueryClient } {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return {
@@ -248,13 +225,12 @@ function renderBoard(): ReturnType<typeof render> & { qc: QueryClient } {
   };
 }
 
-function mockBoardData(issues: Issue[], sessions: Session[]): void {
+function mockBoardData(issues: Issue[]): void {
   server.use(
     http.get('/api/issues', ({ request }) => {
       const wid = new URL(request.url).searchParams.get('workspace');
       return HttpResponse.json(wid === 'ws-1' ? issues : []);
     }),
-    http.get('/api/sessions', () => HttpResponse.json(sessions)),
   );
 }
 
@@ -267,7 +243,7 @@ beforeEach(() => {
 
 describe('Board 组件', () => {
   it('渲染列头计数、卡片字段（色条/标签/徽标）与空列占位', async () => {
-    mockBoardData(boardIssues, boardSessions);
+    mockBoardData(boardIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -349,7 +325,6 @@ describe('Board 组件', () => {
         }
         return HttpResponse.json(boardIssues);
       }),
-      http.get('/api/sessions', () => HttpResponse.json(boardSessions)),
     );
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
@@ -393,7 +368,7 @@ describe('Board 组件', () => {
   });
 
   it('点击卡片打开任务详情（panelStore）', async () => {
-    mockBoardData(boardIssues, []);
+    mockBoardData(boardIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -402,7 +377,7 @@ describe('Board 组件', () => {
   });
 
   it('DETAIL-HIGHLIGHT：详情打开中对应卡有选中态（data-selected + 高亮类），非当前详情卡无高亮', async () => {
-    mockBoardData(boardIssues, []);
+    mockBoardData(boardIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -426,7 +401,7 @@ describe('Board 组件', () => {
   });
 
   it('拖动卡片时预览移到 body portal，脱离列滚动裁切区域', async () => {
-    mockBoardData([boardIssues[0]!], []);
+    mockBoardData([boardIssues[0]!]);
     useAppStore.setState({ workspaceId: 'ws-1' });
     const { container } = renderBoard();
 
@@ -456,21 +431,7 @@ describe('Board 组件', () => {
       claimed_at: 1,
       session_id: 'gs1',
     });
-    mockBoardData(
-      [makeIssue('g1', { title: '分组未占用卡', labels: ['前端'], sort_order: 0 }), claimedRunning],
-      [
-        {
-          id: 'gs1',
-          workspace_id: 'ws-1',
-          issue_id: 'g2',
-          cli: 'codex',
-          model: null,
-          status: '运行中',
-          adapter_session_id: null,
-          created_at: 1,
-        },
-      ],
-    );
+    mockBoardData([makeIssue('g1', { title: '分组未占用卡', labels: ['前端'], sort_order: 0 }), claimedRunning]);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -505,7 +466,7 @@ describe('Board 组件', () => {
   });
 
   it('任务树与任务看板可切换，树视图读取层级接口', async () => {
-    mockBoardData([boardIssues[0]!], []);
+    mockBoardData([boardIssues[0]!]);
     server.use(http.get('/api/issues/tree', () => HttpResponse.json({
       items: [{ ...boardIssues[0]!, child_count: 0, descendant_count: 0, descendants_closed_count: 0 }],
       ancestors: [],
@@ -526,13 +487,13 @@ describe('Board 组件', () => {
   });
 
   it('WS 评论：comment.added 只失效评论/详情，列表由同批 issue.changed 刷新（PERF-8）', async () => {
-    mockBoardData(boardIssues, []);
+    mockBoardData(boardIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     const { qc } = renderBoard();
     expect(await screen.findByTestId('comment-count-i1')).toHaveTextContent('2');
 
     // 服务端又落一条评论：mock 数据更新，先到 comment.added（不再触达列表 key）
-    mockBoardData(boardIssues.map((i) => (i.id === 'i1' ? { ...i, comment_count: 3 } : i)), []);
+    mockBoardData(boardIssues.map((i) => (i.id === 'i1' ? { ...i, comment_count: 3 } : i)));
     const commentEvent: WsEvent = {
       type: 'comment.added',
       comment: { id: 'c-new', issue_id: 'i1', author: 'user', content: 'x', ts: 2 },
@@ -570,7 +531,7 @@ describe('Board 组件', () => {
   });
 
   it('未选工作空间 → 选中工作空间的分支切换不改变 hook 数量（父代理浏览器实测回归）', async () => {
-    mockBoardData(labelIssues, []);
+    mockBoardData(labelIssues);
     useAppStore.setState({ workspaceId: null });
     renderBoard();
     expect(screen.getByText('请先在左侧选择或创建工作空间')).toBeInTheDocument();
@@ -595,7 +556,7 @@ const labelIssues: Issue[] = [
 
 describe('顶栏标签筛选（UI-FILTER01）', () => {
   it('工具条同一行：视图切换 + 搜索框 + 标签条（TOPBAR-INLINE），溢出收进更多浮层', async () => {
-    mockBoardData(labelIssues, []);
+    mockBoardData(labelIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -623,7 +584,7 @@ describe('顶栏标签筛选（UI-FILTER01）', () => {
   });
 
   it('DEC-JUMP-WS：消费 boardFocus 时清掉隐藏该卡的搜索词与标签筛选，滚动定位后清空焦点', async () => {
-    mockBoardData(labelIssues, []);
+    mockBoardData(labelIssues);
     const originalScrollIntoView = Element.prototype.scrollIntoView;
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
@@ -672,7 +633,7 @@ describe('顶栏标签筛选（UI-FILTER01）', () => {
   });
 
   it('未选标签显示全部；单标签只显示命中；多标签按 OR 命中；取消全部后回到全部', async () => {
-    mockBoardData(labelIssues, []);
+    mockBoardData(labelIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -701,7 +662,7 @@ describe('顶栏标签筛选（UI-FILTER01）', () => {
   });
 
   it('选中的标签无任何命中时不显示任务', async () => {
-    mockBoardData(labelIssues, []);
+    mockBoardData(labelIssues);
     useAppStore.setState({ workspaceId: 'ws-1', selectedLabelsByWorkspace: { 'ws-1': ['已不存在的标签'] } });
     renderBoard();
 
@@ -742,7 +703,7 @@ describe('顶栏标签筛选（UI-FILTER01）', () => {
   });
 
   it('标签按钮可键盘聚焦并用 Enter 切换筛选', async () => {
-    mockBoardData(labelIssues, []);
+    mockBoardData(labelIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -758,7 +719,7 @@ describe('顶栏标签筛选（UI-FILTER01）', () => {
   });
 
   it('任务树与任务看板共享同一标签选择', async () => {
-    mockBoardData(labelIssues, []);
+    mockBoardData(labelIssues);
     server.use(http.get('/api/issues/tree', () => HttpResponse.json({
       items: labelIssues.map((issue) => ({
         ...issue,
@@ -799,7 +760,7 @@ const searchComboIssues: Issue[] = [
 
 describe('顶栏搜索（BOARD-SEARCH）', () => {
   it('标题、描述、标签均可用普通子串命中；标点为字面字符；大小写不敏感', async () => {
-    mockBoardData(searchIssues, []);
+    mockBoardData(searchIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -827,7 +788,7 @@ describe('顶栏搜索（BOARD-SEARCH）', () => {
   });
 
   it('搜索与多标签 OR 组合：查询 AND（标签 OR）', async () => {
-    mockBoardData(searchComboIssues, []);
+    mockBoardData(searchComboIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -847,7 +808,7 @@ describe('顶栏搜索（BOARD-SEARCH）', () => {
   });
 
   it('清空搜索保留标签筛选与其他筛选结果', async () => {
-    mockBoardData(searchComboIssues, []);
+    mockBoardData(searchComboIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
@@ -899,7 +860,7 @@ describe('顶栏搜索（BOARD-SEARCH）', () => {
       descendant_count: issue.id === 'p1' ? 1 : 0,
       descendants_closed_count: 0,
     });
-    mockBoardData([parent, hit, other], []);
+    mockBoardData([parent, hit, other]);
     server.use(
       http.get('/api/issues/tree', ({ request }) => {
         const parentId = new URL(request.url).searchParams.get('parent_issue_id');
@@ -929,7 +890,7 @@ describe('顶栏搜索（BOARD-SEARCH）', () => {
 
 describe('视图切换（TOPBAR-CLEAN）', () => {
   it('FIX-2：工具条不再有 ViewSwitcher（视图切换只走左栏五入口）', async () => {
-    mockBoardData([boardIssues[0]!], []);
+    mockBoardData([boardIssues[0]!]);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
     expect(await screen.findByTestId('count-待规划')).toBeInTheDocument();

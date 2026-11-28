@@ -68,7 +68,8 @@ describe('聊天/派发/persona/专家团下线 API 返回 404', () => {
   ];
   for (const [method, path] of retired) {
     it(`${method.toUpperCase()} ${path} → 404 NOT_FOUND`, async () => {
-      const res = await (request(app) as unknown as Record<string, (p: string) => { send: (b?: unknown) => Promise<{ status: number; body: { error?: { code?: string } } }> }>)[method](path).send({});
+      const probe = (request(app) as unknown as Record<string, (p: string) => { send: (b?: unknown) => Promise<{ status: number; body: { error?: { code?: string } } }> }>)[method]!;
+      const res = await probe(path).send({});
       expect(res.status).toBe(404);
       expect(res.body?.error?.code).toBe('NOT_FOUND');
     });

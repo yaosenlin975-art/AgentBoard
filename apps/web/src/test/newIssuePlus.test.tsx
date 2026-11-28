@@ -7,7 +7,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
-import type { Issue, Session } from '@agentboard/shared';
+import type { Issue } from '@agentboard/shared';
 import { Board } from '../components/board/Board';
 import { useNavStore } from '../state/navStore';
 import { useAppStore } from '../state/appStore';
@@ -45,7 +45,6 @@ function renderBoard(layout: 'board' | 'tree' = 'board') {
 function mockData() {
   server.use(
     http.get('/api/issues', () => HttpResponse.json<Issue[]>([existing])),
-    http.get('/api/sessions', () => HttpResponse.json<Session[]>([])),
     http.get('/api/issues/tree', () => HttpResponse.json({ items: [], next_cursor: null })),
   );
 }

@@ -64,30 +64,6 @@ describe('eventToQueryKeys', () => {
     expect(eventToQueryKeys(event)).toEqual([['comments', 'i-1'], ['pending-attachments', 'i-1']]);
   });
 
-  it('RETIRE-CHAT：session.changed / session.deleted / message.added 不再触发 invalidation', () => {
-    const changed: WsEvent = {
-      type: 'session.changed',
-      session: {
-        id: 's-1',
-        workspace_id: 'ws-1',
-        issue_id: null,
-        cli: 'codex',
-        model: null,
-        status: '运行中',
-        adapter_session_id: null,
-        created_at: 1,
-      },
-    };
-    expect(eventToQueryKeys(changed)).toEqual([]);
-    const deleted: WsEvent = { type: 'session.deleted', session_id: 's-1' };
-    expect(eventToQueryKeys(deleted)).toEqual([]);
-    const message: WsEvent = {
-      type: 'message.added',
-      message: { id: 'm-1', session_id: 's-1', role: 'user', content: 'hi', ts: 1 },
-    };
-    expect(eventToQueryKeys(message)).toEqual([]);
-  });
-
   it('clis.changed → clis', () => {
     const event: WsEvent = {
       type: 'clis.changed',
@@ -98,47 +74,8 @@ describe('eventToQueryKeys', () => {
     expect(eventToQueryKeys(event)).toEqual([['clis']]);
   });
 
-  it('session.event → 空（流式事件不触发 invalidation）', () => {
-    const event: WsEvent = { type: 'session.event', session_id: 's-1', event: { type: 'text' } };
-    expect(eventToQueryKeys(event)).toEqual([]);
-  });
-
-  it('session.runtime → 空（运行时态由聊天视图经 wsBus 增量校正，不触发 invalidation）', () => {
-    const event: WsEvent = {
-      type: 'session.runtime',
-      session_id: 's-1',
-      queued_count: 2,
-      waiting_slot: true,
-    };
-    expect(eventToQueryKeys(event)).toEqual([]);
-  });
-
-  it('session.paused / session.resumed → 空（RETIRE-CHAT：会话视图已下线，不再失效 sessions 查询）', () => {
-    const session = {
-      id: 's-1',
-      workspace_id: 'ws-1',
-      issue_id: null,
-      cli: 'codex',
-      model: null,
-      status: '运行中' as const,
-      adapter_session_id: null,
-      created_at: 1,
-    };
-    const paused: ServerWsEvent = {
-      type: 'session.paused',
-      session_id: 's-1',
-      paused_at: 2,
-      session: { ...session, paused_at: 2 },
-    };
-    const resumed: ServerWsEvent = {
-      type: 'session.resumed',
-      session_id: 's-1',
-      paused_at: null,
-      session: { ...session, paused_at: null },
-    };
-    expect(eventToQueryKeys(paused)).toEqual([]);
-    expect(eventToQueryKeys(resumed)).toEqual([]);
-  });
+  // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice 已从
+  // WsEvent / ServerWsEvent 联合类型移除，对应事件不再存在，用例随之删除。
 });
 
 describe('connectWs 失效去重（PERF-8）', () => {
@@ -228,73 +165,7 @@ const EVENT_FIXTURES = {
     comment: { id: 'c-1', issue_id: 'i-1', author: 'user', content: 'x', ts: 1 },
   },
   'comment.delivery.changed': { type: 'comment.delivery.changed', issue_id: 'i-1', comment_ids: [] },
-  'session.changed': {
-    type: 'session.changed',
-    session: {
-      id: 's-1',
-      workspace_id: 'ws-1',
-      issue_id: null,
-      cli: 'codex',
-      model: null,
-      status: '运行中',
-      adapter_session_id: null,
-      created_at: 1,
-    },
-  },
-  'session.deleted': { type: 'session.deleted', session_id: 's-1' },
-  'session.event': { type: 'session.event', session_id: 's-1', event: { type: 'text' } },
-  'session.runtime': {
-    type: 'session.runtime',
-    session_id: 's-1',
-    queued_count: 0,
-    waiting_slot: false,
-  },
-  'message.added': {
-    type: 'message.added',
-    message: { id: 'm-1', session_id: 's-1', role: 'user', content: 'hi', ts: 1 },
-  },
   'clis.changed': { type: 'clis.changed', clis: [] },
-  'account.notice': {
-    type: 'account.notice',
-    app_id: 'trae',
-    client_instance_id: 'inst-1',
-    message: 'notice',
-  },
-  'session.plan': {
-    type: 'session.plan',
-    session_id: 's-1',
-    turn_id: 't-1',
-    plan: [],
-    current_index: 0,
-  },
-  'session.usage': {
-    type: 'session.usage',
-    session_id: 's-1',
-    turn_id: 't-1',
-    usage: {
-      input_tokens: null,
-      output_tokens: null,
-      cost_usd: null,
-      context_used_tokens: null,
-      context_limit_tokens: null,
-      estimated: true,
-    },
-  },
-  'session.turn': {
-    type: 'session.turn',
-    session_id: 's-1',
-    turn_id: 't-1',
-    state: 'running',
-  },
-  'session.approval_request': {
-    type: 'session.approval_request',
-    session_id: 's-1',
-    turn_id: 't-1',
-    request_id: 'r-1',
-    tool: 'shell',
-    target: 'rm -rf build',
-    risk: 'high',
-  },
   'decision.grace_started': {
     type: 'decision.grace_started',
     workspace_id: 'ws-1',
@@ -358,48 +229,6 @@ const EVENT_FIXTURES = {
     state: 'open',
     reason: 'grace_expired',
   },
-  'session.paused': {
-    type: 'session.paused',
-    session_id: 's-1',
-    paused_at: 2,
-    session: {
-      id: 's-1',
-      workspace_id: 'ws-1',
-      issue_id: null,
-      cli: 'codex',
-      model: null,
-      status: '运行中',
-      adapter_session_id: null,
-      created_at: 1,
-      paused_at: 2,
-    },
-  },
-  'session.resumed': {
-    type: 'session.resumed',
-    session_id: 's-1',
-    paused_at: null,
-    session: {
-      id: 's-1',
-      workspace_id: 'ws-1',
-      issue_id: null,
-      cli: 'codex',
-      model: null,
-      status: '运行中',
-      adapter_session_id: null,
-      created_at: 1,
-      paused_at: null,
-    },
-  },
-  // P3-B：专家团快照（成员状态/用量）
-  team_update: {
-    type: 'team_update',
-    team_id: 'team-1',
-    status: 'active',
-    members: [
-      { session_id: 's-1', role: '架构', agent_name: 'Alice', status: 'idle', usage: { turns: 0, tokens: 0, tool_calls: 0 } },
-    ],
-    reason: 'member_added',
-  },
 } satisfies Record<ServerWsEvent['type'], ServerWsEvent>;
 
 describe('eventToQueryKeys 类型护栏', () => {
@@ -413,6 +242,7 @@ describe('eventToQueryKeys 类型护栏', () => {
   });
 
   it('夹具覆盖 ServerWsEvent 的全部 type（缺键由 satisfies 编译期拦截）', () => {
-    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(26);
+    // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice / team_update 移除后共 13 类
+    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(13);
   });
 });

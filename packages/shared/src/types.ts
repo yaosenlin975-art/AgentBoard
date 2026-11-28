@@ -1,6 +1,5 @@
 export type IssueStatus = '待规划' | '进行中' | '待验收' | '已关闭';
 export type Priority = '低' | '中' | '高';
-export type SessionStatus = '运行中' | '已结束' | '失败';
 export type CommentAuthor = string; // 'user' | 'agent:<cliId>' | 'system'
 export type KnowledgeScope = { scope: 'common'; workspace_id?: null } | { scope: 'workspace'; workspace_id: string };
 export interface KnowledgeSource {
@@ -83,45 +82,8 @@ export type PublicManagedAccount = Omit<ManagedAccount, 'identity_hash' | 'clien
   switch_available?: boolean;
   switch_reason_code?: string | null;
 };
-/**
- * ACC-CLI-MULTI：CLI 额度来源（口径 A：只登记本机可发现凭据 + 真实计数 + 持久化）。
- * 与 `ManagedAppId` 刻意分离——这三者没有桌面客户端登录态/签到/切换语义。
- */
-export type CliAccountAppId = 'deepseek' | 'opencode_go' | 'codex' | 'commandcode';
-/**
- * ACC-CC-3：CLI 来源的本机发现能力（能力如实）。
- * 不可用维度必须带技术码；中文原因由服务端给出，界面不再自己猜。
- */
-export interface CliAppCapability {
-  app_id: CliAccountAppId;
-  /** CLI 客户端是否安装在 PATH 中（当前仅 Command Code 做真实探测） */
-  installed: boolean;
-  capture: boolean;
-  capture_reason_code: string;
-  capture_reason: string | null;
-  switch: boolean;
-  switch_reason_code: string;
-  switch_reason: string | null;
-  checkin: boolean;
-  checkin_reason_code: string;
-  checkin_reason: string | null;
-  /** 凭据文件状态：readable = 已识别出唯一凭据；missing = 文件不存在；unrecognized = 存在但格式未识别 */
-  auth_file_state: 'readable' | 'missing' | 'unrecognized';
-}
-export interface PublicCliAccount {
-  id: string;
-  app_id: CliAccountAppId;
-  /** 身份指纹 = identity_hash 前缀（不可逆哈希，不是 key 本身） */
-  identity_hint: string;
-  /**
-   * ACC-CC-5：账号来源。`local` = 本次本机发现集合里仍能读到（下次读取会重新登记）；
-   * `manual` = 只存在于 AgentBoard（手动粘贴 API key 添加，删掉就不会自己回来）。
-   * 不落库（`cli_account` 无该列），由「当前发现集合」判定；旧响应缺省时按未知处理。
-   */
-  source?: 'local' | 'manual';
-  created_at: number;
-  last_seen_at: number;
-}
+// RETIRE-ACCOUNT（53f0fe3c 收尾）：CliAccountAppId / CliAppCapability / PublicCliAccount
+// 随账号服务与 kb accounts 命令下线删除（cli_account 表历史行仍由 migrations 保留）。
 export interface AccountOperation {
   id: string; batch_id: string | null; account_id: string | null; app_id: ManagedAppId; client_instance_id: string;
   operation: 'capture' | 'switch' | 'checkin' | 'restore';
@@ -154,13 +116,7 @@ export interface AddAccountSession {
   account_id: string | null; safe_error_code: string | null;
   created_at: number; updated_at: number; expires_at: number;
 }
-/** ACC-KB-B2S：某平台是否支持协议级加号（供前端向导渲染用；不含任何凭据） */
-export interface AddAccountProtocolInfo {
-  app_id: ManagedAppId; protocol: AddAccountProtocol; provider_version: string;
-  /** 全部平台都需要用户在浏览器完成一次授权确认 */
-  requires_browser: true;
-  regions: Array<'cn' | 'global'>;
-}
+// RETIRE-ACCOUNT：AddAccountProtocolInfo（前端加号向导渲染用）随账号视图下线。
 /** ACC-07：批次状态；profile_local_day 为本地时区日，明确不是官方服务日 */
 export type CheckinBatchStatus = 'queued' | 'running' | 'succeeded' | 'partial' | 'failed' | 'cancelled';
 /** ACC-07：逐账号结果；cancelled 表示未发起请求的排队项 */
@@ -174,19 +130,7 @@ export interface CheckinBatch {
   profile_local_day: string | null; created_at: number; finished_at: number | null;
   items?: CheckinBatchItem[];
 }
-/**
- * ACC-07 能力矩阵。
- * - `capture_reason_code` / `switch_reason_code` / `checkin_reason_code`：按能力维度给原因，**新字段优先**；
- *   能力可用时为 `'OK'`。服务端恒填这三个字段；声明为可选只为兼容既有测试夹具与旧消费者。
- * - `reason_code`：向后兼容的顶层聚合值；capture 与 switch 均可用时取 `checkin_reason_code`，
- *   否则取 registry 的根因码（例如 CodeBuddy 的 `TARGET_KIND_UNCONFIRMED`）。
- * - `source`：`static` = 全部来自 registry 静态表；`derived` = 至少一项由注入 provider 推导（混合时以 derived 为准）。
- */
-export interface AccountCapability {
-  app_id: ManagedAppId; capture: boolean; switch: boolean; checkin: boolean;
-  capture_reason_code?: string; switch_reason_code?: string; checkin_reason_code?: string;
-  reason_code: string; source: 'derived' | 'static';
-}
+// RETIRE-ACCOUNT：AccountCapability 能力矩阵随账号服务下线。
 /**
  * 工作空间；`sort_order` 为展示顺序（服务端恒返回）。声明为可选：既有测试夹具与旧消费者构造 `Workspace`
  * 时不带该字段仍可编译，前端按 0 兜底。
@@ -275,119 +219,21 @@ export interface DispatchAttachmentCandidate {
 }
 export interface CommentAttachmentRecord { id: string; file_name: string; mime_type: AttachmentMetadata['mime_type']; size_bytes: number; delivery_state: NonNullable<AttachmentMetadata['delivery_state']> }
 export interface IssueComment { id: string; issue_id: string; author: CommentAuthor; content: string; ts: number; attachments?: AttachmentMetadata[] }
-export interface Session {
-  id: string; workspace_id: string; issue_id: string | null; cli: string; model: string | null;
-  status: SessionStatus; adapter_session_id: string | null; created_at: number;
-  /**
-   * 会话级自定义标题（重命名）；未设置 / null = 未改名，展示时走派生规则（任务标题 / `cli · model`）。
-   * 可选是为了兼容尚未带该字段的旧快照与测试夹具，语义等价于 null。
-   */
-  title?: string | null;
-  /**
-   * CHAT-SB1（契约 #2）：归档时间戳（毫秒）；null/未设置 = 未归档。
-   * `GET /api/sessions` 默认排除归档会话，`include_archived=1` 时返回。
-   */
-  archived_at?: number | null;
-  /**
-   * CHAT-SB1（契约 #3/#4）：分叉来源——源会话 id 与分叉起点消息 id（仅用于来源标记）。
-   * 普通会话为 null。
-   */
-  forked_from_session_id?: string | null;
-  fork_message_id?: string | null;
-  /**
-   * BORROW-4.3：暂停时间戳（毫秒）；非空即视为暂停，`status` 语义不变。
-   * 纯加列（不重建 session 表），存量行/未暂停为 null。
-   */
-  paused_at?: number | null;
-  /** BORROW-4.3：读接口返回的派生字段（= paused_at 非空），调用方不必自己猜 */
-  paused?: boolean;
-  /** 运行时态（不入库）：sessions 接口返回时由服务端合并；WS session.changed 不携带 */
-  queued_count?: number;
-  waiting_slot?: boolean;
-}
-/** AUDIT-SRV（F-04）：会话错误归类码（服务端按 CLI 输出/事件判定，前端据此给重试与切换入口） */
+// RETIRE-CHAT：`Session` 接口随会话 API/视图下线（session 表行仍由历史库读写，形状见 db/repos）。
+/** AUDIT-SRV（F-04）：会话错误归类码（服务端按 CLI 输出/事件判定，历史 message 行仍带该列） */
 export type SessionErrorCode = 'QUOTA_EXCEEDED' | 'RATE_LIMITED' | 'AUTH_FAILED' | 'CONTEXT_OVERFLOW' | 'UNKNOWN_ERROR';
-/** CHAT-TURN1（契约 #5）：轮次状态。`awaiting_*` 只在轮次维度，`session.status` 保持现有四态不新增。 */
-export type SessionTurnState = 'running' | 'awaiting_input' | 'awaiting_approval' | 'failed' | 'done' | 'stopped';
-/** CHAT-TURN1（契约 #5 / 设计 §4.2）：计划步骤状态 */
-export type TurnStepState = 'pending' | 'running' | 'done' | 'failed' | 'awaiting';
-/**
- * CHAT-TURN1（契约 #5）：`session_turn.plan_json` 的元素。
- * `step_id` 在同一轮内稳定（`s1`、`s2`…，只追加不重排），是 CHAT-RETRY1 step ledger 的定位键。
- */
-export interface TurnPlanStep { step_id: string; title: string; state: TurnStepState }
-/** CHAT-APP1（契约 #9/#20）：待审批请求详情，随 `awaiting_json` 落库，供决策端点按 `request_id` 校验 */
-export interface TurnApprovalInfo {
-  request_id: string;
-  tool: string;
-  target: string;
-  risk: string;
-  match_key: string;
-}
+// RETIRE-CHAT：SessionTurnState / TurnStepState / TurnPlanStep / TurnApprovalInfo / ApprovalScope
+// 随轮次运行时下线（session_turn / approval_rule 历史行形状仍由 db/repos 内部定义）。
 /** CHAT-APP1（契约 #9）：`approval_rule.scope` 落库的两档；`once` 只批当前请求，不写规则 */
 export type ApprovalRuleScope = 'task' | 'workspace';
-/** CHAT-APP1（契约 #14）：审批决策的档位（三档确认 UI 的单选值） */
-export type ApprovalScope = 'once' | 'task' | 'workspace';
 /** CHAT-APP1（契约 #9）：`approval_rule` 行（`revoked_at` 非空 = 已软撤销） */
 export interface ApprovalRule {
   id: string; workspace_id: string; issue_id: string | null; session_id: string | null;
   turn_id: string | null; tool_name: string; match_key: string; scope: ApprovalRuleScope;
   created_at: number; created_by: string; revoked_at: number | null;
 }
-/**
- * CHAT-TURN1（契约 #5）：`session_turn.awaiting_json`。
- * 阻塞态与失败原因共用这一列，`reason` 机器可判：
- * - 本卡落地：`user_stop` / `superseded` / `server_restart` / `adapter_resolve_failed` / `adapter_run_failed`
- *   / `adapter_threw` / `adapter_exit_nonzero` / `image_delivery_unverified` / `image_attachment_selection_invalid`
- *   / `attachment_mark_failed`；
- * - `awaiting_input` / `awaiting_approval` 及其超时 `awaiting_timeout` 由 CHAT-AWAIT1 写入（字段已就位）；
- * - CHAT-APP1：`approval` 仅在等待审批时非空，决策端点按 `request_id` 关联，避免重复批准。
- */
-export interface TurnAwaitingInfo {
-  reason: string;
-  message?: string | null;
-  at?: number;
-  approval?: TurnApprovalInfo | null;
-}
-/**
- * CHAT-TURN1（契约 #21）：`session_turn.usage_json`。
- * 本卡无真实 token 来源（适配器事件不带 usage，且本卡不改执行器），按服务端可观测的正文字符量估算，
- * 恒 `estimated=true`；`cost_usd` / `context_limit_tokens` 无来源时为 null（不编造金额与上限）。
- */
-export interface TurnUsage {
-  input_tokens: number | null;
-  output_tokens: number | null;
-  cost_usd: number | null;
-  context_used_tokens: number | null;
-  context_limit_tokens: number | null;
-  estimated: boolean;
-}
-/** CHAT-TURN1（契约 #5）：`session_turn` 行 */
-export interface SessionTurn {
-  id: string; session_id: string; seq: number;
-  state: SessionTurnState; current_index: number;
-  plan_json: TurnPlanStep[] | null;
-  awaiting_json: TurnAwaitingInfo | null;
-  usage_json: TurnUsage | null;
-  started_at: number; ended_at: number | null;
-}
-/** CHAT-RETRY1（契约 #15）：步骤台账状态（与 `plan_json[].state` 的失败/完成对应） */
-export type StepLedgerStatus = 'running' | 'done' | 'failed';
-/**
- * CHAT-RETRY1（契约 #15）：`session_step_ledger` 行。
- * 幂等键 = `turn_id + step_id + tool_call_id`（当前事件无 tool_call_id 时退化为 `no-tool-call`）；
- * `retryable` 只在「失败且没有已成功写入」时为 true（部分成功一律不可重试）。
- */
-export interface SessionStepLedgerEntry {
-  id: string; session_id: string; turn_id: string; step_id: string;
-  tool_name: string; tool_call_id: string | null; idempotency_key: string;
-  status: StepLedgerStatus; retryable: boolean; writes: string[];
-  attempt: number; created_at: number; updated_at: number;
-}
-/** CHAT-RETRY1：`POST /turns/:turnId/steps/:stepId/retry` 的响应 */
-export interface SessionStepRetryResult {
-  turn: SessionTurn; step_id: string; ledger: SessionStepLedgerEntry; executed: boolean;
-}
+// RETIRE-CHAT：TurnAwaitingInfo / TurnUsage / SessionTurn / StepLedgerStatus /
+// SessionStepLedgerEntry / SessionStepRetryResult 随轮次运行时下线。
 /** CHAT-TURN1（契约 #8）：meta_json.diff 的文件级条目；`patch` 已按行截断（见 `truncated`） */
 export interface MessageDiffFile { path: string; add: number; del: number; patch: string | null; truncated?: boolean }
 /**
@@ -404,11 +250,6 @@ export interface MessageToolMeta {
 }
 /** CHAT-TURN1 契约 #8：`message.meta_json` 的工具调用观测 */
 export type MessageMeta = MessageToolMeta;
-/**
- * CHAT-VIS1：`ToolMeta` = `MessageMeta` 的语义别名（前端按「工具元信息」读，
- * 与 `diff.files` 同处一张工具结果卡）。只是别名，不引入第二套字段。
- */
-export type ToolMeta = MessageToolMeta;
 export interface Message { id: string; session_id: string; role: 'user' | 'assistant' | 'event' | 'error'; content: string; ts: number;
   /** 服务端归类：error 消息的错误码；非 error 或未归类为 null */
   error_code?: SessionErrorCode | null;
@@ -442,105 +283,12 @@ export type WsEvent =
   | { type: 'issue.deleted'; issue_id: string; workspace_id: string }
   | { type: 'comment.added'; comment: IssueComment }
   | { type: 'comment.delivery.changed'; issue_id: string; comment_ids: string[] }
-  /**
-   * CHAT-SB1（契约 #22）：会话变更。`session` 保留完整会话对象（既有前端按它覆盖 liveSession），
-   * 顶层附加侧栏增量字段（`session_id / title / archived_at / forked_from_session_id`），
-   * 侧栏只读这些字段即可增量更新，不必依赖整对象 diff。
-   */
-  | {
-    type: 'session.changed';
-    session: Session;
-    session_id?: string;
-    title?: string | null;
-    archived_at?: number | null;
-    forked_from_session_id?: string | null;
-  }
-  | { type: 'session.deleted'; session_id: string }
-  | { type: 'session.event'; session_id: string; event: StreamingPathEvent | { type: 'text' | 'thinking' | 'tool' | 'error' | 'end'; [k: string]: unknown } }
-  | { type: 'session.runtime'; session_id: string; queued_count: number; waiting_slot: boolean }
-  | { type: 'message.added'; message: Message }
-  | { type: 'clis.changed'; clis: CliInfo[] }
-  | { type: 'account.notice'; app_id: ManagedAppId; client_instance_id: string; message: string }
-  /**
-   * CHAT-VIS1：轮次观测事件按 CHAT-TURN1 预留的时机并入前端 `WsEvent`
-   * （`apps/web/src/api/ws.ts::eventToQueryKeys` 已补 case，返回 `[]`：走 wsBus 增量，不触发 invalidation）。
-   */
-  | SessionPlanEvent
-  | SessionUsageEvent;
+  | { type: 'clis.changed'; clis: CliInfo[] };
+  // RETIRE-CHAT / 53f0fe3c：session.* / message.added / account.notice 事件随聊天与账号服务下线，
+  // 已从本联合类型移除（服务端不再广播，前端不再有对应 case）。
 
-/**
- * CHAT-TURN1 契约 #18：计划快照，变更即推（一轮的 plan_json 全量，不做增量 diff）。
- * `plan` 为空数组 = 本轮没有可观测的工具步骤，前端应隐藏计划条（与「历史会话无 turn 行」同降级）。
- */
-export interface SessionPlanEvent {
-  type: 'session.plan';
-  session_id: string;
-  turn_id: string;
-  plan: TurnPlanStep[];
-  current_index: number;
-}
-/** CHAT-TURN1 契约 #21：轮次用量，合并节流推送（窗口内多次更新只推最后一次快照） */
-export interface SessionUsageEvent {
-  type: 'session.usage';
-  session_id: string;
-  turn_id: string;
-  usage: TurnUsage;
-}
-/**
- * CHAT-AWAIT1 契约 #19：轮次阻塞态变更（进入/离开 awaiting、超时 failed 等）。
- * 走 `TurnObservationEvent` 而非 `WsEvent`：前端 `eventToQueryKeys` 目前没有该 case，
- * 归 CHAT-AWAIT2 消费；服务端广播侧（`ServerWsEvent`）已包含本事件。
- */
-export interface SessionTurnEvent {
-  type: 'session.turn';
-  session_id: string;
-  turn_id: string;
-  state: SessionTurnState;
-  awaiting?: TurnAwaitingInfo | null;
-}
-/**
- * CHAT-APP1 契约 #20：危险工具审批请求（触发三档确认弹窗）。
- * 走 `TurnObservationEvent` 而非 `WsEvent`：与 CHAT-AWAIT1 同口径，前端消费归后续卡
- * （并入 `WsEvent` 会让 `apps/web/src/api/ws.ts` 的穷尽 switch 编译失败）。
- */
-export interface SessionApprovalRequestEvent {
-  type: 'session.approval_request';
-  session_id: string;
-  turn_id: string;
-  request_id: string;
-  tool: string;
-  target: string;
-  risk: string;
-}
-/**
- * BORROW-4.3：会话暂停/恢复事件（WS）。
- * 不并入 `WsEvent`：`apps/web/src/api/ws.ts::eventToQueryKeys` 是无 default 的穷尽 switch，
- * 本卡不改 `apps/web/**`，前端消费归后续聊天视图卡（届时加入 `WsEvent` 并补 case）。
- */
-export interface SessionPauseEvent {
-  type: 'session.paused' | 'session.resumed';
-  session_id: string;
-  /** 暂停事件为暂停时刻；恢复事件为 null（paused_at 已清空） */
-  paused_at: number | null;
-  /** 变更后的会话快照（含 paused_at；不含运行时字段） */
-  session: Session;
-  /**
-   * 仅 `session.resumed`：暂停/恢复标记已写入 `session_event`，客户端从这里之后继续拉事件。
-   * 恢复不重放已完成步骤——已完成消息的 seq 都 ≤ 该锚点。
-   */
-  resume_after_seq?: number;
-}
-export type TurnObservationEvent = SessionPlanEvent | SessionUsageEvent | SessionTurnEvent | SessionApprovalRequestEvent;
-export type SessionControlEvent = SessionPauseEvent;
-/**
- * 服务端实际广播的联合类型 = 前端可见的 `WsEvent` + 轮次观测事件。
- *
- * 历史：CHAT-TURN1 时期刻意没有把 #18/#21 并进 `WsEvent`——`apps/web/src/api/ws.ts` 的 `eventToQueryKeys`
- * 是无 default 的穷尽 switch，当时并入会让前端 `tsc --noEmit` 立刻失败（TS2366 缺返回路径），而 CHAT-TURN1 禁改 `apps/web/**`，
- * 所以另立本类型给 `WsHub.broadcast` / `sessionManager.setBroadcaster` 收宽。
- * CHAT-VIS1 已按计划把两个事件加入 `WsEvent` 并补 case（返回 `[]`），于是二者等价；
- * 保留别名是为了不动服务端签名，也给「服务端广播、前端暂未消费」的后续事件留位置。
- */
+// RETIRE-CHAT：SessionPlanEvent / SessionUsageEvent / SessionTurnEvent / SessionApprovalRequestEvent /
+// SessionPauseEvent 与 TurnObservationEvent / SessionControlEvent 别名随轮次运行时下线删除。
 /**
  * DEC-3 定稿的决策 WS 事件（设计 v3 §5.3，事件名不得另起）。
  *
@@ -591,57 +339,11 @@ export interface DecisionCapabilities {
   can_extend: boolean;
 }
 
-/**
- * P3-A：专家团状态/用量快照（WS）。
- *
- * 刻意**不并入 `WsEvent`**：`apps/web/src/api/ws.ts::eventToQueryKeys` 是无 default 的穷尽 switch，
- * 并入会让 `apps/web` 立刻编译失败；团队视图消费归 P3-B（届时加入 `WsEvent` 并补 case）。
- * 服务端广播侧经 `ServerWsEvent` 已可发出。
- */
-export interface TeamUpdateEvent {
-  type: 'team_update';
-  team_id: string;
-  /** active=可派活；stopped=已停止（成员不再接受新派活） */
-  status: 'active' | 'stopped';
-  members: TeamMemberSnapshot[];
-  /** 本次变更原因：member_added / member_removed / dispatch / member_done / member_failed / stopped / guardrail */
-  reason: string;
-}
-/** 团队成员快照（team_update 载荷与 REST 详情同形） */
-export interface TeamMemberSnapshot {
-  session_id: string;
-  role: string;
-  agent_name: string;
-  status: 'idle' | 'working' | 'done' | 'failed';
-  /** 累计用量：轮次 / token（input+output，未知按 0 计）/ 工具调用数 */
-  usage: { turns: number; tokens: number; tool_calls: number };
-}
+// RETIRE-CHAT：TeamUpdateEvent / TeamMemberSnapshot / Team / TeamMemberDetail / TeamDetail
+// 随专家团 REST 与编排下线；`ServerWsEvent` 收窄为 `WsEvent | DecisionEvent`。
 
-/** 服务端实际广播的联合类型 = 前端可见的 `WsEvent` + 轮次观测事件 + 决策事件 + 会话控制事件 + 专家团事件 */
-export type ServerWsEvent = WsEvent | TurnObservationEvent | DecisionEvent | SessionControlEvent | TeamUpdateEvent;
-
-/** P3-B：专家团团（REST 响应，与 `teams` 表同形） */
-export interface Team {
-  id: string;
-  workspace_id: string;
-  name: string;
-  lead_session_id: string;
-  status: 'active' | 'stopped';
-  max_turns_per_member: number;
-  budget_tokens: number;
-  created_at: number;
-  updated_at: number;
-}
-
-/** P3-B：团队成员详情（`session` 为成员会话元信息；会话已被删除时为 null） */
-export interface TeamMemberDetail extends TeamMemberSnapshot {
-  session: Session | null;
-}
-
-/** P3-B：团详情（GET /api/teams/:id） */
-export interface TeamDetail extends Team {
-  members: TeamMemberDetail[];
-}
+/** 服务端实际广播的联合类型 = 前端可见的 `WsEvent` + 决策事件 */
+export type ServerWsEvent = WsEvent | DecisionEvent;
 
 /** 工作区变更日志类型；`历史` 仅由旧 CHANGELOG 导入写入，普通 UI/CLI 新增不可选 */
 export type WorkspaceChangeType = '新增' | '修复' | '调整' | '历史';
@@ -676,62 +378,5 @@ export interface ArchivedWorkspaceChangeLogSummary {
   last_occurred_at: number;
 }
 
-
-// ---------------- 额度 / 余额（ACC-KB-A4：单一事实源） ----------------
-// 服务端 `services/quotas/quotaService.ts` 与前端 `components/settings/QuotaCards.tsx` 都从这里取，
-// 不再各抄一份字面量 union。新增全局聚合来源时同步更新 `QUOTA_SOURCE_IDS` / `QUOTA_SOURCE_LABEL`；
-// 账号级来源可以加入 union 与标签映射，但不进入全局聚合清单。
-
-/** 额度来源 id */
-export type QuotaSourceId =
-  // CLI 侧额度（3 个全局来源 + Command Code 账号级来源）
-  | 'deepseek' | 'opencode_go' | 'codex' | 'commandcode'
-  // 平台账号额度（5）：桌面/网页账号侧的积分或套餐余量（ACC-KB-B5S）
-  | 'workbuddy' | 'minimax' | 'trae' | 'qoder_cn' | 'zcode';
-
-/** 逐来源结果状态：ok 有数据、unsupported 该来源没有可用额度接口、error 本次取数失败 */
-export type QuotaStatus = 'ok' | 'unsupported' | 'error';
-
-/** 一个额度窗口（如 5h / weekly / monthly） */
-export interface QuotaWindow {
-  /** 窗口名，例如 `5h` / `weekly` / `monthly` */
-  name: string;
-  /** 剩余额度（与 balance 同单位） */
-  remaining: number;
-  /** 窗口重置时刻（epoch ms）；无窗口概念时为 null */
-  reset_at: number | null;
-  /** 已用百分比（0-100）；百分比类窗口才有，其余为 null */
-  used_percent?: number | null;
-  /**
-   * ACC-KB-B5S 增量字段（全部 optional，旧消费者无感）：
-   * - `kind`：窗口类型（滚动/周/月/积分包），用于 UI 分组与文案
-   * - `total` / `used`：窗口总量与已用量（`remaining` 语义不变，继续是"剩余"）
-   */
-  kind?: 'rolling' | 'weekly' | 'monthly' | 'credit';
-  total?: number | null;
-  used?: number | null;
-}
-
-/** 单个来源的额度/余额结果 */
-export interface QuotaResult {
-  source: QuotaSourceId;
-  status: QuotaStatus;
-  /** 余额/剩余额度；unsupported 或 error 时为 null */
-  balance: number | null;
-  /** 币种或单位：`CNY` / `USD` / `credits` / null */
-  unit: string | null;
-  windows: QuotaWindow[];
-  fetched_at: number;
-  /** 机器码（前端负责中文文案；未知码进「技术码」） */
-  reason_code: string | null;
-  /** 服务端给出的中文短说明（不含 token/路径） */
-  detail: string | null;
-}
-
-/** `GET /api/managed-account-quotas` 的响应体 */
-export interface QuotaSnapshot {
-  items: QuotaResult[];
-  fetched_at: number;
-  /** 前端带上工作区时会回显；其余情况缺省 */
-  workspace_id?: string | null;
-}
+// RETIRE-ACCOUNT（53f0fe3c 收尾）：额度/余额类型（QuotaSourceId / QuotaStatus / QuotaWindow /
+// QuotaResult / QuotaSnapshot）随 quotaService 与 QuotaCards 下线删除。

@@ -48,9 +48,6 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
       return [['comments', event.issue_id], ['pending-attachments', event.issue_id]];
     case 'clis.changed':
       return [['clis']];
-    case 'account.notice':
-      // 账号操作提示（如请求用户手动退出客户端），当前无对应查询需失效
-      return [];
     case 'decision.grace_started':
     case 'decision.answered':
     case 'decision.expired':

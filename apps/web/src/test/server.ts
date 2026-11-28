@@ -3,7 +3,7 @@ import { setupServer } from 'msw/node';
 
 /** 默认 handlers：空列表；各测试按需 server.use 覆盖。
  * 聊天/账号移除（W2）：/api/skills（聊天联想）、/api/sessions*、账号/签到/额度/凭据类 mock 已删；
- * /api/sessions 列表仍由看板「运行中」徽标消费，具体用例自带 mock。 */
+ * f339eb31 后看板也不再请求 /api/sessions，个别用例残留的空 mock 无害。 */
 export const server = setupServer(
   http.get('/api/workspaces', () => HttpResponse.json([])),
   http.get('/api/issues', () => HttpResponse.json([])),
