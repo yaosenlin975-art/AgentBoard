@@ -9,8 +9,6 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { server } from './server';
 import { KnowledgePanel } from '../components/knowledge/KnowledgePanel';
-import { DispatchDialog } from '../components/detail/DispatchDialog';
-import type { Issue } from '@agentboard/shared';
 const page = { id: 'p', scope: 'workspace', workspace_id: 'A', slug: 'cache', title: '缓存策略', body_md: '知识正文', revision: 1, status: 'active', expires_at: null, sources: [{ source_id: 's', locator: 'Docs/ref.md:1', content_hash: 'a'.repeat(64), captured_at: 1 }], evidence: [{ source_id: 's', locator: 'Docs/ref.md:1' }], created_at: 1, updated_at: 1 };
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -92,19 +90,6 @@ describe('knowledge UI', () => {
     await waitFor(() => expect(screen.getByTestId('knowledge-revision-body-1')).toHaveTextContent('旧知识'));
     // 守卫②：预览确实请求了单条端点（列表里没有 body 可读）
     expect(DETAIL_CALLS).toBeGreaterThan(0);  // MUTATION-TARGET
-  });  it('dispatch knowledge query is editable and a failed lookup warns after dispatch', async () => {
-    let sent: Record<string, unknown> | undefined;
-    server.use(http.get('/api/clis', () => HttpResponse.json([{ id: 'codebuddy', installed: true, displayName: 'CodeBuddy', supportsModelSelection: true }])),
-      http.get('/api/clis/codebuddy/models', () => HttpResponse.json([])), http.get('/api/issues/task/comments', () => HttpResponse.json([])),
-      http.post('/api/sessions', async ({ request }) => { sent = await request.json() as Record<string, unknown>; return HttpResponse.json({ id: 'session', workspace_id: 'A', issue_id: 'task', cli: 'codebuddy', status: '运行中', knowledge: { enabled: true, query: '缓存', items: [], warning: 'KNOWLEDGE_UNAVAILABLE' } }); }));
-    const onClose = vi.fn();
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><DispatchDialog issue={{ id: 'task', workspace_id: 'A', title: '缓存', description: '', labels: [] } as unknown as Issue} workspacePath="A" onClose={onClose} /></QueryClientProvider>);
-    fireEvent.change(screen.getByLabelText('知识查询'), { target: { value: '缓存失效' } });
-    const submit = screen.getByRole('button', { name: '确认派发' });
-    await waitFor(() => expect(submit).not.toBeDisabled()); fireEvent.click(submit);
-    expect(await screen.findByText('任务已派发，但知识检索不可用；本次沿用原任务上下文。')).toBeInTheDocument();
-    expect(sent).toMatchObject({ knowledge_enabled: true, knowledge_query: '缓存失效' }); expect(onClose).not.toHaveBeenCalled();
   });
   // KB-INFINITE：列表改无限滚动（对齐日志列表）——首屏 20、后续 40、距底 240px 预取、按 id 去重、到底提示
   const second = { ...page, id: 'q', slug: 'second', title: '第二条知识' };

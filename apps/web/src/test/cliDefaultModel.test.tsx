@@ -1,19 +1,15 @@
 /**
- * CLI-DEFAULT-MODEL-3 测试（issue ed38017c）：设置页「各 CLI 默认模型」分区契约 +
- * 新建会话/派发弹窗的模型预填优先级（settings.cliDefaultModels[cli] → loadLastModel(cli) → ''/清单首项）。
+ * CLI-DEFAULT-MODEL-3 测试（issue ed38017c）：设置页「各 CLI 默认模型」分区契约。
+ * 聊天/派发移除（W2）：原「新建会话/派发弹窗模型预填优先级」用例随组件删除，只保留设置分区。
  * MSW 隔离：/api/settings、/api/clis、模型清单按用例覆盖。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
-import type { Issue } from '@agentboard/shared';
 import { CliDefaultModelSection } from '../components/settings/CliDefaultModelSection';
-import { NewSessionDialog } from '../components/chat/NewSessionDialog';
-import { DispatchDialog } from '../components/detail/DispatchDialog';
 import { server } from './server';
-import { lastModelKey } from '../lib/dispatchTemplate';
 
 const settingsPayload = {
   port: 8787,
@@ -33,27 +29,6 @@ const clisInstalled = [
 function withProviders(ui: React.ReactElement): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
-}
-
-function makeIssue(overrides: Partial<Issue> = {}): Issue {
-  return {
-    id: 'iss-1',
-    workspace_id: 'ws-1',
-    title: '测试任务',
-    description: '任务描述内容',
-    priority: '中',
-    labels: ['前端'],
-    status: '待规划',
-    sort_order: 0,
-    parent_issue_id: null,
-    claimed_by: null,
-    claimed_at: null,
-    session_id: null,
-    comment_count: 0,
-    created_at: 1,
-    updated_at: 1,
-    ...overrides,
-  };
 }
 
 beforeEach(() => {
@@ -147,59 +122,5 @@ describe('设置页「各 CLI 默认模型」分区', () => {
     // 用户输入保留不回滚
     const after = screen.getByTestId('cli-default-model-codex') as HTMLInputElement;
     expect(after.value).toBe('mX');
-  });
-});
-
-describe('预填优先级：settings.cliDefaultModels[cli] → loadLastModel(cli) → 空/清单首项', () => {
-  it('新建会话：配置 codex 默认 → 模型=配置值（localStorage 有别的值也不生效）；未配置 → 回落 last-model', async () => {
-    server.use(
-      http.get('/api/settings', () => HttpResponse.json({ ...settingsPayload, cliDefaultModels: { codex: 'gpt-5' } })),
-    );
-    localStorage.setItem(lastModelKey('codex'), 'user-last');
-    withProviders(<NewSessionDialog defaultWorkspaceId="ws-1" onClose={vi.fn()} />);
-    // codex 已安装 → 自动选中，预填配置值
-    await waitFor(() => {
-      const model = screen.getByTestId('ns-model') as HTMLSelectElement;
-      expect(model.value).toBe('gpt-5');
-    });
-
-    // 未配置场景：回落 localStorage 记忆
-    cleanup();
-    server.use(http.get('/api/settings', () => HttpResponse.json({ ...settingsPayload, cliDefaultModels: {} })));
-    localStorage.setItem(lastModelKey('codex'), 'user-last');
-    withProviders(<NewSessionDialog defaultWorkspaceId="ws-1" onClose={vi.fn()} />);
-    await waitFor(() => {
-      const model = screen.getByTestId('ns-model') as HTMLInputElement;
-      // user-last 不在清单 → ModelField 自动切手动输入形态，值保留
-      expect(model.value).toBe('user-last');
-    });
-  });
-
-  it('派发对话框：配置默认优先于 localStorage；未配置时回落 last-model（在清单内）', async () => {
-    server.use(http.get('/api/issues/:id/comments', () => HttpResponse.json([])));
-    server.use(
-      http.get('/api/issues/:id/pending-attachments', () => HttpResponse.json({ items: [], next_offset: null })),
-    );
-
-    // 配置优先：localStorage 有别的值也不生效
-    server.use(
-      http.get('/api/settings', () => HttpResponse.json({ ...settingsPayload, cliDefaultModels: { codex: 'gpt-5' } })),
-    );
-    localStorage.setItem(lastModelKey('codex'), 'user-last');
-    withProviders(<DispatchDialog issue={makeIssue()} workspacePath="D:\\demo" onClose={vi.fn()} />);
-    await waitFor(() => {
-      const model = screen.getByTestId('model-select') as HTMLSelectElement;
-      expect(model.value).toBe('gpt-5');
-    });
-
-    // 未配置：回落 last-model（在清单内才生效）
-    cleanup();
-    server.use(http.get('/api/settings', () => HttpResponse.json({ ...settingsPayload, cliDefaultModels: {} })));
-    localStorage.setItem(lastModelKey('codex'), 'gpt-5');
-    withProviders(<DispatchDialog issue={makeIssue()} workspacePath="D:\\demo" onClose={vi.fn()} />);
-    await waitFor(() => {
-      const model = screen.getByTestId('model-select') as HTMLSelectElement;
-      expect(model.value).toBe('gpt-5');
-    });
   });
 });

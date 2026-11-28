@@ -5,7 +5,6 @@
  * 这样「贴面板底边」在贴列锚定与整宽抽屉两种高度下都成立，且滚动区不会被条遮住（卡面要求 7）。
  *
  * 未决 10 取舍（卡面第 8 条）+ DETAIL-FLOW 修订：
- * - 主槽最多 1 个操作，且只放不改状态的动作（派发任务）；未占用卡改状态走 MetaRow 状态 chip；
  * - 危险 / 低频操作（复制 ID、删除）进 ⋯ 溢出菜单；删除在菜单内做行内二次确认；
  * - 释放入口（DETAIL-FLOW）提为行内显著按钮、不再藏进 ⋯ 菜单：已占用卡 = 用户强制释放（POST release 无 body）；
  *   未占用但「进行中」的卡同样提供「退回待规划」（服务端无 workspace 的 release 对进行中未占用卡同样清占用回待规划）；
@@ -22,39 +21,24 @@ const MENU_ITEM =
 
 export interface ActionBarProps {
   issue: Issue;
-  /** 未占用且状态∈{待规划,进行中} */
-  dispatchable: boolean;
   claimed: boolean;
   directChildCount: number;
   actionError: string | null;
-  claimBlocked: boolean;
-  /** 未解除前置清单（claim 拦截面板用） */
-  blockers: DependencyRef[];
-  /** 依赖清单是否已加载（未加载时显示「正在加载」） */
-  dependenciesLoaded: boolean;
   releasePending: boolean;
   deletePending: boolean;
-  onDispatch: () => void;
   onRelease: () => void;
   onDelete: () => void;
-  onDismissClaimBlocked: () => void;
 }
 
 export function ActionBar({
   issue,
-  dispatchable,
   claimed,
   directChildCount,
   actionError,
-  claimBlocked,
-  blockers,
-  dependenciesLoaded,
   releasePending,
   deletePending,
-  onDispatch,
   onRelease,
   onDelete,
-  onDismissClaimBlocked,
 }: ActionBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState<'release' | 'delete' | null>(null);
@@ -110,23 +94,8 @@ export function ActionBar({
     setCopied(true);
   };
 
-  const openBlocker = openBlockerCount(issue);
-  const blockerList = blockers.filter((blocker) => !blocker.resolved);
-
-  /**
-   * 详情内改状态口径（DETAIL-FLOW）：不再提供改状态按钮——未占用卡走 MetaRow 状态 chip，
-   * 占用中卡保持只读（hint 提示先释放）。主槽仍只放不改状态的动作（派发任务）。
-   */
-  const primary = dispatchable ? (
-    <button
-      type="button"
-      data-testid="dispatch-btn"
-      onClick={onDispatch}
-      className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90"
-    >
-      派发任务
-    </button>
-  ) : claimed ? (
+  /** 占用中卡保持只读；先释放任务，再修改状态。 */
+  const primary = claimed ? (
     <p data-testid="status-readonly-hint" className="px-0.5 text-xs text-ink-3">
       占用中：请先释放任务，再修改状态
     </p>
@@ -151,33 +120,6 @@ export function ActionBar({
           {actionError}
         </p>
       )}
-      {claimBlocked && (
-        <div
-          data-testid="claim-blocked-panel"
-          className="mx-3 mt-2 rounded border border-hairline bg-surface-raised p-2 text-xs text-ink-2"
-        >
-          <p className="font-medium">存在 {openBlocker} 项未解除的前置任务，已拦住本次领取（派发）：</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4">
-            {blockerList.map((blocker) => (
-              <li key={blocker.issue_id} data-testid={`claim-blocked-${blocker.issue_id}`}>
-                {blocker.title}（{blocker.status}）
-              </li>
-            ))}
-          </ul>
-          {!dependenciesLoaded && (
-            <p data-testid="claim-blocked-loading" className="mt-1">正在加载前置清单…</p>
-          )}
-          <button
-            type="button"
-            data-testid="claim-blocked-dismiss"
-            onClick={onDismissClaimBlocked}
-            className="mt-2 rounded border border-hairline px-2 py-0.5 text-xs text-ink-2 transition-colors hover:bg-accent-soft"
-          >
-            知道了
-          </button>
-        </div>
-      )}
-
       <div className="flex items-center gap-1.5 px-3 py-2">
         <div className="ab-primary-slot">
           {primary}
@@ -199,7 +141,7 @@ export function ActionBar({
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             <ConfirmInline
               message={claimed
-                ? '强制释放会立即断开当前会话的占用，任务回到可领取状态；执行中的会话不会自动结束。'
+                ? '强制释放会清除当前认领，任务回到可领取状态；已运行的外部进程不会自动停止。'
                 : '退回待规划会清空占用信息，并把任务从「进行中」退回「待规划」。'}
               confirmLabel={claimed ? '确认释放' : '确认退回'}
               messageTestId="release-confirm-text"
@@ -258,7 +200,7 @@ export function ActionBar({
                     message={
                       directChildCount > 0
                         ? `该任务有 ${directChildCount} 个直接子任务；先移动或删除子任务后才能删除此任务`
-                        : '确认删除？关联会话与消息将一并删除'
+                        : '确认删除？'
                     }
                     confirmLabel="确认删除"
                     messageTestId="delete-confirm-text"

@@ -3,25 +3,23 @@
  * - 字段区：标题 / 描述（markdown 预览与编辑切换）/ 标签（逗号分隔），
  *   onChange 防抖 500ms 合并 PATCH（占用中也可编辑，agent 经 kb show 拉取最新）；
  * - 操作区：D4 起收进底部吸底条（ActionBar，1 主 + ⋯ 溢出；危险操作在 ⋯ 内做行内确认）；
- * - 关联会话列表（点击切聊天）与评论区。
+ * - 评论区（关联会话列表与派发已随聊天/账号移除 W2 删除）。
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MarkdownView } from '../../lib/markdown';
-import type { Issue, Priority, Session, Workspace } from '@agentboard/shared';
+import type { Issue, Priority } from '@agentboard/shared';
 import { api } from '../../api/client';
 import {
   deleteIssue,
   getIssue,
-  getIssueDependencies,
   listIssues,
   patchIssue,
   releaseIssue,
 } from '../../api/endpoints';
 import { ISSUE_STATUSES, manualStatusBlockedReason } from '../../lib/issueStatus';
 import { attachmentIdsFromText, collectDraftImages, filesFromClipboard, filesFromDataTransfer } from '../../lib/imageDraft';
-import { openBlockerCount } from '../../lib/dependency';
 import { usePanelStore } from '../../state/panelStore';
 import { ActionBar } from './ActionBar';
 import { AttachmentsSection } from './AttachmentsSection';
@@ -29,11 +27,9 @@ import { CommentThread } from './CommentThread';
 import { LabelChipsEditor } from './LabelChipsEditor';
 import { readCommentDraft, writeCommentDraft } from '../../lib/commentDraft';
 import { DependencySection } from './DependencySection';
-import { DispatchDialog } from './DispatchDialog';
 import { DecisionSection } from '../decisions/DecisionSection';
 import { FoldSection } from './FoldSection';
 import { MetaRow, type DueDraft } from './MetaRow';
-import { SessionList } from './SessionList';
 import { TitleInlineEditor } from './TitleInlineEditor';
 
 const inputCls =
@@ -51,7 +47,6 @@ function formatCreatedAt(ts: number): string {
 
 export function DetailPanel() {
   const issueId = usePanelStore((s) => s.issueId);
-  const openChat = usePanelStore((s) => s.openChat);
   const closeRight = usePanelStore((s) => s.closeRight);
   const queryClient = useQueryClient();
 
@@ -60,27 +55,10 @@ export function DetailPanel() {
     queryFn: () => getIssue(issueId!),
     enabled: issueId !== null,
   });
-  const { data: workspaces } = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => api.get<Workspace[]>('/api/workspaces'),
-    enabled: issue !== undefined,
-  });
   const { data: workspaceIssues } = useQuery({
     queryKey: ['issues', issue?.workspace_id],
     queryFn: () => listIssues(issue!.workspace_id),
     enabled: issue !== undefined,
-  });
-  const { data: allSessions } = useQuery({
-    queryKey: ['sessions', issue?.workspace_id],
-    queryFn: () =>
-      api.get<Session[]>(`/api/sessions?workspace=${encodeURIComponent(issue!.workspace_id)}`),
-    enabled: issue !== undefined,
-  });
-  // 依赖清单：与详情「依赖」区共用同一 queryKey（同一份缓存），claim/派发前用来列 blocker
-  const { data: dependencies } = useQuery({
-    queryKey: ['dependencies', issueId],
-    queryFn: () => getIssueDependencies(issueId!, issue!.workspace_id),
-    enabled: issueId !== null && issue !== undefined,
   });
 
   // ---- 字段本地态 + 防抖 PATCH ----
@@ -109,8 +87,6 @@ export function DetailPanel() {
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   /** 标题编辑工具条槽位（表头下方独立一行，避免撑高 h-10 表头） */
   const [editBarSlot, setEditBarSlot] = useState<HTMLElement | null>(null);
-  const [dispatchOpen, setDispatchOpen] = useState(false);
-  const [claimBlocked, setClaimBlocked] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,7 +103,6 @@ export function DetailPanel() {
     setDueTime(issue.due_time ?? '');
     setDescEditing(false);
     setDescCollapsed(false);
-    setClaimBlocked(false);
     // 仅在切换 issue 时重置本地编辑
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [issue?.id]);
@@ -213,7 +188,6 @@ export function DetailPanel() {
     mutationFn: () => deleteIssue(issueId!),
     onSuccess: () => {
       // 不再 invalidate ['issues']：refetch 若拿到落后快照会把刚写入的真值覆盖回去（用户报障的成因）
-      void queryClient.invalidateQueries({ queryKey: ['sessions'] });
       closeRight();
     },
     onError: (e) => setActionError(e instanceof Error ? e.message : '删除失败'),
@@ -258,9 +232,6 @@ export function DetailPanel() {
   const statusBlocked = manualStatusBlockedReason(issue);
   // 「已关闭」与树节点下拉同规则：后代全部关闭前不可选
   const directChildCount = workspaceIssues?.filter((candidate) => candidate.parent_issue_id === issue.id).length ?? 0;
-  const dispatchable = !claimed && (issue.status === '待规划' || issue.status === '进行中');
-  const issueSessions = (allSessions ?? []).filter((s) => s.issue_id === issue.id);
-  const workspacePath = (workspaces ?? []).find((w) => w.id === issue.workspace_id)?.path ?? '';
   // F-07：标签联想取本工作区已有标签（去重）
   const allLabels = [...new Set((workspaceIssues ?? []).flatMap((item) => item.labels))];
   // DETAIL-DESC-EXPAND：默认展开全文；超过 3 行或 140 字才给「收起 / 展开全文」入口（短描述不给按钮）
@@ -505,15 +476,7 @@ export function DetailPanel() {
         {/* 评论：D3 起默认只显示最新 2 条，可「查看全部」 */}
         <CommentThread issue={issue} draft={commentDraft} onDraftChange={updateDraft} />
 
-        {/* D3 折叠区：关联会话 / 附件 / 原始 JSON / 审计证据 */}
-        <FoldSection title="关联会话" testId="fold-sessions" count={issueSessions.length}>
-          {/* SessionList 自带 h3，折叠标题已经承担分组名，这里隐藏重复标题 */}
-          <div className="[&_h3]:hidden">
-            <SessionList sessions={issueSessions} currentSessionId={issue.session_id} onSelect={(s) => openChat(s.id, s)} />
-          </div>
-        </FoldSection>
-
-        {/* D7：附件路径索引——该卡全部附件（文件名+完整路径），复制路径/置灰的 reveal 占位 */}
+        {/* D3 折叠区：附件 / 原始 JSON / 审计证据（关联会话已随聊天移除 W2 删除） */}
         <FoldSection title="附件" testId="fold-attachments">
           <AttachmentsSection issueId={issue.id} />
         </FoldSection>
@@ -534,34 +497,18 @@ export function DetailPanel() {
         </FoldSection>
       </div>
 
-      {/* D4：吸底操作条（flex 末位子项，贴面板底边；不随滚动区内容滚走） */}
+      {/* D4：吸底操作条（flex 末位子项，贴面板底边；不随滚动区内容滚走）。
+          派发入口与 claim-blocked 面板已随聊天移除（W2），ActionBar 不再接收这些 props。 */}
       <ActionBar
         issue={issue}
-        dispatchable={dispatchable}
         claimed={claimed}
         directChildCount={directChildCount}
         actionError={actionError}
-        claimBlocked={claimBlocked}
-        blockers={dependencies?.blockers ?? []}
-        dependenciesLoaded={dependencies !== undefined}
         releasePending={release.isPending}
         deletePending={remove.isPending}
-        onDispatch={() => {
-          // claim 入口前端先拦：有未解除前置时列出 blocker 清单，不开派发弹窗（服务端 409 仍是唯一防线）
-          if (openBlockerCount(issue) > 0) {
-            setClaimBlocked(true);
-            return;
-          }
-          setDispatchOpen(true);
-        }}
         onRelease={() => release.mutate()}
         onDelete={() => remove.mutate()}
-        onDismissClaimBlocked={() => setClaimBlocked(false)}
       />
-
-      {dispatchOpen && workspacePath !== '' && (
-        <DispatchDialog issue={issue} workspacePath={workspacePath} onClose={() => setDispatchOpen(false)} />
-      )}
     </div>
   );
 }

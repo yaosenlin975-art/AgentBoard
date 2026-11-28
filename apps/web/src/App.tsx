@@ -5,8 +5,7 @@ import type { Workspace } from '@agentboard/shared';
 import { api } from './api/client';
 import { useWsEvents } from './api/useWsEvents';
 import { useAppStore } from './state/appStore';
-import { useNavStore, type NavView } from './state/navStore';
-import { isChatExitKey } from './state/navStore';
+import { useNavStore } from './state/navStore';
 import { SideBar } from './components/shell/SideBar';
 import { WindowTitleBar } from './components/shell/WindowTitleBar';
 import { Board } from './components/board/Board';
@@ -22,7 +21,6 @@ import { useRestartStore } from './state/restartStore';
 const KnowledgePanel = lazy(() =>
   import('./components/knowledge/KnowledgePanel').then((m) => ({ default: m.KnowledgePanel })),
 );
-const ChatView = lazy(() => import('./components/chat/ChatView').then((m) => ({ default: m.ChatView })));
 const DrawerPanel = lazy(() => import('./components/drawer/DrawerPanel').then((m) => ({ default: m.DrawerPanel })));
 const RightPanel = lazy(() => import('./components/right/RightPanel').then((m) => ({ default: m.RightPanel })));
 const DecisionsView = lazy(() =>
@@ -31,8 +29,6 @@ const DecisionsView = lazy(() =>
 const ChangelogPanel = lazy(() =>
   import('./components/changelog/ChangelogPanel').then((m) => ({ default: m.ChangelogPanel })),
 );
-// P3-B：专家组（左侧栏下半部分入口，独立视图；不并入会话设置）
-const ExpertsView = lazy(() => import('./components/experts/ExpertsView').then((m) => ({ default: m.ExpertsView })));
 // GUIDE-1：教程（左栏第 7 个主入口，与其余六个平级）
 const GuideView = lazy(() => import('./components/guide/GuideView').then((m) => ({ default: m.GuideView })));
 
@@ -48,7 +44,6 @@ const viewLoading = (
  *
  * 视图状态权威是 `useNavStore.view`（S1）——本组件不再有 `layout/knowledgeOpen/logOpen` 三态，
  * 左栏入口与工具条里的 ViewSwitcher 都写同一份 store，避免双层导航各持一份状态。
- * 顶栏（TopBar）与 drawer 的移除/接入归 S2c；聊天从浮窗迁到主区整屏归 S2b（本卡先渲染在主区）。
  * 左右两栏（工作区列表、任务详情/引用）仍是 absolute 浮窗，开合不改变主内容宽度。
  */
 export default function App() {
@@ -58,39 +53,12 @@ export default function App() {
   const workspaceId = useAppStore((s) => s.workspaceId);
   const view = useNavStore((s) => s.view);
   const setView = useNavStore((s) => s.setView);
-  const chatOrigin = useNavStore((s) => s.chatOrigin);
-  const exitChat = useNavStore((s) => s.exitChat);
   // BORROW-3.2：知识深链（/k/:id/:slug 与 ?kb=<id>）——挂载时读一次 URL，切知识视图并传面板定位；
   // 刷新后 URL 不清除（?kb= 保留语义），每次挂载重新解析
   const deepLink = useMemo(() => parseKnowledgeDeepLink(window.location.href), []);
   useEffect(() => {
     if (deepLink) setView('knowledge');
   }, [deepLink, setView]);
-  const CHAT_EXIT_LABEL: Record<NavView, string> = {
-    board: '看板',
-    decisions: '待决策',
-    tree: '任务树',
-    knowledge: '知识库',
-    log: '日志',
-    chat: '聊天',
-    guide: '教程',
-    experts: '专家组',
-  };
-
-  // NAV-CHAT-EXIT：整屏聊天下 Esc / Ctrl(Cmd)+[ 退出回来源视图；有弹窗时让弹窗先处理
-  // S4：drawer 打开时 Esc 先关抽屉（挤压态 drawer 是 role="region" 不是 dialog，必须显式避让）
-  useEffect(() => {
-    if (view !== 'chat') return undefined;
-    const onKey = (event: KeyboardEvent): void => {
-      if (!isChatExitKey(event)) return;
-      if (useNavStore.getState().drawer !== null) return;
-      if (document.querySelector('[role="dialog"]') !== null) return;
-      event.preventDefault();
-      exitChat();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [view, exitChat]);
   const { data: workspaces } = useQuery({
     queryKey: ['workspaces'],
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
@@ -146,29 +114,10 @@ export default function App() {
                       />
                     </Suspense>
                   </ViewErrorBoundary>
-                ) : view === 'chat' ? (
-                  // FIX-2：聊天是普通第五视图——不再有可视退出栏；离开走左栏其它入口，
-                  // 快捷键 Esc / Ctrl(Cmd)+[ 仍保留（lead 裁定：只删可视出口，保留键盘出口）。
-                  // Suspense 放在外层容器内：`chat-view` 容器保持同步渲染（视图骨架不闪）。
-                  <div data-testid="chat-view" className="flex h-full min-h-0 flex-col">
-                    <div className="min-h-0 flex-1">
-                      <ViewErrorBoundary view="chat">
-                        <Suspense fallback={viewLoading}>
-                          <ChatView />
-                        </Suspense>
-                      </ViewErrorBoundary>
-                    </div>
-                  </div>
                 ) : view === 'guide' ? (
                   <ViewErrorBoundary view="guide">
                     <Suspense fallback={viewLoading}>
                       <GuideView />
-                    </Suspense>
-                  </ViewErrorBoundary>
-                ) : view === 'experts' ? (
-                  <ViewErrorBoundary view="experts">
-                    <Suspense fallback={viewLoading}>
-                      <ExpertsView />
                     </Suspense>
                   </ViewErrorBoundary>
                 ) : (
@@ -177,7 +126,7 @@ export default function App() {
                   </ViewErrorBoundary>
                 )}
               </main>
-              {/* S2c：右侧滑出面板（账号/设置）——宽屏挤压主区，窄屏覆盖并锁 body 滚动 */}
+              {/* 设置滑出面板——宽屏挤压主区，窄屏覆盖并锁 body 滚动 */}
               <Suspense fallback={null}>
                 <DrawerPanel />
                 <RightPanel />

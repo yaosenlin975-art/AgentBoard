@@ -1,19 +1,18 @@
 /**
- * Task 13 测试：操作区四态切换、评论发送两态与 woke 提示、防抖 PATCH、删除二次确认、
- * 派发弹窗提交体（cli/model/reuse_session/prompt 渲染变量）、RightPanel 容器收起/展开/拖拽宽度。
+ * Task 13 测试：操作区切换、评论发送两态与 woke 提示、防抖 PATCH、删除二次确认、
+ * RightPanel 容器收起/展开/拖拽宽度。（派发弹窗/关联会话已随聊天移除 W2 删除）
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
-import type { Issue, IssueComment, Session, Workspace } from '@agentboard/shared';
+import type { Issue, IssueComment, Workspace } from '@agentboard/shared';
 import { DetailPanel } from '../components/detail/DetailPanel';
 import { TitleInlineEditor } from '../components/detail/TitleInlineEditor';
 import { RightPanel } from '../components/right/RightPanel';
 import { useAppStore } from '../state/appStore';
 import { usePanelStore } from '../state/panelStore';
-import { useNavStore } from '../state/navStore';
 import { server } from './server';
 
 const ws: Workspace = { id: 'ws-1', name: '主项目', path: 'D:/ws/main', created_at: 1 };
@@ -39,31 +38,10 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
   };
 }
 
-function makeSession(overrides: Partial<Session> = {}): Session {
-  return {
-    id: 's-old',
-    workspace_id: 'ws-1',
-    issue_id: 'iss-1',
-    cli: 'codebuddy',
-    model: 'm1',
-    status: '已结束',
-    adapter_session_id: 'ad-1',
-    created_at: 1,
-    ...overrides,
-  };
-}
-
-const clisMixed = [
-  { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '2.0.0', supportsModelSelection: true },
-  { id: 'codex', displayName: 'Codex', installed: true, version: '1.0.0', supportsModelSelection: true },
-  { id: 'opencode', displayName: 'OpenCode', installed: false, version: null, supportsModelSelection: true },
-  { id: 'dsh', displayName: 'DSH', installed: false, version: null, supportsModelSelection: false },
-];
-
 /** DetailPanel 所需的全部 GET handlers */
 function mockDetailApi(
   issue: Issue,
-  opts: { comments?: IssueComment[]; sessions?: Session[] } = {},
+  opts: { comments?: IssueComment[] } = {},
 ): void {
   server.use(
     http.get('/api/issues/iss-1', () => HttpResponse.json(issue)),
@@ -83,7 +61,6 @@ function mockDetailApi(
         })));
       return HttpResponse.json({ items: candidates.slice(offset, offset + limit), next_offset: offset + limit < candidates.length ? offset + limit : null });
     }),
-    http.get('/api/sessions', () => HttpResponse.json(opts.sessions ?? [])),
     http.get('/api/workspaces', () => HttpResponse.json([ws])),
   );
 }
@@ -100,21 +77,21 @@ function renderDetail(opts: { open?: boolean } = {}): void {
 }
 
 function openDetail(issueId = 'iss-1'): void {
-  usePanelStore.setState({ view: 'detail', issueId, sessionId: null, rightOpen: true });
+  usePanelStore.setState({ view: 'detail', issueId, rightOpen: true });
 }
 
 beforeEach(() => {
   localStorage.clear();
   useAppStore.setState({ workspaceId: 'ws-1' });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, rightOpen: false });
 });
 
 describe('DetailPanel 操作区四态（D4 吸底条）', () => {
-  it('待规划未占用：吸底主按钮「派发任务」；⋯ 菜单含复制 ID 与删除，无占用操作', async () => {
+  it('待规划未占用：派发入口已随 W2 移除；⋯ 菜单含复制 ID 与删除，无占用操作', async () => {
     mockDetailApi(makeIssue());
     renderDetail();
     expect(await screen.findByTestId('detail-action-bar')).toBeInTheDocument();
-    expect(screen.getByTestId('dispatch-btn')).toHaveTextContent('派发任务');
+    expect(screen.queryByTestId('dispatch-btn')).not.toBeInTheDocument();
     // 会话进行中禁用按钮已按 D4 删除，占用状态由负责人 chip 表达
     expect(screen.queryByTestId('session-active-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('done-btn')).not.toBeInTheDocument();
@@ -179,7 +156,7 @@ describe('DetailPanel 操作区四态（D4 吸底条）', () => {
     expect(screen.getByTestId('delete-btn')).toBeInTheDocument();
   });
 
-  it('强制释放：行内释放按钮先展开二次确认，确认后 POST release 回到可派发态', async () => {
+  it('强制释放：行内释放按钮先展开二次确认，确认后 POST release 回到无占用态', async () => {
     mockDetailApi(makeIssue({ status: '进行中', claimed_by: 'agent:codex', claimed_at: 5, session_id: 's-old' }));
     let releaseCalled = false;
     server.use(
@@ -198,7 +175,10 @@ describe('DetailPanel 操作区四态（D4 吸底条）', () => {
     expect(releaseCalled).toBe(false);
     await userEvent.click(screen.getByTestId('release-confirm'));
     await waitFor(() => expect(releaseCalled).toBe(true));
-    expect(await screen.findByTestId('dispatch-btn')).toBeInTheDocument();
+    // 释放后回到待规划：只读提示与释放入口都消失（派发入口已随 W2 移除，不再出现）
+    await waitFor(() => expect(screen.queryByTestId('status-readonly-hint')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('release-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dispatch-btn')).not.toBeInTheDocument();
   });
 
   it('详情内已无「标记待验收」入口，点击操作条不发 /done', async () => {
@@ -230,12 +210,12 @@ describe('DetailPanel 操作区四态（D4 吸底条）', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('actionbar-more')));
   });
 
-  it('窄屏收口契约：主按钮在可撑满的主槽内，⋯ 触发器始终保留', async () => {
-    mockDetailApi(makeIssue());
+  it('窄屏收口契约：只读提示在可撑满的主槽内，⋯ 触发器始终保留', async () => {
+    mockDetailApi(makeIssue({ status: '进行中', claimed_by: 'agent:codex', claimed_at: 5, session_id: 's-old' }));
     renderDetail();
-    const primary = await screen.findByTestId('dispatch-btn');
+    const hint = await screen.findByTestId('status-readonly-hint');
     // CSS（index.css .detail-action-bar .ab-primary-slot）负责 <920px 时 flex:1 占满；这里锁结构契约
-    expect(primary.closest('.ab-primary-slot')).not.toBeNull();
+    expect(hint.closest('.ab-primary-slot')).not.toBeNull();
     expect(screen.getByTestId('detail-action-bar').className).toContain('detail-action-bar');
     expect(screen.getByTestId('actionbar-more')).toBeInTheDocument();
   });
@@ -316,7 +296,7 @@ describe('DetailPanel 状态 chip（DETAIL-FLOW：未占用可就地改，占用
 });
 
 describe('DETAIL-FLOW 详情释放入口与未占用改状态', () => {
-  it('未占用「进行中」卡：释放入口直接可见（退回待规划），确认后 POST release 回可派发态', async () => {
+  it('未占用「进行中」卡：释放入口直接可见（退回待规划），确认后 POST release 回待规划', async () => {
     mockDetailApi(makeIssue({ status: '进行中', claimed_by: null, updated_at: 3 }));
     let releaseCalled = false;
     server.use(
@@ -334,13 +314,16 @@ describe('DETAIL-FLOW 详情释放入口与未占用改状态', () => {
     expect(releaseCalled).toBe(false);
     await userEvent.click(screen.getByTestId('release-confirm'));
     await waitFor(() => expect(releaseCalled).toBe(true));
-    expect(await screen.findByTestId('dispatch-btn')).toBeInTheDocument();
+    // 回到待规划：释放入口消失（派发入口已随 W2 移除）
+    await waitFor(() => expect(screen.queryByTestId('release-btn')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('dispatch-btn')).not.toBeInTheDocument();
   });
 
   it('未占用「待规划」卡：无释放入口', async () => {
     mockDetailApi(makeIssue({ status: '待规划', claimed_by: null }));
     renderDetail();
-    expect(await screen.findByTestId('dispatch-btn')).toBeInTheDocument();
+    expect(await screen.findByTestId('detail-action-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('dispatch-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('release-btn')).not.toBeInTheDocument();
   });
 
@@ -385,7 +368,7 @@ describe('DETAIL-FLOW 详情释放入口与未占用改状态', () => {
         HttpResponse.json({ ...base, status: '待验收', updated_at: 9 }),
       ),
     );
-    usePanelStore.setState({ view: 'detail', issueId: 'iss-1', sessionId: null, rightOpen: true });
+    usePanelStore.setState({ view: 'detail', issueId: 'iss-1', rightOpen: true });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } });
     qc.setQueryData(['issues', 'ws-1'], [base]);
     render(
@@ -1250,7 +1233,7 @@ describe('DETAIL-D3 信息沉降（描述 clamp / 评论 2 条 / 折叠区 / 操
     mockDetailApi(makeIssue());
     renderDetail();
 
-    for (const id of ['fold-sessions', 'fold-attachments', 'fold-raw-json', 'fold-audit']) {
+    for (const id of ['fold-attachments', 'fold-raw-json', 'fold-audit']) {
       expect(await screen.findByTestId(id)).toBeInTheDocument();
       expect(screen.getByTestId(`${id}-toggle`)).toHaveAttribute('aria-expanded', 'false');
     }
@@ -1315,368 +1298,6 @@ describe('DetailPanel 删除二次确认', () => {
   });
 });
 
-describe('关联会话列表', () => {
-  it('状态徽标 + 当前高亮，点击切聊天视图', async () => {
-    const sessions = [
-      makeSession({ id: 's-cur', status: '运行中', created_at: 2 }),
-      makeSession({ id: 's-old' }),
-    ];
-    mockDetailApi(makeIssue({ session_id: 's-cur' }), { sessions });
-    renderDetail();
-    expect(await screen.findByTestId('session-item-s-cur')).toBeInTheDocument();
-    expect(screen.getByTestId('session-current-s-cur')).toHaveTextContent('当前');
-    expect(screen.getByTestId('session-running-s-cur')).toBeInTheDocument();
-    expect(screen.queryByTestId('session-running-s-old')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByTestId('session-item-s-old'));
-    // S2b：聊天整屏化 —— openChat 只切 navStore，面板视图清空收起
-    expect(usePanelStore.getState()).toMatchObject({ view: null, sessionId: 's-old', rightOpen: false });
-    expect(useNavStore.getState().view).toBe('chat');
-  });
-});
-
-describe('DispatchDialog', () => {
-  function mockDispatchApi(opts: { modelsFor?: Record<string, unknown[]> } = {}): {
-    bodies: Array<Record<string, unknown>>;
-  } {
-    const bodies: Array<Record<string, unknown>> = [];
-    server.use(
-      http.get('/api/clis', () => HttpResponse.json(clisMixed)),
-      http.get('/api/clis/codebuddy/models', () =>
-        HttpResponse.json(opts.modelsFor?.codebuddy ?? [
-          { id: 'm1', source: 'static' },
-          { id: 'm2', source: 'static' },
-        ]),
-      ),
-      http.get('/api/clis/codex/models', () =>
-        HttpResponse.json(opts.modelsFor?.codex ?? [{ id: 'gpt-5-codex', source: 'static' }]),
-      ),
-      http.post('/api/sessions', async ({ request }) => {
-        bodies.push((await request.json()) as Record<string, unknown>);
-        return HttpResponse.json(makeSession({ id: 'sess-new', status: '运行中' }));
-      }),
-    );
-    return { bodies };
-  }
-
-  it('默认值（上次模型优先）、未装 CLI 禁用、提交体含渲染变量并切聊天', async () => {
-    mockDetailApi(makeIssue(), { sessions: [makeSession({ id: 's-old', status: '已结束' })] });
-    mockDispatchApi();
-    localStorage.setItem('agentboard.last-model.codebuddy', 'm2');
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const promptEl = (await screen.findByTestId('dispatch-prompt')) as HTMLTextAreaElement;
-    expect(promptEl.value).toContain('任务 ID：iss-1');
-    expect(promptEl.value).toContain('工作目录：D:/ws/main');
-    expect(promptEl.value).toContain('标题：测试任务');
-    expect(promptEl.value).toContain('kb show iss-1');
-    // 无评论：不预填历史备注段，不显示历史备注提示
-    expect(promptEl.value).not.toContain('历史备注');
-    expect(screen.queryByTestId('history-note')).not.toBeInTheDocument();
-    // 未安装项禁用并标注
-    const opencode = screen.getByRole('option', { name: 'OpenCode（未安装）' }) as HTMLOptionElement;
-    expect(opencode).toBeDisabled();
-    // 默认模型 = localStorage 上次值
-    await waitFor(
-      () => expect((screen.getByTestId('model-select') as HTMLSelectElement).value).toBe('m2'),
-    );
-    // 有历史会话 → 续用单选
-    expect(screen.getByTestId('reuse-group')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByLabelText('续用最近会话（保留 agent 已有进度）'));
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-
-    await waitFor(() => expect(usePanelStore.getState()).toMatchObject({ view: null, sessionId: 'sess-new', rightOpen: false }));
-    expect(useNavStore.getState().view).toBe('chat');
-    await waitFor(() => {
-      expect(screen.queryByTestId('dispatch-confirm')).not.toBeInTheDocument();
-    });
-  });
-
-  it('提交体断言：cli/model/reuse_session/prompt；无历史会话时不出现续用单选；模型回写 localStorage', async () => {
-    mockDetailApi(makeIssue());
-    const { bodies } = mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    await screen.findByTestId('dispatch-confirm');
-    expect(screen.queryByTestId('reuse-group')).not.toBeInTheDocument();
-    // 无 localStorage 记录 → 清单第一项
-    await waitFor(
-      () => expect((screen.getByTestId('model-select') as HTMLSelectElement).value).toBe('m1'),
-    );
-
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({
-      cli: 'codebuddy',
-      model: 'm1',
-      issue_id: 'iss-1',
-      reuse_session: 'new',
-    });
-    expect(String(bodies[0]!.prompt)).toContain('任务 ID：iss-1');
-    expect(String(bodies[0]!.prompt)).toContain('描述：\n任务描述内容');
-    await waitFor(() => expect(localStorage.getItem('agentboard.last-model.codebuddy')).toBe('m1'));
-  });
-
-  it('重新派发未知结果图片需显式勾选确认', async () => {
-    const imageComment: IssueComment = {
-      id: 'c-unknown', issue_id: 'iss-1', author: 'user', content: '请看图', ts: 2,
-      attachments: [{
-        id: 'att-unknown', file_name: 'proof.png', mime_type: 'image/png', size_bytes: 8,
-        url: '/api/issues/iss-1/attachments/att-unknown', delivery_state: 'unknown',
-      }],
-    };
-    mockDetailApi(makeIssue(), { comments: [imageComment] });
-    const { bodies } = mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const retry = await screen.findByLabelText('确认重试未知投递图片');
-    expect(retry).not.toBeChecked();
-    await userEvent.click(retry);
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ retry_unknown_images: true, selected_attachment_ids: ['att-unknown'] });
-  });
-
-  it('长图片列表将派发对话框限制在视口内并提供内部滚动', async () => {
-    mockDetailApi(makeIssue());
-    const candidates = Array.from({ length: 13 }, (_, index) => ({
-      id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
-      comment_id: `comment-${index + 1}`, author: 'user', ts: index + 1, snippet: `合成评论 ${index + 1}`,
-      file_name: `synthetic-${index + 1}.png`, mime_type: 'image/png' as const, size_bytes: 1024,
-      delivery_state: (index === 0 ? 'unknown' : 'pending') as 'unknown' | 'pending',
-    }));
-    server.use(http.get('/api/issues/iss-1/pending-attachments', () => HttpResponse.json({ items: candidates, next_offset: null })));
-    mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const dialog = await screen.findByRole('dialog', { name: '派发设置' });
-
-    expect(dialog).toHaveClass('max-h-[calc(100dvh-2rem)]', 'overflow-y-auto');
-    expect(await screen.findByLabelText('确认重试未知投递图片')).toBeInTheDocument();
-    expect(screen.getByTestId('dispatch-confirm')).toBeInTheDocument();
-  });
-
-  it('默认最旧优先选择5张，加载下一页后可替换本批并提交opaque ID', async () => {
-    mockDetailApi(makeIssue());
-    const candidates = Array.from({ length: 22 }, (_, index) => ({
-      id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
-      comment_id: `comment-${index + 1}`,
-      author: 'user',
-      ts: index + 1,
-      snippet: `合成评论 ${index + 1}`,
-      file_name: `synthetic-${index + 1}.png`,
-      mime_type: 'image/png' as const,
-      size_bytes: 1024,
-      delivery_state: 'pending' as const,
-    }));
-    server.use(http.get('/api/issues/iss-1/pending-attachments', ({ request }) => {
-      const params = new URL(request.url).searchParams;
-      const limit = Number(params.get('limit'));
-      const offset = Number(params.get('offset'));
-      return HttpResponse.json({ items: candidates.slice(offset, offset + limit), next_offset: offset + limit < candidates.length ? offset + limit : null });
-    }));
-    const { bodies } = mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const checkbox = (index: number) => screen.getByLabelText(`选择图片 synthetic-${index}.png`) as HTMLInputElement;
-    await waitFor(() => expect(checkbox(5)).toBeChecked());
-    expect(checkbox(1)).toBeChecked();
-    expect(checkbox(6)).not.toBeChecked();
-
-    await userEvent.click(checkbox(1));
-    await userEvent.click(checkbox(6));
-    await userEvent.click(checkbox(7));
-    expect(await screen.findByTestId('attachment-selection-notice')).toHaveTextContent('最多 5 张');
-    expect(checkbox(7)).toBeChecked();
-
-    await userEvent.click(screen.getByRole('button', { name: '加载更多历史图片' }));
-    expect(await screen.findByLabelText('选择图片 synthetic-21.png')).not.toBeChecked();
-    await userEvent.click(checkbox(2));
-    await userEvent.click(screen.getByLabelText('选择图片 synthetic-21.png'));
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]!.selected_attachment_ids).toEqual(candidates.slice(2, 7).map((candidate) => candidate.id).concat(candidates[20]!.id));
-  });
-
-  it('允许选择超出20 MiB的图片并提示服务端按有界前缀截断', async () => {
-    mockDetailApi(makeIssue());
-    const candidates = [1, 2].map((index) => ({
-      id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
-      comment_id: `comment-${index}`, author: 'user', ts: index, snippet: '合成评论',
-      file_name: `large-${index}.png`, mime_type: 'image/png' as const,
-      size_bytes: 12 * 1024 * 1024, delivery_state: 'pending' as const,
-    }));
-    server.use(http.get('/api/issues/iss-1/pending-attachments', () => HttpResponse.json({ items: candidates, next_offset: null })));
-    mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const first = await screen.findByLabelText('选择图片 large-1.png') as HTMLInputElement;
-    const second = screen.getByLabelText('选择图片 large-2.png') as HTMLInputElement;
-    await waitFor(() => expect(first).toBeChecked());
-    await userEvent.click(second);
-
-    expect(second).toBeChecked();
-    expect(await screen.findByTestId('attachment-selection-notice')).toHaveTextContent('20 MiB');
-  });
-
-  it('派发响应返回剩余数后保留弹窗并允许显式续用会话发送下一批', async () => {
-    mockDetailApi(makeIssue({ session_id: 's-old' }), { sessions: [makeSession({ id: 's-old', status: '已结束' })] });
-    const allCandidates = Array.from({ length: 7 }, (_, index) => ({
-      id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
-      comment_id: `comment-${index + 1}`, author: 'user', ts: index + 1, snippet: `合成图片 ${index + 1}`,
-      file_name: `batch-${index + 1}.png`, mime_type: 'image/png' as const, size_bytes: 1024, delivery_state: 'pending' as const,
-    }));
-    let pending = [...allCandidates];
-    const bodies: Array<Record<string, unknown>> = [];
-    mockDispatchApi();
-    server.use(
-      http.get('/api/issues/iss-1/pending-attachments', ({ request }) => {
-        const params = new URL(request.url).searchParams;
-        const limit = Number(params.get('limit'));
-        const offset = Number(params.get('offset'));
-        return HttpResponse.json({ items: pending.slice(offset, offset + limit), next_offset: offset + limit < pending.length ? offset + limit : null });
-      }),
-      http.post('/api/sessions', async ({ request }) => {
-        const body = await request.json() as Record<string, unknown>;
-        bodies.push(body);
-        const sentIds = body.selected_attachment_ids as string[];
-        pending = pending.filter((candidate) => !sentIds.includes(candidate.id));
-        return HttpResponse.json({ ...makeSession({ id: bodies.length === 1 ? 'sess-first' : 'sess-second', status: '运行中' }), remaining_attachment_count: pending.length });
-      }),
-    );
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    await waitFor(() => expect((screen.getByLabelText('选择图片 batch-5.png') as HTMLInputElement)).toBeChecked());
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(await screen.findByTestId('attachment-batch-notice')).toHaveTextContent('另有 2 张未附');
-    expect(screen.getByTestId('reuse-group')).toBeInTheDocument();
-    expect(screen.getByLabelText('续用最近会话（保留 agent 已有进度）')).toBeChecked();
-    expect(screen.queryByLabelText('选择图片 batch-1.png')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('选择图片 batch-6.png')).not.toBeChecked();
-
-    await userEvent.click(screen.getByLabelText('选择图片 batch-6.png'));
-    await userEvent.click(screen.getByLabelText('选择图片 batch-7.png'));
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toMatchObject({ reuse_session: 'last', selected_attachment_ids: allCandidates.slice(5).map((candidate) => candidate.id) });
-    await waitFor(() => expect(screen.queryByTestId('dispatch-confirm')).not.toBeInTheDocument());
-  });
-
-  it('手输模型走 datalist 输入框并提交手输值', async () => {
-    mockDetailApi(makeIssue());
-    const { bodies } = mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    await userEvent.click(await screen.findByTestId('model-mode-toggle'));
-    const input = screen.getByTestId('model-manual-input');
-    await userEvent.clear(input);
-    await userEvent.type(input, 'my-custom-model');
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ model: 'my-custom-model' });
-  });
-
-  it('dsh（supportsModelSelection=false）→ 模型控件禁用 + 标注，提交不带 model；切回非只读恢复可用', async () => {
-    mockDetailApi(makeIssue());
-    const bodies: Array<Record<string, unknown>> = [];
-    server.use(
-      http.get('/api/clis', () =>
-        HttpResponse.json([
-          { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '2.0.0', supportsModelSelection: true },
-          { id: 'dsh', displayName: 'DSH', installed: true, version: '0.2.4', supportsModelSelection: false },
-        ]),
-      ),
-      http.get('/api/clis/codebuddy/models', () => HttpResponse.json([{ id: 'm1', source: 'static' }])),
-      http.get('/api/clis/dsh/models', () => HttpResponse.json([{ id: 'deepseek-v4-flash', source: 'static' }])),
-      http.post('/api/sessions', async ({ request }) => {
-        bodies.push((await request.json()) as Record<string, unknown>);
-        return HttpResponse.json(makeSession({ id: 'sess-new', status: '运行中' }));
-      }),
-    );
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    // 默认 CLI = codebuddy（第一个已安装）：模型正常预填可用，无只读标注
-    await waitFor(() => expect((screen.getByTestId('model-select') as HTMLSelectElement).value).toBe('m1'));
-    expect(screen.queryByTestId('model-readonly-hint')).not.toBeInTheDocument();
-
-    // 切到 dsh：select/手输切换禁用、不预填（state 为空）、标注"由 profile 配置决定"
-    await userEvent.selectOptions(screen.getByTestId('cli-select'), 'dsh');
-    await waitFor(() =>
-      expect(screen.getByTestId('model-readonly-hint')).toHaveTextContent('由 profile 配置决定'),
-    );
-    expect(screen.getByTestId('model-select')).toBeDisabled();
-    expect(screen.getByTestId('model-mode-toggle')).toBeDisabled();
-
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ cli: 'dsh', model: null });
-  });
-
-  const threeComments: IssueComment[] = [
-    { id: 'c-1', issue_id: 'iss-1', author: 'user', content: '第一条', ts: 1 },
-    { id: 'c-2', issue_id: 'iss-1', author: 'agent:codex', content: '第二条', ts: 2 },
-    { id: 'c-3', issue_id: 'iss-1', author: 'user', content: '第三条', ts: 3 },
-  ];
-
-  it('有评论：textarea 预填历史备注段（3 条 ts 升序），显示可编辑提示', async () => {
-    mockDetailApi(makeIssue(), { comments: threeComments });
-    mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const promptEl = (await screen.findByTestId('dispatch-prompt')) as HTMLTextAreaElement;
-    await waitFor(() =>
-      expect(promptEl.value).toContain('## 历史备注\n- [user] 第一条\n- [agent:codex] 第二条\n- [user] 第三条'),
-    );
-    expect(promptEl.value).toContain('任务 ID：iss-1');
-    expect(screen.getByTestId('history-note')).toHaveTextContent('可自由删改');
-  });
-
-  it('编辑历史备注内容后提交，请求体 prompt 含编辑后文本', async () => {
-    mockDetailApi(makeIssue(), { comments: threeComments });
-    const { bodies } = mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const promptEl = (await screen.findByTestId('dispatch-prompt')) as HTMLTextAreaElement;
-    await waitFor(() => expect(promptEl.value).toContain('- [agent:codex] 第二条'));
-    fireEvent.change(promptEl, {
-      target: { value: promptEl.value.replace('- [agent:codex] 第二条', '- [agent:codex] 第二条（已改）') },
-    });
-    await userEvent.click(screen.getByTestId('dispatch-confirm'));
-
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    const sentPrompt = String(bodies[0]!.prompt);
-    expect(sentPrompt).toContain('- [agent:codex] 第二条（已改）');
-    expect(sentPrompt).not.toContain('- [agent:codex] 第二条\n');
-    expect(sentPrompt).toContain('任务 ID：iss-1');
-  });
-
-  it('无评论：textarea 不含历史备注，不显示历史备注提示', async () => {
-    mockDetailApi(makeIssue(), { comments: [] });
-    mockDispatchApi();
-    renderDetail();
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    const promptEl = (await screen.findByTestId('dispatch-prompt')) as HTMLTextAreaElement;
-    await waitFor(() => expect(promptEl.value).not.toContain('历史备注'));
-    expect(screen.queryByTestId('history-note')).not.toBeInTheDocument();
-  });
-});
-
 describe('RightPanel 容器', () => {
   it('view=null 不渲染；收起后窄条可展开恢复', async () => {
     mockDetailApi(makeIssue());
@@ -1722,10 +1343,9 @@ describe('RightPanel 容器', () => {
     }
   });
 
-  it('openChat 走 navStore：面板不再渲染 chat 视图（S2b 整屏化，detail/ref 浮窗计数 0）', async () => {
+  it('聊天已随 W2 移除：clearView 后面板不渲染，也不存在任何 chat 视图', async () => {
     renderDetail({ open: false });
-    act(() => usePanelStore.getState().openChat());
-    expect(useNavStore.getState().view).toBe('chat');
+    act(() => usePanelStore.getState().clearView());
     expect(usePanelStore.getState().view).toBeNull();
     expect(screen.queryByTestId('chat-panel-view')).toBeNull();
     expect(screen.queryByTestId('detail-panel-view')).toBeNull();

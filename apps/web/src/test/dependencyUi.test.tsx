@@ -13,7 +13,6 @@ import type { Issue, IssueTreeItem, IssueTreePage, Workspace } from '@agentboard
 import { IssueCardPreview } from '../components/board/IssueCard';
 import { IssueTreeView } from '../components/board/IssueTreeView';
 import { DependencySection } from '../components/detail/DependencySection';
-import { DetailPanel } from '../components/detail/DetailPanel';
 import { dependencyBadge, countSubtreeOpenBlockers, type DependencyRef } from '../lib/dependency';
 import { useAppStore } from '../state/appStore';
 import { usePanelStore } from '../state/panelStore';
@@ -58,7 +57,7 @@ function withClient(node: ReactElement): ReactElement {
 beforeEach(() => {
   localStorage.clear();
   useAppStore.setState({ workspaceId: 'ws-1' });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, rightOpen: false });
   server.use(http.get('/api/workspaces', () => HttpResponse.json([ws])));
 });
 
@@ -304,47 +303,4 @@ describe('详情「依赖」区', () => {
   });
 });
 
-describe('claim（派发）入口前置拦截', () => {
-  function mockDetail(issue: Issue): void {
-    server.use(
-      http.get('/api/issues/iss-1', () => HttpResponse.json(issue)),
-      http.get('/api/issues/iss-1/comments', () => HttpResponse.json([])),
-      http.get('/api/issues/iss-1/pending-attachments', () => HttpResponse.json({ items: [], next_offset: null })),
-      http.get('/api/issues/iss-1/dependencies', () =>
-        HttpResponse.json({
-          blockers: [
-            { issue_id: 'blk-1', title: '前置任务一', status: '进行中', resolved: false },
-            { issue_id: 'blk-2', title: '前置任务二', status: '待验收', resolved: true },
-          ],
-          blocked: [],
-        }),
-      ),
-      http.get('/api/issues', () => HttpResponse.json([issue])),
-    );
-  }
-
-  it('有未解除前置时点派发：不打开派发弹窗，列出未解除的 blocker 清单', async () => {
-    mockDetail(makeIssue('iss-1', { blocked_by_count: 2, blocked_by_open_count: 1, resolved: false }));
-    usePanelStore.setState({ view: 'detail', issueId: 'iss-1', sessionId: null, rightOpen: true });
-    render(withClient(<DetailPanel />));
-
-    const dispatch = await screen.findByTestId('dispatch-btn');
-    await userEvent.click(dispatch);
-
-    const panel = await screen.findByTestId('claim-blocked-panel');
-    expect(panel).toHaveTextContent('存在 1 项未解除的前置任务');
-    expect(within(panel).getByTestId('claim-blocked-blk-1')).toHaveTextContent('前置任务一（进行中）');
-    expect(within(panel).queryByTestId('claim-blocked-blk-2')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('dispatch-prompt')).not.toBeInTheDocument();
-  });
-
-  it('无未解除前置时点派发：直接打开派发弹窗，不出现拦截清单', async () => {
-    mockDetail(makeIssue('iss-1', { blocked_by_count: 1, blocked_by_open_count: 0, resolved: true }));
-    usePanelStore.setState({ view: 'detail', issueId: 'iss-1', sessionId: null, rightOpen: true });
-    render(withClient(<DetailPanel />));
-
-    await userEvent.click(await screen.findByTestId('dispatch-btn'));
-    expect(await screen.findByTestId('dispatch-prompt')).toBeInTheDocument();
-    expect(screen.queryByTestId('claim-blocked-panel')).not.toBeInTheDocument();
-  });
-});
+// claim（派发）入口前置拦截用例已随派发弹窗移除（W2）删除

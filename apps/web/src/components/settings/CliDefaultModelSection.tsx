@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CliInfo } from '@agentboard/shared';
 import { api } from '../../api/client';
-import { ModelField } from '../chat/ModelField';
+import { ModelField } from './ModelField';
 
 interface SettingsPayload {
   port: number;

@@ -7,7 +7,7 @@
  * - **挤压（squeeze，768–919px）**：drawer 是主区的 flex 兄弟，宽度固定 400，主内容区被压缩；
  * - **覆盖（overlay，<768px）**：drawer 绝对定位盖住主区，带半透明遮罩，**锁 body 滚动**。
  *
- * 与 `navStore.drawer`（`accounts | settings | null`）对接：开合只走 store（`openDrawer`/`closeDrawer`），
+ * 与 `navStore.drawer`（`settings | null`，账号抽屉已随 W2 移除）对接：开合只走 store（`openDrawer`/`closeDrawer`），
  * 刷新不自动弹出（store 里 drawer 不持久化，`merge` 口径见 navStore 注释）。
  *
  * 动效只走 `transform`/`opacity`，160ms `cubic-bezier(0.2,0,0,1)`，尊重 `prefers-reduced-motion`。
@@ -18,9 +18,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavStore, type NavDrawer } from '../../state/navStore';
-import { AccountsPanel } from '../settings/AccountsPanel';
 import { SettingsDialog } from '../topbar/SettingsDialog';
-import { DrawerHeaderActionsContext } from './drawerHeaderActions';
 import { computeDrawerAnchor, type DrawerAnchor } from '../../lib/drawerAnchor';
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../lib/overlayStack';
 
@@ -44,7 +42,7 @@ function readSqueeze(): boolean {
 }
 
 /** 命中文案：drawer 标题与无障碍标签 */
-const TITLE: Record<NavDrawer, string> = { accounts: '账号管理', settings: '设置' };
+const TITLE: Record<NavDrawer, string> = { settings: '设置' };
 
 export function DrawerPanel() {
   const drawer = useNavStore((state) => state.drawer);
@@ -55,7 +53,6 @@ export function DrawerPanel() {
   const mode = squeeze ? 'squeeze' : 'overlay';
   // DRAWER-ANCHOR：≥920px 时抽屉贴左栏右边缘（左 = sidebarRight + 8，宽度按内容区自适应）；
   // <920px 维持既有 squeeze / overlay 两态。
-  // SETTINGS-LAYOUT：settings 抽屉宽度再收窄为 accounts 基准的 3/4（下限 420），accounts 不变。
   const [anchor, setAnchor] = useState<DrawerAnchor | null>(null);
   const recomputeAnchor = useCallback(() => {
     const parent = panelRef.current?.offsetParent as HTMLElement | null;
@@ -63,7 +60,7 @@ export function DrawerPanel() {
     const sidebar = document.querySelector('[data-testid="sidebar"]');
     // 没有左栏（独立渲染/测试）时以定位容器左缘为锚点，等价于「紧贴内容区左缘」
     const sidebarRight = sidebar?.getBoundingClientRect().right ?? parentRect?.left ?? 0;
-    const next = computeDrawerAnchor(sidebarRight, window.innerWidth, drawer === 'settings' ? 'settings' : 'accounts');
+    const next = computeDrawerAnchor(sidebarRight, window.innerWidth);
     if (next.mode === 'legacy') {
       setAnchor(next);
       return;
@@ -80,8 +77,6 @@ export function DrawerPanel() {
   }, [recomputeAnchor]);
   // 覆盖态遮罩淡入用；关闭瞬间保留一帧避免闪断
   const [rendered, setRendered] = useState(open);
-  // ACC-UI-TOPBAR：标题栏操作区宿主（关闭按钮左侧空槽）；挂载后经 Context 下发给面板做 Portal
-  const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (open) setRendered(true);
     else {
@@ -206,12 +201,7 @@ export function DrawerPanel() {
             {drawer === null ? '' : TITLE[drawer]}
           </h2>
           <div className="flex items-center gap-2">
-            {/* ACC-UI-TOPBAR：顶栏操作区（添加 / 一键签到 / 刷新由面板 Portal 进来）；空槽用 empty:hidden 收起 */}
-            <div
-              ref={setActionsHost}
-              data-testid="drawer-header-actions"
-              className="flex items-center gap-2 empty:hidden"
-            />
+            {/* 标题栏操作区（账号操作已随 W2 移除，仅保留关闭按钮） */}
             <button
               type="button"
               data-testid="drawer-close"
@@ -225,10 +215,7 @@ export function DrawerPanel() {
         </header>
         <div data-testid="drawer-body" className="min-h-0 flex-1 overflow-auto p-3">
           {/* 只在打开时挂载内容：避免面板关闭后仍跑查询/轮询 */}
-          <DrawerHeaderActionsContext.Provider value={actionsHost}>
-            {open && drawer === 'accounts' && <AccountsPanel />}
-            {open && drawer === 'settings' && <SettingsDialog open onClose={closeDrawer} variant="inline" />}
-          </DrawerHeaderActionsContext.Provider>
+          {open && drawer === 'settings' && <SettingsDialog open onClose={closeDrawer} variant="inline" />}
         </div>
       </aside>
     </>

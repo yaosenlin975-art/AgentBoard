@@ -52,7 +52,7 @@ function mockApi(issue: Issue): void {
 }
 
 function renderPanel(): void {
-  usePanelStore.setState({ view: 'detail', issueId: 'iss-1', sessionId: null, rightOpen: true });
+  usePanelStore.setState({ view: 'detail', issueId: 'iss-1', rightOpen: true });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -79,7 +79,7 @@ function dropFiles(element: HTMLElement, files: File[]): void {
 beforeEach(() => {
   localStorage.clear();
   useAppStore.setState({ workspaceId: 'ws-1' });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, rightOpen: false });
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:preview') });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
 });

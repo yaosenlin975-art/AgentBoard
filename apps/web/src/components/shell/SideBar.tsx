@@ -1,22 +1,19 @@
 /**
- * 左栏（S2a，设计稿 `Docs/designs/chat/2026-11-04-nav-sidebar-chat-view.md` §3/§7）。
+ * 左栏导航与设置入口。
  *
  * FIX-1（导航重构纠偏，父卡 3c8d0a34）：结构回归设计稿顺序
- *   工作空间 → 入口（DEC-6 后为六入口）→ 账号/设置（纵向两项）→ 状态行
- * - 删掉 NAV-TOPBAR-01 迁入的 `sidebar-controls` 四宫格：聊天不再有重复入口（只作五入口之一，
- *   未读徽标挂在 `sidebar-entry-chat`）；账号/设置下沉到底部；主题并入状态行小字（点字切主题）。
+ *   工作空间 → 入口 → 设置 → 状态行
+ * - 主题并入状态行小字；设置入口位于侧栏底部。
  * - 品牌位容器加 `relative`：`WorkspaceSidebarOverlay` 的 `absolute top-full` 才能真正锚定在触发按钮正下方
  *   （此前无定位祖先，浮窗按视口飞到屏幕外）。
  * testid 映射（兼容旧锚点，测试同步更新）：
- *   `topbar-workspace`（品牌按钮）· `sidebar-workspace-path`（路径）· `sidebar-entry-chat`（唯一聊天入口）
- *   `sidebar-chat-unread`（未读徽标）· `topbar-accounts` / `topbar-settings`（底部两项）
+ *   `topbar-workspace`（品牌按钮）· `sidebar-workspace-path`（路径）· `topbar-settings`（底部设置入口）
  *   `topbar-theme`（状态行里的主题小字）· `topbar-ws-status`（状态圆点）
  *   已删除：`sidebar-controls`、`topbar-chat`、`topbar-chat-unread`（聊天入口与徽标合并到五入口）。
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Workspace } from '@agentboard/shared';
 import { useNavStore, type NavView } from '../../state/navStore';
-import { usePanelStore } from '../../state/panelStore';
 import { useAppStore, type WsStatus } from '../../state/appStore';
 import { useOverlayStore } from '../../state/overlayStore';
 import { THEME_LABEL, useTheme } from '../../theme';
@@ -32,11 +29,8 @@ const ENTRY_ICON: Record<NavView, string> = {
   tree: 'M4 4h6v4H4zM14 10h6v4h-6zM14 16h6v4h-6zM7 8v10h7M7 10h7',
   knowledge: 'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5',
   log: 'M4 6h16M4 12h16M4 18h10',
-  chat: 'M4 5h16v10H9l-5 4z',
   // GUIDE-1：教程（摊开的书，区别于知识库的文档图标）
   guide: 'M4 5a2 2 0 012-2h5v16H6a2 2 0 01-2-2zM20 5a2 2 0 00-2-2h-5v16h5a2 2 0 002-2z',
-  // P3-B：专家组（三个小人，区别于单人的账号图标）
-  experts: 'M8 11a3 3 0 100-6 3 3 0 000 6M2 19c0-2.2 2.7-4 6-4s6 1.8 6 4M16 11a2.5 2.5 0 100-5M18 14.5c2.4.4 4 1.9 4 3.5',
 };
 
 const ENTRIES: Array<{ view: NavView; label: string }> = [
@@ -45,8 +39,7 @@ const ENTRIES: Array<{ view: NavView; label: string }> = [
   { view: 'tree', label: '任务树' },
   { view: 'knowledge', label: '知识库' },
   { view: 'log', label: '日志' },
-  { view: 'chat', label: '聊天' },
-  // GUIDE-1：第 7 个主入口，与其余六个平级（专家组仍在底部组，不在此列）
+  // GUIDE-1：教程与其余主入口平级
   { view: 'guide', label: '教程' },
 ];
 
@@ -99,9 +92,6 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
   // SIDEBAR-1：两形态骨架（宽度与标签过渡见 index.css 的 .ab-sidebar）
   const sidebarMode = useNavStore((state) => state.sidebarMode);
   const toggleSidebar = useNavStore((state) => state.toggleSidebar);
-  // 未读徽标 = 全部会话未读合计（设计 §5；只挂在五入口的聊天项上）
-  const unread = usePanelStore((state) => state.unread);
-  const chatUnread = Object.values(unread).reduce((sum, n) => sum + (n > 0 ? n : 0), 0);
   const leftOpen = useOverlayStore((state) => state.left);
   const toggleLeft = useOverlayStore((state) => state.toggleLeft);
   const wsStatus = useAppStore((state) => state.wsStatus);
@@ -113,7 +103,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
   const decisionsScope = useDecisionsScope();
   const decision = useDecisionLayerCounts(workspace?.id ?? null, decisionsScope);
   const decisionTotal = decision.grace + decision.locked;
-  /** 徽标数字：任一 >99 折成 99+（与聊天未读同一规则） */
+  /** 徽标数字：任一 >99 折成 99+ */
   const badgeText = (count: number): string => (count > 99 ? '99+' : String(count));
 
   /** SIDEBAR-1/4：形态切换的唯一动作（顶部按钮与 Ctrl/Cmd+B 共用）；收起时把侧栏内焦点交给仍可见的切换按钮，避免掉回 body */
@@ -249,13 +239,13 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
         <WorkspaceSidebarOverlay triggerRef={workspaceTriggerRef} />
       </div>
 
-      {/* ② 主入口（聊天只在这里出现一次，未读徽标挂本项；待决策分项徽标见 DEC-BADGE） */}
+      {/* ② 主入口（待决策分项徽标见 DEC-BADGE） */}
       <ul className="ab-sidebar-nav flex flex-col gap-0.5 p-2" role="list">
         {ENTRIES.map((entry) => {
           const active = view === entry.view;
           // SIDEBAR-3：角标数字同时进 tooltip 与 aria-label（收起态图标旁看不到文字时也读得到）
           const isDecisions = entry.view === 'decisions';
-          const count = entry.view === 'chat' ? chatUnread : isDecisions ? decisionTotal : 0;
+          const count = isDecisions ? decisionTotal : 0;
           // DEC-BADGE：待决策播报分项数量，其余入口沿用总量
           const tip = isDecisions
             ? decisionTotal > 0
@@ -268,9 +258,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
             ? decisionTotal > 0
               ? `待决策，宽限中 ${decision.grace} 条，已超时 ${decision.locked} 条`
               : entry.label
-            : count > 0
-              ? `聊天，${count} 条未读`
-              : entry.label;
+            : entry.label;
           return (
             <li key={entry.view} className="ab-sidebar-tip" data-tip={tip}>
               <button
@@ -278,7 +266,6 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
                 data-testid={`sidebar-entry-${entry.view}`}
                 aria-current={active ? 'page' : undefined}
                 aria-label={entryLabel}
-                aria-expanded={entry.view === 'chat' ? view === 'chat' : undefined}
                 data-active={active ? 'true' : 'false'}
                 onClick={() => {
                   setView(entry.view);
@@ -296,14 +283,6 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
                   <path d={ENTRY_ICON[entry.view]} />
                 </svg>
                 <span className="ab-sidebar-label truncate">{entry.label}</span>
-                {entry.view === 'chat' && chatUnread > 0 && (
-                  <span
-                    data-testid="sidebar-chat-unread"
-                    className="ab-sidebar-badge ml-auto shrink-0 rounded-full bg-red-600 px-1.5 text-[10px] font-medium leading-4 text-white"
-                  >
-                    {chatUnread > 99 ? '99+' : chatUnread}
-                  </span>
-                )}
                 {entry.view === 'decisions' && decisionTotal > 0 && (
                   // DEC-BADGE：琥珀=宽限中，红=已超时/落锁；数字由 aria-label 播报，视觉徽标对读屏隐藏
                   <span
@@ -329,42 +308,8 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
         })}
       </ul>
 
-      {/* ③ 账号 / 设置（FIX-1：从四宫格下沉到底部，纵向两项） */}
-      <div data-testid="sidebar-account-settings" className="ab-sidebar-bottom mt-auto flex flex-col gap-1 px-2 pb-1">
-        <button
-          type="button"
-          data-testid="topbar-accounts"
-          aria-label="账号管理"
-          aria-expanded={drawer === 'accounts'}
-          title="管理 WorkBuddy / CodeBuddy 账号"
-          onClick={() => toggleDrawer('accounts')}
-          data-tip="账号管理"
-          className={`ab-sidebar-tip ab-sidebar-bottom-btn ${BOTTOM_BTN}`}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 16c0-2.2 3.6-4 8-4s8 1.8 8 4v2H4zM12 10a3 3 0 100-6 3 3 0 000 6" />
-          </svg>
-          <span className="ab-sidebar-label truncate">账号</span>
-        </button>
-        {/* P3-B：专家组视图入口（下半部分，位于「账号」与「设置」之间；独立视图，不是抽屉） */}
-        <button
-          type="button"
-          data-testid="sidebar-entry-experts"
-          aria-label="专家组"
-          aria-current={view === 'experts' ? 'page' : undefined}
-          data-active={view === 'experts' ? 'true' : 'false'}
-          onClick={() => {
-            setView('experts');
-            if (narrow && narrowExpanded) closeNarrowOverlay();
-          }}
-          data-tip="专家组"
-          className={`ab-sidebar-tip ab-sidebar-bottom-btn ${BOTTOM_BTN} ${view === 'experts' ? 'text-accent' : ''}`}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d={ENTRY_ICON.experts} />
-          </svg>
-          <span className="ab-sidebar-label truncate">专家组</span>
-        </button>
+      {/* ③ 设置 */}
+      <div className="ab-sidebar-bottom mt-auto flex flex-col gap-1 px-2 pb-1">
         <button
           type="button"
           data-testid="topbar-settings"

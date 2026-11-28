@@ -19,7 +19,16 @@ import { ADAPTER_LABEL, DRAFT_ADAPTERS, DraftAbortError, type DraftAdapter } fro
 import { mapPersonaDraftError, requestPersonaDraft } from '../../lib/personaDraft';
 import { Modal } from '../ui/Modal';
 import { BUTTON_DANGER, BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
-import type { PersonaSummary } from '../chat/SessionSettingsDialog';
+// 聊天移除（W2）：原从 ../chat/SessionSettingsDialog 导入，类型随组件就地保留（人设接口不变）
+interface PersonaSummary {
+  id: string;
+  name: string;
+  description: string;
+  body_md: string;
+  source: 'builtin' | 'user' | 'import';
+  package_path: string | null;
+  created_at: number;
+}
 
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
