@@ -18,6 +18,8 @@ interface TauriInternals {
 }
 
 function readCompactMode(): boolean {
+  const nativeMode = (window as Window & { __AB_TASK_WIDGET_COMPACT__?: boolean }).__AB_TASK_WIDGET_COMPACT__;
+  if (typeof nativeMode === 'boolean') return nativeMode;
   try {
     return localStorage.getItem(MODE_KEY) === 'compact';
   } catch {
@@ -103,7 +105,7 @@ export function TaskWidgetWindow() {
     <main
       aria-label="AgentBoard 任务浮窗"
       data-testid="task-widget"
-      className={`${isCompact ? 'inline-block' : 'flex h-full w-full flex-col'} overflow-hidden rounded-[6px] border border-hairline text-ink shadow-xl`}
+      className={`${isCompact ? 'h-full w-full' : 'flex h-full w-full flex-col'} overflow-hidden rounded-[6px] border border-hairline text-ink shadow-xl`}
       style={windowStyle}
     >
       {isCompact ? (
@@ -112,7 +114,7 @@ export function TaskWidgetWindow() {
           type="button"
           data-testid="task-widget-expand"
           aria-label={`${count} 项已领取的进行中任务，展开浮窗`}
-          className="flex min-h-[42px] items-center gap-[10px] rounded-[5px] px-[11px] text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
+          className="flex h-full w-full min-h-[42px] items-center gap-[10px] rounded-[5px] px-[11px] text-ink hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
           onClick={() => setIsCompact(false)}
         >
           <span aria-hidden="true" className="grid h-4 w-4 place-items-center rounded-[3px] bg-accent text-[9px] font-bold text-accent-ink">A</span>

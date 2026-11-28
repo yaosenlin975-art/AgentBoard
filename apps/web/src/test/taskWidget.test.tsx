@@ -94,6 +94,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  delete (window as unknown as { __AB_TASK_WIDGET_COMPACT__?: boolean }).__AB_TASK_WIDGET_COMPACT__;
   vi.unstubAllGlobals();
 });
 
@@ -141,5 +142,18 @@ describe('TaskWidgetWindow', () => {
     expect(await screen.findByTestId('task-widget-minimize')).toBeInTheDocument();
     await waitFor(() => expect(localStorage.getItem('agentboard.task-widget.mode')).toBe('expanded'));
     expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: false });
+  });
+
+  it('uses native mode before browser storage and fills compact window bounds', async () => {
+    localStorage.setItem('agentboard.task-widget.mode', 'expanded');
+    (window as unknown as { __AB_TASK_WIDGET_COMPACT__?: boolean }).__AB_TASK_WIDGET_COMPACT__ = true;
+    issues = [];
+    renderWidget();
+
+    const expand = await screen.findByTestId('task-widget-expand');
+    expect(expand).toHaveClass('h-full', 'w-full');
+    expect(screen.getByTestId('task-widget')).toHaveClass('h-full', 'w-full');
+    await waitFor(() => expect(localStorage.getItem('agentboard.task-widget.mode')).toBe('compact'));
+    expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: true });
   });
 });
