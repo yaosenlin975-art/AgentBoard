@@ -296,7 +296,7 @@ describe('knowledge CLI：C category/landed', () => {
     const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'workspace', '--workspace', 'w1', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'a', source_type: 'file', locator: 'x', captured_at: 1, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'a', locator: 'x' }]), '--category', 'design', '--landed', 'partial'], stream);
     expect(code).toBe(0);
-    const body = JSON.parse(String(fetch.mock.calls.at(-1)![1].body)) as Record<string, unknown>;
+    const body = JSON.parse(String((fetch.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>;
     expect(body.category).toBe('design');
     expect(body.landed).toBe('partial');
   });
@@ -308,7 +308,7 @@ describe('knowledge CLI：C category/landed', () => {
     const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'workspace', '--workspace', 'w1', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'a', source_type: 'file', locator: 'x', captured_at: 1, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'a', locator: 'x' }]), '--category', 'open', '--landed', 'partial'], stream);
     expect(code).toBe(0);
-    const body = JSON.parse(String(fetch.mock.calls.at(-1)![1].body)) as Record<string, unknown>;
+    const body = JSON.parse(String((fetch.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>;
     expect(body.category).toBe('open');
     expect(body.landed).toBe('partial');
   });
@@ -479,7 +479,7 @@ describe('knowledge CLI：show 省略 scope / find-source / create-revise link�
     vi.stubGlobal('fetch', fetch); const stream = io();
     expect(await main(['node', 'kb', 'knowledge', 'show', 'p-ws', '--scope', 'common'], stream)).toBe(0);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(String(fetch.mock.calls[0]![0])).toBe('http://127.0.0.1:8787/api/knowledge/pages/p-ws?scope=common');
+    expect(String((fetch.mock.calls[0] as [string] | undefined)![0])).toBe('http://127.0.0.1:8787/api/knowledge/pages/p-ws?scope=common');
   });
 
   it('show 省略 --scope 且 resolve 409：exit 2（不猜第一条）', async () => {
@@ -610,7 +610,7 @@ describe('knowledge CLI：show/action 自动 resolve 用解析 id（P2-04b）', 
     const last = urls.at(-1)!;
     expect(last).toContain('/api/knowledge/pages/p-real/actions');
     expect(last).not.toContain('cache-policy');
-    const [, init] = fetch.mock.calls.at(-1)!;
+    const [, init] = fetch.mock.calls.at(-1) as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toMatchObject({ scope: 'common', action: 'archive', expected_revision: 2 });
     expect(stream.out.join('')).toContain('缓存策略');
   });

@@ -69,7 +69,7 @@ function makeIo(): { io: Parameters<typeof main>[1]; out: () => string; err: () 
   let out = '';
   let err = '';
   return {
-    io: { write: (text: string) => { out += text; }, writeErr: (text: string) => { err += text; } },
+    io: { write: (text: string) => { out += text; }, writeErr: (text: string) => { err += text; }, readStdin: async () => '' },
     out: () => out,
     err: () => err,
   };

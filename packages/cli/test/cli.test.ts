@@ -1664,7 +1664,7 @@ describe('autostart install / uninstall（假 Runner + 临时仓库）', () => {
 
 describe('autostart status（mock HTTP + 假 Runner）', () => {
   function ctx(io: ReturnType<typeof makeIo>['io'], json = false) {
-    return { base: '', json, agentId: 't', io };
+    return { base: '', outputMode: json ? ('raw-json' as const) : ('legacy' as const), json, agentId: 't', allowCrossWorkspace: false, io };
   }
 
   it('已装 + 服务可达：值、可达与版本、日志路径', async () => {
@@ -1881,7 +1881,7 @@ describe('autostart launchd（mac 分支纯逻辑 + 假 Runner）', () => {
         : undefined;
     try {
       const t = makeIo();
-      const ctx = { base: '', json: false, agentId: 't', io: t.io };
+      const ctx = { base: '', outputMode: 'legacy' as const, json: false, agentId: 't', allowCrossWorkspace: false, io: t.io };
       await installAutostart(t.io, { platform: 'darwin', runner: fakeLaunchRunner().runner, launchPaths: env.paths, uid: 501 });
       const t2 = makeIo();
       await statusAutostart({ ...ctx, io: t2.io }, { platform: 'darwin', runner: fakeLaunchRunner({ loaded: true }).runner, launchPaths: env.paths });
@@ -1891,7 +1891,7 @@ describe('autostart launchd（mac 分支纯逻辑 + 假 Runner）', () => {
       expect(t2.out()).toContain(env.paths.plistPath);
 
       const t3 = makeIo();
-      await statusAutostart({ base: '', json: true, agentId: 't', io: t3.io }, { platform: 'darwin', runner: fakeLaunchRunner({ loaded: true }).runner, launchPaths: env.paths });
+      await statusAutostart({ base: '', outputMode: 'raw-json' as const, json: true, agentId: 't', allowCrossWorkspace: false, io: t3.io }, { platform: 'darwin', runner: fakeLaunchRunner({ loaded: true }).runner, launchPaths: env.paths });
       const data = JSON.parse(t3.out()) as { autostart: { installed: boolean; provider: string; label: string; plist: string; loaded: boolean }; service: { reachable: boolean }; log: string };
       expect(data.autostart).toMatchObject({ installed: true, provider: 'launchagent', label: LAUNCH_LABEL, plist: env.paths.plistPath, loaded: true });
       expect(data.service.reachable).toBe(true);
@@ -2038,14 +2038,14 @@ describe('autostart systemd（Linux user unit，单元级）', () => {
     try {
       await installAutostart(makeIo().io, { platform: 'linux', runner: fakeSystemctl().runner, systemdPaths: env.paths });
       const t = makeIo();
-      await statusAutostart({ base: '', json: false, agentId: 't', io: t.io }, { platform: 'linux', runner: fakeSystemctl().runner, systemdPaths: env.paths });
+      await statusAutostart({ base: '', outputMode: 'legacy' as const, json: false, agentId: 't', allowCrossWorkspace: false, io: t.io }, { platform: 'linux', runner: fakeSystemctl().runner, systemdPaths: env.paths });
       expect(t.out()).toContain('systemd');
       expect(t.out()).toContain('已启用');
       expect(t.out()).toContain('运行中');
       expect(t.out()).toContain('服务: 可达');
 
       const t2 = makeIo();
-      await statusAutostart({ base: '', json: true, agentId: 't', io: t2.io }, { platform: 'linux', runner: fakeSystemctl().runner, systemdPaths: env.paths });
+      await statusAutostart({ base: '', outputMode: 'raw-json' as const, json: true, agentId: 't', allowCrossWorkspace: false, io: t2.io }, { platform: 'linux', runner: fakeSystemctl().runner, systemdPaths: env.paths });
       const data = JSON.parse(t2.out()) as {
         autostart: { installed: boolean; provider: string; unit: string; unit_path: string; enabled: boolean; active: boolean };
         service: { reachable: boolean };
@@ -2089,7 +2089,7 @@ describe('shortcut（纯构造 + 假 Runner）', () => {
   it('create：ico 缺失报错；vbs 未配置报错；install 后经 powershell 创建', async () => {
     const env = scaffold();
     const t = makeIo();
-    const ctxObj = { base: '', json: false, agentId: 't', io: t.io };
+    const ctxObj = { base: '', outputMode: 'legacy' as const, json: false, agentId: 't', allowCrossWorkspace: false, io: t.io };
     const desktop = mkdtempSync(join(tmpdir(), 'kb-desktop-'));
     const ps = psRunner(desktop);
     try {
@@ -2100,7 +2100,7 @@ describe('shortcut（纯构造 + 假 Runner）', () => {
       const reg = fakeRunner();
       await installAutostart(t.io, { runner: reg.runner, paths: env.paths, nodePath: 'C:\\n\\node.exe', platform: 'win32' });
       const t2 = makeIo();
-      await createShortcut({ base: '', json: false, agentId: 't', io: t2.io }, { runner: ps.runner, paths: env.paths });
+      await createShortcut({ base: '', outputMode: 'legacy' as const, json: false, agentId: 't', allowCrossWorkspace: false, io: t2.io }, { runner: ps.runner, paths: env.paths });
       expect(t2.out()).toContain('已创建桌面快捷方式');
       const createCall = ps.calls.find((c) => (c.args[c.args.length - 1] ?? '').includes('WScript.Shell'));
       expect(createCall).toBeDefined();
@@ -2118,12 +2118,12 @@ describe('shortcut（纯构造 + 假 Runner）', () => {
     try {
       const lnk = join(desktop, SHORTCUT_NAME);
       const t1 = makeIo();
-      await removeShortcut({ base: '', json: false, agentId: 't', io: t1.io }, { runner: ps.runner });
+      await removeShortcut({ base: '', outputMode: 'legacy' as const, json: false, agentId: 't', allowCrossWorkspace: false, io: t1.io }, { runner: ps.runner });
       expect(t1.out()).toContain('无需移除');
       expect(existsSync(lnk)).toBe(false);
       writeFileSync(lnk, 'fake', 'utf8');
       const t2 = makeIo();
-      await removeShortcut({ base: '', json: false, agentId: 't', io: t2.io }, { runner: ps.runner });
+      await removeShortcut({ base: '', outputMode: 'legacy' as const, json: false, agentId: 't', allowCrossWorkspace: false, io: t2.io }, { runner: ps.runner });
       expect(t2.out()).toContain('已移除');
       expect(existsSync(lnk)).toBe(false);
     } finally {

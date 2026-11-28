@@ -134,7 +134,7 @@ beforeEach(async () => {
         // windowMax 模拟服务端窗口上限（请求值同样被夹住）
         const requested = Number(url.searchParams.get('content_max_chars') ?? '12000');
         const max = Math.min(requested, windowMax);
-        return send(200, { id: commentMatch[1], content: stored, ...textWindow(stored, offset, max) });
+        return send(200, { id: commentMatch[1], ...textWindow(stored, offset, max) });
       }
       return fail(404, 'mock 未匹配');
     });

@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 
-function io(): { out: string[]; err: string[]; write: (s: string) => void; writeErr: (s: string) => void } {
+function io(): { out: string[]; err: string[]; write: (s: string) => void; writeErr: (s: string) => void; readStdin: () => Promise<string> } {
   const out: string[] = [];
   const err: string[] = [];
-  return { out, err, write: (s) => out.push(s), writeErr: (s) => err.push(s) };
+  return { out, err, write: (s) => out.push(s), writeErr: (s) => err.push(s), readStdin: async () => '' };
 }
 
 let dir: string;

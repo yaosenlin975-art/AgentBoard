@@ -32,7 +32,7 @@ function comment(index: number, extra: { is_new?: boolean; content?: string } = 
 function context(json = false, outputMode: Ctx['outputMode'] = json ? 'raw-json' : 'agent-v1') {
   let output = '';
   const ctx: Ctx = {
-    base: 'http://agentboard.test', outputMode, json, agentId: 'codex',
+    base: 'http://agentboard.test', outputMode, json, agentId: 'codex', allowCrossWorkspace: false,
     io: { write: (line) => { output += line; }, writeErr: () => {}, readStdin: async () => '' },
   };
   return { ctx, get output() { return output; } };

@@ -14,7 +14,7 @@ function issue(id: string, extra: Record<string, unknown> = {}) {
 function context(json = false, outputMode: 'agent-v1' | 'raw-json' | 'legacy' = json ? 'raw-json' : 'agent-v1') {
   let output = '';
   const ctx: Ctx = {
-    base: 'http://agentboard.test', outputMode, json, agentId: 'codex',
+    base: 'http://agentboard.test', outputMode, json, agentId: 'codex', allowCrossWorkspace: false,
     io: { write: (line) => { output += line; }, writeErr: () => {}, readStdin: async () => '' },
   };
   return { ctx, get output() { return output; } };

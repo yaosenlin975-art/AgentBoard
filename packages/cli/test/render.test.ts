@@ -15,7 +15,7 @@ describe('render（KB-CLI-3b）', () => {
     // 第二列起点（第一列值 + 补位 + 分隔空格）的显示宽度每行一致 → 对齐
     const secondColStarts = lines.map((line) => {
       const m = /\S( {2,})/.exec(line)!;
-      return displayWidth(line.slice(0, m.index + 1 + m[1].length));
+      return displayWidth(line.slice(0, m.index + 1 + m[1]!.length));
     });
     expect(new Set(secondColStarts).size).toBe(1);
   });
@@ -45,7 +45,7 @@ describe('render（KB-CLI-3b）', () => {
     // 各行列起点仍然一致
     const secondColStarts = lines.map((line) => {
       const m = /\S( {2,})/.exec(line)!;
-      return displayWidth(line.slice(0, m.index + 1 + m[1].length));
+      return displayWidth(line.slice(0, m.index + 1 + m[1]!.length));
     });
     expect(new Set(secondColStarts).size).toBe(1);
   });

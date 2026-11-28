@@ -18,7 +18,7 @@ function issue(id: string, title: string, parent_issue_id: string | null) {
 function context(json = true, outputMode: Ctx['outputMode'] = json ? 'raw-json' : 'legacy') {
   let output = '';
   const ctx: Ctx = {
-    base: 'http://agentboard.test', outputMode, json, agentId: 'codex',
+    base: 'http://agentboard.test', outputMode, json, agentId: 'codex', allowCrossWorkspace: false,
     io: { write: (line) => { output += line; }, writeErr: () => {}, readStdin: async () => '' },
   };
   return { ctx, get output() { return output; } };

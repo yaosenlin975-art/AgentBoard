@@ -98,7 +98,8 @@ describe('输出模式与错误', () => {
   it('raw JSON writer 保持旧 pretty JSON 字节形状', () => {
     const value = { items: [{ id: '00000000-0000-4000-8000-000000000001' }], next_offset: null };
     const output = capture();
-    writeRawJson({ io: output.io } as Pick<Ctx, 'io'>, value);
+    const ctx: Ctx = { base: '', outputMode: 'raw-json', json: true, agentId: 'test', allowCrossWorkspace: false, io: output.io };
+    writeRawJson(ctx, value);
     expect(output.out()).toBe(rawJsonText(value));
     expect(rawJsonText(value)).toBe(`${JSON.stringify(value, null, 2)}\n`);
   });

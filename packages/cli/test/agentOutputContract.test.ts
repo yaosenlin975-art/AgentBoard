@@ -22,6 +22,7 @@ function context(base = 'http://agentboard.test') {
     outputMode: 'agent-v1',
     json: false,
     agentId: 'contract-test',
+    allowCrossWorkspace: false,
     io: {
       write: text => { stdout += text; },
       writeErr: text => { stderr += text; },

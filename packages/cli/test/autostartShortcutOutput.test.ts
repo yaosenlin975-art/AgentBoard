@@ -79,7 +79,7 @@ function windowsRunner(desktop: string): Runner {
 }
 
 function ctx(io: Io, outputMode: Ctx['outputMode'] = 'agent-v1'): Ctx {
-  return { base: '', outputMode, json: outputMode === 'raw-json', agentId: 'test', io };
+  return { base: '', outputMode, json: outputMode === 'raw-json', agentId: 'test', allowCrossWorkspace: false, io };
 }
 
 describe('autostart and shortcut agent-v1 output', () => {

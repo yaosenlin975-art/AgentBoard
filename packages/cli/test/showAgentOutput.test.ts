@@ -16,7 +16,7 @@ function issue(extra: Record<string, unknown> = {}) {
 function context() {
   let output = '';
   const ctx: Ctx = {
-    base: 'http://agentboard.test', outputMode: 'agent-v1', json: false, agentId: 'codex',
+    base: 'http://agentboard.test', outputMode: 'agent-v1', json: false, agentId: 'codex', allowCrossWorkspace: false,
     io: { write: text => { output += text; }, writeErr: () => {}, readStdin: async () => '' },
   };
   return { ctx, get output() { return output; } };

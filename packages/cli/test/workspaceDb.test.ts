@@ -102,7 +102,7 @@ const run = async (args: string[]) => {
 /** 直接调命令（注入毫秒级轮询，测多阶段/超时路径） */
 const runDirect = async (args: { dryRun?: boolean; overwrite?: boolean; resume?: boolean } = {}, json = false) => {
   const t = makeIo();
-  const ctx: Ctx = { base, outputMode: json ? 'raw-json' : 'legacy', json, agentId: 'test', io: t.io };
+  const ctx: Ctx = { base, outputMode: json ? 'raw-json' : 'legacy', json, agentId: 'test', allowCrossWorkspace: false, io: t.io };
   const code = await workspaceDbEnable(ctx, '下沉空间', { ...args, pollMs: 1, timeoutMs: 5000 })
     .then(() => 0)
     .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
@@ -152,7 +152,7 @@ const dbStatus = (overrides: Partial<WorkspaceDbStatusView> = {}): WorkspaceDbSt
 /** 直接调 cleanup / revert（注入毫秒级轮询） */
 const runOp = async (command: typeof workspaceDbRevert) => {
   const t = makeIo();
-  const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
+  const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', allowCrossWorkspace: false, io: t.io };
   const code = await command(ctx, '下沉空间', { pollMs: 1, timeoutMs: 5000 })
     .then(() => 0)
     .catch((error: { exitCode?: number }) => error.exitCode ?? 1);
@@ -311,7 +311,7 @@ describe('kb workspace-db enable', () => {
       return undefined;
     });
     const t = makeIo();
-    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', allowCrossWorkspace: false, io: t.io };
     let thrown = '';
     const code = await workspaceDbEnable(ctx, '下沉空间', { pollMs: 1, timeoutMs: 30 })
       .then(() => 0)
@@ -746,7 +746,7 @@ describe('create-space 自动 enable（下沉默认化 · P1-03）', () => {
   it('POST /api/workspaces 后自动跑 enable；静默不渲染迁移文案', async () => {
     handler = createHandler(job({ status: 'done', stage: 'finalize', result: 'localized', counts: COUNTS, finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', allowCrossWorkspace: false, io: t.io };
     await createSpace(ctx, { name: '新区', path: 'D:/ws/new' });
     expect(t.out()).toContain('已创建工作空间: ws1 新区（D:/ws/new）');
     expect(t.out()).not.toContain('迁移完成');
@@ -758,7 +758,7 @@ describe('create-space 自动 enable（下沉默认化 · P1-03）', () => {
   it('--json：stdout 只有单个工作区 JSON，不被 enable 输出污染', async () => {
     handler = createHandler(job({ status: 'done', stage: null, result: 'localized', counts: COUNTS, finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, outputMode: 'raw-json', json: true, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'raw-json', json: true, agentId: 'test', allowCrossWorkspace: false, io: t.io };
     await createSpace(ctx, { name: '新区', path: 'D:/ws/new' });
     expect(JSON.parse(t.out())).toEqual(newWs);
   });
@@ -766,14 +766,14 @@ describe('create-space 自动 enable（下沉默认化 · P1-03）', () => {
   it('autoEnableWorkspaceDb：失败抛 Error（供 createSpace 降级）', async () => {
     handler = createHandler(job({ status: 'failed', stage: 'preflight', lastError: '预检失败', finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', allowCrossWorkspace: false, io: t.io };
     await expect(autoEnableWorkspaceDb(ctx, 'ws1')).rejects.toThrow(/自动启用工作区库失败/);
   });
 
   it('autoEnable 失败：登记仍成功，stderr 给出可补做的 enable 命令', async () => {
     handler = createHandler(job({ status: 'failed', stage: 'preflight', lastError: '目标库已存在', finishedAt: 2 }));
     const t = makeIo();
-    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', io: t.io };
+    const ctx: Ctx = { base, outputMode: 'legacy', json: false, agentId: 'test', allowCrossWorkspace: false, io: t.io };
     await createSpace(ctx, { name: '新区', path: 'D:/ws/new' });
     expect(t.out()).toContain('已创建工作空间: ws1 新区');
     expect(t.err()).toContain('自动启用工作区库失败');
