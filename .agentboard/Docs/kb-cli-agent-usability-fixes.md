@@ -2,13 +2,13 @@
 id: 3ee6961b-5d99-47b8-8189-075947adca4d
 slug: kb-cli-agent-usability-fixes
 title: "kb CLI 与技能族 agent 可用性修复"
-revision: 2
+revision: 3
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: board
 category: design
-landed: proposed
+landed: landed
 sources:
   - source_id: "file:packages/cli/src/index.ts"
     source_type: file
@@ -132,18 +132,18 @@ evidence:
   - source_id: "agent:kbfix-review-2026-11-26"
     locator: "issue:1043ac20-077f-4438-a523-4f7238bf7d81"
     snapshot: "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
-content_hash: 6cb18123d2e7c260e3c7053564bbe8e9e34762762bf5d1d6db6f3fe3f26cb199
+content_hash: b64343aabe6e9bde38396a42fcb48993f2416e9f259523fba597ce6911c07f45
 expires_at: null
 created_at: 1795697235913
-updated_at: 1795697648079
+updated_at: 1795856352057
 created_by: kb-cli
-updated_by: kb-cli
+updated_by: trae-kbfix-1128
 change_note: ""
 ---
 
 # kb CLI 与技能族 agent 可用性修复
 
-- status: proposed
+- status: landed
 - date: 2026-11-26
 - 依据：2026-11-26 评审实测（工作区 e41eb0fb-c367-43cf-a99d-6dc5239a5694，HEAD 6a07ce0，kb 0.1.0）；token 数按 o200k_base 估算
 - 延续：[[agent-token-efficient-workflow]]（landed）与 [[task-fetch-convergence]]（partial）；不改 agent-v1 语法，只补缺口
@@ -319,4 +319,16 @@ kb done（退出码）
 1. 设计落库命令缺 `--domain`，而服务端必填（`apps/server/src/db/repos/knowledge.ts:37`）。
 2. 交接页 slug 写 `handoff-<issue-uuid>`，而 `skills/handoff/SKILL.md:81` 明确不使用该命名。
 3. 禁止 `Docs/` 物理设计文件，而 `.agentboard/Docs/` 现存 3 份未跟踪设计稿。
+
+
+## 9. 落地状态与出入点（2026-11-28，KB-FIX 线收口）
+
+10 张子卡全部实施并关闭（CLI-1~6、SRV-1~2、SKILLS、TEST-1；提交 99d4f26 / 5daebde / 4990c6e / d1ea09c / 71c00e4 / a51f24a / f8d4a6e / 43addc4 / 4b8ca79 / 34643c7）。与设计页的出入点：
+
+- **CLI-3 体量基线未达**：设计页 §3.4 以 list-tasks ≤2700 字符为验收基线（改前 3339/26 行）。实测 4401 字符，因无主卡在实施期间由 26 张增至 45 张（数据增长），行格式压缩本身达标（行内 0 个完整 UUID、8 位 id 生效）；本卡边界不允许进一步裁剪字段。
+- **Docs/api.md 既有变更码锚保留**：ARCH-04 / GIT-OBSERVABLE / SK-05 等历史标题锚点按父卡范围约定不删，仅本轮新增段落不带内部变更码；README 与 references 的变更码已清零。
+- **cliE2E 旧断言最小放宽**（TEST-1）：卡面约束「其余断言不动」与「定向全绿」冲突——claim/done 用例断言的是 legacy 文本（「领取成功」「状态: 进行中」），CLI-1 后 agent-v1 为默认口径。编排拍板：断言改 agent-v1 字段（`OK claim` / `status=进行中` / `status=待验收` / `owner=-`），不用 KB_OUTPUT=legacy 固化旧文本。
+- **服务端生效待重启**：SRV-1/SRV-2 与 CLI-5 闸门对运行中的 8787 实例需重启才生效（约束不重启，验收一律 createApp 真实 app + 隔离端口）。
+- **README 不逐条列 `--fence`**：首小时高频表定位，选项口径以 `kb <cmd> --help` 为准（commands.md 已声明同一规则）。
+- **§8 待用户确认项未动**：全局 `C:\Users\31633\.codex\AGENTS.md` 三处矛盾、MCP alias 删除等「不做」清单维持原状。
 
