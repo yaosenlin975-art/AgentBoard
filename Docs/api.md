@@ -1,6 +1,8 @@
 # AgentBoard HTTP API 参考
 
-本文件是 REST + WebSocket 接口的完整参考，以 `apps/server/src/api/routes.ts`（及其中挂载的 `knowledgeRoutes.ts`、`accountRoutes.ts`）当前实现为准；表内 `routes.ts:n` / `knowledgeRoutes.ts:n` 为行号锚点。设计概要见 `Docs/设计文档.md` §6.1。
+本文件是 REST + WebSocket 接口的完整参考，以 `apps/server/src/api/routes.ts`（及其中挂载的 `knowledgeRoutes.ts` 等）当前实现为准；表内 `routes.ts:n` / `knowledgeRoutes.ts:n` 为行号锚点。设计概要见 `Docs/设计文档.md` §6.1。
+
+> **W2 下线说明（f339eb31 / 53f0fe3c / ee9f1bd8）**：聊天会话（`/api/sessions*`）、派发（dispatch 模板与 `POST /api/sessions` 起轮）、智能体人设（`/api/personas*`、`/api/cli-capabilities`）、专家团与专家包（`/api/teams*`、`/api/expert-packages/*`）、账号管理（`/api/managed-accounts*`、`/api/account-operations*`、`/api/cli-accounts*`、`/api/checkin*`、`/api/add-account-*`、`/api/managed-account-quotas`、`/api/cli-account-quotas`、`/api/browser/open-incognito`、`/api/travel-recoveries`、设备身份/安全快照）与 `kb accounts` 命令已全部下线：端点返回 404 `NOT_FOUND`，WS 不再广播 `session.*` / `message.added` / `team_update` / `account.notice`。历史库表与读写兼容保留（migrations 不动，`issue.session_id` 列与 session/message/teams/personas 等表仍在库中，仅作历史数据）。
 
 ## 0b. 静态资源缓存口径（CHUNK-CACHE）
 
@@ -15,19 +17,12 @@
 - 端口误判：DSH 桌面端插件经 DSH web server 暴露独立数据源，对其请求返回 401 时见 `README.md`「与 DSH 任务看板插件的边界」。
 - 配置文件 `%APPDATA%\AgentBoard\config.json`（非 Windows 回退 `~/.config/AgentBoard/`），字段 `port` / `dbPath` / `maxConcurrentTurns` / `attachmentQuotaBytes` / `attachmentStagedTtlMs` / `attachmentCleanupIntervalMs`；首次启动写回默认值，文件损坏按默认处理且不覆盖原文件（`config.ts`）。`dbPath` 是兼容持久化键，`loadConfig` 已忽略该字段（残留非默认值时启动打一次性 warning，数据不丢）；实际库路径恒为中心默认 `configDir()/agentboard.db`（Windows 即 `%APPDATA%\AgentBoard\agentboard.db`），仅只读环境变量 `AGENTBOARD_DB` 可覆盖。
 - 环境变量 `AGENTBOARD_PORT`（正整数）、`AGENTBOARD_DB`（非空路径）：仅启动期覆盖，不写回 config.json；`GET /api/settings` 不回显 env 覆盖值（`config.ts:88-95, 98-105`）。
-- 环境变量 `AGENTBOARD_WORKBUDDY_REGION`（`cn` / `global`，缺省 `cn`；非法值启动即报错）：决定 WorkBuddy 签到与额度请求的计费域，同样仅启动期生效、不写回 config.json、`/api/settings` 不回显（`config.ts`、`services/accounts/platformHosts.ts`）。CN = `https://www.codebuddy.cn`（有业务成功证据），Global = `https://www.workbuddy.cn`（区域备用线路）；`unknown` 区域在装配期直接抛 `CHECKIN_REGION_UNSUPPORTED`，不回落默认域。
-- `PATCH /api/settings` 写回 config.json：`maxConcurrentTurns` 与附件设置即时生效，`port` 重启生效（`routes.ts`）。
+- ~~环境变量 `AGENTBOARD_WORKBUDDY_REGION`~~：随账号/签到服务下线（53f0fe3c），不再读取。
+- `PATCH /api/settings` 写回 config.json：附件设置即时生效，`port` 重启生效（`routes.ts`）；`maxConcurrentTurns` 仍持久化但无运行时消费方（会话并发随 f339eb31 下线）。
 
-### 派发 prompt 模板（ARCH-05，`services/dispatchTemplate.ts`）
+### 派发 prompt 模板（ARCH-05）——已下线（f339eb31）
 
-- 模板文件：数据目录（`configDir()`；Windows 默认 `%APPDATA%\AgentBoard`，非 Windows `~/.config/AgentBoard`）下的 `dispatch-prompt.md`，UTF-8 无 BOM（带 BOM 读取时剥掉）。
-- env 覆盖：`AGENTBOARD_DISPATCH_PROMPT=<路径>`，优先于数据目录默认文件；仅启动期生效，不写回 config.json。
-- 生效规则：**文件不存在 → 内置默认模板**（逐字等于 `DISPATCH_PROMPT_TEMPLATE`，派发行为与改造前一致）；**文件存在但缺任一必需占位符或不可读 → 拒绝启动**（启动日志/stderr 点名缺失占位符与文件路径，退出码 1），不静默回退默认值。env 指向的文件不存在时回落内置默认，并在启动日志记录 warning。
-- 运行期：启动时解析并校验一次并缓存，派发请求不重新读盘；改模板需重启服务。
-- 合法占位符（渲染见 `services/dispatch.ts` 的 `renderPrompt`）：`{{issue_id}}`、`{{title}}`、`{{description}}`（空描述渲染为 `(空)`）、`{{workspace_path}}`、`{{workspace_id}}`。必需集合 = 以上全部（`REQUIRED_PLACEHOLDERS`）；新增变量须同步 `renderPrompt` 与本清单。
-- 知识块：仍按 OPT-14 口径作为 prompt 的精确后缀追加（只列 `id` + `knowledge:<id>` + 标题 + `scope · revision`，不内联正文；模板已含 `## 知识参考` 时不重复追加）。
-- `POST /api/sessions` 的 `body.prompt` 仍可整段替换本次派发的模板（占位符照常渲染）。
-- 不做工作区级模板覆盖。
+`services/dispatchTemplate.ts` / `services/dispatch.ts` 与 `POST /api/sessions` 派发路径已随聊天服务移除；`AGENTBOARD_DISPATCH_PROMPT` 与 `dispatch-prompt.md` 不再被读取，模板占位符与拒绝启动口径作废。
 
 ## 2. 通用约定
 
@@ -43,7 +38,7 @@
 - 分页：query `limit`（1..100，缺省 50）、`offset`（≥0，缺省 0）；带任一参数即启用分页，否则返回全量数组。分页响应 `PageResult<T> = { items: T[], next_offset: number|null }`（`pagination.ts:7`）。
 - 正文窗口：query/body `*_offset_chars`（≥0，默认 0）、`*_max_chars`（1..40000，默认 12000），按 Unicode 字符截取；响应附 `*_truncated` 与 `next_*_offset_chars`（`pagination.ts:9`）。
 - `workspace_id` 守卫（`routes.ts:189-198`）：`/api/issues/:id` 及其全部子路由，query 或 body 带 `workspace_id` 时校验任务归属，不匹配 → 404 `TASK_NOT_FOUND`；query 与 body 同时给出且不一致 → 400；省略时不做归属校验。`workspace_id` 在 query 与 body 均可提供（取值等价）。
-- Idempotency-Key（`idempotency.ts:15-39`）：请求头 `Idempotency-Key`（须为 UUID）+ actor（`body.actor ?? body.agent_id ?? 'user'`，非空且 ≤100 字符）。适用于表中标注"幂等"的端点：POST /api/issues、PATCH /api/issues/:id、claim/release/done/fail、POST comments、knowledge POST/PUT/actions。非 UUID key → 400；同 key 复用于不同 payload（body+query）/actor/方法/路径 → 409 `IDEMPOTENCY_KEY_REUSED`；评论唤醒效果待定期间重放 → 409 `OPERATION_UNKNOWN`（`details.result` 为已落库响应）；记录保留 24h。重放返回首次结果，不重复广播 WS。幂等的 release/done/fail 必须提供 `workspace_id`（`routes.ts:384`）。
+- Idempotency-Key（`idempotency.ts:15-39`）：请求头 `Idempotency-Key`（须为 UUID）+ actor（`body.actor ?? body.agent_id ?? 'user'`，非空且 ≤100 字符）。适用于表中标注"幂等"的端点：POST /api/issues、PATCH /api/issues/:id、claim/release/done/fail、POST comments、knowledge POST/PUT/actions。非 UUID key → 400；同 key 复用于不同 payload（body+query）/actor/方法/路径 → 409 `IDEMPOTENCY_KEY_REUSED`；记录保留 24h（评论唤醒已随 f339eb31 下线，`OPERATION_UNKNOWN` 的唤醒待定语义作废）。重放返回首次结果，不重复广播 WS。幂等的 release/done/fail 必须提供 `workspace_id`（`routes.ts:384`）。
 - 版本协商：所有 `/api` 响应带 `x-agentboard-version: <version>` 头（含 404/错误响应，`index.ts:101-104`），值取 `apps/server/package.json`（`version.ts`）。CLI 每次请求读该头与自身版本比对：major 不同、双方 0.x 且 minor 不同、头缺失或不可解析 → stderr 警告一次（仅警告不阻断，patch 差异不警告；`packages/cli/src/api.ts`）。
 
 ### 响应对象字段（`packages/shared/src/types.ts`）
@@ -54,7 +49,7 @@
 | Issue | `id, workspace_id, title, description, priority, labels: string[], status, sort_order: int, claimed_by: string\|null, claimed_at: number\|null, session_id: string\|null, comment_count: int, blocked_by_count: int, blocked_by_open_count: int, resolved: boolean, created_at, updated_at`；`comment_count` 查询时由 issue_comment 计数，`blocked_by_count`/`blocked_by_open_count` 由 issue_dependency 单次预聚合、`resolved` 由 `isBlockerResolved` 推出（无前置时 0/0/true），三者都不是落库列（`issue.ts:29-40`、`dependency.ts:86-105`） |
 | IssueComment | `id, issue_id, author, content, ts, attachments?: AttachmentMetadata[]`；author 取值 `'user' \| 'agent:<id>' \| 'system'` |
 | AttachmentMetadata | `id, file_name, mime_type: 'image/png'\|'image/jpeg'\|'image/webp', size_bytes, url`；不包含服务器存储路径 |
-| Session | `id, workspace_id, issue_id: string\|null, cli, model: string\|null, status, adapter_session_id: string\|null, created_at`；列表派生字段 `preview: string`（首条 user 消息压缩空白后截断 ≤80 字，markdown 图片折叠为 `[图片]`，无消息为空串）、`source: 'dispatch'\|'chat'`（`issue_id` 非空为 dispatch，否则 chat）——仅 GET /api/sessions 返回（`messageSignals.ts`）；运行时合并字段 `queued_count?: int`（内存队列中待合并消息数）、`waiting_slot?: boolean`（当前轮在等全局并发槽位）——不入库，仅 GET /api/sessions 与 GET /api/sessions/:id 返回时由 sessionManager 内存态合并（`routes.ts:418-435`）；WS `session.changed` 不携带 |
+| ~~Session~~ | 已随聊天服务下线（f339eb31）：shared 类型与 `/api/sessions*` 均移除；`session` 表历史行仍由 migrations 保留 |
 | Message | `id, session_id, role: 'user'\|'assistant'\|'event'\|'error', content, ts`；AUDIT-SRV 追加字段：`error_code?: 'QUOTA_EXCEEDED'\|'RATE_LIMITED'\|'AUTH_FAILED'\|'CONTEXT_OVERFLOW'\|'UNKNOWN_ERROR'\|null`（error 消息的错误归类，非 error 为 null）、`retryable?: boolean`（该错误是否值得重试：额度/鉴权/上下文超限为 false，限流与未知为 true）、`encoding_lost?: boolean`（正文含 U+FFFD 或连续 `?...` → 「原始编码不可用」，读取时派生、不落库） |
 | CliInfo | `id, displayName, installed: boolean, version: string\|null, supportsModelSelection: boolean` |
 | ModelInfo | `id, source: 'probed'\|'static'\|'manual'` |
@@ -66,7 +61,7 @@
 | --- | --- | --- | --- | --- |
 | `GET /api/workspaces` | query：`limit? offset?` | `Workspace[]`（created_at,id 升序）；带分页参数时 `PageResult<Workspace>`（id 升序）。每项额外带**只读** `db_mode`（center/localizing/localized/failed）、`db_path`（实际生效库）、`snapshot_lag`（整数，快照落后条数；`null` = 未导出过快照或不可读），客户端不得据此改写走库决策 | 400 分页参数非法 | routes.ts |
 | `POST /api/workspaces` | body：`name: string`（键必填，可空串）、`path: string`（非空，须为已存在目录） | `Workspace`；name 空串时取 path 去尾部 `/` `\` 后的最后一段 | 400 path 为空 / 路径不存在或不是目录；path 重复（`workspace.path` UNIQUE，`schema.ts:9`）未映射为业务错误 → 500 `INTERNAL`（以实现为准） | routes.ts:206 |
-| `DELETE /api/workspaces/:id` | — | 204；级联删除该空间 issue/comment/session/message/附件元数据，提交后回收附件文件。**STORE-7**：已下沉（`db_mode=localized`）时不删库文件——`<ws>/.agentboard/agentboard.db`（含 -wal/-shm）与 `attachments/` 移入 `<中心库目录>/archive/<id>/`，中心库落 `workspace_archive` 记录（归档列表可见），归档目录经响应头 `X-Workspace-Archived`（URI 编码）回显 | 404 工作空间不存在；409 `CONFLICT`（body `{error:{code,message}}`，message 为可读原因：`该空间仍有 <n> 个知识页及 <m> 条历史 revision，请先删除或迁移知识页后再移除` / `该空间有 <n> 个运行中会话，请先结束会话后再移除` / `该空间有 <n> 个子任务仍挂在父任务下，请先解除关联后再移除`）；CLI 用 `kb delete-space <id\|名> --yes`（缺 `--yes` 只回显，退出码 1；被阻塞退出码 2） | routes.ts:415 |
+| `DELETE /api/workspaces/:id` | — | 204；级联删除该空间 issue/comment/session/message/附件元数据，提交后回收附件文件。**STORE-7**：已下沉（`db_mode=localized`）时不删库文件——`<ws>/.agentboard/agentboard.db`（含 -wal/-shm）与 `attachments/` 移入 `<中心库目录>/archive/<id>/`，中心库落 `workspace_archive` 记录（归档列表可见），归档目录经响应头 `X-Workspace-Archived`（URI 编码）回显 | 404 工作空间不存在；409 `CONFLICT`（body `{error:{code,message}}`，message 为可读原因：`该空间仍有 <n> 个知识页及 <m> 条历史 revision，请先删除或迁移知识页后再移除` / `该空间有 <n> 个子任务仍挂在父任务下，请先解除关联后再移除`（运行中会话不再阻断——f339eb31 会话运行时已下线）；CLI 用 `kb delete-space <id\|名> --yes`（缺 `--yes` 只回显，退出码 1；被阻塞退出码 2） | routes.ts:415 |
 
 ### 评论图片附件
 
@@ -212,20 +207,7 @@ CLI：`kb workspace-db snapshot center-export` / `center-validate`（不带 `<wo
 
 ### CLI 默认模型（CLI-DEFAULT-MODEL）
 
-`settings.cliDefaultModels`（`Record<CLI id, 模型 id>`）只在**新建会话**（`POST /api/sessions`）解析 model 时读取；既有会话不受设置变更影响。
-
-```
-# 设置某 CLI 默认模型（按键合并；未知 CLI / CLI 不支持模型选择 → 400；不在清单 → 422）
-curl -X PATCH http://127.0.0.1:8787/api/settings -H "Content-Type: application/json" -d '{"cliDefaultModels":{"codex":"gpt-5"}}'
-# 清除该 CLI 的默认模型（'' 删键）
-curl -X PATCH http://127.0.0.1:8787/api/settings -H "Content-Type: application/json" -d '{"cliDefaultModels":{"codex":""}}'
-# 新建会话不带 model：读 cliDefaultModels[cli]；未配置 → null（使用 CLI 自身默认）
-curl -X POST http://127.0.0.1:8787/api/sessions -H "Content-Type: application/json" -d '{"cli":"codex","workspace_id":"<id>","prompt":"hi"}'
-# 新建会话显式 model：优先于设置默认；不在清单 / CLI 不支持模型选择 → 422，不建会话
-curl -X POST http://127.0.0.1:8787/api/sessions -H "Content-Type: application/json" -d '{"cli":"codex","model":"gpt-5","workspace_id":"<id>","prompt":"hi"}'
-```
-
-错误码：400 `VALIDATION_ERROR`（未知 CLI；CLI 不支持模型选择，如 dsh；模型名超 100 字）；422 `MODEL_UNAVAILABLE`（模型不在该 CLI 可用清单——settings PATCH 整体拒绝不落盘，`POST /api/sessions` 不建会话、不 claim issue）。
+`settings.cliDefaultModels`（`Record<CLI id, 模型 id>`）仍作为设置字段持久化并经 PATCH 校验（未知 CLI / 不支持模型选择 → 400；不在清单 → 422），但其**消费方（新建会话 `POST /api/sessions` 的 model 解析）已随 f339eb31 下线**——设置不再影响任何运行路径，仅保留配置数据与校验口径。
 
 ### SKILLS-SYNC 配套技能复制到本机 agent 目录
 
@@ -378,7 +360,7 @@ Node 24 的内置 `fetch` **默认不读** `HTTPS_PROXY`：必须 `NODE_USE_ENV_
 | `POST /api/issues/draft` | body：`workspace_id`、`requirement: string 1-4000`、`adapter: 'dsh'\|'codex'\|'opencode'`、`priority?: '低'\|'中'\|'高'` | **不落库**：`{ cards: [{ local_id, title, description, labels, warnings }], title, description, labels, warnings }`（MULTI-DRAFT：多条需求按原话分条，1 条 1 张卡，最多 10 张；顶层字段镜像 `cards[0]` 以兼容旧单读法；`splitRequirementItems` 只切分不推断，模型条数不符时按原文逐条兜底）。`description` 固定三段（`## 背景` / `## 要求` / `## 验收`），模型没给的段落写「未提供」，**不补需求、不编验收条件**；`labels` 只保留工作区已有标签，自造的丢弃并进 `warnings`；一次性适配器调用（不建会话/不占 claim），超时 120s；审计写 `issue_draft_audit`（只记 adapter/耗时/成败/warning 数，不记需求原文） | 400 参数非法（adapter 不在三家内、requirement 空/超长）；404 工作空间不存在；422 `DRAFT_INVALID_OUTPUT`（JSON 不合法，已重试 1 次）；502 `DRAFT_ADAPTER_FAILED`；504 `DRAFT_TIMEOUT` | routes.ts（`services/smartCreateDraft.ts`） |
 | `GET /api/issues/:id` | query：`description_offset_chars?` `description_max_chars?` | `Issue`；带窗口参数时 description 为窗口内容并附 `description_truncated` `next_description_offset_chars` | 404 任务不存在（归属不匹配同为 404） | routes.ts:276 |
 | `PATCH /api/issues/:id`（幂等） | body：`title? description? priority? labels? status? sort_order?: int`（至少一个）；`workspace_id?`；`agent_id?: string`（KB-FIX-SRV-1，不参与「至少一个更新字段」判定）；`expected_updated_at?: int ≥0`（CAS，须同时提供 workspace_id） | `Issue`（`updated_at` 单调递增：`MAX(now, 旧值+1)`，`issue.ts:145` + `schema.ts:42` 触发器，CAS 调用方依赖）；WS issue.changed | 400 未提供更新字段 / CAS 缺 workspace_id / 参数非法；404 任务不存在；409 `CONFLICT` 占用中禁改 status；409 `NOT_TASK_OWNER`（KB-FIX-SRV-1：卡被占用且 `agent_id` ∉ {`user`, `claimed_by`} 且 patch 含内容字段 title/description/priority/labels/sort_order/parent_issue_id/due_date/due_time 任一，不带 agent_id 或占用者本人放行，CAS 分支同样适用）；409 `TASK_REVISION_CONFLICT` CAS 过期（details `current_updated_at`） | routes.ts:284 |
-| `DELETE /api/issues/:id` | — | 204；先停各绑定会话在途轮次，再同事务级联删除消息+会话+任务；同事务内对每个被本卡阻塞的卡追加 system 评论「前置 X(short id) 已删除，依赖自动解除」；WS issue.deleted + 每会话 session.deleted + 每条解锁评论 comment.added | 404 任务不存在；409 `CONFLICT` 占用中禁止删除；含子任务时 409 `CONFLICT`（子任务先处理） | routes.ts:447；CLI `kb delete-issue <id> --yes`（缺 `--yes` 只打印标题/状态、非 0 退出、不发请求）；MCP `agentboard_delete_task` |
+| `DELETE /api/issues/:id` | — | 204；同事务级联删除该卡绑定的会话与消息历史行（f339eb31：会话运行时已下线，仅历史数据清理，不再停在途轮次、不再广播 `session.deleted`）；同事务内对每个被本卡阻塞的卡追加 system 评论「前置 X(short id) 已删除，依赖自动解除」；WS issue.deleted + 每条解锁评论 comment.added | 404 任务不存在；409 `CONFLICT` 占用中禁止删除；含子任务时 409 `CONFLICT`（子任务先处理） | routes.ts:447；CLI `kb delete-issue <id> --yes`（缺 `--yes` 只打印标题/状态、非 0 退出、不发请求）；MCP `agentboard_delete_task` |
 
 **CLI 状态入口（CLI-STATUS-SET）**：`kb update <issue-id> --status <状态>` 直接走本端点的 `status` 字段，可把卡置入本工作区任意已定义状态（含 `kb status add` 的自定义状态与内置「已废弃」）；非法状态仍由服务端 400 并列出可用状态（exit 1），占用中的卡仍 409 `占用中禁止修改状态`（exit 2，先 done/fail/release）。内置流转仍优先用 `kb claim` / `done` / `close` / `reopen` / `fail`；幂等沿用 `--request-id`。
 
@@ -474,7 +456,7 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 | `GET /api/issues/:id/comments` | query：`limit? offset?` | `IssueComment[]`（ts,id 升序）；分页模式 `PageResult<{ id, author, ts, snippet(≤500 字符), has_more, attachments? }>`；图片元数据带 `delivery_state?: pending\|sending\|unknown\|delivered` | 404 任务不存在；400 分页参数非法 | routes.ts |
 | `GET /api/issues/:id/pending-attachments` | query：`limit? offset?`（默认 50、最大 100） | `PageResult<DispatchAttachmentCandidate>`：仅返回该 Issue 的 pending/unknown 图片元数据，按评论时间、评论 ID、附件位置升序；每项含作者、500 code point 评论片段，不含路径 | 404 任务不存在；400 分页参数非法 | routes.ts |
 | `GET /api/issues/:id/comments/:commentId` | query：`content_offset_chars?` `content_max_chars?` | 单条评论窗口及 `truncated`、续读 offset；含 `attachments?` | 404 任务不存在；404 `COMMENT_NOT_FOUND` 评论不存在 | routes.ts |
-| `POST /api/issues/:id/comments` | body：`content: string`（可空，仅当有图片）、`workspace_id?`、`attachment_ids?: UUID[]`（唯一，最多 5；有图时 workspace_id 必填）、`agent_id?: string`。幂等 | `{ comment: IssueComment, woke: boolean, warning?: 'WAKE_FAILED'\|'IMAGE_DELIVERY_UNVERIFIED' }`。纯文字沿用用户评论唤醒；含图片时仅在当前 CLI/model 已验证时唤醒。附件元数据带 `delivery_state`：pending、sending、unknown、delivered。未知/失败时评论保持待读。WS comment.added + issue.changed；投递状态经 comment.delivery.changed 刷新 | 400 内容与图片同时空 / 字段非法；404 图片或任务不在指定空间；409 `ATTACHMENT_ALREADY_BOUND`；410 `ATTACHMENT_EXPIRED` | routes.ts |
+| `POST /api/issues/:id/comments` | body：`content: string`（可空，仅当有图片）、`workspace_id?`、`attachment_ids?: UUID[]`（唯一，最多 5；有图时 workspace_id 必填）、`agent_id?: string`。幂等 | `{ comment: IssueComment, woke: false, warning?: 'IMAGE_DELIVERY_UNVERIFIED' }`。RETIRE-CHAT：评论唤醒已下线，`woke` 恒 `false`（`WAKE_FAILED` 不再产生）；带图评论仍标 `IMAGE_DELIVERY_UNVERIFIED`。附件元数据带 `delivery_state`：pending、sending、unknown、delivered（历史列，无运行时投递方）。WS comment.added + issue.changed | 400 内容与图片同时空 / 字段非法；404 图片或任务不在指定空间；409 `ATTACHMENT_ALREADY_BOUND`；410 `ATTACHMENT_EXPIRED` | routes.ts |
 | `POST /api/issues/:id/comments/consume` | — | `{ comments: IssueComment[], new_comment_ids: string[] }`。含附件的首条待读评论在 `delivered_at` 为空时阻止游标前进；`new_comment_ids` 不含该图片评论及其后的评论，也不含当前占用者（`agent:<claimed_by>`）自身的评论（未占用时不过滤）。无图片阻塞时沿用原有恰好一次游标语义 | 404 任务不存在 | routes.ts |
 
 ### 验收记录 CLI（ACCEPT-1，`kb accept`）
@@ -505,7 +487,7 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 
 | 方法 路径 | 请求 | 响应 | 错误 | 源 |
 | --- | --- | --- | --- | --- |
-| `POST /api/issues/:id/claim` | body：`agent_id: string 非空`、`knowledge_enabled?: boolean`（默认 true）、`knowledge_query?: string 1-500` | `{ ...issue, knowledge }`。原子占用（status→进行中、session_id=null 纯登记不建会话；仅未占用且 status∈{待规划,进行中} 可领取），并发领取仅一个成功；留言游标置为领取前最新评论；存在未验证图片时停在首条图片评论之前。**依赖门禁（DEP-1）**：前置未解除时 409，文案 `存在未完成的前置任务：<title>(<short id>)…；完成后可领取`，守卫与占用更新在同一 IMMEDIATE 事务内；`services/dispatch.ts` 派发路径同样被拦 | 400 agent_id 为空；**409 `ISSUE_CLAIMED`** 已被占（文案 `已被 <agent> 占用；先 release 或换卡，勿重复 claim`）/ **409 `ISSUE_STATUS_NOT_CLAIMABLE`** 无人占用但 status∉{待规划,进行中}（文案 `状态不可领取（当前=<status>，需=待规划 或 进行中）；无人占用，待验收卡由 owner 验收或由父代理退回待规划`）/ 409 前置未解除（DEP-1）；404 `TASK_NOT_FOUND`（带 workspace_id 且任务缺失/不归属） | routes.ts、`claim.ts:83-91`（CLAIM-MSG） |
+| `POST /api/issues/:id/claim` | body：`agent_id: string 非空`、`knowledge_enabled?: boolean`（默认 true）、`knowledge_query?: string 1-500` | `{ ...issue, knowledge }`。原子占用（status→进行中、session_id=null 纯登记不建会话；仅未占用且 status∈{待规划,进行中} 可领取），并发领取仅一个成功；留言游标置为领取前最新评论；存在未验证图片时停在首条图片评论之前。**依赖门禁（DEP-1）**：前置未解除时 409，文案 `存在未完成的前置任务：<title>(<short id>)…；完成后可领取`，守卫与占用更新在同一 IMMEDIATE 事务内；（原 `services/dispatch.ts` 派发路径的拦截已随 f339eb31 下线） | 400 agent_id 为空；**409 `ISSUE_CLAIMED`** 已被占（文案 `已被 <agent> 占用；先 release 或换卡，勿重复 claim`）/ **409 `ISSUE_STATUS_NOT_CLAIMABLE`** 无人占用但 status∉{待规划,进行中}（文案 `状态不可领取（当前=<status>，需=待规划 或 进行中）；无人占用，待验收卡由 owner 验收或由父代理退回待规划`）/ 409 前置未解除（DEP-1）；404 `TASK_NOT_FOUND`（带 workspace_id 且任务缺失/不归属） | routes.ts、`claim.ts:83-91`（CLAIM-MSG） |
 | `POST /api/issues/:id/transfer` | body 严格 `{ from_agent, to_agent, reason?, fence?, workspace_id? }`（`workspace_id` 缺省走已解析的工作区上下文） | `{ ...issue, comment, claim_fence }`：当前占用者把占用交给另一个 agent，`claimed_by=to_agent`、`claim_fence+1`（旧占用者 fence 立即失效，收尾落 `STALE_FENCE`）、租约/心跳按领取重新起算、`session_id` 与留言游标解绑；写一条 `author=system` 的 `任务交接：<from> → <to>（原因）` 评论并广播 `comment.added` + `issue.changed`。状态保持「进行中」 | 400 缺 `workspace_id` / `from_agent`=`to_agent` / 字段非法；404 `TASK_NOT_FOUND`；409 `NOT_TASK_OWNER`（非当前占用者）/ `STALE_FENCE` / 无人占用或状态非「进行中」（`CONFLICT`） | routes.ts:1465 |
 | `POST /api/issues/:id/heartbeat` | body：`agent_id: string 非空`、`fence?: 非负整数`（或 `x-claim-fence` 头；缺席=软模式） | `{ claimed_by, claim_fence, claim_lease_until, last_heartbeat_at, stop_requested }`。仅当前占用者可续租；`stop_requested` 与 `GET /api/issues/:id/stop` 同源（同一个 `getStopState`、同一个 db），心跳一次即可知道是否被要求停止；新增字段向后兼容，`/stop` 端点保留。不进幂等表（重放无意义）。WS issue.changed | 400 `agent_id` 为空 / fence 非法；404 任务不存在；409 未占用 / `NOT_TASK_OWNER` / `STALE_FENCE`。**LEASE-GAP**：租约过期被清扫（`sweepExpiredLeases`）后占用清空、任务保留「进行中」，此时原代次仍可用本地 fence 调 `done` / `fail` 收尾（`fence` 必须显式传且等于当前 `claim_fence`；抢占会自增 fence → `STALE_FENCE`），服务端落 system 评论留痕；`fence` 缺席不享受该口子。**清扫保留 git 基线**（卡 9fa0d16f）：租约过期不再删 `issue_git_baseline`，原代次 done 仍能按基线自动提交 | routes.ts:1203 |
 | `POST /api/issues/:id/release` | 不带 workspace_id：无需 body（用户强制释放）；带 workspace_id：body `agent_id: string 非空` | `{ ...issue, comment }`。状态→待规划、清空占用。不带 workspace_id：comment author=`system` 内容「用户强制释放」、任何状态可释放；带 workspace_id：comment author=`agent:<agent_id>` 内容「占用者释放任务」 | 不带 workspace_id：404 任务不存在。带 workspace_id：404 `TASK_NOT_FOUND`；409 `NOT_TASK_OWNER` 未占用或占用者≠agent_id | routes.ts:398 |
@@ -529,45 +511,10 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 | `GET /api/clis` | — | `CliInfo[]`；启动时并行探测的内存缓存 | — | routes.ts:403 |
 | `GET /api/clis/:id/models` | — | `ModelInfo[]`；CLI 未安装返回 `[]` | 404 id 不在四家适配器内 | routes.ts:407 |
 
-## 10. sessions
+## 10. sessions —— 已下线（f339eb31）
 
-| 方法 路径 | 请求 | 响应 | 错误 | 源 |
-| --- | --- | --- | --- | --- |
-| `GET /api/sessions` | query：`workspace`（必填） | `Session[]`（created_at,id 升序），合并运行时字段 `queued_count` `waiting_slot`（来源：sessionManager 内存态，不入库）、派生字段 `paused`（= `paused_at` 非空，BORROW-4.3）与列表派生字段 `preview` `source`（一次查回首条 user 消息，避免 N+1；旧会话无消息时 `preview` 为空串，不报错） | 400 缺 workspace；404 工作空间不存在 | routes.ts:1332 |
-| `GET /api/sessions/:id` | — | `Session` + `queued_count` `waiting_slot` + 派生 `paused` | 404 会话不存在 | routes.ts:1360 |
-| `GET /api/sessions/:id/queue` | — | `{ texts: string[] }`：当前内存排队文本副本（只读，无编辑接口） | 404 会话不存在 | routes.ts:439 |
-| `GET /api/sessions/:id/messages` | query：`after?: 非负整数毫秒时间戳`（默认 0） | `Message[]`（ts 升序，ts>after） | 400 after 非法；404 会话不存在 | routes.ts:444 |
-| `GET /api/sessions/:id/events` | query：`after_seq?: 非负整数`（默认 0） | `SessionEvent[]`（`session_id` `seq` `type` `payload` `created_at`，seq 升序、seq>after_seq）；BORROW-4.2：本表上线前的老会话返回 `[]`，不回填历史 | 400 after_seq 非法；404 会话不存在 | routes.ts:1231 |
-| `POST /api/sessions` | body：`cli: string 非空`、`model?: string\|null`（解析优先级写死：显式 `model` > `settings.cliDefaultModels[cli]` > `null`，无第三级回落；显式值与配置的默认值做同样校验——CLI `supportsModelSelection=false` 或清单非空且不含该值 → 422 `MODEL_UNAVAILABLE`，**不降级**（不改成 CLI 默认、不沿用上一次选择），校验失败不建会话、不 claim issue；未配置 → `null` = 使用 CLI 自身默认（这是未配置语义，不是失败兜底）；模型在创建时解析并落库，之后改设置不影响既有会话）、`issue_id?: string`、`workspace_id?: string`（**issue_id 为空时必填**）、`prompt?: string`、`reuse_session?: 'last'\|'new'`（'last' 复用该任务已绑定会话的 adapter_session_id）、`knowledge_enabled?: boolean`、`knowledge_query?: string 1-500`、`selected_attachment_ids?: UUID[]`（仅 issue-bound session 可用，最多 100 个）、`retry_unknown_images?: boolean`（实际投递前缀含 unknown 时必须为 true） | 绑 issue：派发（自动 claim + 起首轮）；按评论顺序把所选图片截断为最多 5 张、总计 ≤20 MiB 的前缀；其余图片保持待读并追加 `另有 N 张未附`，返回 `{ ...session, knowledge, remaining_attachment_count }`。知识参考块（`knowledge_enabled` 默认开）只列 `id + knowledge:<id> + 标题 + scope/revision`，不内联正文，会话按需 `kb knowledge show <id>` 读取；无命中时 prompt 不含该块。图片输入能力未验证时不派发所选图片。自由会话返回 `Session`，不含剩余图片计数。WS：绑 issue 先 issue.changed，再 session.changed | 400 issue_id 为空未给 workspace_id 或图片ID未绑定 issue；400 未知字段（body 为 strict，含把 `prompt` 误写成 `promptTemplate` 的反例）；400 未知 CLI、选择 ID 超过 100、`IMAGE_DELIVERY_IN_PROGRESS`、`IMAGE_DELIVERY_UNKNOWN_RETRY_REQUIRED` 或 `IMAGE_DELIVERY_UNVERIFIED`；404 任务 / 工作空间 / 图片不存在；422 `MODEL_UNAVAILABLE`（model 或 `cliDefaultModels[cli]` 不在该 CLI 可用清单，或该 CLI 不支持模型选择）；409 `ISSUE_CLAIMED` 已被占用（CLAIM-MSG，文案含占用者） | sessionRoutes.ts:234 |
-| `POST /api/sessions/:id/messages` | body：`text: string 非空` | `{ queued: boolean }`；false=空闲立即起轮（状态回运行中），true=入队待合并（运行时变化经 WS session.runtime）。两种情况均先落 user 消息（WS message.added）。BORROW-4.3：会话已暂停（`paused_at` 非空）时恒返回 `true`，消息落库并入队，等恢复后按序交付 | 400 text 为空；404 会话不存在 | routes.ts:1453 |
-| `POST /api/sessions/:id/stop` | — | `Session`（status=已结束）；kill 当前轮，队列保留（暂停标记不变） | 404 会话不存在 | routes.ts:1498 |
-| `PATCH /api/sessions/:id` | body：`model?: 非空 string\|null`、`title?: 1-50 字 string\|null`（两者可同时给；null 均表示清空——model 清空后后续轮次用 CLI 自身默认，**不读设置页 `cliDefaultModels`**（该默认只在新建会话解析，两者不冲突）、title 回落派生标题）、`archived?: boolean`、`paused?: boolean`（BORROW-4.3，必须单独提交，不能与前三者同批） | 非 paused：`Session`（含派生 `paused`），WS session.changed；`paused=true`：`Session`（`paused=true`）并写 `session_event(type=session.paused)` + WS `session.paused`；`paused=false`：`Session`（`paused=false`，附加 `resume_after_seq`）并写 `session_event(type=session.resumed)` + WS `session.resumed`，随后消费暂停期队列 | 400 四键都缺 / model 空串 / title trim 后为空或超 50 字 / paused 与其它键同批；404 会话不存在 | sessionRoutes.ts:403 |
+`/api/sessions*` 全部端点、sessionManager 运行时、暂停/恢复（BORROW-4.3）与轮次底座（CHAT-TURN1 的 `session_turn` / `message.turn_id|step_id|meta_json` 写入方）已移除：请求一律 404 `NOT_FOUND`，WS 不再广播 `session.*` / `message.added`。历史库表（session / message / session_turn / session_event / session_step_ledger 等）与 `issue.session_id` 列保留，仅作为历史数据读写兼容（migrations 不动）；`message.signals` 列与错误归类码（`SessionErrorCode`）仍由 `db/repos/message.ts` 消费。
 
-### 会话暂停 / 恢复（BORROW-4.3，`session.paused_at`，不重建表）
-
-存储：`session.paused_at INTEGER NULL`（`db/migrations/sessionPaused.ts`，`ensureColumn` 幂等加列，老库自动补、连跑两次结果一致；**不重建 `session` 表**——`message` / `session_turn` / `session_event` 均有 FK 指向它，重建有级联清空风险）。存量行为 `NULL` = 未暂停。
-
-语义（写死）：
-
-- `paused_at` 非空即视为暂停；`session.status` 语义不变（仍是 `运行中 | 已结束 | 失败`），读接口另给派生字段 `paused`。
-- 暂停只拦「开始新轮次」：**不 kill 正在执行的工具/子进程，不撤销已写入的步骤或消息**。工具步骤在 CLI 进程内，服务端无法逐步骤暂停，在途轮次会自然跑完。
-- 暂停期间的入站消息照常落 `message` 行并入会话队列（`POST /api/sessions/:id/messages` 返回 `{ queued: true }`），**恢复后按入队顺序合并交付，不丢**。
-- 恢复**不重放已完成步骤**：`session.paused` / `session.resumed` 本身各写一条 `session_event` 行，恢复响应带 `resume_after_seq`（恢复事件的 seq）；已完成消息/步骤的 seq 全部 ≤ 该值，客户端从 `GET /api/sessions/:id/events?after_seq=<resume_after_seq>` 之后续拉即可，服务端不重发 message、不重跑 turn。
-- 重复暂停 / 未暂停时恢复均为幂等空操作（不重复写事件）。
-
-
-
-### 轮次底座（CHAT-TURN1，`session_turn` + `message` 三列，无新增 HTTP 端点）
-
-存储（`db/migrations/sessionTurn.ts`，`initSchema` 里在 `migrateSessionTitle` 之后执行；全幂等、**不回填空历史行**）：
-
-- `session_turn(id, session_id → session(id) ON DELETE CASCADE, seq, state, current_index, plan_json, awaiting_json, usage_json, started_at, ended_at)`，`UNIQUE(session_id, seq)`；`state ∈ running | awaiting_input | awaiting_approval | failed | done | stopped`。
-- `message.turn_id` / `message.step_id` / `message.meta_json`（旧行三列恒 `NULL` → 前端沿用旧渲染，验收 5）。
-- `plan_json = [{ step_id, title, state }]`，`step_id` 轮内稳定（`s1/s2/…`，只追加不重排，供 CHAT-RETRY1 定位重跑点），步骤 `state ∈ pending | running | done | failed | awaiting`。
-- `meta_json = { status, duration_ms, output_summary, tool_call_id, diff? }`；`diff.files[].patch` 由服务端按 **400 行/文件**截断并标 `truncated`。`tool_call_id` 暂用 `step_id` 充当关联键（适配器不给调用 id）。
-- `awaiting_json = { reason, message?, at? }` 是**唯一的机器可判原因通道**：`failed` / `stopped` 必带 `reason`（本卡已落 `adapter_resolve_failed`、`adapter_run_failed`、`adapter_threw`、`adapter_exit_nonzero`、`image_delivery_unverified`、`attachment_mark_failed`、`image_attachment_selection_invalid`、`superseded`、`user_stop`、`turn_internal_error`、`server_restart`）；CHAT-AWAIT1 直接写 `awaiting_timeout` 即可，无需改表；CHAT-AWAIT1b 的超时基准是「最后一次心跳 + 15 分钟」（心跳持续延长窗口），并另有自进入阻塞起 2 小时的绝对上限（心跳不断也强制收口）。
-- **唯一写入方是服务端 `sessionManager`**（`services/turnObservation.ts` 的 tracker 只在 `executeTurn` 内被调用），客户端没有写接口；`session.status` 未新增取值（仍是 `运行中 | 已结束 | 失败`，排队/等槽位继续走 `session.runtime`），`awaiting_*` 只落在 turn 上。
-- 影响面：`GET /api/sessions/:id/messages` 返回体每条多三个字段（旧消息为 `null`），其余请求/响应形状不变。
 
 ### 知识页图片（KB-IMG-1，`services/knowledgeImages.ts`）
 
@@ -713,19 +660,9 @@ kb knowledge link cache-policy --scope common   # 默认输出 [[cache-policy]]�
 | `issue.changed` | `{ issue: Issue }` | 任务创建、PATCH、claim、done/fail/release、派发占用后 |
 | `issue.deleted` | `{ issue_id, workspace_id }` | DELETE /api/issues/:id |
 | `comment.added` | `{ comment: IssueComment }` | 任意新评论落库（手动评论、done notes、fail reason、release 评论、重启恢复 system 评论）；同一事务内先于 issue.changed |
-| `session.changed` | `{ session: Session }`（不含 queued_count/waiting_slot） | 会话创建、状态/adapter_session_id/model 变更、停止、重启恢复置 失败（`sessionManager.ts:294`） |
-| `session.deleted` | `{ session_id }` | 任务删除级联清理会话 |
-| `session.event` | `{ session_id, event: { type: 'text'\|'thinking'\|'tool'\|'error'\|'end', ... } }` | 轮次执行事件实时流（text/thinking 为 delta） |
-| `session.runtime` | `{ session_id, queued_count, waiting_slot }` | 排队消息数或等槽位标志变化时 |
-| `session.paused` | `{ session_id, paused_at, session }` | BORROW-4.3：PATCH /api/sessions/:id `paused=true`（暂停只拦新轮次，不 kill 在途工具）；前端消费归后续聊天视图卡 |
-| `session.resumed` | `{ session_id, paused_at: null, session, resume_after_seq }` | BORROW-4.3：PATCH /api/sessions/:id `paused=false`；`resume_after_seq` 是事件流续拉锚点（不重放已完成步骤）；前端消费归后续聊天视图卡 |
-| `message.added` | `{ message: Message }` | 每条消息落库（user/assistant/event/error） |
 | `clis.changed` | `{ clis: CliInfo[] }` | 服务启动探测完成后一次（`index.ts:67`）；运行期无刷新端点 |
-| `account.notice` | `{ app_id, client_instance_id, message }` | 账号切换 safe-exit 降级：UIA 托盘退出失败后提示用户手动退出 WorkBuddy（ACC-05，`accountRoutes.ts` → provider broadcast）；前端仅提示不失效查询 |
-| `session.plan` | `{ session_id, turn_id, plan: TurnPlanStep[], current_index }` | CHAT-TURN1 契约 #18：轮次计划**变更即推**（追加步骤 / 步骤收口 / 轮次收口各一次，同批变更合并）。`plan` 是快照副本，`current_index` 为当前打开步骤的下标（无步骤 = -1，轮次收口 = plan.length）。CLI 不声明计划，所以步骤 = 一次 `tool` 事件，无 tool 事件时 `plan` 为 `[]`（前端隐藏计划条） |
-| `session.usage` | `{ session_id, turn_id, usage: TurnUsage }` | CHAT-TURN1 契约 #21：用量**合并节流**推送（窗口 `TURN_USAGE_THROTTLE_MS = 250ms`，窗口内的多次 delta 只在末尾推一次；轮次收口再推最终一次）。本卡无 CLI token 来源，`input/output/context_used_tokens` 按约 4 字符 = 1 token 估算并恒带 `estimated: true`，`cost_usd` / `context_limit_tokens` 为 `null`（不编造） |
 
-**`session.plan` / `session.usage` / `session.turn` / `session.approval_request` / `session.paused` / `session.resumed` 在服务端侧走 `ServerWsEvent = WsEvent | TurnObservationEvent | DecisionEvent | SessionControlEvent`（`packages/shared/src/types.ts`），刻意没有并进 `WsEvent`**：`apps/web/src/api/ws.ts::eventToQueryKeys` 是对 `WsEvent` 的无 default 穷尽 switch，加成员会让前端 `tsc --noEmit` 直接失败。
+已下线事件（f339eb31 / 53f0fe3c，不再广播且已从 `WsEvent`/`ServerWsEvent` 联合类型移除）：`session.changed`、`session.deleted`、`session.event`、`session.runtime`、`session.paused`、`session.resumed`、`session.plan`、`session.usage`、`session.turn`、`session.approval_request`、`message.added`、`team_update`、`account.notice`。当前 `ServerWsEvent = WsEvent | DecisionEvent`（`packages/shared/src/types.ts`）。
 
 ## 13. 枚举汇总
 
@@ -733,157 +670,39 @@ kb knowledge link cache-policy --scope common   # 默认输出 [[cache-policy]]�
 | --- | --- |
 | IssueStatus | `待规划 \| 进行中 \| 待验收 \| 已关闭`（types.ts:1） |
 | Priority | `低 \| 中 \| 高`（types.ts:2） |
-| SessionStatus | `运行中 \| 已结束 \| 失败`（types.ts:3） |
 | ModelInfo.source | `probed \| static \| manual`（types.ts:72） |
 | Message.role | `user \| assistant \| event \| error`（types.ts:66） |
-| CLI id（CliInfo.id / sessions.cli） | `codebuddy \| codex \| opencode \| dsh`（adapters/src/index.ts:14） |
-| SessionTurnState（`session_turn.state`） | `running \| awaiting_input \| awaiting_approval \| failed \| done \| stopped`（CHAT-TURN1，types.ts） |
-| TurnStepState（`plan_json[].state`） | `pending \| running \| done \| failed \| awaiting`（CHAT-TURN1） |
+| CLI id（CliInfo.id） | `codebuddy \| codex \| opencode \| dsh`（adapters/src/index.ts:14） |
 
-状态流转：issue 由 claim（→进行中）/done（→待验收）/fail、release（→待规划）驱动；PATCH 可直接改 status，但占用中禁改。session 由轮次生命周期驱动：运行中 →（正常/停止）已结束、（异常退出/起轮失败）失败。
+状态流转：issue 由 claim（→进行中）/done（→待验收）/fail、release（→待规划）驱动；PATCH 可直接改 status，但占用中禁改。~~session 由轮次生命周期驱动~~（SessionStatus / SessionTurnState / TurnStepState 枚举已随 f339eb31 从 shared 移除，session 表历史行状态不再变化）。
 
-## 14. accounts（`/api/managed-accounts`、`/api/account-operations`，accountRoutes.ts，ACC-05）
+## 14. accounts —— 已下线（53f0fe3c）
 
-WorkBuddy Desktop 账号捕获/切换。设计见 `Docs/designs/accounts/2026-11-01-workbuddy-accounts.md` §6/§8 与 `Docs/DESIGNS.md`「账号 provider：WorkBuddy Desktop」。响应只含脱敏元数据（无 identity_hash、快照引用、信封或凭据字节）；同一 client_instance_id 的操作经 operationRunner 串行并独占锁；实例存在 recovery_required 操作时写类请求一律 409 `RECOVERY_REQUIRED`（先走 `POST /api/managed-accounts/:id/restore` 解冻，见下表）。
-
-| 方法 路径 | 请求 | 响应 | 错误 | 源 |
-| `GET /api/managed-accounts` | query：`app?`（`workbuddy_desktop` / `codebuddy_desktop` / `minimax` / `trae` / `qoder_cn` / `zcode`，与 `packages/shared` 的 `ManagedAppId` 一致（六值；`qoder_cn` / `zcode` 自 ACC-KB-B1S 起登记，provider 未实现，能力矩阵全关并给 `PROVIDER_NOT_IMPLEMENTED`）） | `Array<PublicManagedAccount & { is_current: boolean\|null }>`（created_at,id 升序；is_current 按 provider 只读身份比对，provider 未装配时 null）。**ACC-SW-VALID-A**：WorkBuddy 行额外带逐账号 `switch_available: boolean` 与 `switch_reason_code: 'PROVIDER_UNAVAILABLE'\|'TARGET_INSTANCE_MISMATCH'\|'SNAPSHOT_MISSING'\|null`（其余平台不填，前端回退平台级能力） | 400 app 非法 | accountRoutes.ts:174 |
-| `POST /api/managed-accounts/:app/capture-current` | body：`display_name?`（1-100）、`target_account_id?`（UUID，仅 WorkBuddy；ACC-SW-VALID-A 协议行补齐入口） | `{ account: PublicManagedAccount }`；同步执行（preflight→快照 DPAPI 加密→复读身份）。传 `target_account_id` 时：读本机登录 uid 并算 `sha256(app_id + NUL + uid)` 与目标行 `identity_hash` 比对，匹配则在事务内把原行 `client_instance_id`/`identity_hash`/快照/签到凭据就地补齐（保留 id、名称、签到历史），本机取不到新 token 时按原 scope 解出旧签到凭据并重封装；不匹配则原行不变 | 400 `target_account_id` 非 UUID / 非 WorkBuddy 传了该字段；404 `NOT_FOUND` 目标账号不存在；409 `PROVIDER_UNVERIFIED`（codebuddy_desktop，details.reason_code=TARGET_KIND_UNCONFIRMED） / 409 `CLIENT_INSTANCE_NOT_FOUND` `CLIENT_VERSION_UNSUPPORTED`（非 5.9.3.x）`CLIENT_SCHEMA_UNSUPPORTED`（v1 明文）`CLIENT_NOT_RUNNING` `IDENTITY_UNAVAILABLE`（缺 uid）`IDENTITY_CHANGED` `ACCOUNT_EXISTS` `TARGET_IDENTITY_MISMATCH` `CHECKIN_CREDENTIAL_UNAVAILABLE`；409 `RECOVERY_REQUIRED` 实例冻结；503 `PROVIDER_UNAVAILABLE` / `VAULT_*` | accountRoutes.ts:186 |
-| `POST /api/managed-accounts/:id/switch` | — | 202 `{ operation_id, operation: AccountOperation }`；执行异步，阶段 preflight→stop→snapshot→validate_target→write→start→verify→(rollback)，结果轮询 `GET /api/account-operations/:id` | 404 `NOT_FOUND` 账号不存在；409 `PROVIDER_UNVERIFIED` / `RECOVERY_REQUIRED`；切换失败码见下 | accountRoutes.ts:197 |
-| `POST /api/managed-accounts/:id/restore` | body 可省略 | 202 `{ operation_id, operation: AccountOperation, recovered_operation_id, replayed: boolean }`。**解冻通道（ACC-KB-A3 已交付）**：取该实例最新的 `recovery_required` 操作，发起 `operation='restore'` 并经 operationRunner 收尾——原操作转 `failed` + `safe_error_code='RESTORED'`，实例随即不再被 `RECOVERY_REQUIRED` 挡住。**幂等**：已解冻过的实例再调返回原 restore 操作（`replayed=true`），不新建 operation 行、不会把已恢复实例二次置 failed。**B4S-3 起本端点也是唯一的回滚通道**：被冻结操作的 `recovery_ref`（= 快照 vault ref）存在且该平台注册了 `RestoreHandler` 时，端点会**真正把快照写回客户端**再解冻；处理器失败 → restore 操作 `failed`、实例保持冻结、可再次触发本端点重试；未注册处理器的平台保持原「人工确认已恢复/放弃恢复」语义 | 400 `id` 非 UUID；404 `NOT_FOUND` 账号不存在；409 `RECOVERY_NOT_REQUIRED` 该实例没有需要解冻的操作 | accountRoutes.ts:216、`services/accounts/restore.ts` |
-| `PATCH /api/managed-accounts/:id` | body：`{ enabled: boolean }`（strict） | `PublicManagedAccount`（脱敏）。`enabled` 此前只有读取（签到授权 `ACCOUNT_DISABLED`、签到执行 `ACCOUNT_DISABLED`、前端参与判定），本端点补上写入路径（ACC-KB-A2） | 400 id 非 UUID / body 形状不对；404 `NOT_FOUND`；409 `ACCOUNT_BUSY`（该账号有排队或进行中的操作） | accountRoutes.ts:229、`db/repos/managedAccount.ts` |
-| `DELETE /api/managed-accounts/:id` | — | `{ deleted: true, id }`；先删 vault 里的快照/签到凭据文件（`delete` 幂等），再删元数据行；`account_operation.account_id` 由 FK `SET NULL`，签到相关行 `CASCADE`。响应不含任何凭据/信封/快照引用 | 400 id 非 UUID；404 `NOT_FOUND`；409 `ACCOUNT_BUSY`（有排队或进行中的操作）/ `CHECKIN_AUTHORIZATION_EXISTS`（有未过期的签到授权）/ `RECOVERY_REQUIRED`（最近一次切换仍需恢复，快照是恢复依据）；503 `VAULT_UNAVAILABLE` | accountRoutes.ts:244 |
-| `GET /api/managed-account-capabilities` | query：`app?`（同上四个枚举值；缺省返回全部） | `AccountCapability[]`（`app_id` + `capture`/`switch`/`checkin` 三态与原因码；含 minimax 客户端探测结果，60s 缓存） | 400 app 非法 | accountRoutes.ts:272 |
-| `POST /api/accounts/import-credentials` | body：`{ platforms?: ('workbuddy'\|'trae'\|'minimax')[]（1-3，缺省全部）, actor?: string（≤100） }`（strict） | `CredentialImportResult`（逐平台 found/created/updated/skipped/error + 导入账号摘要；**不含 token/明文/路径**）。唯一入口：只在显式调用时读本机凭据，无启动或定时扫描（ACC-11）。单平台脚本默认 180s 超时，超时该平台 `error=EXPORT_TIMEOUT`（整批仍 200，不 500）。minimax 记录若带 `refreshToken`，vault 存 `{access_token,refresh_token,expires_at}` JSON 而非裸串（旧裸串仍兼容） | 400 body 非法；503 `VAULT_UNAVAILABLE` 凭据保险库未装配 | accountRoutes.ts:282 |
-  - ACC-FIX-7：trae 平台在本端点短路（内存扫描对 Trae CN 实测无效且拖 3-4 分钟），恒返回 found=0/error=null；Trae 账号获取走 POST /api/managed-accounts/trae/capture-current。
-| `POST /api/checkin-authorizations/start`（幂等，需 `Idempotency-Key`） | body：`{ account_id: uuid }`（strict） | 202 `{ authorization: CheckinAuthorization }`；为账号发起签到授权会话（回填凭据走 `attachCheckinCredential`，并把 `checkin_capability` 置 `supported`） | 400 body 非法；404 账号不存在；409 `PROVIDER_UNVERIFIED` / `CHECKIN_AUTH_UNSUPPORTED`（三平台均走本机凭据导入，不支持授权流程）/ `ACCOUNT_DISABLED`；503 `VAULT_UNAVAILABLE` | accountRoutes.ts:290 |
-| `POST /api/checkin-authorizations/:id/poll` | — | `{ authorization, account }`；轮询授权状态，成功时落签到凭据 | 404 签到授权或账号不存在；409 `PROVIDER_UNVERIFIED` / `CHECKIN_AUTH_UNSUPPORTED` | accountRoutes.ts:304 |
-| `POST /api/checkin-runs`（幂等，需 `Idempotency-Key`） | body：`{ app_id: 四枚举值, account_ids: uuid[]（1-50） }`（strict） | 202 `{ batch: CheckinBatch, replayed: boolean }`；建批次并后台逐账号执行；重放不重复提交 | 400 body 非法/账号不属于该产品；404 账号不存在；409 `ACCOUNT_BUSY`（同账号已有进行中操作）/ `PROVIDER_UNVERIFIED`；503 `VAULT_*` | accountRoutes.ts:315 |
-| `GET /api/checkin-runs/:batchId` | — | `CheckinBatch`（逐账号 item 状态与固定错误码） | 404 批次不存在 | accountRoutes.ts:334 |
-| `POST /api/checkin-runs/:batchId/cancel` | — | `{ batch_id, cancelled: uuid[], running: uuid[] }`；只撤销仍 `queued` 的项 | 404 批次不存在；409 `CHECKIN_BATCH_FINISHED` 批次已结束 | accountRoutes.ts:340 |
-| `GET /api/account-operations` | query：`batch_id`（uuid，必填） | `AccountOperation[]`（created_at,id 升序） | 400 `batch_id` 非 UUID | accountRoutes.ts:350 |
-| `GET /api/account-operations/:id` | — | `AccountOperation`（state/stage/safe_error_code，无敏感字段） | 404 `OPERATION_NOT_FOUND` | accountRoutes.ts:356 |
-| `GET /api/travel-recoveries` | query：`state?`（`pending`\|`claimed`\|`missed`\|`failed`）、`limit?`（int 1-200，默认 50） | `{ items: [{ id, account_id, operation_id, state, dispatched_at, due_at, attempts, last_attempt_at, safe_error_code, created_at, updated_at }], generated_at }`；按 created_at 倒序；不含凭据 ref/token/远端原文 | 400 `state` / `limit` 非法 | accountRoutes.ts（TRAVEL-REC） |
-
-**猫猫旅行自动回收（TRAVEL-REC）**：WorkBuddy 签到成功后的「猫猫旅行」分派出与回收两步，必须在派出后 **4 小时**内回收才得分。派出成功（`afterCheckin` 返回 `dispatched`）时 runner 落 `workbuddy_travel_round` 一条 `pending`，`due_at = dispatched_at + 3 小时 45 分`（225 分钟，留 15 分钟安全余量吸收请求延迟与时钟误差）。`startTravelRecoveryTicker` 在 `createApp` 装配后启动：**先跑一次补偿扫描**，之后每 5 分钟一轮；到期行用 provider `claimAfterTravel`（只 status→claim，**绝不重新 depart**）回收，成功落 `claimed`（含远端 `already_done`）；失败保留 `pending` 并累加 `attempts` / 写 `safe_error_code`（如 `TRAVEL_STILL_TRAVELING`、`TRAVEL_RECOVERY_FAILED:<ApiError 码>`、`TRAVEL_CREDENTIAL_MISSING`），下轮重试；超过 `dispatched_at + 4h` 的行直接落 `missed` + `TRAVEL_WINDOW_EXPIRED`，**不发请求、不假装成功**。`pending → claimed/missed/failed` 走 CAS，同一轮不会重复回收。开关 `settings.travelAutoRecover` 默认开，关闭后整轮跳过、不改任何行；无需重启。
-
-**签到凭据自愈（ACC-FIX-3，minimax）**：批次执行中 `queryStatus` / `submitCheckin` 返回 401（`CHECKIN_CREDENTIAL_INVALID`）时，runner 用 vault 内 `refresh_token` 调 `${origin}/oauth2/token`（`grant_type=refresh_token&refresh_token=…&client_id=mcode-public`，默认 15s 超时）续期**一次**；成功则 `vault.protect` 写回新载荷、更新账号 `checkin_credential_ref` 并重试当前动作，失败或无 `refresh_token` 维持 `CHECKIN_CREDENTIAL_INVALID`，不循环重试。日志/响应不含凭据与 refresh_token。
-
-切换终态：`succeeded`；`failed`+`safe_error_code`=`EXIT_NOT_CONFIRMED`（未确认完全退出，未写任何数据）/ `TARGET_INSTANCE_MISMATCH` `TARGET_IDENTITY_MISMATCH` `SNAPSHOT_VERSION_MISMATCH` `TARGET_SNAPSHOT_INVALID` `SNAPSHOT_MISSING`（validate 拒绝，未写）/ `SWITCH_ROLLED_BACK`（写后失败已回滚并核验原账号）/ `VAULT_READ_FAILED`；`recovery_required`（写后失败且回滚未能核验恢复——实例冻结，同实例后续 capture/switch 409）。safe-exit 降级：UIA 托盘退出失败时广播 WS `account.notice` 请求用户手动退出并轮询退出签名（进程清零 + window-state mtime ≥ auth 写盘）；绝不强杀进程。
-
-**S3 / S5 共用骨架（B4S-3）**：S3（`validate_target`）只回答「目标能不能用」——目标账号在、属于本产品、凭据可解且非空，**一律发生在写盘前**；S5（`verify`）回答「切换结果对不对」——必须用客户端此刻实际持有的凭据触发一次**需鉴权的服务端调用**，服务端不认这份凭据即判失败，**本地 token 比对只作辅助信号**，不拿它冒充服务端校验。平台没有服务端校验能力时如实报 `PROVIDER_NOT_IMPLEMENTED`（Trae / Qoder CN / ZCode 的能力矩阵即为此）。失败码清单（固定大写码，不含凭据与原始异常文本）：
-- S3：`TARGET_ACCOUNT_NOT_FOUND` `ACCOUNT_APP_MISMATCH` `TARGET_CREDENTIAL_MISSING` `TARGET_INSTANCE_MISMATCH` `SNAPSHOT_MISSING`
-- S5：`TARGET_IDENTITY_UNKNOWN`（目标身份取不到，没有比对基准）`TARGET_IDENTITY_MISMATCH`（客户端当前凭据与目标不一致）`PROVIDER_NOT_IMPLEMENTED` `SERVER_CREDENTIAL_REJECTED` `SERVER_IDENTITY_UNAVAILABLE` `SERVER_IDENTITY_MISMATCH`
-
-MiniMax 的 S5 探针：拿客户端当前凭据调 `GET https://agent.minimaxi.com/minimax-cloud/api/v1/signin/status`（带 `Authorization: Bearer`）；401/403 → `SERVER_CREDENTIAL_REJECTED`；响应里带身份标识就用它比对，没带就退到凭据中**服务端签名**的 JWT `sub`。探针由装配根（`index.ts`）注入，provider 本身默认不装配 → S5 报 `PROVIDER_NOT_IMPLEMENTED`。
-
-**回滚接入 A3 restore（B4S-3）**：S5 失败 → 回滚到切换前的快照。回滚成功 → `failed` + `SWITCH_ROLLED_BACK`（原账号已恢复，实例不冻结）；回滚失败 → 把**快照 vault ref** 写进原操作的 `recovery_ref`、落 `recovery_required` 冻结实例，随后由 `POST /api/managed-accounts/:id/restore` 调平台 `RestoreHandler` 重放回滚（不另造恢复路径）；处理器失败则保持冻结、可再次触发。写盘失败（客户端文件**未被改动**，rename 原子替换）时 stage 退回 `validate_target`，实例不会被误冻成 `recovery_required`。
-
-**共用切换骨架 S0–S5（B4S-4）**：`apps/server/src/services/accounts/switchFlow.ts` 的 `runSwitchFlow()` 是**一份流程**，provider 只提供各步回调（`SwitchFlowCallbacks`）。骨架负责：按固定步序调用并在每步开始前落 stage、**start/verify 失败必走回滚**、回滚收尾约定（provider 的 rollback 回调以抛错收尾：`SWITCH_ROLLED_BACK` = 已核验恢复、`RECOVERY_REQUIRED` = 未能恢复且实例冻结）。骨架**不判定**目标可用性（S3）、**不判定**切换结果（S5）、**不写**客户端（S4）。
-
-调用图：
-
-```
-runSwitchFlow
-  ├─ S0 preflight      → callbacks.preflight()        失败即中止（未触碰客户端）
-  ├─ S1 stop           → callbacks.stop()             失败即中止（未触碰客户端）
-  ├─ S2 snapshot       → callbacks.snapshot()         产出「回滚依据」
-  ├─ S3 validate_target→ callbacks.validateTarget()   产出「要写的内容」；失败即中止（未写）
-  ├─ S4 write          → callbacks.write(target)      失败即中止（文件未被改动，**不回滚**）
-  ├─ S5 start          → callbacks.start()            失败 → 回滚
-  ├─ S5 verify         → callbacks.verify()           失败 → 回滚
-  └─ rollback          → callbacks.rollback(依据, cause)  以 SWITCH_ROLLED_BACK / RECOVERY_REQUIRED 收尾
-```
-
-两 provider 的回调表：
-
-| 步 | WorkBuddy Desktop（`workbuddyDesktopProvider.ts`） | MiniMax（`minimaxDesktopProvider.ts`） |
-| --- | --- | --- |
-| S0 preflight | 版本/实例检查 + 目标快照三元组前置（`TARGET_INSTANCE_MISMATCH` / `SNAPSHOT_MISSING`） | 读 auth.json + 定位客户端 exe |
-| S1 stop | UIA 托盘退出 → 降级 WS 提示手动退出 + 退出签名轮询（`EXIT_NOT_CONFIRMED`） | 客户端在跑则停掉并确认退出（`CLIENT_STOP_TIMEOUT` / `CLIENT_PROCESS_CONTROL_UNAVAILABLE`）；**阻断点归 preflight 语义**，stage 留在 `preflight` |
-| S2 snapshot | 读盘 backup（回滚依据） | `vault.protect` 当前凭据（回滚依据 = 快照 ref） |
-| S3 validate_target | 解密快照 + instance/identity/version 三元组 + 每文件 sha256（`TARGET_SNAPSHOT_INVALID` 等） | 共用 `validateTarget`（`TARGET_CREDENTIAL_MISSING` 等） |
-| S4 write | 临时文件 + rename 原子替换（`SNAPSHOT_WRITE_FAILED`） | 临时文件 + rename 原子替换（`SWITCH_WRITE_FAILED`，stage 退回 `validate_target`） |
-| S5 start | 启动 + 等三信号（启动日志 / 18488 监听 / 主窗口）任一（`STARTUP_TIMEOUT`） | 启动客户端进程 |
-| S5 verify | 读回本地 uid 比对（`IDENTITY_VERIFY_FAILED`） | 本地 token 比对 + **服务端身份校验**（`SERVER_*`，见上） |
-| rollback | 写回 backup + 重启 + 核验原账号（`SWITCH_ROLLED_BACK` / `RECOVERY_REQUIRED`） | 写回快照；失败则写 `recovery_ref` 并落 `RECOVERY_REQUIRED`（由 A3 restore 重放） |
-
-Trae 仍未实现文件级切换：能力矩阵 `switch=false` + `PROVIDER_NOT_IMPLEMENTED`，不接入骨架。
-
-**B4S 骨架验收对照（父卡 ACC-KB-B4S）**：
-
-| 父卡范围项 | 落在哪 | 证据 |
-| --- | --- | --- |
-| 客户端在跑时拦住切换（不静默覆盖文件） | B4S-1 `clientProcess.ts` + `minimaxClientProbe` | `test/minimaxPreflightBlock.test.ts`（阻断时 auth.json 一字节不变） |
-| 快照完整性（文件清单 + sha256 + 成对 `-wal`/`-shm`/`-journal`）、Trae 明文残留清理 | B4S-2 `clientSnapshot.ts` | 快照集合与 sha256 校验、缺 `-wal` 时拒绝 |
-| 共用 S3 目标校验 / S5 服务端身份校验 | B4S-3 `switchStages.ts` | `test/switchStages.test.ts`（固定失败码清单、服务端身份比对） |
-| 回滚失败落 A3 restore 解冻通道（不留永久冻结） | B4S-3 `restore.ts` 的 `RestoreHandler` | `recovery_ref` + restore 重放 + `replayed=true` 幂等 |
-| S0–S5 收敛为一份共用流程 | B4S-4 `switchFlow.ts` | `test/switchFlow.test.ts`（步序、每步失败可定位、两平台全链路 dry-run） |
-
-**已知缺口（如实记录，勿当作已达成）**：WorkBuddy 的 S5 仍是读本地 `.info` 的 `$.account.uid` 比对，**未触发需鉴权的服务端调用**（MiniMax 已按「服务端为准」实现）；WorkBuddy 的 restore 未注册 `RestoreHandler`，其解冻仍是「人工确认已恢复/放弃恢复」语义（可解冻，但不自动写回快照）。
+`/api/managed-accounts*`、`/api/account-operations*`、`/api/cli-accounts*`、`/api/managed-account-capabilities`、`/api/accounts/import-credentials`、`/api/checkin-authorizations*`、`/api/checkin-runs*`、`/api/travel-recoveries` 与账号 provider / operationRunner / vault 装配已全部移除：请求一律 404 `NOT_FOUND`，WS 不再广播 `account.notice`。历史库表（managed_account / account_operation / checkin_* / cli_account / workbuddy_travel_round 等）与 shared 的 `PublicManagedAccount` / `AccountOperation` / `CheckinAuthorization` / `CheckinBatch*` / `AddAccountSession*` 类型保留，仅供历史数据读写与快照兼容（`db/repos/managedAccount.ts` 等只读引用）。
 
 
-## 14b. 额度与余额（`GET /api/managed-account-quotas`，accountRoutes.ts，ACC-QUOTA-01）
 
-`GET /api/cli-account-quotas?account_id=<uuid>` 读取指定 `commandcode` CLI 账号，响应 `{ items: [QuotaResult], fetched_at }` 且仅含该账号的一条额度结果；缺少或非法 UUID 返回 400 `VALIDATION_ERROR`，账号不存在或来源不匹配返回 404 `NOT_FOUND`。
 
-账号页三来源额度/余额聚合：**逐来源独立结果**（单来源失败不影响其它来源），服务端 60s 缓存 + 失败指数退避（60s 起，上限 10min），同来源并发只打一次第三方。取证结论（2026-11-03）：DeepSeek 走官方余额端点；OpenCode Go 走**本地 opencode 服务**的 usage 路由（ACC-QUOTA-02）；Codex 无公开窗口端点，固定 `unsupported`（不编造数据）。响应不含 token / identity_hash / 本机路径。
 
-| 方法 路径 | 请求 | 响应 | 错误 | 源 |
-| --- | --- | --- | --- | --- |
-| `GET /api/managed-account-quotas` | query：`workspace_id?`（uuid；额度不按工作区切分，仅回显） | `{ items: QuotaResult[], fetched_at: number, workspace_id: string\|null }` | 400 `VALIDATION_ERROR`（workspace_id 非 uuid） | `services/quotas/quotaService.ts` |
-**来源与分组（ACC-KB-B5S）**：来源从 3 个扩到 **8 个，分两组** —— `cli`（`deepseek` / `opencode_go` / `codex`，读本机 CLI 余额或本地额度快照）与 `platform`（`workbuddy` / `minimax` / `trae` / `qoder_cn` / `zcode`，读账号侧积分/套餐余量）。分组元数据在 `packages/shared` 的 `QUOTA_GROUPS` / `QUOTA_SOURCE_GROUP`，UI 必须分组展示（两套不同源、不同单位）。`QuotaWindow` 新增 optional `kind`（`rolling`/`weekly`/`monthly`/`credit`）与 `total`/`used`，`remaining` 语义不变。平台来源无凭据时如实返回 `status:'unsupported'` + `reason_code:'NO_CREDENTIAL'`（MiniMax 另注明缺少 `yy`/`x-timestamp`/`x-signature` 签名材料，待 B5S2），**不编造余额**。节流先取保守值：每来源并发 1、全局并发 2、成功结果 60s 缓存、429 走既有指数退避（60s 起 ×2，上限 10min），实测后再回写。
 
-`QuotaResult`（ACC-KB-A4 起类型与来源清单只有一份，定义在 packages/shared/src/types.ts 与 constants.ts 的 QUOTA_SOURCE_IDS/QUOTA_SOURCE_LABEL；服务端 quotaService.ts 仅再导出）= { source: 'deepseek'\|'opencode_go'\|'codex', status: 'ok'\|'unsupported'\|'error', balance: number\|null, unit: 'CNY'\|'USD'\|null, windows: Array<{ name: string, remaining: number, reset_at: number\|null }>, fetched_at: number, reason_code: string\|null, detail: string\|null }`
 
-- **deepseek**：`GET https://api.deepseek.com/user/balance`（Bearer）。key 走**多候选 + 逐个试**（ACC-QUOTA-03），按优先级：①`DEEPSEEK_API_KEY`（env）②`~/.deepseek/config.toml` 的 `api_key` ③`~/.dsh/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY`（**最低优先级的兼容来源**，DSH 私有格式、非官方约定，解析失败静默跳过）；依次打端点用第一个 200 的，命中来源在缓存生命周期内优先复用。`ok` 时给 `balance`/`unit`（优先 CNY）；无任何候选 → `unsupported` `CREDENTIAL_MISSING`；有候选但全部 401/403 → `error` `CREDENTIAL_INVALID`（`detail` 含「尝试过 N 个凭据来源」）；429 → `RATE_LIMITED`；5xx → `UPSTREAM_ERROR`；网络/超时 → `NETWORK_ERROR`；结构不符 → `UPSTREAM_SHAPE_UNEXPECTED`。
-- **opencode_go**：走本地 opencode 服务 `GET {url}/api/experimental/usage/limits`（Basic `opencode:<~/.config/opencode/service.json password>`）。响应 `data.go.{rolling,weekly,monthly}={percent,limited,resetsAt}` → 三窗口（`5h`/`weekly`/`monthly`），`remaining = 100 - percent`、`used_percent = percent`、`reset_at = resetsAt`，`unit = '%'`、`detail` 给工作区名或限额提示。服务发现：`OPENCODE_SERVER_URL` 优先，否则 `netstat -ano` LISTENING 端口 ∩ `tasklist` 中名字含 `opencode` 的 PID（Windows）。不可用码：`OPENCODE_NOT_LOGGED_IN`（无 auth.json）/ `OPENCODE_AUTH_UNAVAILABLE`（无 service.json 口令）/ `OPENCODE_SERVER_NOT_RUNNING`（未发现本地服务）/ `OPENCODE_AUTH_FAILED`（401/403）/ `OPENCODE_ROUTE_UNSUPPORTED`（404）。
-- **codex**（ACC-CODEX-QUOTA-IMPL）：只读**本机 rollout 快照**（零网络、零凭据）——扫描 `~/.codex/sessions/<YYYY>/<MM>/<DD>/rollout-*.jsonl` 取 mtime 最新一份，读 `event_msg → payload.rate_limits`：`primary{used_percent, window_minutes:300, resets_at}` → `5h`、`secondary{window_minutes:10080}` → `weekly`（**只映射这两种窗口，Monthly 不展示**）；`resets_at` 为秒级 epoch（×1000 转毫秒）；`credits.balance` → `balance`/`unit=USD`，余额为 0 时 `detail="额度内"`（避免误读成欠费）。不可用码：`NO_CODEX_SESSIONS`（无 `~/.codex/sessions` 或无 rollout 文件）/ `NO_CODEX_RATE_LIMITS`（最新会话里没有 `rate_limits` 或窗口不可用）。不读 token 原文、不写 `.codex`、不请求 ChatGPT 后端（`/backend-api/codex/usage` 需浏览器 UA 才 200，本卡不启用，见 `Docs/research/accounts/2026-11-03-codex-quota.md`）。
-- `windows[].reset_at` 为该窗口重置时刻（epoch ms），前端展示为本地 `HH:mm` + 剩余时长；无窗口概念时 `windows = []`。
-**commandcode**（`GET /api/cli-account-quotas`）：按 `account_id` 精确读取一条 `cli_account` 的 `credential_ref`，使用 vault scope `commandcode` / `CLI_CLIENT_INSTANCE_ID` / 行内 `identity_hash` / `cli_credential`；不触发账号捕获。只读调用官方 `GET https://api.commandcode.ai/alpha/whoami?limits=1` 与 `GET /alpha/billing/credits?orgId=<whoami.org.id>`。credits 响应原始 body 中 `credits.{monthlyCredits,purchasedCredits,freeCredits}` 按官方客户端逐项截为非负后求和，`unit=USD`；同一 body 顶层 `windowLimits.{fiveHour,weekly}` 映射 5h rolling 与 weekly，`resetAt` 为 epoch 毫秒（0 → null）。缺凭据：200 + `unsupported/CREDENTIAL_MISSING`；401/403、网络失败或字段缺失：非 ok 且 `balance=null`；有效真实零值保持 `ok/0`。缓存按来源和 CLI 账号 id 隔离。
 
-## 14c. 添加账号（协议级加号，`/api/add-account-*`，ACC-KB-B2S）
 
-**不再依赖客户端进程在跑**：走平台自己的授权协议 —— 发起 → 用户在浏览器确认一次 → 轮询/回调 → 凭据落 vault → 建 `managed_account`。授权成功后新账号直接出现在 `GET /api/managed-accounts` 列表，**不需要重启客户端**。
 
-凭据只在授权成功后落库：授权完成前握着的中间态（device_code / PKCE verifier / poll token / flow_id）只在 vault 的 `pending_credential` purpose 里，库里只留 sha256 与 ref；**放弃 / 超时 / 被拒**一律把待激活凭据删掉，不留孤儿 vault 文件、不留半条账号。
 
-| 方法 路径 | 请求 | 响应 | 错误 | 源 |
-| --- | --- | --- | --- | --- |
-| `GET /api/add-account-protocols` | — | `{ items: AddAccountProtocolInfo[] }`（`app_id` / `protocol` / `provider_version` / `requires_browser` / `regions`；供前端向导渲染，**不含任何凭据**） | — | accountRoutes.ts |
-| `POST /api/add-account-sessions` | body：`{ app_id: ManagedAppId, region?: 'cn'\|'global' }`（strict） | 202 `{ session: AddAccountSession }`；`session.authorization_url` 是要交给用户打开的授权地址，`user_code` 是需手工输入的码（没有则 null）。响应**不含**待激活凭据或 vault 引用 | 400 body 非法；409 `PROVIDER_UNVERIFIED`（该产品无协议 provider）/ `ADD_ACCOUNT_SESSION_EXISTS`（同产品已有进行中的加号会话）；503 `VAULT_UNAVAILABLE` / `TRAE_DEVICE_IDENTITY_UNAVAILABLE` / `TRAE_CALLBACK_PORT_UNAVAILABLE` | accountRoutes.ts、`services/accounts/addAccountAuthorization.ts` |
-| `GET /api/add-account-sessions` | query：`app?` | `{ items: AddAccountSession[] }`（脱敏：剥离 pending secret 的 hash 与 vault 引用） | 400 app 非法 | accountRoutes.ts |
-| `GET /api/add-account-sessions/:id` | — | `{ session: AddAccountSession }`（脱敏） | 404 会话不存在 | accountRoutes.ts |
-| `POST /api/add-account-sessions/:id/poll` | — | `{ session, account }`；`pending` 时 `account` 为 null 且不产生任何落库副作用；`authorized` 时凭据按 `checkin` purpose 落库并建/更新账号（同一 app + 同一 uid 命中既有行，不产生重复账号） | 404 会话不存在；409 `AUTHORIZATION_NOT_PENDING` / `AUTHORIZATION_EXPIRED` / `PROVIDER_UNVERIFIED` | accountRoutes.ts |
-| `DELETE /api/add-account-sessions/:id` | — | `{ session }`；会话置 `cancelled`，待激活凭据删除，**不建账号** | 404 会话不存在；409 `PROVIDER_UNVERIFIED` | accountRoutes.ts |
+## 14b. 额度与余额 —— 已下线（53f0fe3c）
 
-会话状态：`pending` → `authorized` / `failed` / `expired` / `cancelled`（状态 CAS，终态不可再轮询）。`safe_error_code` 记平台侧原因码（如 `MINIMAX_ACCESS_DENIED` / `ZCODE_FLOW_FAILED` / `QODER_IDENTITY_MISSING` / `WORKBUDDY_IDENTITY_MISSING` / `TRAE_CALLBACK_HOST_REJECTED`）。
+`GET /api/managed-account-quotas`、`GET /api/cli-account-quotas` 与 `quotaService` / `QuotaResult` 类型已移除（404）；DeepSeek/OpenCode Go/Codex/Command Code 取证细节随实现删除，历史取证记录见 `Docs/research/accounts/`。
 
-**五平台协议**（端点形状取自本机产品源码与线上实测，见各实现的注释）：
 
-| 平台 | 协议 | 发起 | 轮询 |
-| --- | --- | --- | --- |
-| `minimax` | RFC 8628 device grant + PKCE S256 | `POST {origin}/oauth2/device/code`（cn=`account.minimax.cn`，global=`account.minimax.io`；`client_id=mcode-public`、`scope=agent.default`、`audience=agent-backend`） | `POST {origin}/oauth2/token`（`grant_type=urn:ietf:params:oauth:grant-type:device_code`）；`pending`/`slow_down` 继续，`denied` 终止，`expired` 过期；token 响应须含 `access_token`+`refresh_token`+`token_type=bearer`+`expires_in`+`agent.default` scope，账号 uid 取 JWT `sub` |
-| `zcode` | CLI 轮询流 | `POST https://zcode.z.ai/api/v1/oauth/cli/init`（头 `Authorization: Bearer <32B hex>`，body `{provider:'bigmodel'\|'zai'}`） | `GET /api/v1/oauth/cli/poll/{flow_id}`；`ready` 时取该区 `access_token` 与 `user.user_id` |
-| `qoder_cn` | 自研设备授权 | 授权页 `https://qoder.com.cn/device/selectAccounts?challenge&challenge_method=S256&nonce&machine_id&client_id` | `GET https://openapi.qoder.com.cn/api/v1/deviceToken/poll?nonce&verifier&challenge_method=S256`（404/202 = 未授权）；再 `GET /api/v1/userinfo` 取 uid |
-| `workbuddy_desktop` | OneID 插件式 state | `POST {origin}/v2/plugin/auth/state?platform=workbuddy`（cn=`www.codebuddy.cn`，global=`www.workbuddy.ai`） | `GET /v2/plugin/auth/token?state=`（code `11217` = 未授权）；再 `GET /v2/plugin/login/account?state=`（Bearer + `X-Domain`），code `12151` = 未授权 |
-| `trae` | OAuth 授权码 + PKCE S256 + 固定本地回调 | 授权页 `{login_host}/authorization`（22 参数，含 `code_challenge`、`auth_callback_url=http://127.0.0.1:17388/authorize`、`login_trace_id`、设备字段）；服务端在 127.0.0.1:17388 起回调监听（跨源探活回 200 + CORS） | 回调带 `authCodeInfo` + `userInfo` + `host` + `loginTraceID`；`loginTraceID` 必须等于发起时的 trace id；再 `POST {host}/trae/api/v3/oauth/ExchangeToken` |
 
-**与共享知识页 `89c72721` 的两处差异（以源码/实测为准）**：① MiniMax `interval` 单位 —— 知识页写「毫秒需 /1000」，官方 CLI 源码只在 legacy `user_code` 轮询分支才除 1000，`device_code` 分支直接按秒用，线上实测 `interval=3` 亦为秒；② Qoder `client_id` —— 知识页写 `1c5e33e1-…`，本机 SDK 解出的 CN 实测值是 `e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb`。
+## 14c. 添加账号 —— 已下线（53f0fe3c）
 
-**边界**：Trae 的 `device_id` 必须与客户端设备凭证同源（自造会被服务端 20403/20405 拒），故只从本机已装客户端**只读**取得（`product.json` 的 `iCubeApp.authConfig.TRAE[quality]` / `bootConfig.consoleHost`、`state.vscdb` 的 `storage.serviceMachineId`、`aha/TinyStorage` 的 `aha.device.device_id`），读不到即报 `TRAE_DEVICE_IDENTITY_UNAVAILABLE`，不自造。
+`/api/add-account-protocols`、`/api/add-account-sessions*` 与账号授权 provider（device grant / PKCE / 回调监听）已移除（404）。`add_account_session` 表与 `AddAccountProtocol` / `AddAccountSession*` 类型保留作历史数据兼容（`db/repos/addAccountSession.ts`）。
 
-## 14d. 无痕打开授权地址（`POST /api/browser/open-incognito`，browserRoutes.ts，ACC-INCOGNITO）
+## 14d. 无痕打开授权地址 —— 已下线（53f0fe3c）
 
-账号授权向导要求「开始授权」与手点「授权地址」都直接弹无痕窗口，与账号平台无关。前端（含 Tauri webview）无法指定普通窗口、也没有 opener 插件，因此由本机服务拉起系统浏览器。
-
-| 方法 路径 | 请求 | 响应 | 错误 |
-| --- | --- | --- | --- |
-| `POST /api/browser/open-incognito` | body：`{ url: string }`，只接受 http/https，长度 ≤2048 | 200 `{ opened_with: 'chrome'\|'edge'\|'brave'\|'default', mode: 'incognito'\|'normal', degraded_reason: string\|null }` | 400 `BROWSER_URL_INVALID`（缺 url / 空串 / 超长 / 非 http(s)）；502 `BROWSER_OPEN_FAILED`（所有候选与默认浏览器都起不来，`details.attempts` 列每个候选的失败原因） |
-
-选择顺序：Windows 依次探测 Chrome（`--incognito --new-window`）/ Edge（`--inprivate --new-window`）/ Brave（`--incognito --new-window`）的常见安装路径；macOS 用 `open -na "<App>" --args ...`；Linux 依次试 `google-chrome` / `chromium` / `microsoft-edge` / `brave-browser`。全都不可用 → 降级系统默认浏览器普通窗口，返回 `mode='normal'` 与中文 `degraded_reason`，由前端展示可见提示（用户能感知这次不是无痕）。
-
-安全边界：只接受 http/https；`spawn` 用参数数组、不经 shell 拼串；与既有 `/api` 一致无鉴权，依赖服务只监听本机回环（单机工具前提）。
+`POST /api/browser/open-incognito` 与 `services/browser/openIncognito.ts` 已随账号授权向导移除（404）。
 
 ## 15. system（`/api/system`，systemRoutes.ts，SYSTEM-RESTART）
 
@@ -906,18 +725,9 @@ Trae 仍未实现文件级切换：能力矩阵 `switch=false` + `PROVIDER_NOT_I
 | `GET /api/voice/models/:id/progress` | `?poll=1` 走一次性 JSON | SSE（`text/event-stream`）逐条 `data: { model_id, task_id, state, bytes, total, current_file, error, error_message }`（`bytes` 是**各文件总字节聚合**，`current_file` 为正在下载的文件），到 `downloaded` / `failed` 自动 `end`；`?poll=1` 返回同一结构 | 404 未知模型 |
 | `DELETE /api/voice/models/:id` | — | `{ deleted: true, freed_bytes }`，删掉整个 `models/<id>/` | 404 未知模型；409 `VOICE_MODEL_BUSY`（该模型正在下载） |
 
-### 聊天图片投递的适配器支持矩阵（CHAT-IMG-ADAPTER）
+### 聊天图片投递的适配器支持矩阵（CHAT-IMG-ADAPTER）—— 已下线（f339eb31）
 
-`POST /api/sessions/:id/messages` 带附件时先验「当前 CLI 是否真的支持图片入参」，不通过 → 400 `IMAGE_DELIVERY_UNVERIFIED`，**文案按适配器给可执行指路**（`services/imageDeliveryHint.ts`）：
-
-| 适配器 | 判定依据 | 支持 |
-| --- | --- | --- |
-| codex | `codex exec --help` 是否含 `--image`（本机 0.166.0 含 `-i, --image <FILE>...`） | 是 → 每张图一个 `-i <path>` |
-| opencode | `opencode run --help` 是否含 `--file`（本机 v2.2.5 含 `--file, -f string`） | 是 → 每张图一个 `--file <path>` |
-| codebuddy | `--version === 2.179.2` 且 `model === minimax-m3.1-flash` | 是（其余组合 400，文案提示升级） |
-| dsh | 本机只有 asar 形态、无法实测入参 | 否 → 文案建议换 codex / opencode / codebuddy |
-
-400 文案示例（codebuddy 2.170.0）：「当前执行方式是 CodeBuddy 2.170.0（model=…）：图片输入要求 codebuddy 2.179.2 且 model=minimax-m3.1-flash，请升级 codebuddy 或换用 codex / opencode」。
+`POST /api/sessions/:id/messages` 与 `services/imageDeliveryHint.ts` 已随会话运行时移除（404）。适配器图片入参实测记录保留在 `Docs/research/`；`GET /api/clis` 的 `supportsImageInput` / `imageInputSource` 能力字段仍由 `packages/adapters` 提供。
 
 ### 识别会话（VOICE-2，`services/voiceSessions.ts`）
 
@@ -935,31 +745,9 @@ Trae 仍未实现文件级切换：能力矩阵 `switch=false` + `PROVIDER_NOT_I
 
 校验强度：`encoder/decoder/joiner/model.int8.onnx` 按 HuggingFace LFS sha256 校验（值固定写在 `packages/shared/src/voiceModels.ts`，revision 已 pin 到具体 commit）；`tokens.txt` 上游只发 git blob、**没有 sha256**，采用**弱校验**（字节数相等 + 内容非空 + 首行含空格或 `<`，见 `weakFileLooksValid`）——弱校验只挡明显损坏/占位文件，不是密码学校验。`model.meta.json` 里逐文件记 `verified: 'sha256' | 'weak'`。
 
-## 17. 设备身份与安全快照（ACC-KB-B6，`services/accounts/deviceIdentity.ts`）
+## 17. 设备身份与安全快照 —— 已下线（53f0fe3c）
 
-方案 B：`managed_account` 增设备身份字段 + 一次性回填 + 校验。**字段可回滚，数据不可逆**——回填只写新 `device_identity_ref`，绝不覆盖旧 `client_snapshot_ref`。
-
-| 列 | 含义 |
-| --- | --- |
-| `device_identity_ref` | 设备身份快照引用（`security/<account-id>`）；`NULL` = 未回填/不适用 |
-| `device_identity_status` | `pending`（待回填或回填失败，可重试）/ `ok` / `not_applicable` |
-| `device_identity_error` | 固定错误码（见下表），成功时清空 |
-| `device_identity_updated_at` | 最后一次尝试回填的时间（epoch ms） |
-
-固定错误码：`DEVICE_IDENTITY_PENDING`（未回填/待重试）、`DEVICE_IDENTITY_CAPTURE_FAILED`（客户端设备字段读不到）、`DEVICE_IDENTITY_SNAPSHOT_FAILED`（写安全快照失败）、`DEVICE_IDENTITY_VERIFY_FAILED`（回读校验不符）、`DEVICE_IDENTITY_NOT_APPLICABLE`（该平台无设备字段，如 MiniMax）。回填失败**不阻断、不回滚**，只写 `pending` + 错误码，后续可重试。
-
-安全快照目录：`<dirname(db)>/security/<account-id>/`，含 `files/…` 与 `manifest.json`：
-
-```json
-{
-  "schema": "agentboard.device-identity.snapshot/1",
-  "account_id": "<uuid>",
-  "created_at": 1793000000000,
-  "files": [{ "path": "device-id", "bytes": 10, "sha8": "1a2b3c4d" }]
-}
-```
-
-`sha8` = 该文件 sha256 的前 8 位。**写客户端登录文件前必须先落这份快照并 `verifySecuritySnapshot` 通过**（禁止无备份直改真实文件）；`writeSecuritySnapshot` 拒绝写空快照。
+`services/accounts/deviceIdentity.ts` 与安全快照写入已随账号服务移除；`managed_account` 的 `device_identity_*` 列与 `security/<account-id>/` 目录仅作为历史数据保留（migrations 不动，无运行时读写方）。
 
 ## CLI 标签规范（TAG-HYGIENE）
 
@@ -1193,7 +981,7 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 | `kb move-issue` | 有 | `update_task` | 通过 `parent_issue_id` 改父卡（传 null 恢复根卡） |
 | `kb knowledge` | 有 | `list_knowledge` / `read_knowledge` / `search_knowledge` / `find_knowledge_sources` / `create_knowledge` / `revise_knowledge` / `archive_knowledge` / `restore_knowledge` | 知识页读、检索、写与归档全链路 |
 | `kb changelog` | 有 | `list_changelog` / `get_changelog` / `create_changelog` | MCP 只提供列表/详情/新建；更新与删除仍走 CLI。`create_changelog` 传 `issue_id` 归属本卡后，`complete_task` 无需 skip 即可过门禁（CLI 对应 `kb changelog create --issue <卡 id>`） |
-| `kb accounts` | 永不提供 | — | 本机 CLI 账号与凭据切换：涉及本机凭据文件，MCP 远程语义下无凭据上下文且越权 |
+| ~~`kb accounts`~~ | 已移除（53f0fe3c/ee9f1bd8） | — | 命令与账号服务一并下线，MCP 从未提供 |
 | `kb dep` | 有 | `list_dependencies` / `add_dependency` / `remove_dependency` | 依赖边读写 |
 | `kb status` | 有 | `list_statuses` / `add_status` / `remove_status` | 工作区状态字典 |
 | `kb autostart` | 永不提供 | — | 本机开机自启（Windows：HKCU Run + vbs；macOS：LaunchAgent plist；Linux：systemd user unit），远程调用无意义 |
@@ -1206,108 +994,14 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 | `kb ask-extend` | 有 | `extend_decision_grace` | 延长宽限窗口 |
 | `kb stop-check` | 有 | `stop_check` | 协作式停止检查 |
 
-## 22. 专家团 teams（P3-A）
+## 22. 专家团 teams —— 已下线（f339eb31）
 
-数据：`teams` / `team_members` 两张表落**中心库**（与 personas 同层，`workspace_id` 标归属）；成员会话行仍落归属工作区库，本表只存 `session_id` 引用。迁移 `apps/server/src/db/migrations/teams.ts`（纯追加、幂等）。
+`/api/teams*` 端点、`services/teamOrchestration.ts` 编排与 `team_update` WS 事件已移除（404 / 不再广播）。`teams` / `team_members` 表与迁移保留作历史数据。
 
-端点（均挂在 `/api` 下）：
+## 23. 专家包导入 —— 已下线（f339eb31）
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/teams` | 建团。体：`workspace_id` / `name`（≤50）/ `lead_session_id` / 可选 `max_turns_per_member`（1–200，默认 20）/ `budget_tokens`（≥1000，默认 200000）。lead 会话必须存在且属于同一工作区；一个 lead 会话最多带一个团（409）。成功 201，返回团详情 |
-| GET | `/teams?workspace=<id>` | 按工作区列团（含成员快照），数组；缺 `workspace` 400 |
-| GET | `/teams/:id` | 团详情：`{...team, members:[{session_id, role, agent_name, status, usage:{turns,tokens,tool_calls}, session}]}`；不存在 404 |
-| POST | `/teams/:id/members` | 加成员。体：`cli` / `role`（≤30）/ `agent_name`（≤30）/ 可选 `persona_id`（必须存在）/ `model`。服务端按 `createSession` 建**自由会话**（`issue_id=null`，不绑任务），再补 persona；成功 201 返回团详情。团队已停止 409 |
-| DELETE | `/teams/:id/members/:sessionId` | 移除成员：先停成员会话（不可用则跳过）再解绑；**不删会话历史**。成员不存在 404 |
-| POST | `/teams/:id/stop` | 停团：`status='stopped'`，成员统一停轮；之后派活 409 |
-| POST | `/teams/:id/dispatch` | 向成员派活。体：`session_id`（必须是本团成员）/ `prompt`（1–20000 字）。成功 202 `{team_id, member, queued, usage}` |
+`POST /api/expert-packages/import` 与 `services/expertPackage.ts` 已移除（404）；WorkBuddy 包格式兼容细节随实现删除。
 
-编排语义：
+## 24. 智能体人设 personas —— 已下线（f339eb31）
 
-- **lead 每轮注入名册**：对「作为 lead 的会话」调 `POST /sessions/:id/messages` 时，服务端在用户消息前拼一段 `## 专家团「<name>」…` 名册块（成员角色/名/状态/轮次/tokens/session_id）。非 lead 会话原文不变。
-- **派活指令**：lead 原消息中单独一行 `@成员名: 任务内容` 会被解析（按成员 `agent_name` 精确匹配），后台为该成员会话起一轮；成员结果（assistant 正文）在本轮收口后以 `## 成员回报（角色「名」）` 形式回传 lead（lead 运行中则排队）。派活指令**不**从注入的名册块解析（名册含示例，避免自触发）。
-- **成本护栏**：派活前校验 ① 团队 `status=active` ② 成员 `turns < max_turns_per_member` ③ 团队累计 tokens `< budget_tokens`；任一不满足返回 409，文案说明具体原因。tokens 取该成员最后一轮 `session_turn.usage_json` 的 `input+output`，`tool_calls` 取该轮计划步骤数。
-- **不使用 CLI 内生子代理**：成员一律独立会话，成员消息不经 lead 之外的通道外发（v1 口径）。
-
-WS：以上写操作（建团/加删成员/停团/派活/成员轮次收口）广播 `team_update`：
-
-```json
-{ "type": "team_update", "team_id": "<uuid>", "status": "active|stopped",
-  "members": [{ "session_id": "...", "role": "...", "agent_name": "...", "status": "idle|working|done|failed", "usage": { "turns": 0, "tokens": 0, "tool_calls": 0 } }],
-  "reason": "created|member_added|member_removed|stopped|dispatch|member_done|member_failed|guardrail|snapshot|imported" }
-```
-
-`team_update` 已并入前端 `WsEvent`（P3-B：`apps/web/src/api/ws.ts` 收到后失效 teams 查询）。
-
-退出码：沿用统一错误响应 —— 400 `VALIDATION_ERROR`（字段非法 / lead 或 persona 不存在 / lead 不属于该工作区）、404 `NOT_FOUND`（团/工作区/成员不存在）、409 `CONFLICT`（lead 已属其他团 / 团队已停止 / 成员轮次上限 / token 预算用尽）。
-
-## 23. 专家包导入（`POST /api/expert-packages/import`，`services/expertPackage.ts`，P3-C）
-
-从服务端本机目录解析 **WorkBuddy 专家包**，落成 AgentBoard 的 `personas` 与团队模板（`teams` / `team_members`），供专家组复用。只做格式兼容，不复制 WorkBuddy 代码。
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/expert-packages/import` | 体：`workspace_id`（必须存在，uuid）/ `path`（专家包目录，绝对路径优先；相对路径按服务进程 cwd 解析，≤4096 字）。成功 201 |
-
-兼容包结构（下列文件在包根目录或 `.codebuddy-plugin/` 子目录均可）：
-
-- `plugin.json`（必填）：`name`（必填，≤50 字）、`expertType`（`agent`/`team`，可省）、`teamInfo.leadAgent`（`team` 必填）+ `teamInfo.memberAgents`（字符串数组，可省）
-- `agents/*.md`（必填，≥1 个）：YAML frontmatter（`name` 必填且包内唯一；`displayName` / `description` / `profession` / `maxTurns` 可选）+ 正文即 persona 正文
-- `settings.json`（可选）：合法 JSON 对象；`maxTurnsPerMember` / `maxTurns`（1–200）映射团队轮次上限
-
-写入语义（**先整包校验再单事务落库**，任一步失败整包回滚）：
-
-- 每个专家 → 一行 `personas`：`source='import'`、`package_path=专家包目录`、`name=displayName||name`（≤100）、`description`、`body_md=frontmatter 之后正文`（≤100000 字）
-- 有 `teamInfo` → 一行 `teams` 模板：`source='import'`、`status='stopped'`、`package_path=目录`、`lead_session_id='import:<team-id>'` 占位、`max_turns_per_member=settings 值 ?? 20`
-- 对应 `team_members`：`session_id='import:<team-id>:<序号>'` 占位、`role=profession||主理人|成员`（≤30）、`agent_name=displayName||name`（≤30）、`persona_id=导入的 persona`；成员 = `leadAgent` + `memberAgents`（去重，主理人在首位）
-- 模板**无真实会话**（`import:` 前缀占位只为满足 NOT NULL/唯一索引，列表接口里 `session=null`），`status='stopped'` 使派活/加成员被 409 挡住——按模板开真实团由后续卡片负责，不在本端点内建会话
-
-响应：`{ package: { name, path, type }, personas: [{id,name}], team: 团详情|null }`（`team` 详情与 `GET /teams/:id` 同形）。
-
-错误：400 `VALIDATION_ERROR`（目录不存在 / 缺 plugin.json 或 agents/*.md / 坏 JSON / 缺 name / `teamInfo` 引用不存在的专家 / 字段超长）、404 `NOT_FOUND`（工作区不存在）、409 `CONFLICT`（同工作区已有同名团队模板 / 同一目录已导入过）。
-
-WS：新建模板广播 `team_update`（`reason='imported'`，`status='stopped'`）。
-
-## 24. 智能体人设 personas（`/api/personas`，personaRoutes.ts，P1-C / PERSONA-LIB）
-
-人设（persona）是**全局资源**：定义落中心库 `personas` 表，不随工作区库下沉。会话与团队成员只保存 `persona_id` 字符串引用（无外键约束）。设置页「智能体人设」是**库管理入口**；某个会话用哪个人设仍到「会话设置 → 人设」绑定，二者不是同一入口。
-
-端点（均挂在 `/api` 下）：
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/personas` | 列出全部人设（含 `body_md`，按 `created_at` 倒序，新建在前）；数组 |
-| POST | `/personas` | 新建。体：`name`（必填，≤100）/ `description`（≤2000，缺省空串）/ `body_md`（必填，≤100000）。成功 200，返回新行（`source='user'`、`id` 为 uuid） |
-| PATCH | `/personas/:id` | 局部更新。体至少含 `name` / `description` / `body_md` 之一（字段上限同新建）；`source` / `package_path` 不可改。成功 200 返回更新后行 |
-| DELETE | `/personas/:id` | 删除；成功 204 无体 |
-| POST | `/personas/draft` | 智能创建草稿（**不落库**）。体：`requirement`（1–4000 字）/ `adapter`（`dsh` / `codex` / `opencode` / `codebuddy`）。见下 |
-
-字段：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | string(uuid) | 主键 |
-| `name` | string | ≤100 字，必填 |
-| `description` | string | ≤2000 字；缺省 `''` |
-| `body_md` | string | 人设正文（Markdown），1–100000 字；作为系统提示词注入使用该人设的会话 |
-| `source` | `builtin` \| `user` \| `import` | 内置 / REST 新建 / 专家包导入（§23 写入） |
-| `package_path` | string \| null | `source='import'` 时为专家包目录；其余 `null` |
-| `created_at` | number | 毫秒时间戳 |
-
-语义：
-
-- **builtin 只读**：`PATCH` / `DELETE` 命中 `source='builtin'` 返回 409 `CONFLICT`（文案分别为「builtin persona 不可修改」「builtin persona 不可删除」），包内置定义不可经 REST 篡改。
-- **import 可改可删**：`source='import'` 与 `user` 一样走 PATCH / DELETE；`package_path` 只作来源标记，不参与鉴权。
-- **悬空引用**：`session.persona_id` 无外键。写入侧校验存在——`PATCH /sessions/:id` 传 `persona_id` 时 persona 必须存在（否则 400 `VALIDATION_ERROR`），加团队成员时 `persona_id` 同理；起轮侧按缺失**静默跳过**（查不到就不注入人设，会话照常跑，不报错）。
-- **智能创建草稿**（`POST /personas/draft`）：复用任务卡智能创建的 `DraftRunner`（一次性 `runTurn`，不建会话、不占 claim）与 120s 超时。模型须返回严格 JSON：`{ name, description, role, tone, boundary, domain, warnings[] }`；缺省段落归一化为空串，`role` 必填。结构不合法自动重试 1 次。响应只含草稿字段，**不落库**；用户确认后由前端拼 `## 角色 / ## 语气 / ## 边界与禁忌 / ## 擅长领域` 小节，再走 `POST /personas`。personas 是全局资源，无 workspace 维度，因此不写 `issue_draft_audit`。
-- 交叉引用：§23 专家包导入逐专家写入 `source='import'` 的 persona；团队模板成员的 `persona_id` 指向这些行。
-
-错误码：
-
-- 400 `VALIDATION_ERROR`：字段缺失/超长、PATCH 空体、`adapter` 非法、`requirement` 为空。
-- 404 `NOT_FOUND`：`PATCH` / `DELETE` 的 persona 不存在；`POST /personas/draft` 在路由未加载时表现为统一 404（旧进程）。
-- 409 `CONFLICT`：`builtin` 人设改/删。
-- 503 `ADAPTER_UNAVAILABLE`：草稿生成前探测到执行方式不可用（附原因）。
-- 502 `PERSONA_DRAFT_FAILED`：适配器调用失败。
-- 422 `PERSONA_DRAFT_INVALID`：两次输出都不是合法结构（已重试 1 次）。
-- 504 `DRAFT_TIMEOUT`：草稿生成 120s 未完成。
+`/api/personas*`、`/api/cli-capabilities`、`services/personaDraft.ts` / `personaInjection.ts` 与 `PATCH /api/sessions/:id` 的 persona 注入四字段已移除（404）。`personas` 表与迁移保留作历史数据；任务卡智能创建（`DraftRunner` / `POST /api/issues/draft`）不受影响，仍在线。
