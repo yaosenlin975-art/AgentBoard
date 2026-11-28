@@ -2,7 +2,7 @@
 id: 3ee6961b-5d99-47b8-8189-075947adca4d
 slug: kb-cli-agent-usability-fixes
 title: "kb CLI 与技能族 agent 可用性修复"
-revision: 3
+revision: 5
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -132,12 +132,12 @@ evidence:
   - source_id: "agent:kbfix-review-2026-11-26"
     locator: "issue:1043ac20-077f-4438-a523-4f7238bf7d81"
     snapshot: "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
-content_hash: b64343aabe6e9bde38396a42fcb48993f2416e9f259523fba597ce6911c07f45
+content_hash: 82677af2164879c6ad722af4fdf620a1c21300591a339ec3e6c846e624d1b42a
 expires_at: null
 created_at: 1795697235913
-updated_at: 1795856352057
+updated_at: 1795879897900
 created_by: kb-cli
-updated_by: trae-kbfix-1128
+updated_by: hungerg-ddd46a82
 change_note: ""
 ---
 
@@ -252,6 +252,7 @@ NEXT <续读命令>               仅当有隐藏评论或截断预览
 
 ### 3.8 help 与错误
 
+- 全局 OpenCode 规则、`using-agentboard` 入口与 `references/commands.md` 统一为参考优先；help 仅在缺项、语义不明或用法错误时查询，同一会话复用已读结果。
 - `stats`/`next`/`done` 的 help 与实际输出对齐；`EXIT_CODE_HELP` 增 5。
 - `kb dep` 的 agent-v1 错误统一 `ERROR <code> <message>`，退出码 3/4 不变。
 - CLI help/description、技能、README 去掉内部变更码（OPT-xx、CLI-xx、BORROW-x、ARCH-xx、SK-05、GIT-ON-DONE 等）。
@@ -260,7 +261,7 @@ NEXT <续读命令>               仅当有隐藏评论或截断预览
 ### 3.9 技能族
 
 - `using-agentboard`：新增「开工前必读（项目上下文）」节（工作区知识、公共知识、最近变更日志，及 `category=open`、`landed=proposed|partial` 不得当作已实现事实的判据）；绑定步骤要求唯一 `KB_AGENT`；热路径改 `kb work`；补 `--since`、`--comment`、`--fence`、`--to`、`--allow-cross-workspace`、退出码 5。
-- `references/commands.md` 只留跨命令口径与速查，逐命令选项以 `kb <cmd> --help` 为准。
+- `references/commands.md` 增加高频命令签名；help 改为按需兜底，禁止预先或重复查询。
 - `writing-task`、`handoff`、`swing-dev`、`executing-task`：修悬空引用；swing-dev 的 `--raw-json` 改 agent-v1 文本读法。
 
 ## 4. 关键流程
@@ -329,6 +330,6 @@ kb done（退出码）
 - **Docs/api.md 既有变更码锚保留**：ARCH-04 / GIT-OBSERVABLE / SK-05 等历史标题锚点按父卡范围约定不删，仅本轮新增段落不带内部变更码；README 与 references 的变更码已清零。
 - **cliE2E 旧断言最小放宽**（TEST-1）：卡面约束「其余断言不动」与「定向全绿」冲突——claim/done 用例断言的是 legacy 文本（「领取成功」「状态: 进行中」），CLI-1 后 agent-v1 为默认口径。编排拍板：断言改 agent-v1 字段（`OK claim` / `status=进行中` / `status=待验收` / `owner=-`），不用 KB_OUTPUT=legacy 固化旧文本。
 - **服务端生效待重启**：SRV-1/SRV-2 与 CLI-5 闸门对运行中的 8787 实例需重启才生效（约束不重启，验收一律 createApp 真实 app + 隔离端口）。
-- **README 不逐条列 `--fence`**：首小时高频表定位，选项口径以 `kb <cmd> --help` 为准（commands.md 已声明同一规则）。
+- **README 不逐条列 `--fence`**：首小时高频表定位；完整选项仅在需要时按需查 help。
 - **§8 待用户确认项未动**：全局 `C:\Users\31633\.codex\AGENTS.md` 三处矛盾、MCP alias 删除等「不做」清单维持原状。
 

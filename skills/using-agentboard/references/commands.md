@@ -1,6 +1,6 @@
 # kb 命令参考
 
-逐命令的选项清单以 `kb <cmd> --help` 为准（本文件不再重复维护）；这里只留全局口径、退出码与跨命令速查。
+本文件是 kb 命令的首选口径。先查本文件；仅在命令或选项缺失、语义不明确、CLI 返回用法错误时，执行一次 `kb <cmd> --help`。同一会话复用已读 help；不得预先或重复查询已知命令。
 
 ## 参数与退出码
 
@@ -13,18 +13,65 @@
 - `KB_METRICS=1` 在 stderr 追加 `[kb] cmd=<命令> out=<UTF-8 字节>B lines=<行数>`。
 - 占用身份取 `KB_AGENT` 环境变量；未设置时以公共身份 `kb-cli` 记占用与评论，claim/work 会在 stderr 警告一次。
 
-## 跨命令速查
+## 高频命令签名
 
-工作区：`kb list-spaces` / `create-space` / `delete-space` / `workspace-db <enable|status|cleanup|revert|snapshot>`。
+以下签名可直接复制。替换尖括号占位符；方括号表示可选参数。
 
-任务读：`kb next`（找可领卡，READY/NEXT/BLOCKED，`--offset` 续页）；`kb list-tasks`（缺省 = 当前工作区 · 未完成 · 无主；`--status` 服务端过滤该状态全貌；`--all-status` 全量逃生口约 2.6 MB）；`kb show`（`--since <updated_ms>` 增量读、`--comment <评论id> --offset <n>` 续读截断评论）；`kb stats`（含 `at=` 读数时刻）；`kb grep`（本地检索，退出码 0 命中 / 1 未命中 / 2 出错）。
+```powershell
+# 绑定工作区与身份
+$env:KB_AGENT = '<agent>-<session>'
+kb list-spaces --current
 
-流转：`kb work <id>`（开工热路径：一次取齐卡面/依赖/知识/评论/fence，本 agent 已占用时 `resumed=1`）；`kb claim`（回执含 fence/workspace/path 与 KNOWLEDGE 段）；`kb done` / `kb finish`（收尾，`--scope` 逐条传、`--fence` 可显式、`--close-record` / `--no-changelog` 变更日志门禁）；`kb fail --reason <text> [--to <状态>]`（`--to` 把需人介入的卡送去非待规划状态，避免被 next 再捞出）；`kb release`；`kb accept --verdict pass|fail --note <text>`（只写验收记录不改状态）；`kb close`（待验收 → 已关闭，要求后代已关闭）；`kb reopen [--to <状态>]`。
+# 取卡、开工与读卡
+kb next [--workspace <id|名>] [--limit <n>] [--offset <n>]
+kb work <id> [--no-knowledge]
+kb show <id> [--since <epoch-ms>] [--comments <n|all>]
+kb show <id> --comment <comment-id> --offset <n>
 
-写通道：`kb create-issue <ws> <标题> --description-stdin`（长描述一次建卡，与 `-d` 互斥；也可 `--title-stdin` 绕引号）；`kb update`（直接改状态不经 claim/done 门禁，stderr 会提示）；`kb move-issue` / `delete-issue --yes`；`kb comment`（多行走 `--stdin`）。
+# 依赖与评论
+kb dep ls <id>
+kb dep add <issue-id> <blocker-id>
+kb dep rm <issue-id> <blocker-id>
+kb comment <id> --stdin
 
-依赖与状态字典：`kb dep ls|add|rm`（`dep ls` 头行 `BLOCKERS open=<n> resolved=<m>`；blocker 到待验收/已关闭才算解除）；`kb status ls|add|rm`。
+# 建卡与改卡
+Get-Content -Raw desc.md | kb create-issue --workspace <id|名> '<title>' --description-stdin [--labels <a,b>] [--parent <id>]
+Get-Content -Raw title.txt | kb create-issue --workspace <id|名> --title-stdin -d '<description>'
+Get-Content -Raw desc.md | kb update <id> --description-stdin
 
-知识与日志：`kb changelog list|show|create|revise|delete`（list 缺省 10 条、含可读时间）；`kb knowledge list|show|search|resolve|link|create|revise|import|action|rename|find-source|export-legacy`（create 的 file 来源可省略 captured_at/content_hash，CLI 自动补当前时刻与按 locator 算的 sha256；字段与必填项以 `kb knowledge create --help` 为准；工作区页必须 `--scope workspace --workspace <id>`，公共页 `--scope common`）。
+# 收尾
+Get-Content -Raw notes.md | kb done <id> --close-record --changelog-title '<title>' --type 调整 --notes-stdin --scope <path> --scope <path>
+Get-Content -Raw notes.md | kb finish <id> --title '<title>' --type 调整 --notes-stdin --scope <path>
+Get-Content -Raw notes.md | kb done <id> --no-changelog --notes-stdin --scope <path>
+kb close <id>
+kb fail <id> --reason '<reason>' [--to <状态>]
+kb release <id>
+kb accept <id> --verdict pass --note '<note>'
+kb reopen <id> [--to <状态>]
 
-决策：`kb ask` / `kb decisions` / `kb decision show|withdraw` / `kb answer` / `kb ask-extend` / `kb stop-check`。
+# 知识页
+kb knowledge list --scope workspace --workspace <id>
+kb knowledge list --scope common
+kb knowledge show <page-id> [--scope workspace --workspace <id>]
+Get-Content -Raw body.md | kb knowledge create --scope workspace --workspace <id> --title '<title>' --slug <slug> --domain <domain> --stdin --sources-file sources.json --evidence-file evidence.json
+Get-Content -Raw body.md | kb knowledge revise <page-id> --expected-revision <n> --stdin
+
+# 变更日志
+kb changelog list
+Get-Content -Raw body.md | kb changelog create --issue <id> --title '<title>' --type 修复 --stdin
+
+# 待决策
+kb decisions --state open --stale
+kb ask <id> --question '<question>' --option 'A|<consequence>' --option 'B|<consequence>' --grace 0
+kb stop-check <id>
+```
+
+## 命令口径
+
+- 工作区：`kb create-space` / `delete-space` / `workspace-db <enable|status|cleanup|revert|snapshot>` 的参数按需查 help。
+- 任务读：`kb next` 找可领卡，输出 READY/NEXT/BLOCKED；`kb list-tasks` 缺省为当前工作区·未完成·无主；`--status` 服务端过滤该状态全貌；`--all-status` 是全量逃生口。`kb stats` 含 `at=`；`kb grep` 退出码为 0 命中 / 1 未命中 / 2 出错。
+- 流转：`kb work` 一次取齐卡面、依赖、知识、评论与 fence；`kb done` / `kb finish` 的 `--scope` 逐条传；`kb fail --reason <text> [--to <状态>]` 可把需人介入的卡送去非待规划状态；`kb release` 只释放当前占用者；`kb accept --verdict pass|fail --note <text>` 只写验收记录；`kb close` 要求待验收且后代已关闭；`kb reopen [--to <状态>]` 重开。
+- 写通道：`kb create-issue` 的描述用 `--description-stdin` 时与 `-d` 互斥；标题含引号时用 `--title-stdin`。`kb update` 直接改状态不经 claim/done 门禁，stderr 会提示。`kb delete-issue --yes` 才会执行删除。
+- 依赖：blocker 到待验收或已关闭才算解除；`kb dep ls` 头行为 `BLOCKERS open=<n> resolved=<m>`。
+- 知识页：工作区页用 `--scope workspace --workspace <id>`，公共页用 `--scope common`。create 的 file 来源可省略 `captured_at` / `content_hash`，CLI 自动补当前时刻与按 locator 算的 sha256。完整字段仅在创建报缺项或需要特殊字段时查 `kb knowledge create --help`。
+- 决策：`kb decision show|withdraw` / `kb answer` / `kb ask-extend` 的参数按需查 help。
