@@ -32,8 +32,6 @@ beforeEach(() => {
   usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
   server.use(
     http.get('/api/workspaces', () => HttpResponse.json([ws])),
-    http.get('/api/managed-account-capabilities', () => HttpResponse.json([])),
-    http.get('/api/managed-accounts', () => HttpResponse.json([])),
   );
 });
 

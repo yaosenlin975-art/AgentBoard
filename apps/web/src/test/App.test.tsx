@@ -36,7 +36,6 @@ beforeEach(() => {
     http.get('/api/issues', () => HttpResponse.json([])),
     http.get('/api/sessions', () => HttpResponse.json([])),
     http.get('/api/clis', () => HttpResponse.json([])),
-    http.get('/api/managed-accounts', () => HttpResponse.json([])),
   );
 });
 

@@ -45,7 +45,6 @@ beforeEach(() => {
     http.get('/api/issues', () => HttpResponse.json([])),
     http.get('/api/sessions', () => HttpResponse.json([])),
     http.get('/api/clis', () => HttpResponse.json([])),
-    http.get('/api/managed-accounts', () => HttpResponse.json([])),
     http.get('/api/workspaces/:id/statuses', () => HttpResponse.json([])),
     http.get('/api/workspaces/:id/changelog', () => HttpResponse.json({ items: [], next_offset: null })),
     http.get('/api/knowledge/pages', () => HttpResponse.json({ items: [], next_offset: null })),

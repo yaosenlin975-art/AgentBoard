@@ -19,8 +19,6 @@ beforeEach(() => {
   setTheme('system');
   server.use(
     http.get('/api/settings', () => HttpResponse.json({ port: 9000, dbPath: 'D:\\db\\a.db', maxConcurrentTurns: 2 })),
-    http.get('/api/managed-accounts', () => HttpResponse.json([])),
-    http.get('/api/managed-account-capabilities', () => HttpResponse.json([])),
   );
 });
 

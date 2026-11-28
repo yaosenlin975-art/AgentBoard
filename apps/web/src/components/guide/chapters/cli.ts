@@ -62,7 +62,7 @@ export const chapter: GuideChapter = {
     {
       kind: 'note',
       tone: 'info',
-      text: 'MCP 只暴露任务板与共享知识，不提供会话执行、任意终端/文件读写、账号凭据、桌面切换与工作区创建/删除——这些仍然只能在界面或 CLI 做。',
+      text: 'MCP 只暴露任务板与共享知识，不提供任意终端/文件读写与工作区创建/删除——这些仍然只能在界面或 CLI 做。',
     },
     {
       kind: 'note',

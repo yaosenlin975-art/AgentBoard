@@ -52,7 +52,7 @@ export const chapter: GuideChapter = {
     {
       kind: 'note',
       tone: 'warn',
-      text: '前置依赖与父子层级是两回事：前置解除才能在详情里派发，子任务全关闭才能关闭父任务。',
+      text: '前置依赖与父子层级是两回事：前置解除才能认领，子任务全关闭才能关闭父任务。',
     },
   ],
   goTo: { view: 'tree', label: '去任务树' },

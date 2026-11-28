@@ -30,11 +30,7 @@ beforeEach(() => {
   cleanup();
   localStorage.clear();
   setTheme('system'); // 归一主题单一状态源（同步 currentTheme + 移除 dark class）
-  // 设置页内含账号管理区（ACC-08）：默认给出空列表，避免该区的读取失败混进「无错误提示」类断言
-  server.use(http.get('/api/managed-accounts', () => HttpResponse.json([])));
-  server.use(http.get('/api/managed-account-capabilities', () => HttpResponse.json([
-    { app_id: 'workbuddy_desktop', capture: true, switch: true, checkin: false, reason_code: 'CHECKIN_PROVIDER_UNVERIFIED', source: 'static' },
-  ])));
+  // 账号管理区已随 W2 移除，无需再 mock /api/managed-accounts*
 });
 
 describe('SettingsDialog', () => {

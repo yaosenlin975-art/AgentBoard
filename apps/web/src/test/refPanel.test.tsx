@@ -186,8 +186,6 @@ describe('RightPanel：ref 视图', () => {
   it('view=ref 时标题按 kind 显示「知识 / 日志」并渲染 RefPanel', async () => {
     server.use(
       http.get('/api/knowledge/pages/kp-1', () => HttpResponse.json(knowledgePage())),
-      http.get('/api/managed-account-capabilities', () => HttpResponse.json([])),
-      http.get('/api/managed-accounts', () => HttpResponse.json([])),
     );
     usePanelStore.getState().openRef({ kind: 'knowledge', id: 'kp-1', title: 'BOM 守卫' });
     useOverlayStore.getState().openRight();

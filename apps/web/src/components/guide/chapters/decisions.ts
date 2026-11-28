@@ -9,7 +9,7 @@ export const chapter: GuideChapter = {
   order: 3,
   title: '待决策',
   intro:
-    'agent 遇到只能由人拍板的问题时会挂出一条决策，任务同时被冻结（卡片不可拖）。回答后才能继续派发。',
+    'agent 遇到只能由人拍板的问题时会挂出一条决策，任务同时被冻结（卡片不可拖）。回答后才能继续执行。',
   blocks: [
     {
       kind: 'steps',
@@ -59,7 +59,7 @@ export const chapter: GuideChapter = {
     {
       kind: 'note',
       tone: 'info',
-      text: '「已锁」不等于失败：回答后任务卡回到待规划、需要重新 claim（重新派发）。',
+      text: '「已锁」不等于失败：回答后任务卡回到待规划、需要重新 claim。',
     },
     {
       kind: 'note',
