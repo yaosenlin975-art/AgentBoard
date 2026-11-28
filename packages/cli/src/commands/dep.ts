@@ -10,7 +10,7 @@
  * workspace 解析照 `commands/claim.ts:17-21`：先读 issue 的 workspace_id 再上送（写通道强制 workspace_id）。
  */
 import type { DependencyRef, DependencyView } from '@agentboard/shared';
-import { writeAgentRecord } from '../agentOutput.js';
+import { formatAgentError, writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
@@ -72,7 +72,13 @@ function handleFailure(ctx: Ctx, error: unknown, ref?: string): number {
   const message = ref !== undefined && (code === 'NOT_FOUND' || code === 'TASK_NOT_FOUND')
     ? `${mapped}：${ref}（用 kb list-tasks --all-status 查 id；跨区操作需显式授权）`
     : mapped;
-  ctx.io.writeErr(`${message}\n`);
+  // CLI-5：agent-v1 下参数 / 自环 / 跨区统一映射为机读码 DEP_INVALID（退出码仍各按原映射，自环/跨区为 3）
+  const agentCode = code === 'DEPENDENCY_SELF' || code === 'CROSS_WORKSPACE_DEPENDENCY' || code === 'VALIDATION_ERROR'
+    ? 'DEP_INVALID'
+    : code;
+  ctx.io.writeErr(ctx.outputMode === 'agent-v1'
+    ? `${formatAgentError(agentCode, message)}\n`
+    : `${message}\n`);
   return exitCode;
 }
 
@@ -110,7 +116,7 @@ function writeAgentDependencies(ctx: Ctx, view: DependencyView): void {
     ['BLOCKED', 'BLOCKED', view.blocked],
   ] as const) {
     const open = items.filter(item => !item.resolved);
-    writeAgentRecord(ctx, [`${label} open=${open.length} total=${items.length}`]);
+    writeAgentRecord(ctx, [`${label} open=${open.length} resolved=${items.length - open.length}`]);
     for (const item of open) {
       writeAgentRecord(ctx, [`${edgeLabel} ${item.issue_id}`]);
     }
@@ -149,7 +155,10 @@ export async function depAdd(ctx: Ctx, issueId: string, blockerId: string, opts:
   let relation: string | undefined;
   if (opts.type !== undefined) {
     if (!DEP_TYPES.includes(opts.type)) {
-      ctx.io.writeErr(`--type 取值不合法：${JSON.stringify(opts.type)}。可用类型：${DEP_TYPES.join(' / ')}` + "\n");
+      const message = `--type 取值不合法：${JSON.stringify(opts.type)}。可用类型：${DEP_TYPES.join(' / ')}`;
+      ctx.io.writeErr(ctx.outputMode === 'agent-v1'
+        ? `${formatAgentError('DEP_INVALID', message)}\n`
+        : `${message}\n`);
       return 3;
     }
     relation = opts.type;
@@ -211,7 +220,10 @@ export async function depRemove(ctx: Ctx, issueId: string, blockerId: string): P
     } catch (error) {
       // CLI-02：4 只留给「依赖边不存在」；任务不存在已在 issueTarget 阶段以 1 退出
       if (error instanceof CliHttpError && error.code === 'NOT_FOUND') {
-        ctx.io.writeErr(`依赖边不存在：${target.id} ← ${blocker}\n`);
+        const message = `依赖边不存在：${target.id} ← ${blocker}`;
+        ctx.io.writeErr(ctx.outputMode === 'agent-v1'
+          ? `${formatAgentError('DEP_EDGE_NOT_FOUND', message)}\n`
+          : `${message}\n`);
         return 4;
       }
       throw error;

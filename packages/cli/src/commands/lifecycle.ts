@@ -169,7 +169,11 @@ export async function update(ctx: Ctx, id: string, args: UpdateArgs = {}): Promi
   if (args.clearParent === true) patch.parent_issue_id = null;
   else if (args.parent !== undefined) patch.parent_issue_id = await normalizeIssueIdArg(ctx, args.parent);
   // CLI-STATUS-SET：状态合法性与占用门禁由服务端判定（400 列可用状态 / 409 占用中禁止修改状态）
-  if (args.status !== undefined) patch.status = args.status;
+  if (args.status !== undefined) {
+    patch.status = args.status;
+    // CLI-5：直接改状态绕过 claim/done 门禁，显式提示（不改行为；legacy 与 agent-v1 都输出）
+    ctx.io.writeErr('提示：直接改状态不经 claim/done 门禁（不提交、不写变更日志、不校验 fence 与设计页）\n');
+  }
 
   if (Object.keys(patch).length === 0) {
     throw new Error('至少提供一个要修改的字段：--title / --description / --description-stdin / --priority / --labels / --due-date / --due-time / --parent / --clear-due / --clear-root / --status');

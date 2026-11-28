@@ -1,3 +1,5 @@
+// CLI-5：mock 服务不提供 /api/workspaces，关闭 cwd 闸门头以免多出一次 GET 干扰 exact-call 断言
+process.env.KB_CLI_SKIP_CWD_WORKSPACE_HEADER = '1';
 /**
  * CLI-CLOSE：kb close / reopen / update 的 HTTP 契约与 409 原样文案。
  */
@@ -125,8 +127,20 @@ describe('kb close / reopen / update', () => {
     const result = await run(['update', 'iss1', '--status', '待确认']);
     expect(result.code).toBe(0);
     expect(result.out).toContain('状态: 待确认');
+    expect(result.err).toContain('提示：直接改状态不经 claim/done 门禁（不提交、不写变更日志、不校验 fence 与设计页）');
     expect(calls).toHaveLength(1);
     expect(calls[0]!.body).toMatchObject({ agent_id: 'kb-cli', status: '待确认' });
+  });
+
+  it('CLI-5：不带 --status 时不输出直接改状态提示', async () => {
+    handler = (m, u) => (m === 'PATCH' && u === '/api/issues/iss1'
+      ? { status: 200, body: { ...ISSUE, title: '新标题' } }
+      : m === 'GET' && u.startsWith('/api/issues/iss1')
+        ? { status: 200, body: { ...ISSUE, title: '新标题' } }
+        : undefined);
+    const result = await run(['update', 'iss1', '--title', '新标题']);
+    expect(result.code).toBe(0);
+    expect(result.err).not.toContain('直接改状态不经');
   });
 
   it('CLI-STATUS-SET：update --status 非法 → exit 1 且透出可用状态清单', async () => {

@@ -1,3 +1,5 @@
+// CLI-5：mock 服务不提供 /api/workspaces，关闭 cwd 闸门头以免多出一次 GET 干扰 exact-call 断言
+process.env.KB_CLI_SKIP_CWD_WORKSPACE_HEADER = '1';
 /**
  * BULK-OPS：kb close / release / fail --ids-file 批量执行（串行、汇总、dry-run、幂等键派生）。
  */

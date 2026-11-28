@@ -3,7 +3,7 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { Command, CommanderError, Option } from 'commander';
-import { normalizeBase } from './api.js';
+import { normalizeBase, request, setCrossWorkspaceHeaderResolver } from './api.js';
 import { formatAgentError, resolveOutputMode } from './agentOutput.js';
 import { toExit } from './errors.js';
 import { normalizeIssueRef } from './issueRef.js';
@@ -48,6 +48,8 @@ import {
   workspaceDbStatus,
 } from './commands/workspaceDb.js';
 import { registerDecisionCommands } from './commands/decision.js';
+import { findCurrentWorkspace } from './workspace.js';
+import type { Workspace } from '@agentboard/shared';
 import { parseCommentLimit } from './render.js';
 
 /** OPT-05：描述窗口参数解析；非法值报参数错误（exit 1） */
@@ -144,14 +146,47 @@ function localizeCommanderError(text: string, argv: string[]): string {
   });
 }
 
+/** CLI-5：cwd 所属工作区 id 按 base 缓存一次；解析失败返回 null，写请求就不带闸门头 */
+const cwdWorkspaceCache = new Map<string, Promise<string | null>>();
+function cwdWorkspaceId(base: string): Promise<string | null> {
+  let cached = cwdWorkspaceCache.get(base);
+  if (cached === undefined) {
+    cached = (async () => {
+      try {
+        const spaces = await request<Workspace[]>(base, 'GET', '/api/workspaces');
+        return findCurrentWorkspace(spaces)?.id ?? null;
+      } catch {
+        return null;
+      }
+    })();
+    cwdWorkspaceCache.set(base, cached);
+  }
+  return cached;
+}
+
 function makeCtx(program: Command, io: Io): Ctx {
-  const opts = program.opts<{ server?: string; rawJson?: boolean; json?: boolean }>();
+  const opts = program.opts<{ server?: string; rawJson?: boolean; json?: boolean; allowCrossWorkspace?: boolean }>();
   const outputMode = resolveOutputMode(opts.rawJson === true || opts.json === true);
+  const base = normalizeBase(opts.server);
+  const allowCrossWorkspace = opts.allowCrossWorkspace === true;
+  // 测试用逃生口：mock 服务不提供 /api/workspaces 时会多一次 GET，干扰既有 exact-call 断言。
+  // 真实运行（含 crossWorkspace 定向用例）不设置该变量，闸门头按卡面正常求值。
+  setCrossWorkspaceHeaderResolver(process.env.KB_CLI_SKIP_CWD_WORKSPACE_HEADER === '1'
+    ? null
+    : async () => {
+      const id = await cwdWorkspaceId(base);
+      if (id === null) return {};
+      return {
+        'X-AgentBoard-CWD-Workspace': id,
+        ...(allowCrossWorkspace ? { 'X-AgentBoard-Allow-Cross-Workspace': '1' } : {}),
+      };
+    });
   return {
-    base: normalizeBase(opts.server),
+    base,
     outputMode,
     json: outputMode === 'raw-json',
     agentId: process.env.KB_AGENT || 'kb-cli',
+    allowCrossWorkspace,
     io,
   };
 }
@@ -187,6 +222,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--server <url>', '看板服务基址（默认取 KB_SERVER，再默认 http://127.0.0.1:8787）', process.env.KB_SERVER)
     .option('--raw-json', '输出完整原始 JSON（调试与迁移）')
     .addOption(new Option('--json').hideHelp())
+    .option('--allow-cross-workspace', '放行跨工作区写（仅当用户当轮明确授权时使用；服务端仍会校验）')
     .addHelpText('after', EXIT_CODE_HELP);
 
   // ARCH-06：cmd 取本次真正执行到的顶层子命令（嵌套命令向上回溯到 program 的直接子命令），
@@ -474,13 +510,13 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--request-id <uuid>', '幂等请求 id；重试必须复用同一 uuid')
     .option('--all', '显式纳入工作区全部未提交改动（默认只提交 --scope 声明的卡内文件集，卡外改动只列清单）')
     .option('--close', 'done 成功后串行 close（待验收 → 已关闭），一步收口；close 阶段失败不回滚已完成的 done')
-    .option('--close-record', 'OPT-09：一次完成收尾记录（先写带本卡 issue_id 的 changelog，再挂 --knowledge-page 引用，最后 done；任一子步骤失败不落 done）')
-    .option('--changelog-title <title>', 'CLOSE-RECORD 的变更日志标题（--close-record 时必填）')
-    .option('--type <类型>', 'CLOSE-RECORD 的变更日志类型：新增|修复|调整（--close-record 时必填）')
-    .option('--changelog-body <text>', 'CLOSE-RECORD 的变更日志正文（缺省复用 notes）')
+    .option('--close-record', '一次完成收尾记录（先写带本卡 issue_id 的 changelog，再挂 --knowledge-page 引用，最后 done；任一子步骤失败不落 done）')
+    .option('--changelog-title <title>', '变更日志标题（--close-record 时必填）')
+    .option('--type <类型>', '变更日志类型：新增|修复|调整（--close-record 时必填）')
+    .option('--changelog-body <text>', '变更日志正文（缺省复用 notes）')
     .option('--knowledge-page <id>', '已有知识页 id：只挂引用到 notes，不新建页')
-    .option('--design-not-advanced', 'ARCH-04：确认本卡不推进关联设计页（landed=proposed 时跳过门禁，声明写入 notes）')
-    .option('--no-changelog', 'SK-05：显式声明本次没有用户可见变更（不写变更日志）；与服务端门禁的出口，与 --close-record 互斥')
+    .option('--design-not-advanced', '确认本卡不推进关联设计页（landed=proposed 时跳过门禁，声明写入 notes）')
+    .option('--no-changelog', '显式声明本次没有用户可见变更（不写变更日志）；与服务端门禁的出口，与 --close-record 互斥')
     .option('--board-only', '纯看板任务：只提交 .agentboard 看板快照，不提交业务代码；与 --scope / --all 互斥')
     .option('--fence <n>', '显式占用代次（非负整数，优先于本地 claim 文件）')
     .addHelpText('after', `
@@ -493,9 +529,9 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
   kb done 0f6ba9ab --design-not-advanced        # 关联设计页仍为 proposed，但本卡确认不推进设计
   kb done 0f6ba9ab --no-changelog               # 本次没有用户可见变更（纯内部重构 / 仅看板操作）
   kb done 0f6ba9ab --board-only                 # 纯看板任务：只提交看板快照
-变更日志门禁（SK-05）：以下任一即放行 —— ① 先 kb changelog create --issue <卡 id> 写一条归属本卡的变更日志；② --close-record（自带 changelog）；③ --no-changelog 显式声明没有用户可见变更。都没有 → 服务端 400 CHANGELOG_ACK_REQUIRED（done 未执行）。
+变更日志门禁：以下任一即放行 —— ① 先 kb changelog create --issue <卡 id> 写一条归属本卡的变更日志；② --close-record（自带 changelog）；③ --no-changelog 显式声明没有用户可见变更。都没有 → 服务端 400 CHANGELOG_ACK_REQUIRED（done 未执行）。
 退出码：0 成功（状态 → 待验收；带 --close 则 → 已关闭）；2 未被占用 / 非当前占用者 / 占用已改变 / close 阶段冲突；1 参数错误、任务不存在、close-record 子步骤失败（changelog/知识页失败时 done 未执行）、设计页仍为 proposed 且未声明（done 未执行）；5 done 已生效但自动提交未完成（无基线 / 提交失败 / scope 零命中 / 未声明 scope）——状态已是待验收，回执带 COMMIT_NOTE 与补救命令；带 --close 时跳过 close
-GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板快照；未声明 scope 或使用 --board-only 时只提交看板快照；显式 --all 才连同卡外改动一起提交。
+自动提交：默认提交 --scope 声明的卡内路径与 .agentboard 看板快照；未声明 scope 时只提交看板快照路径；有卡外脏文件时按 ZERO_HIT 不提交并退出 5；显式 --all 才连同卡外改动一起提交。
 自动提交未完成时 stderr 输出「未提交 + 原因 + 可照抄的补救命令」；带 --close 时该场景会跳过 close（避免未提交的卡被关闭后无法用 done 补救），修复后执行 kb close <issue-id>。
 非 git 工作区（未装 git / 非仓库 / 仓库损坏）只落 stderr 警告、退出码保持 0（结果状态 unavailable）。
 `)
@@ -685,7 +721,8 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
     .argument('[title]', '任务标题（与 --title-stdin 二选一；含引号会被拒，走 --title-stdin）')
     .option('--workspace <id|名>', '工作空间 id 或名称（显式给出时优先于位置参数）')
     .option('--title-stdin', '从 UTF-8 stdin 读标题（不经 PowerShell 分词，允许引号 " \' “ ” 与 & | \\ 任意字符：Get-Content title.txt -Raw | kb create-issue <ws> --title-stdin）')
-    .option('-d, --description <text>', '任务描述（必填；含空格用引号；多行走 UI 或 API）')
+    .option('-d, --description <text>', '任务描述（短文本；多行、含引号请用 --description-stdin）')
+    .option('--description-stdin', '从 UTF-8 stdin 读完整描述（剥 BOM、CRLF→LF、去末尾一个换行；与 -d 互斥）')
     .option('--allow-empty', '跳过空描述校验（批量建卡 / 纯父卡）；回执会提示已跳过空面校验')
     .option('--status <待规划|待验收>', '初始状态（默认待规划；待验收必须有 -d 且描述有实质内容，不查关键词，--allow-empty 不豁免）')
     .option('-p, --priority <低|中|高>', '优先级')
@@ -693,7 +730,7 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
     .option('--parent <issue-id>', '父任务 id：完整 UUID，或 ≥8 位唯一前缀')
     .option('--due <YYYY-MM-DD[THH:mm]>', '截止日期（可带时间）；不传 = 不设截止，不主动推断')
     .option('--request-id <uuid>', '幂等请求 id；重试时复用')
-    .action(async (workspaceArg: string | undefined, titleArg: string | undefined, opts: { workspace?: string; titleStdin?: boolean; description?: string; allowEmpty?: boolean; status?: string; priority?: string; labels?: string; parent?: string; due?: string; requestId?: string }) =>
+    .action(async (workspaceArg: string | undefined, titleArg: string | undefined, opts: { workspace?: string; titleStdin?: boolean; description?: string; descriptionStdin?: boolean; allowEmpty?: boolean; status?: string; priority?: string; labels?: string; parent?: string; due?: string; requestId?: string }) =>
       createIssue(makeCtx(program, ctxIo), {
         workspace: opts.workspace ?? workspaceArg,
         // C13：workspace 是否来自位置参数第 1 项（显式 --workspace 不算，不需要歧义提示）
@@ -702,6 +739,7 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
         title: opts.workspace !== undefined && titleArg === undefined ? workspaceArg : titleArg,
         titleStdin: opts.titleStdin,
         description: opts.description,
+        descriptionStdin: opts.descriptionStdin === true,
         allowEmpty: opts.allowEmpty,
         status: opts.status,
         priority: opts.priority,
@@ -751,7 +789,10 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
     const code = await run(makeCtx(program, ctxIo));
     if (code !== 0) throw new CommanderError(code, 'agentboard.dep', '');
   };
-  const dep = program.command('dep').description('任务依赖（前置 / 被阻塞）：ls 列出、add 建边、rm 删边');
+  const dep = program.command('dep').description('任务依赖（前置 / 被阻塞）：ls 列出、add 建边、rm 删边')
+    .addHelpText('after', `
+错误输出（agent-v1）：参数 / 自环 / 跨区类为 ERROR DEP_INVALID（退出码 3）；依赖边不存在为 ERROR DEP_EDGE_NOT_FOUND（退出码 4）；其它依赖冲突沿用服务端错误码（退出码 2）。
+`);
   dep.command('ls')
     .description('列出任务的前置与被阻塞者（含状态与解除标记）')
     .argument('<issue-id>', '任务 id：完整 UUID，或 ≥8 位唯一前缀')

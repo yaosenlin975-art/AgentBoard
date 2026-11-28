@@ -17,6 +17,8 @@ export interface Ctx {
   /** Compatibility switch for existing command handlers; true only for raw JSON output. */
   json: boolean;
   agentId: string;
+  /** CLI-5：全局 --allow-cross-workspace；只影响跨区写闸门放行头 */
+  allowCrossWorkspace: boolean;
   io: Io;
 }
 

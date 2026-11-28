@@ -1,3 +1,5 @@
+// CLI-5：mock 服务不提供 /api/workspaces，关闭 cwd 闸门头以免多出一次 GET 干扰 exact-call 断言
+process.env.KB_CLI_SKIP_CWD_WORKSPACE_HEADER = '1';
 /** CLI-UX：--notes-stdin / agent-v1 --full 字段 / changelog 本地时区。 */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -71,5 +73,40 @@ describe('CLI-UX：agent-v1 --full 字段', () => {
     const result = await run(['list-tasks', '--workspace', 'ws1']);
     expect(result.code).toBe(0);
     expect(result.out).toBe('TASKS 1\niss1 | t | 待验收 | 中 | - | - | - | 0\n');
+  });
+});
+
+describe('CLI-5：help 不出现内部变更码', () => {
+  const CODE_RE = /OPT-\d|CLI-\d|BORROW-|ARCH-\d|SK-05|GIT-ON-DONE|CLOSE-RECORD|LEASE-GAP|SCOPE-GUARD|GIT-OBSERVABLE|KB-CLI-1/;
+  const COMMANDS = [
+    'list-spaces', 'list-tasks', 'next', 'stats', 'grep', 'show', 'claim', 'work', 'release',
+    'comment', 'accept', 'done', 'finish', 'close', 'reopen', 'update', 'delete-issue',
+    'fail', 'create-issue', 'move-issue', 'dep', 'status', 'changelog',
+  ];
+
+  it('根 help 与全部子命令 help 均无内部变更码', async () => {
+    const helps: Array<[string, string]> = [];
+    for (const args of [[], ...COMMANDS.map(cmd => [cmd])]) {
+      const t = makeIo();
+      const code = await main(['node', 'kb', '--server', base, ...args, '--help'], t.io);
+      expect(code).toBe(0);
+      helps.push([args.length === 0 ? '<root>' : args[0]!, t.out()]);
+    }
+    const dirty = helps.filter(([name, text]) => CODE_RE.test(text)).map(([name]) => name);
+    expect(dirty).toEqual([]);
+  });
+
+  it('done --help 的自动提交段说明 ZERO_HIT 退出 5', async () => {
+    const result = await run(['done', '--help']);
+    expect(result.out).toContain('未声明 scope 时只提交看板快照路径');
+    expect(result.out).toContain('有卡外脏文件时按 ZERO_HIT 不提交并退出 5');
+  });
+
+  it('dep --help 写明 DEP_INVALID / DEP_EDGE_NOT_FOUND 与退出码', async () => {
+    const result = await run(['dep', '--help']);
+    expect(result.out).toContain('ERROR DEP_INVALID');
+    expect(result.out).toContain('ERROR DEP_EDGE_NOT_FOUND');
+    expect(result.out).toContain('退出码 3');
+    expect(result.out).toContain('退出码 4');
   });
 });

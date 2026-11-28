@@ -1,3 +1,5 @@
+// CLI-5：mock 服务不提供 /api/workspaces，关闭 cwd 闸门头以免多出一次 GET 干扰 exact-call 断言
+process.env.KB_CLI_SKIP_CWD_WORKSPACE_HEADER = '1';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../src/io.js';
 import { createIssue } from '../src/commands/createIssue.js';

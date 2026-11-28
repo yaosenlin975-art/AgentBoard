@@ -45,6 +45,8 @@ export interface CreateIssueArgs {
   /** KB-CLI-1：标题走 stdin（PowerShell 引号吞参的绕行通道；不经分词，任意字符放行） */
   titleStdin?: boolean;
   description?: string;
+  /** 描述走 stdin（多行、含引号时绕开 PowerShell 分词；与 -d 二选一） */
+  descriptionStdin?: boolean;
   /** CARD-FACE：跳过空描述校验（批量建卡 / 纯父卡），回执会提示已跳过 */
   allowEmpty?: boolean;
   /** CREATE-STATUS：初始状态，仅「待规划」「待验收」；待验收必须同时填验收标准 */
@@ -126,6 +128,9 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   if (args.titleStdin === true && args.title !== undefined) {
     throw new Error('--title-stdin 与位置参数 <title> 互斥，请二选一');
   }
+  if (args.descriptionStdin === true && args.description !== undefined) {
+    throw new Error('--description-stdin 与 -d/--description 互斥，请二选一');
+  }
   // OPT-02：只给一个位置参数且它不匹配任何工作区时，按「当前工作区 + 该参数为标题」处理
   if (args.workspace !== undefined && args.title === undefined && args.titleStdin !== true) {
     let spaces: Workspace[] | undefined;
@@ -161,6 +166,11 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
     title = args.title;
   }
   assertIssueTitle(title, args.titleStdin === true ? 'stdin' : 'argv');
+  let description = args.description;
+  if (args.descriptionStdin === true) {
+    const raw = await ctx.io.readStdin();
+    description = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+  }
   // CREATE-STATUS：只放「待规划」「待验收」
   if (args.status !== undefined && !CREATE_STATUSES.includes(args.status as CreateStatus)) {
     throw new Error(`--status 仅支持「待规划」和「待验收」，收到: ${args.status}`);
@@ -172,7 +182,7 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
    * 改前两条规则看起来在打架：`:165` 只判描述非空，`--allow-empty` 却只写在 `:170` 的空面校验里，
    * 文案又说「必须同时填写验收标准」，让人以为在查「验收」关键词。行为本身没变，只是说得清。
    */
-  if (args.status === '待验收' && isBlankDescription(args.description)) {
+  if (args.status === '待验收' && isBlankDescription(description)) {
     throw new Error(
       '初始状态为「待验收」时必须同时用 -d 填写验收标准（判定只看描述是否为空，不检查是否含「验收」关键词；'
       + '--allow-empty 只跳过空面校验，不豁免这一条）。'
@@ -181,7 +191,7 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   }
   // CARD-FACE：空描述默认拒绝；--allow-empty 是唯一逃生口（批量建卡 / 纯父卡）
   const skipFaceCheck = args.allowEmpty === true;
-  if (!skipFaceCheck && isBlankDescription(args.description)) {
+  if (!skipFaceCheck && isBlankDescription(description)) {
     throw new Error('描述不能为空：请用 -d 写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）；批量建卡或纯父卡可加 --allow-empty 跳过空面校验');
   }
   // C13：位置参数第 1 项被解析成工作区时给一行提示（此前完全静默；--workspace 显式给出不提示）。
@@ -194,7 +204,7 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   }
   const workspaceId = resolved.id;
   const body: CreateIssueBody = { workspace_id: workspaceId, title };
-  if (args.description !== undefined) body.description = args.description;
+  if (description !== undefined) body.description = description;
   if (skipFaceCheck) body.allow_empty = true;
   if (args.status !== undefined) body.status = args.status;
   if (args.priority !== undefined) body.priority = args.priority;
@@ -210,7 +220,7 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   // KB-CLI-1：幂等重放回显——文本标「（幂等重放）」，JSON 增 replayed 字段
   const { data: issue, replayed } = await requestWithMeta<Issue>(ctx.base, 'POST', '/api/issues', body, args.requestId ?? randomUUID());
   // MOJI-GUARD：回读实际落库文本，中文被替换成 ? 时不再静默通过
-  await verifyIssueStoredText(ctx.base, issue.id, { title, description: args.description });
+  await verifyIssueStoredText(ctx.base, issue.id, { title, description });
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ ...issue, replayed }, null, 2)}\n`);
     return;

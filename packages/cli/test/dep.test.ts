@@ -1,3 +1,5 @@
+// CLI-5：mock 服务不提供 /api/workspaces，关闭 cwd 闸门头以免多出一次 GET 干扰 exact-call 断言
+process.env.KB_CLI_SKIP_CWD_WORKSPACE_HEADER = '1';
 /**
  * DEP-2：`kb dep ls|add|rm` 的 HTTP 契约、输出与自带退出码映射（设计 §9 / §17-B2）。
  * 用真实本地 HTTP mock（同 cli.test.ts 手法），不 mock fetch。
@@ -103,6 +105,45 @@ describe('kb dep', () => {
     expect(result.err).toContain('blocks / related / duplicate');
     // 未发起任何写请求（白名单校验在请求前）
     expect(calls.filter(c => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('agent-v1 --type 参数错误以 ERROR DEP_INVALID 开头', async () => {
+    handler = withIssue(() => undefined);
+    const result = await run(['dep', 'add', 'iss1', 'blk9', '--type', 'sibling']);
+    expect(result.code).toBe(3);
+    expect(result.err).toMatch(/^ERROR DEP_INVALID /);
+  });
+
+  it('legacy --type 错误文本不带 ERROR 前缀', async () => {
+    handler = withIssue(() => undefined);
+    const result = await run(['dep', 'add', 'iss1', 'blk9', '--type', 'sibling'], 'legacy');
+    expect(result.code).toBe(3);
+    expect(result.err).toMatch(/^--type 取值不合法/);
+    expect(result.err).not.toContain('ERROR DEP_');
+  });
+
+  it('agent-v1 自环错误以 ERROR DEP_INVALID 开头且退出 3', async () => {
+    handler = withIssue((method, url) => (
+      method === 'POST' && url === '/api/issues/iss1/dependencies'
+        ? { status: 400, body: { error: { code: 'DEPENDENCY_SELF', message: '自环原文' } } }
+        : undefined
+    ));
+    const result = await run(['dep', 'add', 'iss1', 'iss1']);
+    expect(result.code).toBe(3);
+    expect(result.err).toMatch(/^ERROR DEP_INVALID /);
+    expect(result.err).toContain('不能依赖自身');
+  });
+
+  it('agent-v1 dep rm 边不存在以 ERROR DEP_EDGE_NOT_FOUND 开头且退出 4', async () => {
+    handler = withIssue((method, url) => (
+      method === 'DELETE' && url.startsWith('/api/issues/iss1/dependencies/')
+        ? { status: 404, body: { error: { code: 'NOT_FOUND', message: 'edge missing' } } }
+        : undefined
+    ));
+    const result = await run(['dep', 'rm', 'iss1', 'ghost']);
+    expect(result.code).toBe(4);
+    expect(result.err).toMatch(/^ERROR DEP_EDGE_NOT_FOUND /);
+    expect(result.err).toContain('依赖边不存在');
   });
 
   it('depLsPrintsRelatedAndDuplicateGroupsWhenPresent', async () => {
@@ -261,9 +302,9 @@ describe('kb dep', () => {
     ));
     const result = await run(['dep', 'ls', 'iss1']);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('BLOCKERS open=1 total=2');
+    expect(result.out).toContain('BLOCKERS open=1 resolved=1');
     expect(result.out).toContain('BLOCKER blk-open-full-id');
-    expect(result.out).toContain('BLOCKED open=1 total=2');
+    expect(result.out).toContain('BLOCKED open=1 resolved=1');
     expect(result.out).toContain('BLOCKED dep-open-full-id');
     expect(result.out).not.toContain('已解除前置');
     expect(result.out).not.toContain('已解除下游');

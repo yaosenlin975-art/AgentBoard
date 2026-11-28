@@ -4,6 +4,16 @@ import { writeStderr } from './io.js';
 
 export const DEFAULT_BASE = 'http://127.0.0.1:8787';
 
+/**
+ * CLI-5：进程内跨工作区写头解析器。由 index.ts 的 makeCtx 注入，各命令无需改 request 签名。
+ * 只对非 GET 的 /api/issues* 请求求值；解析失败（服务不可达 / cwd 不属任何工作区）返回空对象。
+ */
+type HeaderResolver = () => Promise<Record<string, string>>;
+let crossWorkspaceHeaderResolver: HeaderResolver | null = null;
+export function setCrossWorkspaceHeaderResolver(resolver: HeaderResolver | null): void {
+  crossWorkspaceHeaderResolver = resolver;
+}
+
 /** 服务端版本响应头名（Docs/api.md） */
 export const SERVER_VERSION_HEADER = 'x-agentboard-version';
 
@@ -191,12 +201,16 @@ function networkFailureError(base: string, method: string, path: string, err: un
 /** 发请求；2xx 返回解析后的 JSON（204 → undefined），非 2xx 抛 CliHttpError；GET 遇连接层抖动自动重试一次，写请求不重试。响应带 x-agentboard-version 时与 CLI 版本比对，不匹配 stderr 警告（每进程最多一次）。CR-3：每次尝试统一 15s 超时（REQUEST_TIMEOUT_MS） */
 async function fetchResponse(base: string, method: string, path: string, headers?: Record<string, string>, body?: BodyInit): Promise<Response> {
   const retryable = method.toUpperCase() === 'GET';
+  const extraHeaders = !retryable && path.startsWith('/api/issues') && crossWorkspaceHeaderResolver !== null
+    ? await crossWorkspaceHeaderResolver()
+    : {};
+  const finalHeaders = Object.keys(extraHeaders).length === 0 ? headers : { ...(headers ?? {}), ...extraHeaders };
   for (let attempt = 0; ; attempt += 1) {
     let res: Response;
     try {
       res = await fetch(`${base}${path}`, {
         method,
-        headers,
+        headers: finalHeaders,
         body,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
