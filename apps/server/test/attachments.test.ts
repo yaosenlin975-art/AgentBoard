@@ -6,7 +6,6 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/index.js';
-import { resetSessionSender, setSessionSender } from '../src/services/comments.js';
 import type { AttachmentStore } from '../src/services/attachments.js';
 import { createTestDb, type TestDb, issuePayload } from './helpers.js';
 
@@ -41,7 +40,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  resetSessionSender();
   t.cleanup();
   for (const dir of spaceDirs) rmSync(dir, { recursive: true, force: true });
   rmSync(storageRoot, { recursive: true, force: true });
@@ -196,7 +194,7 @@ describe('comment image attachment API', () => {
     expect(t.db.prepare('SELECT COUNT(*) AS count FROM issue_comment').get()).toMatchObject({ count: 1 });
   });
 
-  it('rejects expired staging and prevents a text-only wake for image comments on an active session', async () => {
+  it('rejects expired staging and keeps image comments unverified for delivery (RETIRE-CHAT: no wake)', async () => {
     const workspaceId = await createWorkspace('image-active');
     const issueId = await createIssue(workspaceId);
     const expired = await uploadImage(workspaceId);
@@ -213,14 +211,11 @@ describe('comment image attachment API', () => {
 
     const staged = await uploadImage(workspaceId);
     t.db.prepare("UPDATE issue SET claimed_by='agent:codex',session_id='session-active' WHERE id=?").run(issueId);
-    const wakes: Array<{ sessionId: string; text: string }> = [];
-    setSessionSender(async (sessionId, text) => { wakes.push({ sessionId, text }); return {}; });
     const attached = await request(app)
       .post(`/api/issues/${issueId}/comments`)
       .set('Idempotency-Key', '33333333-3333-4333-8333-333333333333')
       .send({ workspace_id: workspaceId, content: 'caption', attachment_ids: [staged.id] });
     expect(attached.body).toMatchObject({ woke: false, warning: 'IMAGE_DELIVERY_UNVERIFIED' });
-    expect(wakes).toEqual([]);
   });
 
   it('keeps an image comment unread across a later claim and subsequent text comments', async () => {

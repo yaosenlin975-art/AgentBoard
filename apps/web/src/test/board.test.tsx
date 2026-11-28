@@ -266,7 +266,7 @@ beforeEach(() => {
 });
 
 describe('Board 组件', () => {
-  it('渲染列头计数、卡片字段（色条/标签/徽标/会话标记）与空列占位', async () => {
+  it('渲染列头计数、卡片字段（色条/标签/徽标）与空列占位', async () => {
     mockBoardData(boardIssues, boardSessions);
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
@@ -287,14 +287,13 @@ describe('Board 组件', () => {
     expect(screen.getByTestId('label-i1-前端')).toBeInTheDocument();
     expect(screen.getByTestId('label-i1-性能')).toBeInTheDocument();
 
-    // 占用徽标：显示 cli id；运行中会话带动效点，已结束不带
+    // 占用徽标：显示 cli id（RETIRE-CHAT：运行中会话动效点与关联会话标记已随聊天下线）
     expect(screen.getByTestId('claimed-badge-i3')).toHaveTextContent('codex');
-    expect(screen.getByTestId('session-running-i3')).toBeInTheDocument();
     expect(screen.getByTestId('claimed-badge-i4')).toHaveTextContent('dsh');
-    expect(screen.queryByTestId('session-running-i4')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('session-running-i3')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('session-link-i3')).not.toBeInTheDocument();
 
-    // 关联会话标记与评论数：有评论显示线性图标 + N，0 条整块隐藏（UNSLOP：去 emoji）
-    expect(screen.getByTestId('session-link-i3')).toBeInTheDocument();
+    // 评论数：有评论显示线性图标 + N，0 条整块隐藏（UNSLOP：去 emoji）
     expect(screen.getByTestId('comment-count-i1')).toHaveTextContent('2');
     expect(screen.queryByTestId('comment-count-i2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('comment-count-i3')).not.toBeInTheDocument();

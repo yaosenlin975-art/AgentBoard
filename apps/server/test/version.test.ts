@@ -6,7 +6,6 @@ import request from 'supertest';
 import type { Express } from 'express';
 import { createTestDb, type TestDb } from './helpers.js';
 import { createApp, type CreatedApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 
 // 版本单一来源是 apps/server/package.json，断言跟随它而不是硬编码
 const serverPkg = JSON.parse(
@@ -23,7 +22,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  resetSessionManager();
   t.cleanup();
 });
 

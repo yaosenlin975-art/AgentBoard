@@ -1,11 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from './helpers.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createIssue, getIssue } from '../src/db/repos/issue.js';
 import { listCommentsByIssue } from '../src/db/repos/comment.js';
 import { claimIssue } from '../src/services/claim.js';
-import { addComment, resetSessionSender, setSessionSender } from '../src/services/comments.js';
-import type { SessionSender } from '../src/services/sessionManager.js';
+import { addComment } from '../src/services/comments.js';
 import { NotFoundError } from '../src/errors.js';
 
 let t: TestDb;
@@ -14,7 +13,6 @@ let wsId: string;
 beforeEach(() => {
   t = createTestDb();
   wsId = createWorkspace(t.db, { name: 'ws', path: 'D:\\ws' }).id;
-  resetSessionSender();
 });
 
 afterEach(() => {
@@ -56,61 +54,19 @@ describe('addComment 落库', () => {
   });
 });
 
-describe('agent/system 作者不触发唤醒', () => {
-  it('agent:<id> 作者在占用中也不调 sender', async () => {
+// RETIRE-CHAT：唤醒 sender 相关用例（agent/system 不唤醒、sender 异常语义）随会话下线删除。
+describe('评论不再唤醒（RETIRE-CHAT）', () => {
+  it('占用中 user 评论：woke 恒 false、评论落库、占用保持', async () => {
     const issue = seedIssue();
     claimWith(issue.id);
-    const sender = vi.fn<SessionSender>().mockResolvedValue({ queued: true });
-    setSessionSender(sender);
 
-    const result = await addComment(t.db, issue.id, 'agent:a1', '进展总结');
+    const result = await addComment(t.db, issue.id, 'user', '补充指令');
 
     expect(result.woke).toBe(false);
-    expect(sender).not.toHaveBeenCalled();
-    expect(listCommentsByIssue(t.db, issue.id)).toHaveLength(1);
-  });
-
-  it('system 作者在占用中也不调 sender', async () => {
-    const issue = seedIssue();
-    claimWith(issue.id);
-    const sender = vi.fn<SessionSender>().mockResolvedValue({ queued: true });
-    setSessionSender(sender);
-
-    const result = await addComment(t.db, issue.id, 'system', '服务重启，会话中断');
-
-    expect(result.woke).toBe(false);
-    expect(sender).not.toHaveBeenCalled();
-    expect(listCommentsByIssue(t.db, issue.id)).toHaveLength(1);
-  });
-});
-
-describe('sender 异常语义', () => {
-  it('sender 抛错：评论已落库、占用保持、错误向上抛', async () => {
-    const issue = seedIssue();
-    claimWith(issue.id);
-    const sender = vi.fn<SessionSender>().mockRejectedValue(new Error('队列故障'));
-    setSessionSender(sender);
-
-    await expect(addComment(t.db, issue.id, 'user', '补充指令')).rejects.toThrow('队列故障');
-
-    expect(sender).toHaveBeenCalledOnce();
-    expect(sender).toHaveBeenCalledWith('session-a', '补充指令');
-    // 评论已落库
     const comments = listCommentsByIssue(t.db, issue.id);
     expect(comments).toHaveLength(1);
     expect(comments[0]).toMatchObject({ author: 'user', content: '补充指令' });
-    // 占用保持，未被错误破坏
     const after = getIssue(t.db, issue.id)!;
     expect(after.claimed_by).toBe('agent-a');
-    expect(after.session_id).toBe('session-a');
-  });
-
-  it('未装配 sender：占用中 user 评论抛 "sessionManager 未装配"，评论已落库', async () => {
-    const issue = seedIssue();
-    claimWith(issue.id);
-    // 不调 setSessionSender，使用默认 sender
-
-    await expect(addComment(t.db, issue.id, 'user', 'hi')).rejects.toThrow('sessionManager 未装配');
-    expect(listCommentsByIssue(t.db, issue.id)).toHaveLength(1);
   });
 });

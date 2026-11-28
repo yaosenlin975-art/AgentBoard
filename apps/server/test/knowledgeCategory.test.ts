@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 import { createRouter, errorHandler } from '../src/api/routes.js';
 import { createTestDb, type TestDb } from './helpers.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
@@ -172,7 +171,6 @@ describe('KB-LANDED 接线（真实 createApp）', () => {
       expect(revised.status).toBe(200);
       expect(revised.body).toMatchObject({ category: 'open', landed: 'landed', revision: 2 });
     } finally {
-      resetSessionManager();
       t.cleanup();
       rmSync(wsRoot, { recursive: true, force: true });
     }

@@ -19,7 +19,6 @@ import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createIssue } from '../src/db/repos/issue.js';
 import { createKnowledgePage } from '../src/db/repos/knowledge.js';
 import { resetResolverState, workspaceStateDir } from '../src/db/resolver.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 import { initSchema } from '../src/db/schema.js';
 import { openDb } from '../src/db/connection.js';
 import {
@@ -207,7 +206,6 @@ describe('STORE-6（M4b）中心库快照 / 附件携带 / git 接线', () => {
       expect(pages.status).toBe(200);
       expect(pages.body.items).toHaveLength(0);
     } finally {
-      resetSessionManager();
       target.close();
     }
   });

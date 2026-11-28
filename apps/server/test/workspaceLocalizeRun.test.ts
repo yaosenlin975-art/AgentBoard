@@ -16,7 +16,6 @@ import { createTestDb, type TestDb } from './helpers.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createIssue } from '../src/db/repos/issue.js';
 import { createKnowledgePage } from '../src/db/repos/knowledge.js';
-import { createSession } from '../src/db/repos/session.js';
 import { createPendingDecision, answerPendingDecision } from '../src/services/decision.js';
 import { revertWorkspace } from '../src/services/workspaceDbOps.js';
 import type { Db } from '../src/db/connection.js';
@@ -175,8 +174,11 @@ describe('STORE-2（M2a）八阶段状态机', () => {
       grace_seconds: 0,
     });
     answerPendingDecision(t.db, { decision_id: pending.decision.id, option_ord: 1, answered_by: 'user' });
-    // 迁移门禁会拦「运行中的会话」，这里显式建已结束会话
-    const session = createSession(t.db, { workspace_id: ws, cli: 'claude', status: '已结束' });
+    // 历史会话行（RETIRE-CHAT：session repo 已删，裸 SQL 造行验证级联迁移）
+    const session = { id: randomUUID() };
+    t.db
+      .prepare("INSERT INTO session (id, workspace_id, cli, status, created_at) VALUES (?, ?, 'claude', '已结束', ?)")
+      .run(session.id, ws, Date.now());
     const turnId = randomUUID();
     t.db
       .prepare(

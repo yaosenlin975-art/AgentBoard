@@ -19,7 +19,6 @@ import { Skeleton } from '../ui/Skeleton';
 export const Column = memo(function Column({
   status,
   issues,
-  runningSessionIds,
   onCreateIssue,
   onReleaseRunning,
   sortControl,
@@ -36,7 +35,6 @@ export const Column = memo(function Column({
   /** 列名（STATUS-3-UI：内置五条 + 任意自定义状态） */
   status: string;
   issues: Issue[];
-  runningSessionIds: ReadonlySet<string>;
   onCreateIssue?: () => void;
   /** REL-2：批量退回运行中任务（只由外层对「进行中」列传入） */
   onReleaseRunning?: () => void;
@@ -77,7 +75,6 @@ export const Column = memo(function Column({
     <IssueCard
       key={issue.id}
       issue={issue}
-      sessionRunning={runningSessionIds.has(issue.session_id ?? '')}
       density={density}
       selectable={selectionActive && issueInScope(selectionScope, issue)}
       selected={selectedIds?.has(issue.id) ?? false}

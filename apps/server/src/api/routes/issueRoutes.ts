@@ -10,7 +10,6 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import type { ZodType } from 'zod';
-import { getVerifiedImageInputCliVersion } from '@agentboard/adapters';
 import type { AgentAdapter } from '@agentboard/adapters';
 import { CLAIM_FENCE_HEADER } from '@agentboard/shared';
 import type { KnowledgeHint, ServerWsEvent } from '@agentboard/shared';
@@ -23,7 +22,6 @@ import { getStopState } from '../../db/repos/decision.js';
 import { getActiveChangeLog, hasChangeLogForIssue } from '../../db/repos/workspaceChangeLog.js';
 import { listCommentsByIssue, listCommentsPage, getCommentContent } from '../../db/repos/comment.js';
 import { listIssueAttachments, listPendingIssueAttachments } from '../../db/repos/attachment.js';
-import { deleteSession, getSession, listSessionsByIssue } from '../../db/repos/session.js';
 import { deleteMessagesBySession } from '../../db/repos/message.js';
 import { removeEntityLocator, upsertEntityLocator } from '../../db/repos/entityLocator.js';
 import {
@@ -58,9 +56,8 @@ import { getTaskKnowledge } from '../../services/taskKnowledge.js';
 import { addRelation, listDependencies, removeDependency, unlockCommentsForDeletedBlocker } from '../../services/dependency.js';
 import { requireWorkspaceStatus, STATUS_KINDS } from '../../services/workspaceStatus.js';
 import { buildKnowledgeHint } from '../../services/knowledgeNudge.js';
-import { addComment, consumeComments, storeComment, wakeCommentSession, type AddCommentResult } from '../../services/comments.js';
+import { addComment, consumeComments, storeComment, type AddCommentResult } from '../../services/comments.js';
 import { amendIdempotentResult, httpMutation, finishIdempotentEffect } from '../../services/idempotency.js';
-import { stopSession } from '../../services/sessionManager.js';
 import { createDraftService, type DraftRunner } from '../../services/smartCreateDraft.js';
 import { AttachmentStore, attachmentContentDisposition } from '../../services/attachments.js';
 import { closeIssue, reopenIssue } from '../../services/issueTransitions.js';
@@ -159,49 +156,6 @@ function parseUnclaimedFilter(raw: unknown): boolean | undefined {
   if (raw === '1' || raw === 'true') return true;
   if (raw === '0' || raw === 'false') return false;
   throw new ValidationError('unclaimed 只接受 1 / 0');
-}
-
-async function wakeStoredComment(
-  db: Db,
-  getAdapter: (cliId: string) => AgentAdapter,
-  attachments: AttachmentStore,
-  issueId: string,
-  sessionId: string,
-  content: string,
-  attachmentIds: string[],
-): Promise<{ woke: boolean; warning?: string }> {
-  if (attachmentIds.length === 0) {
-    try {
-      await wakeCommentSession(sessionId, content);
-      return { woke: true };
-    } catch {
-      return { woke: false, warning: 'WAKE_FAILED' };
-    }
-  }
-
-  const session = getSession(db, sessionId);
-  if (!session) return { woke: false, warning: 'IMAGE_DELIVERY_UNVERIFIED' };
-  let adapter: AgentAdapter;
-  try { adapter = getAdapter(session.cli); }
-  catch { return { woke: false, warning: 'IMAGE_DELIVERY_UNVERIFIED' }; }
-  const verifiedCliVersion = await getVerifiedImageInputCliVersion(adapter, session.model ?? undefined);
-  if (verifiedCliVersion === null) return { woke: false, warning: 'IMAGE_DELIVERY_UNVERIFIED' };
-
-  try {
-    const imageAttachments = attachmentIds.map((id) => ({
-      path: attachments.issuePath(issueId, id),
-      mimeType: attachments.issueMime(issueId, id) as 'image/png' | 'image/jpeg' | 'image/webp',
-    }));
-    await wakeCommentSession(sessionId, content || '请查看随附图片。', {
-      attachments: imageAttachments,
-      deliveredAttachmentIds: attachmentIds,
-      verifiedCliVersion,
-    });
-    return { woke: true };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { woke: false, warning: message.includes('IMAGE_DELIVERY_UNVERIFIED') ? 'IMAGE_DELIVERY_UNVERIFIED' : 'WAKE_FAILED' };
-  }
 }
 
 /**
@@ -491,30 +445,23 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     res.json(outcome.result);
   });
 
-  // 设计 §7.4：非占用中删除，级联清理关联会话与消息。
-  // 先停各绑定会话的运行中轮次（stopSession 对无在途轮次会话幂等：不 kill、仅状态落库已结束），
-  // 再在同一事务内显式删 message → session → issue（不依赖 FK CASCADE 语义）。
-  // STORE-4a：业务行在 issue 所在库；stopSession 是 sessionManager 单例（4d 前绑中心库）——
-  // 会话行不在中心库时无本进程在途轮次，NotFoundError 吞掉继续删（会话行由本库事务一并清）。
+  // 设计 §7.4：非占用中删除，级联清理历史会话与消息（RETIRE-CHAT：会话运行时已下线，
+  // 仅剩历史行清理——sessionManager 不存在，无在途轮次可停）。
+  // 同一事务内显式删 message → session → issue（session 子表 FK 均 ON DELETE CASCADE，
+  // message 无级联故显式删）。STORE-4a：业务行在 issue 所在库。
   router.delete('/issues/:id', async (req, res) => {
     const routed = requireIssueRouted(req.params.id!);
     const rdb = routed.db;
     const issue = routed.value;
     if (issue.claimed_by !== null) throw new ConflictError('占用中禁止删除');
     requireNoIssueChildren(rdb, issue.id);
-    const bound = listSessionsByIssue(rdb, issue.id);
-    for (const session of bound) {
-      try {
-        await stopSession(session.id);
-      } catch (error) {
-        if (!(error instanceof NotFoundError)) throw error;
-      }
-    }
+    const bound = (rdb.prepare('SELECT id FROM session WHERE issue_id = ? ORDER BY created_at, id')
+      .all(issue.id) as Array<{ id: string }>).map((row) => row.id);
     let unlockComments: ReturnType<typeof unlockCommentsForDeletedBlocker> = [];
     rdb.transaction(() => {
-      for (const session of bound) {
-        deleteMessagesBySession(rdb, session.id);
-        deleteSession(rdb, session.id);
+      for (const sessionId of bound) {
+        deleteMessagesBySession(rdb, sessionId);
+        rdb.prepare('DELETE FROM session WHERE id = ?').run(sessionId);
       }
       // DEP-1 §17-B4：删掉 blocker 卡时，同事务给每个被阻塞卡留解锁痕迹
       unlockComments = unlockCommentsForDeletedBlocker(rdb, issue.id);
@@ -522,14 +469,11 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     })();
     // STORE-4b：实体行已删，清定位索引（写在事务外——索引在中心库、与 rdb 不同连接；
     // 若此间失败只留过期行，读侧探测未命中自动回退 fan-out，不会错读）
-    for (const session of bound) removeEntityLocator(db, 'session', session.id);
+    for (const sessionId of bound) removeEntityLocator(db, 'session', sessionId);
     removeEntityLocator(db, 'issue', issue.id);
     await attachments.processCleanup();
     broadcast({ type: 'issue.deleted', issue_id: issue.id, workspace_id: issue.workspace_id });
     for (const comment of unlockComments) broadcast({ type: 'comment.added', comment });
-    for (const session of bound) {
-      broadcast({ type: 'session.deleted', session_id: session.id });
-    }
     res.status(204).end();
   });
 
@@ -628,14 +572,13 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     if (attachmentIds.length > 0 && !workspaceId) throw new ValidationError('图片评论必须提供 workspace_id');
     const rdb = resolveRequestDb(req, String(req.params.id));
     if (workspaceId) requireIssueInWorkspace(rdb, req.params.id!, workspaceId);
-    // 作者身份：body.agent_id 存在 → agent:<agent_id>（agent 写评论），否则 user；唤醒判定在 addComment 内不变
+    // 作者身份：body.agent_id 存在 → agent:<agent_id>（agent 写评论），否则 user
+    // RETIRE-CHAT：评论唤醒已下线，woke 恒 false；带图评论仍标 IMAGE_DELIVERY_UNVERIFIED（消费侧游标阻断口径不变）
     const author: string = body.agent_id ? `agent:${body.agent_id}` : 'user';
     const key = req.get('Idempotency-Key');
     if (key) {
-      let wakeSessionId: string | null = null;
       const outcome = httpMutation(rdb, req, () => {
         const stored = storeComment(rdb, req.params.id!, author, body.content, attachmentIds, readFence(req, body));
-        wakeSessionId = stored.wakeSessionId;
         return {
           comment: stored.comment,
           woke: false,
@@ -643,31 +586,19 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
         } as AddCommentResult & { warning?: string };
       }, author === 'user');
       if (outcome.replayed) { res.json(outcome.result); return; }
-      const result = outcome.result;
-      if (attachmentIds.length > 0) result.warning = 'IMAGE_DELIVERY_UNVERIFIED';
-      if (wakeSessionId) {
-        const wake = await wakeStoredComment(rdb, getAdapter, attachments, req.params.id!, wakeSessionId, body.content, attachmentIds);
-        result.woke = wake.woke;
-        if (wake.warning) result.warning = wake.warning;
-        else delete result.warning;
-      }
-      finishIdempotentEffect(rdb, key, result);
-      broadcast({ type: 'comment.added', comment: result.comment });
+      finishIdempotentEffect(rdb, key, outcome.result);
+      broadcast({ type: 'comment.added', comment: outcome.result.comment });
       broadcast({ type: 'issue.changed', issue: getIssue(rdb, req.params.id!)! });
-      res.json(result); return;
+      res.json(outcome.result); return;
     }
     const stored = storeComment(rdb, req.params.id!, author, body.content, attachmentIds, readFence(req, body));
-    let woke = false;
-    let warning: string | undefined;
-    if (attachmentIds.length > 0) warning = 'IMAGE_DELIVERY_UNVERIFIED';
-    if (stored.wakeSessionId) {
-      const wake = await wakeStoredComment(rdb, getAdapter, attachments, req.params.id!, stored.wakeSessionId, body.content, attachmentIds);
-      woke = wake.woke;
-      warning = wake.warning;
-    }
     broadcast({ type: 'comment.added', comment: stored.comment });
     broadcast({ type: 'issue.changed', issue: getIssue(rdb, req.params.id!)! });
-    res.json({ comment: stored.comment, woke, ...(warning ? { warning } : {}) });
+    res.json({
+      comment: stored.comment,
+      woke: false,
+      ...(attachmentIds.length > 0 ? { warning: 'IMAGE_DELIVERY_UNVERIFIED' } : {}),
+    });
   });
 
   // 留言消费（kb 占用场景）：事务内读全部评论 + 标注新评论 + 推进游标，恰好一次

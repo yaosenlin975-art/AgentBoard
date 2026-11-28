@@ -227,9 +227,7 @@ export async function preflightLocalize(centerDb: Db, input: PreflightLocalizeIn
   const integrity = (input.integrityCheck ?? defaultIntegrityCheck)(centerDb);
   if (integrity !== 'ok') throw localizeError('CENTER_DB_UNHEALTHY', integrity);
 
-  const busy = Number((centerDb.prepare("SELECT COUNT(*) AS n FROM session WHERE workspace_id = ? AND status = '运行中'").get(workspace.id) as { n: number }).n);
-  if (busy > 0) throw localizeError('WORKSPACE_BUSY', `${busy} 个会话运行中`);
-
+  // RETIRE-CHAT：会话运行时已下线，历史「运行中」行不再阻断下沉（无途径可再结束它们）
   const counts = countWorkspacePayload(centerDb, workspace, input.attachmentsDir === undefined ? {} : { attachmentsDir: input.attachmentsDir });
   const need = Math.ceil(counts.estimated_bytes * DB_MIGRATION_SPACE_MARGIN);
   const free = await (input.freeBytes ?? defaultFreeBytes)(dirname(targetDbPath));

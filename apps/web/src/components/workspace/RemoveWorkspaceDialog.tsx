@@ -35,7 +35,6 @@ export function RemoveWorkspaceDialog({
     mutationFn: () => api.del<void>(`/api/workspaces/${encodeURIComponent(workspace.id)}`),
     onSuccess: async () => {
       queryClient.removeQueries({ queryKey: ['issues', workspace.id] });
-      queryClient.removeQueries({ queryKey: ['sessions', workspace.id] });
       if (useAppStore.getState().workspaceId === workspace.id) useAppStore.getState().selectWorkspace(null);
       await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
       onClose();

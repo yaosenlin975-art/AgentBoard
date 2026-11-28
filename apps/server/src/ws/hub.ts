@@ -1,8 +1,7 @@
 /**
  * Task 9：/ws 升级与广播 hub。
  *
- * broadcast 把一个 WsEvent 序列化为单行 JSON 推给全部 OPEN 客户端；
- * index.ts 装配 sessionManager.setBroadcaster(hub.broadcast)。
+ * broadcast 把一个 WsEvent 序列化为单行 JSON 推给全部 OPEN 客户端。
  */
 import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -11,8 +10,7 @@ import type { ServerWsEvent } from '@agentboard/shared';
 export interface WsHub {
   /**
    * 向全部在线客户端广播一个事件（JSON 一行）。
-   * CHAT-TURN1：参数放宽到 `ServerWsEvent`（= 前端 `WsEvent` + 轮次观测事件），
-   * 广播方（routes / sessionManager / provider）传 `WsEvent` 依然可赋值，行为不变。
+   * 参数为 `ServerWsEvent`（= 前端 `WsEvent` + 服务端扩展事件），广播方传 `WsEvent` 可赋值。
    */
   broadcast(event: ServerWsEvent): void;
   /** 在 HTTP server 上挂 upgrade 处理（路径 /ws） */
@@ -34,8 +32,7 @@ export function createWsHub(): WsHub {
           client.send(payload);
         } catch {
           // 验收 4：没有监听方 / 客户端在发送瞬间关闭时不得炸广播链路。
-          // 观测事件（session.plan / session.usage）丢掉一条不影响正确性：
-          // 前端下一次快照/重连后以服务端状态为准。
+          // 观测类事件丢掉一条不影响正确性：前端下一次快照/重连后以服务端状态为准。
         }
       }
     },

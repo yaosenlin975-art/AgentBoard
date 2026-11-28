@@ -202,9 +202,8 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
         + `${knowledge.pageIds.length > shown ? ` 等 ${knowledge.pageIds.length} 个` : ''}），请先删除或迁移知识页后再移除`,
       );
     }
+    // RETIRE-CHAT：运行中会话不再是删除阻断（会话运行时已下线，历史行无法再被「结束」）
     const blockers = getWorkspaceDeleteBlockers(db, workspaceId);
-    if (blockers.runningSessions > 0)
-      throw new ConflictError(`该空间有 ${blockers.runningSessions} 个运行中会话，请先结束会话后再移除`);
     if (blockers.childIssues > 0)
       throw new ConflictError(`该空间有 ${blockers.childIssues} 个子任务仍挂在父任务下，请先解除关联后再移除`);
     // STORE-7：已下沉工作区不删库文件——先把库（含 -wal/-shm）+ 附件移入归档目录并落记录；

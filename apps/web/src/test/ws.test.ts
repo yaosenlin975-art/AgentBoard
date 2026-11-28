@@ -64,8 +64,8 @@ describe('eventToQueryKeys', () => {
     expect(eventToQueryKeys(event)).toEqual([['comments', 'i-1'], ['pending-attachments', 'i-1']]);
   });
 
-  it('session.changed → sessions', () => {
-    const event: WsEvent = {
+  it('RETIRE-CHAT：session.changed / session.deleted / message.added 不再触发 invalidation', () => {
+    const changed: WsEvent = {
       type: 'session.changed',
       session: {
         id: 's-1',
@@ -78,20 +78,14 @@ describe('eventToQueryKeys', () => {
         created_at: 1,
       },
     };
-    expect(eventToQueryKeys(event)).toEqual([['sessions']]);
-  });
-
-  it('session.deleted → sessions', () => {
-    const event: WsEvent = { type: 'session.deleted', session_id: 's-1' };
-    expect(eventToQueryKeys(event)).toEqual([['sessions']]);
-  });
-
-  it('message.added → messages+session_id', () => {
-    const event: WsEvent = {
+    expect(eventToQueryKeys(changed)).toEqual([]);
+    const deleted: WsEvent = { type: 'session.deleted', session_id: 's-1' };
+    expect(eventToQueryKeys(deleted)).toEqual([]);
+    const message: WsEvent = {
       type: 'message.added',
       message: { id: 'm-1', session_id: 's-1', role: 'user', content: 'hi', ts: 1 },
     };
-    expect(eventToQueryKeys(event)).toEqual([['messages', 's-1']]);
+    expect(eventToQueryKeys(message)).toEqual([]);
   });
 
   it('clis.changed → clis', () => {
@@ -119,7 +113,7 @@ describe('eventToQueryKeys', () => {
     expect(eventToQueryKeys(event)).toEqual([]);
   });
 
-  it('session.paused / session.resumed → sessions（暂停标记在会话行上）', () => {
+  it('session.paused / session.resumed → 空（RETIRE-CHAT：会话视图已下线，不再失效 sessions 查询）', () => {
     const session = {
       id: 's-1',
       workspace_id: 'ws-1',
@@ -142,8 +136,8 @@ describe('eventToQueryKeys', () => {
       paused_at: null,
       session: { ...session, paused_at: null },
     };
-    expect(eventToQueryKeys(paused)).toEqual([['sessions']]);
-    expect(eventToQueryKeys(resumed)).toEqual([['sessions']]);
+    expect(eventToQueryKeys(paused)).toEqual([]);
+    expect(eventToQueryKeys(resumed)).toEqual([]);
   });
 });
 

@@ -13,7 +13,6 @@ import { Modal } from '../ui/Modal';
 import { AutostartSection } from '../settings/AutostartSection';
 import { CliDefaultModelSection } from '../settings/CliDefaultModelSection';
 import { McpSection } from '../settings/McpSection';
-import { PersonaSection } from '../settings/PersonaSection';
 import { RestartServerPanel } from '../settings/RestartServerPanel';
 import { SkillsSyncSection } from '../settings/SkillsSyncSection';
 import { TravelAutoRecoverSection } from '../settings/TravelAutoRecoverSection';
@@ -209,8 +208,7 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
       </form>
       {/* CLI-DEFAULT-MODEL-3：各 CLI 默认模型（独立保存，不并入主表单；位于「服务与并发」之后） */}
       <CliDefaultModelSection />
-      {/* PERSONA-LIB-2：智能体人设（全局库列表 / 新建编辑抽屉 / 删除 / 专家包导入 / 智能创建） */}
-      <PersonaSection />
+      {/* RETIRE-CHAT：智能体人设/专家包导入（PersonaSection）随 persona 域下线移除 */}
       {/* STATUS-3-UI：自定义状态增删（删除必须选迁移目标）；成功后失效状态字典与任务列表 */}
       <section data-testid="settings-statuses" className="mt-4 border-t border-hairline pt-3">
         <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-3">

@@ -9,13 +9,12 @@ import { getIdempotencyRecord } from '../src/db/repos/idempotency.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createIssue, listIssues } from '../src/db/repos/issue.js';
 import { claimIssue } from '../src/services/claim.js';
-import { setSessionSender, resetSessionSender } from '../src/services/comments.js';
 import { finishIdempotentEffect, withIdempotency, withIdempotencyResult } from '../src/services/idempotency.js';
 import { createRouter, errorHandler } from '../src/api/routes.js';
 describe('idempotent mutations', () => {
   let t: TestDb; let a: string; let app: Express;
   beforeEach(() => { t = createTestDb(); a = createWorkspace(t.db, { name: 'A', path: 'A' }).id; app = express(); app.use(express.json()); app.use('/api', createRouter({ db: t.db, getAdapter: () => { throw Error('unused'); }, broadcast: () => {} })); app.use(errorHandler); });
-  afterEach(() => { resetSessionSender(); t.cleanup(); });
+  afterEach(() => { t.cleanup(); });
   it('sameIdempotencyKeyReplaysSameResponse and body key order is stable', async () => {
     const key = randomUUID();
     const first = await request(app).post('/api/issues').set('Idempotency-Key', key).send(issuePayload(a, { title: 'task', agent_id: 'codex' }));
@@ -37,14 +36,13 @@ describe('idempotent mutations', () => {
     const mutate = vi.fn(() => ({ saved: true }));
     expect(withIdempotency(t.db, input, mutate)).toEqual({ saved: true }); expect(withIdempotency(t.db, input, mutate)).toEqual({ saved: true }); expect(mutate).toHaveBeenCalledTimes(1);
   });
-  it('commentReplayDoesNotWakeTwice', async () => {
+  it('commentReplayReturnsSameBodyWithoutWake (RETIRE-CHAT)', async () => {
     const issue = createIssue(t.db, { workspace_id: a, title: 'comment' });
     t.db.prepare('INSERT INTO session(id,workspace_id,cli,created_at) VALUES(?,?,?,?)').run('session', a, 'fake', 1); claimIssue(t.db, issue.id, 'codex', 'session');
-    const wake = vi.fn(async () => ({ queued: false })); setSessionSender(wake);
     const key = randomUUID(); const body = { workspace_id: a, content: 'user progress' };
     const first = await request(app).post(`/api/issues/${issue.id}/comments`).set('Idempotency-Key', key).send(body);
     const repeat = await request(app).post(`/api/issues/${issue.id}/comments`).set('Idempotency-Key', key).send(body);
-    expect(first.status).toBe(200); expect(first.body.woke).toBe(true); expect(repeat.body).toEqual(first.body); expect(wake).toHaveBeenCalledTimes(1);
+    expect(first.status).toBe(200); expect(first.body.woke).toBe(false); expect(repeat.body).toEqual(first.body);
     expect(t.db.prepare('SELECT COUNT(*) AS n FROM issue_comment WHERE issue_id=?').get(issue.id)).toEqual({ n: 1 });
   });
   it('knowledge create/revise replays without a duplicate revision', async () => {

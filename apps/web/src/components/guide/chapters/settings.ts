@@ -1,7 +1,8 @@
 /**
  * 第 10 章：设置（GUIDE-6）。
- * 文案取自 SettingsDialog.tsx / PersonaSection.tsx / SkillsSyncSection.tsx / McpSection.tsx /
+ * 文案取自 SettingsDialog.tsx / SkillsSyncSection.tsx / McpSection.tsx /
  * VoiceSection.tsx / RestartServerPanel.tsx / TravelAutoRecoverSection.tsx。
+ * RETIRE-CHAT：智能体人设/专家包导入步骤随 persona 域下线移除。
  */
 import type { GuideChapter } from '../types';
 
@@ -22,14 +23,6 @@ export const chapter: GuideChapter = {
         {
           do: '要改服务参数时用「服务与并发」：填「服务端口」与「并发上限」，然后点底部「保存」。',
           result: '「并发上限」保存后立即生效（徽标写「保存后立即生效」）；「服务端口」保存后需重启服务才生效。',
-        },
-        {
-          do: '在「智能体人设」里点「＋ 新建人设」，或点「从专家包导入」批量带入。',
-          result: '新建抽屉里可以先试「智能创建」（徽标「一句话生成草稿」）：写一句话后点「生成草稿」，不满意可「重新生成」或「放弃草稿」转手填。',
-        },
-        {
-          do: '在抽屉里切换「改为 Markdown 编辑」或「改回分字段编辑」按习惯改内容，改完点「保存」。',
-          result: '内置人设是只读的（保存会 409），需要定制时先「新建人设」复制一份。',
         },
         {
           do: '到「配套技能同步」勾选要装的技能，点「复制所选（N）」。',

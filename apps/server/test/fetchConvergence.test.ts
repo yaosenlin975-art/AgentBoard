@@ -10,7 +10,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createIssue, updateIssue } from '../src/db/repos/issue.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 import { assertBuildFresh, createTestDb, type TestDb } from './helpers.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -71,7 +70,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (server) await new Promise<void>(resolve => server.close(() => resolve()));
-  resetSessionManager();
   db?.cleanup();
   if (cwd) rmSync(cwd, { recursive: true, force: true });
 });

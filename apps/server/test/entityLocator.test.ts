@@ -158,24 +158,7 @@ describe('STORE-4b entity_locator 定位索引', () => {
     expect(viaScan.body.title).toBe('旧拷贝在扫描首位');
   });
 
-  it('会话：创建登记索引、读路由经索引+兜底可达、删除清索引、fork 新会话同样登记', async () => {
-    await localize(ws);
-    const created = await request(app).post('/api/sessions').send({ cli: 'codebuddy', workspace_id: ws });
-    expect(created.status).toBe(200);
-    const sid = created.body.id as string;
-    // 4d 前 sessionManager 仍写中心库：索引行记归属区，读侧索引探测未命中由兜底扫描在中心库接住
-    expect(locatorRow(t.db, sid)).toEqual({ kind: 'session', workspace_id: ws });
-    expect((await request(app).get(`/api/sessions/${sid}`)).status).toBe(200);
-
-    const forked = await request(app).post(`/api/sessions/${sid}/fork`).send({});
-    expect(forked.status).toBe(200);
-    expect(locatorRow(t.db, forked.body.id as string)).toEqual({ kind: 'session', workspace_id: ws });
-
-    const deleted = await request(app).delete(`/api/sessions/${sid}`);
-    expect(deleted.status).toBe(204);
-    expect(locatorRow(t.db, sid)).toBeUndefined();
-    expect((await request(app).get(`/api/sessions/${sid}`)).status).toBe(404);
-  });
+  // RETIRE-CHAT：会话定位索引用例随 session API 下线删除（索引维护代码保留，供历史行清理）。
 
   it('知识页（P2-01）：REST 页走文件事实源不经实体定位索引；legacy 直建仍写索引（旧库回退语义）', async () => {
     await localize(ws);

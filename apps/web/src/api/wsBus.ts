@@ -1,8 +1,7 @@
 /**
  * WS 事件进程内总线：App 级 connectWs(onEvent) 把每个服务端 WS 事件灌进来，
  * 需要原始事件（而非 react-query invalidation）的组件经 useWsEvent 订阅。
- * 聊天视图流式渲染（session.event / message.added）走此通道（Task 14）；
- * CHAT-AWAIT2：轮次阻塞态（session.turn / session.approval_request）也走此通道进 turnStore。
+ * RETIRE-CHAT：聊天视图的流式/轮次消费方已下线；现消费方为待决策通知（decision.*）。
  */
 import { useEffect, useRef } from 'react';
 import type { ServerWsEvent } from '@agentboard/shared';

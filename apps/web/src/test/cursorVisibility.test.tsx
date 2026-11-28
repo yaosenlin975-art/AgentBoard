@@ -55,7 +55,7 @@ describe('看板拖拽光标可见性（CURSOR-WHITE）', () => {
   it('卡片用自定义 grab 光标，不再用原生 cursor-grab 类', () => {
     render(
       <QueryClientProvider client={qc}>
-        <IssueCard issue={makeIssue('c1')} sessionRunning={false} />
+        <IssueCard issue={makeIssue('c1')} />
       </QueryClientProvider>,
     );
     const card = screen.getByTestId('issue-card-c1');
@@ -66,7 +66,7 @@ describe('看板拖拽光标可见性（CURSOR-WHITE）', () => {
   it('占用中的卡仍是禁止光标（不可拖动）', () => {
     render(
       <QueryClientProvider client={qc}>
-        <IssueCard issue={makeIssue('c2', { claimed_by: 'agent:codex', claimed_at: 1 })} sessionRunning={false} />
+        <IssueCard issue={makeIssue('c2', { claimed_by: 'agent:codex', claimed_at: 1 })} />
       </QueryClientProvider>,
     );
     expect(screen.getByTestId('issue-card-c2').style.cursor).toBe('not-allowed');
@@ -75,7 +75,7 @@ describe('看板拖拽光标可见性（CURSOR-WHITE）', () => {
   it('拖拽浮层用 grabbing 双色光标', () => {
     render(
       <QueryClientProvider client={qc}>
-        <IssueCardPreview issue={makeIssue('c3')} sessionRunning={false} />
+        <IssueCardPreview issue={makeIssue('c3')} />
       </QueryClientProvider>,
     );
     const overlay = screen.getByTestId('drag-overlay-c3');

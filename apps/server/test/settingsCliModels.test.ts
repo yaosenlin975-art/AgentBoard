@@ -15,7 +15,6 @@ import type { ModelInfo } from '@agentboard/shared';
 import { createTestDb, type TestDb } from './helpers.js';
 import { createApp } from '../src/index.js';
 import { configDir, configFilePath, configuredModelFor } from '../src/config.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 
 /** 可数 stub adapter：listModels 可编程、计调用次数 */
 function stubAdapter(id: 'codex' | 'dsh' | 'opencode', models: ModelInfo[], supportsModelSelection = true): AgentAdapter & { listCalls: number } {
@@ -80,7 +79,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  resetSessionManager();
   t.cleanup();
   if (savedAppData === undefined) delete process.env.APPDATA;
   else process.env.APPDATA = savedAppData;

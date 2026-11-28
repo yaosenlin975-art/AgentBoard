@@ -3,8 +3,8 @@
  * - 无受保护关联数据（空空间 / 任务+评论+已结束会话+消息）→ 204，级联清空且无孤儿；
  * - 保留历史（**未软删**的知识页 + revision）→ 409，知识页与历史原样保留，拒绝原因点名剩余页 id；
  * - 知识页已全部软删 → 204（KB-DEL N-03：软删页与其 revision 不再计入占用，并在同一事务里硬删）；
- * - 运行中会话 → 409，会话存活、轮次不被 kill；
  * - 父子依赖 → 409，父子关系不被改写（旧实现把 parent_issue_id 置 NULL 以绕过 RESTRICT）。
+ * RETIRE-CHAT：运行中会话不再阻断移除（会话运行时已下线，历史行仅随空间级联清）。
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,11 +14,11 @@ import request from 'supertest';
 import type { Express } from 'express';
 import type { AgentAdapter } from '@agentboard/adapters';
 import { createTestDb, issuePayload, type TestDb } from './helpers.js';
-import { FakeAdapter, settle, type FakeTurnControl } from './fakeAdapter.js';
+import { FakeAdapter, settle } from './fakeAdapter.js';
 import { createApp, type CreatedApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 import { addMessage } from '../src/db/repos/message.js';
-import { createSession } from '../src/db/repos/session.js';
+import { randomUUID } from 'node:crypto';
+import type { Db } from '../src/db/connection.js';
 import { getIssue } from '../src/db/repos/issue.js';
 import { createWorkspace, getWorkspace } from '../src/db/repos/workspace.js';
 import {
@@ -39,6 +39,16 @@ function fakeResolver(id: string): AgentAdapter {
   throw new Error(`未知适配器 id: ${id}`);
 }
 
+/** RETIRE-CHAT：session repo 已删；历史表仍在，测试夹具用裸 SQL 造会话行 */
+function insertSessionRow(db: Db, input: { workspace_id: string; issue_id?: string | null; cli: string; status: string }): string {
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO session (id, workspace_id, issue_id, cli, model, status, adapter_session_id, created_at)
+     VALUES (?, ?, ?, ?, NULL, ?, NULL, ?)`,
+  ).run(id, input.workspace_id, input.issue_id ?? null, input.cli, input.status, Date.now());
+  return id;
+}
+
 beforeEach(async () => {
   t = createTestDb({ legacyKnowledge: true });
   adapter = new FakeAdapter();
@@ -57,7 +67,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await settle();
   vi.restoreAllMocks();
-  resetSessionManager();
   t.cleanup();
   rmSync(spaceDir, { recursive: true, force: true });
 });
@@ -117,9 +126,9 @@ describe('DELETE /api/workspaces/:id 移除工作空间', () => {
     const issueId = await mkIssue(wsId, '任务A');
     await mkIssue(wsId, '任务B');
     expect((await request(app).post(`/api/issues/${issueId}/comments`).send({ author: 'user', content: '评论' })).status).toBe(200);
-    const session = createSession(t.db, { workspace_id: wsId, issue_id: issueId, cli: 'fake', status: '已结束' });
-    addMessage(t.db, { session_id: session.id, role: 'user', content: 'hi' });
-    addMessage(t.db, { session_id: session.id, role: 'assistant', content: 'yo' });
+    const sessionId = insertSessionRow(t.db, { workspace_id: wsId, issue_id: issueId, cli: 'fake', status: '已结束' });
+    addMessage(t.db, { session_id: sessionId, role: 'user', content: 'hi' });
+    addMessage(t.db, { session_id: sessionId, role: 'assistant', content: 'yo' });
     expect(counts(wsId)).toEqual({ issues: 2, sessions: 1, messages: 2, comments: 1 });
 
     const del = await request(app).delete(`/api/workspaces/${wsId}`);
@@ -143,30 +152,6 @@ describe('DELETE /api/workspaces/:id 移除工作空间', () => {
     expect(getWorkspace(t.db, wsId)).not.toBeNull();
     expect(getIssue(t.db, parentId)).not.toBeNull();
     expect(getIssue(t.db, childId)?.parent_issue_id).toBe(parentId);
-  });
-
-  it('运行中会话 → 409，会话存活且轮次不被 kill', async () => {
-    const wsId = await mkSpace('running');
-    const issueId = await mkIssue(wsId, '运行中任务');
-    const held: FakeTurnControl[] = [];
-    adapter.script = (control) => {
-      held.push(control);
-    };
-    const dispatch = await request(app).post('/api/sessions').send({ cli: 'fake', model: 'm1', issue_id: issueId });
-    expect(dispatch.status).toBe(200);
-    const sessionId = dispatch.body.id as string;
-    await settle();
-    expect(held).toHaveLength(1);
-
-    const del = await request(app).delete(`/api/workspaces/${wsId}`);
-    expect(del.status).toBe(409);
-    expect(del.body.error.code).toBe('CONFLICT');
-    expect(del.body.error.message).toContain('1 个运行中会话');
-    expect(del.body.error.message).toContain('结束会话');
-
-    expect(getWorkspace(t.db, wsId)).not.toBeNull();
-    expect(t.db.prepare('SELECT status FROM session WHERE id = ?').get(sessionId)).toEqual({ status: '运行中' });
-    expect(held[0]!.killed).toBe(false);
   });
 
   it('知识页与历史 revision → 409，知识页与历史原样保留（legacy db 行仍计入占用）', async () => {
@@ -194,7 +179,7 @@ describe('DELETE /api/workspaces/:id 移除工作空间', () => {
     const wsId = createWorkspace(t.db, { name: 'all', path: spaceDir }).id;
     const parentId = await mkIssue(wsId, '父任务');
     await mkIssue(wsId, '子任务', parentId);
-    createSession(t.db, { workspace_id: wsId, issue_id: null, cli: 'fake', status: '运行中' });
+    insertSessionRow(t.db, { workspace_id: wsId, issue_id: null, cli: 'fake', status: '运行中' });
     // P2-01：知识阻塞用 legacy 行表达（文件页不进占用口径）
     createKnowledgePage(t.db, { ...knowledgeBody(wsId) } as never);
 

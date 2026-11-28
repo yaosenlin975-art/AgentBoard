@@ -2,8 +2,9 @@
  * Task 9：服务装配与启动。
  *
  * createApp(deps)：supertest 测试注入临时库与 FakeAdapter；
- * main()：真实 bootstrap——initSchema → recoverOnBoot → initSessionManager →
- * sender/broadcaster 装配 → refreshClis → express 路由 + 静态托管 → listen。
+ * main()：真实 bootstrap——initSchema → sweepExpiredLeases →
+ * refreshClis → express 路由 + 静态托管 → listen。
+ * RETIRE-CHAT：sessionManager/派发模板/awaiting sweeper 装配已下线（历史库表保留）。
  */
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -24,20 +25,12 @@ import { closeWorkspaceDbs, createWorkspaceDbRouting, isWorkspaceDbDisabled, typ
 import { recoverLocalizeGates } from './services/workspaceDbOps.js';
 import { acquireServerLock, describeLockHolder, releaseServerLock } from './services/serverLock.js';
 import { initSchema } from './db/schema.js';
-import {
-  initSessionManager,
-  recoverOnBoot,
-  sendToSession,
-  setBroadcaster,
-} from './services/sessionManager.js';
-import { setSessionSender } from './services/comments.js';
 import { sweepExpiredLeases } from './services/claim.js';
 import { inspectIssueLabels } from './services/labelIntegrity.js';
 import { getCachedClis, refreshClis } from './services/cliDetect.js';
 import { apiNotFound, createRouter, errorHandler } from './api/routes.js';
 import type { DocsDirOverrides } from './knowledge/paths.js';
 import { createWsHub, type WsHub } from './ws/hub.js';
-import { startAwaitingSweeper } from './services/turnAwaiting.js';
 import { startDecisionReminderTicker } from './services/decisionReminder.js';
 import { startDecisionGraceTicker } from './services/decisionGrace.js';
 import { SERVER_VERSION } from './version.js';
@@ -47,7 +40,6 @@ import {
   DEFAULT_ATTACHMENT_QUOTA_BYTES,
   DEFAULT_ATTACHMENT_STAGED_TTL_MS,
 } from './services/attachments.js';
-import { loadDispatchPromptTemplate } from './services/dispatchTemplate.js';
 // P2-01：知识文件索引启动预热与 reconcile 只读报告
 import { warmKnowledgeIndexes } from './knowledge/store.js';
 
@@ -55,6 +47,7 @@ export interface CreateAppOptions {
   db: Db;
   /** 适配器解析器；默认 @agentboard/adapters 的 getAdapter */
   getAdapter?: (cliId: string) => AgentAdapter;
+  /** 历史设置字段（RETIRE-CHAT：sessionManager 已下线，不再消费；保留兼容注入） */
   maxConcurrentTurns?: number;
   /** detect 探测注入（测试传 FakeAdapter 数组）；默认 ADAPTERS 四家 */
   adapters?: AgentAdapter[];
@@ -90,11 +83,6 @@ export interface CreateAppOptions {
    * ——测试/最小装配的单库行为不变）。
    */
   workspaceRouting?: WorkspaceDbRouting;
-  /**
-   * ARCH-05：启动期解析并缓存的派发默认模板（生产 main() 传 loadDispatchPromptTemplate 结果；
-   * 缺省内置默认，测试不读盘）。
-   */
-  dispatchPromptTemplate?: string;
   /** SKILLS-SYNC：home / 技能来源 / 记录目录（仅测试注入；生产按仓库与 ~/.agents/skills 探测） */
   skillsSync?: SkillsSyncOptions;
 }
@@ -129,12 +117,7 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
   const getAdapter: (cliId: string) => AgentAdapter =
     options.getAdapter ?? ((id) => defaultGetAdapter(id as AgentAdapter['id']));
 
-  // STORE-4d：sessionManager 按库路由——会话行落「工作区当前库」，启动收口遍历中心库 + 全部已下发区
-  initSessionManager(db, getAdapter, { maxConcurrentTurns: options.maxConcurrentTurns ?? 3, routing: workspaceRouting });
-
   const hub = createWsHub();
-  setBroadcaster(hub.broadcast);
-  setSessionSender(sendToSession);
 
   if (options.refreshClisOnBoot !== false) {
     await refreshClis(options.adapters ?? ADAPTERS);
@@ -164,7 +147,7 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
     res.setHeader('x-agentboard-version', SERVER_VERSION);
     next();
   });
-  app.use('/api', createRouter({ db, getAdapter, attachments, broadcast: (event) => hub.broadcast(event), ...(options.dispatchPromptTemplate === undefined ? {} : { dispatchPromptTemplate: options.dispatchPromptTemplate }), knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
+  app.use('/api', createRouter({ db, getAdapter, attachments, broadcast: (event) => hub.broadcast(event), knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
   app.use('/api', apiNotFound);
 
   // P2-01（方向 B §7.3）：启动扫两目录建内存索引 + reconcile 只读报告（fire-and-forget，失败不阻断启动）。
@@ -243,20 +226,12 @@ export function wireWorkspaceDbCloseOnExit(
 /** 真实启动：返回运行句柄（冒烟/后续管理用） */
 export async function main(): Promise<StartedServer> {
   const config = loadConfig();
-  // ARCH-05：启动期解析派发 prompt 模板（不读 DB，先于单例锁）。
-  // 文件存在但缺必需占位符/不可读 → 抛错，由 main().catch 落日志并 process.exit(1)（不静默回退默认值）。
-  const dispatchPromptTemplate = loadDispatchPromptTemplate({ dataDir: configDir() });
-  if (dispatchPromptTemplate.source === 'file') {
-    appendServerLog(`派发 prompt 模板：${dispatchPromptTemplate.path}`);
-  } else if (dispatchPromptTemplate.warning !== undefined) {
-    appendServerLog(dispatchPromptTemplate.warning);
-  }
   // SERVER-SINGLETON：单例锁**必须先于 openDb**——同一个 DB 被两个进程打开会互相踩 WAL：
   // 迁移是「先 PRAGMA table_info 再 ALTER」的非原子模式（db/schema.ts、db/migrations/*），
   // 双开时两边都读到「列不存在」，后到者抛 duplicate column name；两边还会同时 sweepExpiredLeases
   // 互清对方刚写入的租约。锁只用 configDir / dbPath / port，不依赖 DB，可以安全前置。
-  // 锁覆盖的启动步骤：openDb → initSchema（全部迁移）→ sweepExpiredLeases → recoverOnBoot（开工作区库）
-  // → createApp（会话恢复与传输装配）→ listen；被拒绝的后到进程不碰库、不清租约。
+  // 锁覆盖的启动步骤：openDb → initSchema（全部迁移）→ sweepExpiredLeases
+  // → createApp → listen；被拒绝的后到进程不碰库、不清租约。
   // `POST /api/system/restart` 的接班进程带 AGENTBOARD_RESTART_FROM（前任 pid），
   // 允许受让「前任还活着但正在退出」的那把锁；普通 `server:ensure` 不带，仍然拒绝双开。
   const instanceId = `inst-${process.pid.toString(36)}-${Date.now().toString(36)}`;
@@ -310,14 +285,12 @@ export async function main(): Promise<StartedServer> {
       `启动体检：${labelIntegrity.invalid.length}/${labelIntegrity.scanned} 个任务的 labels 不是合法 JSON 字符串数组（读取时按 [] 处理，未改写数据）：${sample}${labelIntegrity.invalid.length > 10 ? '…' : ''}`,
     );
   }
-  // STORE-4d：按库路由（启动恢复、sessionManager、AttachmentStore、知识图片回收共用一套判定与句柄缓存）
+  // STORE-4d：按库路由（AttachmentStore、知识图片回收共用一套判定与句柄缓存）
   const workspaceRouting = createWorkspaceDbRouting(db, {
     instanceId,
     port: readSettings().port,
     ...(isWorkspaceDbDisabled() ? { disabled: true } : {}),
   });
-  // STORE-4d：启动恢复遍历中心库 + 全部 db_mode=localized 工作区库（单区打不开落日志继续，不阻断启动）
-  await recoverOnBoot(db, workspaceRouting);
 
   // apps/server/{src,dist}/../../web/dist
   const here = dirname(fileURLToPath(import.meta.url));
@@ -347,7 +320,6 @@ export async function main(): Promise<StartedServer> {
     attachmentQuotaBytes: config.attachmentQuotaBytes,
     attachmentStagedTtlMs: config.attachmentStagedTtlMs,
     attachmentCleanupIntervalMs: config.attachmentCleanupIntervalMs,
-    dispatchPromptTemplate: dispatchPromptTemplate.template,
     restart: {
       // SERVER-SINGLETON：接班进程带上前任 pid，才允许受让「前任还活着但正在退出」的锁
       spawnChild: (command, args) => spawnDetached(command, args, undefined, { AGENTBOARD_RESTART_FROM: String(process.pid) }),
@@ -385,8 +357,6 @@ export async function main(): Promise<StartedServer> {
     },
   });
 
-  // CHAT-AWAIT1：阻塞态心跳 + 超时兜底（周期刷新 awaiting 心跳；超阈值收口 failed(awaiting_timeout)）
-  startAwaitingSweeper(db, event => hub.broadcast(event));
   // DEC-WIRE：宽限计时器（2 秒级；内部先做一次启动补算，grace_until 已过的立即落锁）
   startDecisionGraceTicker(db, { broadcast: event => hub.broadcast(event) });
   // DEC-8：锁后分级提醒（4h/24h/72h，档位只前进不重复；不改决策状态、不自动解锁）

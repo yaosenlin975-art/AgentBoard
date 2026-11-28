@@ -1,8 +1,9 @@
 /**
  * Task 9：REST 路由（Pinned Contracts REST 全表 + 契约修订）。
  *
- * CR-10：端点按域纯搬迁至 routes/<域>Routes.ts（issue/workspace/session/settings/systemMisc），
+ * CR-10：端点按域纯搬迁至 routes/<域>Routes.ts（issue/workspace/settings/systemMisc），
  * 本文件只留 RouterDeps 契约、STORE-1/4a 解析上下文装配、各域挂载与统一错误处理。
+ * RETIRE-CHAT：会话/派发/persona/专家团域已下线（历史库表保留，运行时删除）。
  */
 import { Router } from 'express';
 import { createKnowledgeRouter } from './knowledgeRoutes.js';
@@ -10,18 +11,9 @@ import { createKnowledgeExportRouter } from './knowledgeExportRoutes.js';
 import { createSystemRouter, type RestartDeps } from './systemRoutes.js';
 import { createArchivedChangelogRouter } from './changelogRoutes.js';
 import { createStatusesAggregateRouter } from './workspaceStatusRoutes.js';
-import { createIssueRouter, defaultDraftRunner, draftAdapterDetector } from './routes/issueRoutes.js';
+import { createIssueRouter } from './routes/issueRoutes.js';
 import { createWorkspaceRouter } from './routes/workspaceRoutes.js';
-import { createSessionRouter } from './routes/sessionRoutes.js';
 import { createSettingsRouter } from './routes/settingsRoutes.js';
-import { createPersonaRouter } from './routes/personaRoutes.js';
-// P3-A：专家团 REST 与编排装配（teams / team_members；WS team_update）
-import { createTeamRouter } from './routes/teamRoutes.js';
-// P3-C：专家包导入 REST（WorkBuddy 包格式 → personas + 团队模板）
-import { createExpertPackageRouter } from './routes/expertPackageRoutes.js';
-import { handleSessionTurnEnded, initTeamOrchestration } from '../services/teamOrchestration.js';
-import { createPersonaDraftService } from '../services/personaDraft.js';
-import { setTurnEndedListener } from '../services/sessionManager.js';
 import { createSystemMiscRouter } from './routes/systemMiscRoutes.js';
 import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
 import { createDecisionRouter } from './decisionRoutes.js';
@@ -33,7 +25,6 @@ import type { Db } from '../db/connection.js';
 import { AttachmentStore } from '../services/attachments.js';
 import { getWorkspace } from '../db/repos/workspace.js';
 import { getIssue } from '../db/repos/issue.js';
-import { getSession } from '../db/repos/session.js';
 import { ApiError, NotFoundError } from '../errors.js';
 import { WORKSPACE_DB_MODES, getDbForWorkspace, isWorkspaceDbDisabled, locateDbForEntity, readWorkspaceMetaCached, type EntityLocation, type WorkspaceDbMode, type WorkspaceLike } from '../db/resolver.js';
 // STORE-4b：entity_locator 定位索引维护（repos 挂钩的中心库句柄绑定与创建/删除写入、删表重建路径）
@@ -52,7 +43,7 @@ export interface RouterDeps {
   db: Db;
   attachments: AttachmentStore;
   getAdapter: (cliId: string) => AgentAdapter;
-  /** WS 广播钩子（index.ts 装配 hub.broadcast）；CHAT-AWAIT1：放宽到 ServerWsEvent 以容纳 session.turn */
+  /** WS 广播钩子（index.ts 装配 hub.broadcast） */
   broadcast: (event: ServerWsEvent) => void;
   /** KB-GRAPH 页面加载上限（仅测试注入；生产用 GRAPH_MAX_PAGES） */
   knowledgeGraphPageLimit?: number;
@@ -76,8 +67,6 @@ export interface RouterDeps {
   attachmentStorageDir?: string;
   /** VOICE-1：语音模型管理依赖（仅测试注入 catalog/fetch/freeBytes/rootDir；生产用默认值） */
   voice?: VoiceRouterOptions;
-  /** ARCH-05：启动期解析并缓存的派发默认模板（缺省内置默认） */
-  dispatchPromptTemplate?: string;
   /** SKILLS-SYNC：home / 技能来源 / 记录目录（仅测试注入；生产用默认探测） */
   skillsSync?: SkillsSyncOptions;
 }
@@ -163,9 +152,6 @@ export function createRouter(deps: RouterDeps): Router {
     if (hit === null) throw new NotFoundError('任务不存在');
     return hit;
   };
-  /** 按 id 定位 session 所在库（索引先行；4d 前 sessionManager 仍写中心库——索引指向已下沉区而行在中心时由兜底扫描接住） */
-  const locateSessionRouted = (sessionId: string): EntityLocation<NonNullable<ReturnType<typeof getSession>>> | null =>
-    locateDbForEntity(workspaceResolverDeps, listLocalizedWorkspaces(), 'session', sessionId, (rdb) => getSession(rdb, sessionId), findWorkspaceRow);
   /**
    * CR2-1：按 id 定位决策所在库。issue_decision 无 entity_locator 索引（历史表，未接入定位索引），
    * 用一次主键探针按「中心库 → 已下沉区」扫描；已下沉区数量有限，决策详情类请求可接受。
@@ -202,8 +188,6 @@ export function createRouter(deps: RouterDeps): Router {
     if (entityId !== undefined) {
       const issueHit = locateIssueRouted(entityId);
       if (issueHit !== null) return issueHit.db;
-      const sessionHit = locateSessionRouted(entityId);
-      if (sessionHit !== null) return sessionHit.db;
     }
     return db;
   };
@@ -368,45 +352,8 @@ export function createRouter(deps: RouterDeps): Router {
     ...(deps.skillsSync === undefined ? {} : { skillsSync: deps.skillsSync }),
   }));
 
-  // ---- sessions 域（CR-10c 自本文件纯搬迁到 routes/sessionRoutes.ts）----
-  // 列表（跨库并集兜底）/详情/队列/消息/事件、新建（派发或自由）、发送（图片/文件分流）、
-  // 停止/删除/PATCH/fork/阻塞轮次回答/单步重试/三档确认决策；挂载位置即原 sessions 群起点。
-  router.use(createSessionRouter({
-    db,
-    broadcast,
-    getAdapter,
-    attachments,
-    dbForWorkspace,
-    locateSessionRouted,
-    ...(deps.dispatchPromptTemplate === undefined ? {} : { dispatchPromptTemplate: deps.dispatchPromptTemplate }),
-  }));
-
-  // ---- personas 域（P1-C）----
-  // persona CRUD（builtin 409）与 CLI 能力探测（probeCliCapabilities，60s 缓存在 adapters 侧）
-  // PERSONA-LIB：草稿生成与任务卡草稿共用 DraftRunner / 错误码口径（不落库、不建 session）
-  router.use(createPersonaRouter({
-    db,
-    draft: createPersonaDraftService({
-      run: deps.draftRunner ?? defaultDraftRunner(getAdapter),
-      detectAdapter: draftAdapterDetector(getAdapter),
-      cwd: process.cwd(),
-      ...(deps.draftTimeoutMs === undefined ? {} : { timeoutMs: deps.draftTimeoutMs }),
-    }),
-  }));
-
-  // ---- 专家团域（P3-A）----
-  // teams / team_members 落中心库；成员会话行落归属工作区库（dbForWorkspace）。
-  // 编排装配在这里做（与 createApp 同生命周期）：initTeamOrchestration 供广播与成员库解析，
-  // 轮次结束监听把成员结果回传 lead（非团队成员会话由服务忽略）。
-  initTeamOrchestration({ center: db, getDbForWorkspace: dbForWorkspace, broadcast });
-  setTurnEndedListener((info) => {
-    // 结果回传是旁路：失败（库已关、lead 会话已删等）不得冒泡成未处理拒绝
-    void handleSessionTurnEnded(info).catch(() => undefined);
-  });
-  router.use(createTeamRouter({ db, broadcast, dbForWorkspace, locateSessionRouted }));
-  // P3-C：专家包导入（本地 WorkBuddy 包 → personas + 团队模板）；广播 team_update，
-  // 因此必须排在 initTeamOrchestration 之后（与团队路由同一挂载段）。
-  router.use(createExpertPackageRouter({ db }));
+  // ---- sessions / personas / teams / expert-packages 域已下线（RETIRE-CHAT）----
+  // 专属 API、启动恢复与 WS 投递全部移除；历史库表与读写兼容保留（migrations 不动）。
   return router;
 }
 

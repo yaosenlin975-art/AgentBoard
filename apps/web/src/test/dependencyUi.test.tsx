@@ -86,9 +86,9 @@ describe('卡片依赖角标', () => {
     const none = makeIssue('none');
     render(
       <>
-        <IssueCardPreview issue={blocked} sessionRunning={false} />
-        <IssueCardPreview issue={cleared} sessionRunning={false} />
-        <IssueCardPreview issue={none} sessionRunning={false} />
+        <IssueCardPreview issue={blocked} />
+        <IssueCardPreview issue={cleared} />
+        <IssueCardPreview issue={none} />
       </>,
     );
     expect(screen.getByTestId('dependency-badge-blk')).toHaveTextContent('等 2 项');

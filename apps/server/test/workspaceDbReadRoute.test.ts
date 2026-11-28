@@ -246,22 +246,5 @@ describe('STORE-4a 读路径切库 + 知识路由按请求取库', () => {
     expect(JSON.stringify(res.body)).not.toContain('中心共页');
   });
 
-  it('会话读路由：localized 区列表不 404；localize 后经 sessionManager 新建的自由会话（中心库）仍可见（并集兜底）', async () => {
-    await localize();
-    const list = await request(app).get('/api/sessions').query({ workspace: ws });
-    expect(list.status).toBe(200);
-    expect(list.body).toEqual([]);
-
-    // 4d 前 sessionManager 仍写中心库：读侧并集兜底，新建会话不能因切库消失
-    const created = await request(app).post('/api/sessions').send({ cli: 'codebuddy', workspace_id: ws });
-    expect(created.status).toBe(200);
-    const after = await request(app).get('/api/sessions').query({ workspace: ws });
-    expect(after.status).toBe(200);
-    expect(after.body.some((row: { id: string }) => row.id === created.body.id)).toBe(true);
-
-    // 按 id 读（fan-out 定位：工作区库无 → 中心库补位）
-    const show = await request(app).get(`/api/sessions/${created.body.id}`);
-    expect(show.status).toBe(200);
-    expect(show.body.id).toBe(created.body.id);
-  });
+  // RETIRE-CHAT：会话读路由用例随 session API 下线删除（并集兜底逻辑已移除）。
 });

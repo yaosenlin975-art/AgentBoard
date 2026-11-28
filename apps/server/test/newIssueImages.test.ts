@@ -14,7 +14,6 @@ import type { AgentAdapter } from '@agentboard/adapters';
 import { createTestDb, type TestDb, issuePayload } from './helpers.js';
 import { FakeAdapter } from './fakeAdapter.js';
 import { createApp, type CreatedApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 import { getWorkspace } from '../src/db/repos/workspace.js';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
@@ -45,7 +44,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  resetSessionManager();
   t.cleanup();
   rmSync(spaceDir, { recursive: true, force: true });
   rmSync(spaceDirB, { recursive: true, force: true });

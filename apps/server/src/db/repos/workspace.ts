@@ -12,11 +12,10 @@ export interface CreateWorkspaceInput {
   path: string;
 }
 
-/** 移除空间前的阻塞项统计：保留历史 / 运行中会话 / 父子依赖 */
+/** 移除空间前的阻塞项统计：保留历史 / 父子依赖（RETIRE-CHAT：运行中会话不再阻断） */
 export interface WorkspaceDeleteBlockers {
   knowledgePages: number;
   knowledgeRevisions: number;
-  runningSessions: number;
   childIssues: number;
 }
 
@@ -107,7 +106,6 @@ export function getWorkspaceDeleteBlockers(db: Db, id: string): WorkspaceDeleteB
     knowledgeRevisions: knowledgeTablesPresent ? count(
       'SELECT COUNT(*) AS n FROM knowledge_revision r JOIN knowledge_page p ON p.id = r.page_id WHERE p.workspace_id = ?',
     ) : 0,
-    runningSessions: count("SELECT COUNT(*) AS n FROM session WHERE workspace_id = ? AND status = '运行中'"),
     childIssues: count('SELECT COUNT(*) AS n FROM issue WHERE workspace_id = ? AND parent_issue_id IS NOT NULL'),
   };
 }

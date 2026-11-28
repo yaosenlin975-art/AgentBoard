@@ -85,7 +85,7 @@ describe('STORE-2（M2a）enable 前置检查与 dry-run', () => {
     expect(result.counts.estimated_bytes).toBe(result.counts.attachment_bytes + result.counts.db_bytes);
   });
 
-  it('六条硬拒绝：非本地盘 / 目标已存在 / 空间不足 / 中心库不健康 / 工作区忙 / 已下沉', async () => {
+  it('硬拒绝：非本地盘 / 目标已存在 / 空间不足 / 中心库不健康 / 已下沉（RETIRE-CHAT：工作区忙不再拒绝）', async () => {
     const unc = createWorkspace(t.db, { name: '网络盘', path: '\\\\server\\share\\proj' }).id;
     await expect(preflightLocalize(t.db, { workspaceId: unc, freeBytes: async () => 1e12 })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_NOT_LOCAL' });
 
@@ -97,10 +97,6 @@ describe('STORE-2（M2a）enable 前置检查与 dry-run', () => {
 
     await expect(preflight({ freeBytes: async () => 1 })).rejects.toMatchObject({ code: 'INSUFFICIENT_SPACE' });
     await expect(preflight({ integrityCheck: () => 'database disk image is malformed' })).rejects.toMatchObject({ code: 'CENTER_DB_UNHEALTHY' });
-
-    t.db.prepare("INSERT INTO session (id, workspace_id, cli, status, created_at) VALUES ('s1', ?, 'fake', '运行中', 1)").run(ws);
-    await expect(preflight()).rejects.toMatchObject({ code: 'WORKSPACE_BUSY' });
-    t.db.prepare("UPDATE session SET status='已结束' WHERE id='s1'").run();
 
     t.db.prepare("UPDATE workspace SET db_mode='localized' WHERE id=?").run(ws);
     await expect(preflight()).rejects.toMatchObject({ code: 'ALREADY_LOCALIZED' });

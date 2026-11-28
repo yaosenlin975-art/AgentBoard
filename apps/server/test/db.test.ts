@@ -9,14 +9,23 @@ import {
   updateIssue,
 } from '../src/db/repos/issue.js';
 import { addComment, listCommentsByIssue } from '../src/db/repos/comment.js';
-import {
-  createSession,
-  getSession,
-  listSessionsByWorkspace,
-  updateSession,
-} from '../src/db/repos/session.js';
 import { addMessage, listMessagesBySession } from '../src/db/repos/message.js';
 import { NotFoundError } from '../src/errors.js';
+import { randomUUID } from 'node:crypto';
+import type { Db } from '../src/db/connection.js';
+
+/** RETIRE-CHAT：session repo 已删；历史表仍在，测试夹具用裸 SQL 造会话行 */
+function insertSessionRow(db: Db, input: { workspace_id: string; issue_id?: string | null; cli: string }): string {
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO session (id, workspace_id, issue_id, cli, model, status, adapter_session_id, created_at)
+     VALUES (?, ?, ?, ?, NULL, '运行中', NULL, ?)`,
+  ).run(id, input.workspace_id, input.issue_id ?? null, input.cli, Date.now());
+  return id;
+}
+function countSessions(db: Db, workspaceId: string): number {
+  return (db.prepare('SELECT COUNT(*) AS n FROM session WHERE workspace_id = ?').get(workspaceId) as { n: number }).n;
+}
 
 let t: TestDb;
 let wsId: string;
@@ -41,15 +50,15 @@ describe('workspace repo', () => {
   it('delete 级联清理 issue/评论/会话/消息（外键 ON DELETE CASCADE）', () => {
     const issue = createIssue(t.db, { workspace_id: wsId, title: '任务' });
     addComment(t.db, { issue_id: issue.id, author: 'user', content: 'hi' });
-    const session = createSession(t.db, { workspace_id: wsId, issue_id: issue.id, cli: 'codex' });
-    addMessage(t.db, { session_id: session.id, role: 'user', content: 'm' });
+    const sessionId = insertSessionRow(t.db, { workspace_id: wsId, issue_id: issue.id, cli: 'codex' });
+    addMessage(t.db, { session_id: sessionId, role: 'user', content: 'm' });
 
     deleteWorkspace(t.db, wsId);
     expect(listWorkspaces(t.db)).toHaveLength(0);
     expect(listIssues(t.db, wsId)).toHaveLength(0);
     expect(listCommentsByIssue(t.db, issue.id)).toHaveLength(0);
-    expect(listSessionsByWorkspace(t.db, wsId)).toHaveLength(0);
-    expect(listMessagesBySession(t.db, session.id)).toHaveLength(0);
+    expect(countSessions(t.db, wsId)).toBe(0);
+    expect(listMessagesBySession(t.db, sessionId)).toHaveLength(0);
   });
 
   it('删除不存在的 id 抛 NotFoundError', () => {
@@ -155,53 +164,20 @@ describe('comment repo', () => {
   });
 });
 
-describe('session repo', () => {
-  it('create 默认运行中 + adapter_session_id 空；update 状态与 adapter_session_id；list/get', () => {
-    const session = createSession(t.db, { workspace_id: wsId, issue_id: null, cli: 'codex', model: 'gpt-5' });
-    expect(session).toMatchObject({
-      workspace_id: wsId,
-      issue_id: null,
-      cli: 'codex',
-      model: 'gpt-5',
-      status: '运行中',
-      adapter_session_id: null,
-    });
-
-    const updated = updateSession(t.db, session.id, {
-      status: '已结束',
-      adapter_session_id: 'abc-123',
-    });
-    expect(getSession(t.db, session.id)).toMatchObject({
-      status: '已结束',
-      adapter_session_id: 'abc-123',
-    });
-    expect(updated.status).toBe('已结束');
-
-    const other = createSession(t.db, {
-      workspace_id: createWorkspace(t.db, { name: 'w2', path: 'D:\\ws\\2' }).id,
-      cli: 'dsh',
-    });
-    const list = listSessionsByWorkspace(t.db, wsId);
-    expect(list).toHaveLength(1);
-    expect(list[0]!.id).toBe(session.id);
-    expect(listSessionsByWorkspace(t.db, other.workspace_id)).toHaveLength(1);
-  });
-});
-
 describe('message repo', () => {
   it('add/listBySession after 过滤，ts 升序', () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000);
-    const session = createSession(t.db, { workspace_id: wsId, cli: 'codex' });
-    addMessage(t.db, { session_id: session.id, role: 'user', content: 'q1' });
+    const sessionId = insertSessionRow(t.db, { workspace_id: wsId, cli: 'codex' });
+    addMessage(t.db, { session_id: sessionId, role: 'user', content: 'q1' });
     vi.setSystemTime(2_000);
-    addMessage(t.db, { session_id: session.id, role: 'assistant', content: 'a1' });
+    addMessage(t.db, { session_id: sessionId, role: 'assistant', content: 'a1' });
     vi.setSystemTime(3_000);
-    addMessage(t.db, { session_id: session.id, role: 'user', content: 'q2' });
+    addMessage(t.db, { session_id: sessionId, role: 'user', content: 'q2' });
     vi.useRealTimers();
 
-    expect(listMessagesBySession(t.db, session.id).map((m) => m.content)).toEqual(['q1', 'a1', 'q2']);
-    expect(listMessagesBySession(t.db, session.id, 2_000).map((m) => m.content)).toEqual(['q2']);
-    expect(listMessagesBySession(t.db, session.id, 99_999)).toEqual([]);
+    expect(listMessagesBySession(t.db, sessionId).map((m) => m.content)).toEqual(['q1', 'a1', 'q2']);
+    expect(listMessagesBySession(t.db, sessionId, 2_000).map((m) => m.content)).toEqual(['q2']);
+    expect(listMessagesBySession(t.db, sessionId, 99_999)).toEqual([]);
   });
 });

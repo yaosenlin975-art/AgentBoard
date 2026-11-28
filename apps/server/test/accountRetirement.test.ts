@@ -12,7 +12,6 @@ import type { AgentAdapter } from '@agentboard/adapters';
 import { createTestDb, type TestDb } from './helpers.js';
 import { FakeAdapter } from './fakeAdapter.js';
 import { createApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 
 let t: TestDb;
 let app: Express;
@@ -37,7 +36,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  resetSessionManager();
   t.cleanup();
   rmSync(spaceDir, { recursive: true, force: true });
   rmSync(cfgDir, { recursive: true, force: true });

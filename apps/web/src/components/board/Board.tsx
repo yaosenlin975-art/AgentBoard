@@ -1,5 +1,5 @@
 /**
- * 中央四列看板（§7.3）：react-query 拉 issues/sessions，dnd-kit 跨列 + 列内排序。
+ * 中央四列看板（§7.3）：react-query 拉 issues，dnd-kit 跨列 + 列内排序。
  * 拖放经 resolveDrop 结算 → 乐观更新 → PATCH（跨列带 status，列内只带 sort_order）；
  * PATCH 失败（如 409 占用冲突）回滚缓存并提示。
  */
@@ -17,8 +17,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import type { Issue, Session } from '@agentboard/shared';
-import { api } from '../../api/client';
+import type { Issue } from '@agentboard/shared';
 import { listIssues as listIssuesApi, patchIssue as patchIssueApi } from '../../api/endpoints';
 import { NO_SELECTED_LABELS, useAppStore } from '../../state/appStore';
 import { commitDrop, detectDropCollision, groupByColumn, resolveDrop } from '../../lib/dnd';
@@ -112,13 +111,6 @@ export function Board() {
     enabled,
     placeholderData: keepPreviousData,
   });
-  const { data: sessions } = useQuery({
-    queryKey: ['sessions', workspaceId],
-    queryFn: () => api.get<Session[]>(`/api/sessions?workspace=${encodeURIComponent(workspaceId ?? '')}`),
-    enabled,
-    placeholderData: keepPreviousData,
-  });
-
   useEffect(() => {
     if (error === null) return;
     const timer = setTimeout(() => setError(null), 4000);
@@ -168,14 +160,10 @@ export function Board() {
     setPlanningSort(next);
     writePlanningSort(next);
   }, []);
-  // CR2-6：列头排序控件 / 运行中会话集按引用缓存，否则每次渲染都生成新 props 打穿 Column memo
+  // CR2-6：列头排序控件按引用缓存，否则每次渲染都生成新 props 打穿 Column memo
   const planningSortControl = useMemo(
     () => <PlanningSortButton sort={planningSort} onChange={changePlanningSort} />,
     [planningSort, changePlanningSort],
-  );
-  const runningSessionIds = useMemo(
-    () => new Set((sessions ?? []).filter((s) => s.status === '运行中').map((s) => s.id)),
-    [sessions],
   );
   const openNewIssue = useCallback(() => setNewIssueOpen(true), []);
   const openReleaseRunning = useCallback(() => setReleaseOpen(true), []);
@@ -486,7 +474,6 @@ export function Board() {
         <IssueTreeView
           workspaceId={workspaceId}
           issues={issues ?? []}
-          runningSessionIds={runningSessionIds}
           query={query}
         />
       ) : (
@@ -520,7 +507,6 @@ export function Board() {
                 issues={status === '待规划' ? planningIssues : (grouped[status] ?? [])}
                 loading={issuesPending}
                 accent={statusAccent(statuses.byName.get(status)?.kind)}
-                runningSessionIds={runningSessionIds}
                 density={displayOptions.density}
                 grouping={displayOptions.grouping}
                 selectionActive={selectionActive}
@@ -541,7 +527,6 @@ export function Board() {
               {activeDrag !== null && (
                 <IssueCardPreview
                   issue={activeDrag.issue}
-                  sessionRunning={runningSessionIds.has(activeDrag.issue.session_id ?? '')}
                   width={activeDrag.width}
                 />
               )}

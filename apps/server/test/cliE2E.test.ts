@@ -22,7 +22,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assertBuildFresh, createTestDb, type TestDb } from './helpers.js';
 import { createApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 
 const testDir = fileURLToPath(new URL('.', import.meta.url));
 const repoRoot = resolve(testDir, '../../..');
@@ -149,7 +148,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (server !== undefined) await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
-  resetSessionManager();
   t?.cleanup();
   if (spaceDir !== '') rmSync(spaceDir, { recursive: true, force: true });
 });

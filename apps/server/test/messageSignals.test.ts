@@ -1,8 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, type TestDb } from './helpers.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
-import { createSession } from '../src/db/repos/session.js';
 import { addMessage, listFirstUserMessages, listMessagesBySession } from '../src/db/repos/message.js';
+import { randomUUID } from 'node:crypto';
+import type { Db } from '../src/db/connection.js';
+
+/** RETIRE-CHAT：session repo 已删；历史表仍在，测试夹具用裸 SQL 造会话行 */
+function insertSessionRow(db: Db, input: { workspace_id: string; cli: string }): string {
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO session (id, workspace_id, issue_id, cli, model, status, adapter_session_id, created_at)
+     VALUES (?, ?, NULL, ?, NULL, '运行中', NULL, ?)`,
+  ).run(id, input.workspace_id, input.cli, Date.now());
+  return id;
+}
 import {
   buildSessionPreview,
   classifySessionError,
@@ -62,7 +73,7 @@ describe('message 仓储：error 归类落库 + 读取期派生（AUDIT-SRV F-03
 
   it('error 消息落 error_code/retryable 列；存量无归类行的读取兜底与编码标记不写回', () => {
     const ws = createWorkspace(t.db, { name: 'w', path: 'D:\\ws\\w' });
-    const session = createSession(t.db, { workspace_id: ws.id, cli: 'codex' });
+    const session = { id: insertSessionRow(t.db, { workspace_id: ws.id, cli: 'codex' }) };
 
     const quota = addMessage(t.db, {
       session_id: session.id,

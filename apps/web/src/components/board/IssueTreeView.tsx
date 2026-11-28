@@ -35,12 +35,10 @@ type MoveEditorState = {
 export function IssueTreeView({
   workspaceId,
   issues,
-  runningSessionIds = emptyIds,
   query,
 }: {
   workspaceId: string;
   issues: Issue[];
-  runningSessionIds?: ReadonlySet<string>;
   /** 搜索关键词：由顶栏统一持有，平铺看板与任务树共享同一条件 */
   query: string;
 }) {
@@ -178,7 +176,6 @@ export function IssueTreeView({
           onSelectMoveParent={selectMoveParent}
           onSubmitMove={submitMove}
           onCloseMove={() => setMoveEditor(null)}
-          runningSessionIds={runningSessionIds}
           onOpenDetail={openDetail}
           depth={0}
         />
@@ -201,7 +198,6 @@ function TaskTreeChildren({
   onSelectMoveParent,
   onSubmitMove,
   onCloseMove,
-  runningSessionIds,
   onOpenDetail,
   depth,
 }: {
@@ -218,7 +214,6 @@ function TaskTreeChildren({
   onSelectMoveParent: (parentId: string) => void;
   onSubmitMove: (event: FormEvent) => Promise<void>;
   onCloseMove: () => void;
-  runningSessionIds: ReadonlySet<string>;
   onOpenDetail: (id: string) => void;
   depth: number;
 }) {
@@ -285,7 +280,6 @@ function TaskTreeChildren({
               onSelectMoveParent={onSelectMoveParent}
               onSubmitMove={onSubmitMove}
               onCloseMove={onCloseMove}
-              runningSession={runningSessionIds.has(item.session_id ?? '')}
               onOpenDetail={() => onOpenDetail(item.id)}
             />
             {expanded && canExpand && (
@@ -304,7 +298,6 @@ function TaskTreeChildren({
                   onSelectMoveParent={onSelectMoveParent}
                   onSubmitMove={onSubmitMove}
                   onCloseMove={onCloseMove}
-                  runningSessionIds={runningSessionIds}
                   onOpenDetail={onOpenDetail}
                   depth={depth + 1}
                 />
@@ -343,7 +336,6 @@ function TaskTreeRow({
   onSelectMoveParent,
   onSubmitMove,
   onCloseMove,
-  runningSession,
   onOpenDetail,
 }: {
   item: IssueTreeItem;
@@ -358,7 +350,6 @@ function TaskTreeRow({
   onSelectMoveParent: (parentId: string) => void;
   onSubmitMove: (event: FormEvent) => Promise<void>;
   onCloseMove: () => void;
-  runningSession: boolean;
   onOpenDetail: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -470,8 +461,8 @@ function TaskTreeRow({
         </div>
         <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-1.5 sm:ml-auto sm:col-auto">
           {item.claimed_by !== null && (
-            <span data-testid={`tree-claim-${item.id}`} className={`rounded px-1.5 py-0.5 text-xs ${runningSession ? 'bg-accent-soft text-accent  ' : 'bg-surface-raised text-ink-2  '}`}>
-              {item.claimed_by.replace(/^agent:/, '')}{runningSession ? ' · 运行中' : ' · 占用中'}
+            <span data-testid={`tree-claim-${item.id}`} className="rounded px-1.5 py-0.5 text-xs bg-surface-raised text-ink-2  ">
+              {item.claimed_by.replace(/^agent:/, '')} · 占用中
             </span>
           )}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">

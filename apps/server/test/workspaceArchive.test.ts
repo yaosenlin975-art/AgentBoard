@@ -19,7 +19,6 @@ import { resetResolverState } from '../src/db/resolver.js';
 import { localizeWorkspace } from '../src/services/workspaceLocalizeRun.js';
 import { exportWorkspaceSnapshot } from '../src/services/workspaceSnapshot.js';
 import { invalidateSnapshotLagCache } from '../src/services/workspaceSnapshotLag.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 
 let t: TestDb;
 let created: CreatedApp;
@@ -37,7 +36,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   resetResolverState();
-  resetSessionManager();
   vi.restoreAllMocks();
   t.cleanup();
   rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });

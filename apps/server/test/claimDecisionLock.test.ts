@@ -18,7 +18,6 @@ import { claimIssue, sweepExpiredLeases } from '../src/services/claim.js';
 import { releaseRunning } from '../src/services/releaseRunning.js';
 import { updateIssueInHierarchy } from '../src/services/taskHierarchy.js';
 import { createPendingDecision } from '../src/services/decision.js';
-import { recoverOnBoot } from '../src/services/sessionManager.js';
 import { ApiError } from '../src/errors.js';
 
 let t: TestDb;
@@ -205,22 +204,5 @@ describe('Issue 投影', () => {
   });
 });
 
-describe('启动恢复', () => {
-  it('recoverOnBoot 不碰决策行：open 锁保持、只是占用被清', async () => {
-    const issue = seedClaimed('重启卡');
-    const decisionId = ask(issue, 'agent-1', 0);
-    // 绑定会话再触发启动恢复，走「清占用」分支
-    t.db.prepare("UPDATE issue SET session_id='sess-1' WHERE id=?").run(issue.id);
-    t.db
-      .prepare("INSERT INTO session (id, workspace_id, issue_id, cli, status, created_at) VALUES ('sess-1', ?, ?, 'cli', '运行中', ?)")
-      .run(wsId, issue.id, Date.now());
-    await recoverOnBoot(t.db);
-    expect(row(issue.id).claimed_by).toBeNull();
-    const decision = t.db.prepare('SELECT state, locked_at, stop_requested_at FROM issue_decision WHERE id=?').get(decisionId) as
-      | { state: string; locked_at: number | null; stop_requested_at: number | null }
-      | undefined;
-    expect(decision).toMatchObject({ state: 'open' });
-    expect(decision?.locked_at).toBeTypeOf('number');
-    expect(decision?.stop_requested_at).toBeTypeOf('number');
-  });
-});
+// RETIRE-CHAT：recoverOnBoot 启动恢复用例随 sessionManager 下线删除
+// （决策行与锁的语义由上方 REST/服务层用例覆盖）。

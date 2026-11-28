@@ -2,7 +2,6 @@
 import { z } from 'zod';
 import { KNOWLEDGE_BODY_MAX_CHARS } from '../services/knowledge.js';
 import { DRAFT_ADAPTERS } from '../services/smartCreateDraft.js';
-import { MAX_DISPATCH_SELECTED_ID_COUNT } from '@agentboard/shared';
 import { knowledgeSourceSchema, knowledgeEvidenceSchema } from '../services/knowledge.js';
 import { normalizeLabels } from '../services/labelNormalize.js';
 const offsetQuery = z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0);
@@ -67,8 +66,6 @@ export const issueTreeQuerySchema = z.object({
   status: issueStatusSchema.optional(),
   cursor: z.string().min(1).max(4096).optional(),
 });
-export const reuseSessionSchema = z.enum(['last', 'new']);
-
 // ---- 工作区变更日志（LOG01，设计 §6）----
 export const changeLogTypeSchema = z.enum(['新增', '修复', '调整', '历史']);
 const changeLogContentFields = {
@@ -149,15 +146,6 @@ export const draftRequestSchema = z.object({
   // SMART-CREATE-CB：枚举从 DRAFT_ADAPTERS 派生（单一来源，避免以后再漏 codebuddy）
   adapter: z.enum(DRAFT_ADAPTERS),
   priority: prioritySchema.optional(),
-}).strict();
-
-/**
- * PERSONA-LIB：智能创建人设草稿请求（不落库）。personas 是全局资源，不带 workspace_id；
- * adapter 与任务卡草稿同源（DRAFT_ADAPTERS），requirement 上限 4000 字。
- */
-export const personaDraftRequestSchema = z.object({
-  requirement: z.string().trim().min(1, 'requirement 不能为空').max(4000),
-  adapter: z.enum(DRAFT_ADAPTERS),
 }).strict();
 
 /**
@@ -301,198 +289,10 @@ export const dependencyQuerySchema = z.object({
   workspace_id: z.string().trim().min(1, '缺少 workspace_id'),
 });
 
-/**
- * POST /api/sessions（契约修订）：issue_id 为空时 workspace_id 必填（自由会话归属工作空间）。
- */
-export const createSessionSchema = z
-  .object({
-    cli: z.string().trim().min(1, 'cli 不能为空'),
-    model: z.string().nullable().optional(),
-    issue_id: z.string().optional(),
-    workspace_id: z.string().optional(),
-    prompt: z.string().optional(),
-    reuse_session: reuseSessionSchema.optional(),
-    knowledge_enabled: z.boolean().optional(),
-    knowledge_query: z.string().trim().min(1).max(500).optional(),
-    retry_unknown_images: z.boolean().optional(),
-    selected_attachment_ids: z.array(z.string().uuid()).max(MAX_DISPATCH_SELECTED_ID_COUNT).optional()
-      .refine((ids) => ids === undefined || new Set(ids).size === ids.length, { message: 'selected_attachment_ids 不能重复' }),
-  })
-  .strict() // API-CONTRACT（bd3ca35d）：未知字段 400 不再静默 strip（反例：promptTemplate 拼错字段名不生效也不报错）
-  .refine((v) => Boolean(v.issue_id) || Boolean(v.workspace_id), {
-    message: 'issue_id 为空时必须提供 workspace_id',
-  })
-  .refine((v) => v.selected_attachment_ids === undefined || Boolean(v.issue_id), {
-    message: 'selected_attachment_ids 必须绑定 issue_id',
-    path: ['selected_attachment_ids'],
-  });
+// RETIRE-CHAT：createSessionSchema / sendMessageSchema / sessionToolPolicySchema 随会话 API 下线。
 
-/** CHAT-IMG-DELIVERY：聊天发消息可携带附件（与 addCommentSchema 同款校验；文字与图片至少一项非空） */
-export const sendMessageSchema = z.object({
-  text: z.string().default(''),
-  attachment_ids: z.array(z.string().uuid()).max(5, 'attachment_ids 最多 5 张').optional(),
-}).refine((value) => value.text.trim() !== '' || (value.attachment_ids?.length ?? 0) > 0, { message: '消息文字与图片不能同时为空' })
-  .refine((value) => new Set(value.attachment_ids ?? []).size === (value.attachment_ids ?? []).length, { message: 'attachment_ids 不能重复' });
-
-/**
- * P1-C：会话工具管控策略（packages/adapters 契约 SessionToolPolicy 的请求形状）。
- * allow/deny 为工具名清单；approval_mode 的映射与探测在 adapters 侧。
- */
-export const sessionToolPolicySchema = z.object({
-  approval_mode: z.enum(['inherit', 'plan', 'acceptEdits', 'bypass']),
-  allow: z.array(z.string().trim().min(1)).max(200),
-  deny: z.array(z.string().trim().min(1)).max(200),
-});
-
-/**
- * PATCH /api/sessions/:id：改 model（Task 14「修改模型，下一轮生效」）、会话级 title（重命名）
- * 或 archived（CHAT-SB1 归档/恢复），BORROW-4.3 追加 paused（暂停/恢复），
- * P1-C 追加 persona 注入四字段（persona_id / tool_policy / skill_policy / persona_injection）。
- * - 字段都缺 → 400；至少提供一个。
- * - model：字符串或 null 清空。
- * - title：1–50 字符（首尾空白 trim 后判空）；null 清空自定义标题、回到派生标题。
- * - archived：true=归档（运行中由路由层 409 拒绝），false=恢复。
- * - paused：true=暂停（不 kill 在途工具/子进程，轮次结束后不再起新轮），false=恢复（消费暂停期队列）。
- *   paused 是独立互斥动作，不与其它字段同批提交，避免「先归档再暂停」这类中间态。
- * - persona_id：persona 行 id 或 null 解绑；tool_policy：SessionToolPolicy 对象或 null 清空
- *   （落库存 JSON 字符串）；skill_policy：自由对象或 null（P2 起才有消费方，本阶段只存取）；
- * - persona_injection：auto（缺省语义）/ flag（flag 注入）/ file（服务端标记块注入）/ off（全关）；null 回到 auto。
- */
-export const patchSessionSchema = z
-  .object({
-    model: z.string().trim().min(1, 'model 不能为空').nullable().optional(),
-    title: z
-      .string()
-      .trim()
-      .min(1, 'title 不能为空')
-      .max(50, 'title 不能超过 50 字')
-      .nullable()
-      .optional(),
-    archived: z.boolean().optional(),
-    paused: z.boolean().optional(),
-    persona_id: z.string().trim().min(1, 'persona_id 不能为空').nullable().optional(),
-    tool_policy: sessionToolPolicySchema.nullable().optional(),
-    skill_policy: z.record(z.string(), z.unknown()).nullable().optional(),
-    persona_injection: z.enum(['auto', 'flag', 'file', 'off']).nullable().optional(),
-  })
-  .refine(
-    (value) =>
-      value.model !== undefined
-      || value.title !== undefined
-      || value.archived !== undefined
-      || value.paused !== undefined
-      || value.persona_id !== undefined
-      || value.tool_policy !== undefined
-      || value.skill_policy !== undefined
-      || value.persona_injection !== undefined,
-    { message: '至少提供 model / title / archived / paused / persona_id / tool_policy / skill_policy / persona_injection' },
-  )
-  .refine(
-    (value) =>
-      value.paused === undefined
-      || (value.model === undefined
-        && value.title === undefined
-        && value.archived === undefined
-        && value.persona_id === undefined
-        && value.tool_policy === undefined
-        && value.skill_policy === undefined
-        && value.persona_injection === undefined),
-    { message: 'paused 不能与 model / title / archived / persona 注入字段同时提交' },
-  );
-
-/** P1-C：persona 正文上限（系统提示词体量级，与知识页 2M 口径不同——persona 是单条注入文本） */
-export const PERSONA_BODY_MAX_CHARS = 100_000;
-
-/** POST /api/personas：name / description / body_md 必填（description 允许空串） */
-export const createPersonaSchema = z.object({
-  name: z.string().trim().min(1, 'name 不能为空').max(100, 'name 不能超过 100 字'),
-  description: z.string().max(2000, 'description 不能超过 2000 字').default(''),
-  body_md: z.string().min(1, 'body_md 不能为空').max(PERSONA_BODY_MAX_CHARS, `body_md 不能超过 ${PERSONA_BODY_MAX_CHARS} 字`),
-});
-
-/**
- * POST /api/teams/:id/dispatch：向成员派活（护栏由服务端在 teamOrchestration 判定）
- */
-export const dispatchTeamTaskSchema = z.object({
-  session_id: z.string().uuid('session_id 必须是成员会话 uuid'),
-  prompt: z.string().trim().min(1, 'prompt 不能为空').max(20_000, 'prompt 不能超过 20000 字'),
-});
-
-/**
- * POST /api/teams/:id/members：新建成员会话并挂到团队。
- * cli / role / agent_name 必填；persona_id 可选（必须已存在），model 可选（缺省由适配器分派）。
- */
-export const addTeamMemberSchema = z.object({
-  cli: z.string().trim().min(1, 'cli 不能为空').max(100, 'cli 不能超过 100 字'),
-  role: z.string().trim().min(1, 'role 不能为空').max(30, 'role 不能超过 30 字'),
-  agent_name: z.string().trim().min(1, 'agent_name 不能为空').max(30, 'agent_name 不能超过 30 字'),
-  persona_id: z.string().uuid('persona_id 必须是 uuid').optional(),
-  model: z.string().trim().min(1, 'model 不能为空').max(100, 'model 不能超过 100 字').optional(),
-});
-
-/**
- * POST /api/teams：建团。
- * lead_session_id 必须存在且与 workspace_id 同属一个工作区；成本护栏两字段可选（默认 20 轮 / 20 万 token）。
- */
-export const createTeamSchema = z.object({
-  workspace_id: z.string().uuid('workspace_id 必须是 uuid'),
-  name: z.string().trim().min(1, 'name 不能为空').max(50, 'name 不能超过 50 字'),
-  lead_session_id: z.string().uuid('lead_session_id 必须是会话 uuid'),
-  max_turns_per_member: z.number().int().min(1, 'max_turns_per_member 至少为 1').max(200, 'max_turns_per_member 不能超过 200').optional(),
-  budget_tokens: z.number().int().min(1000, 'budget_tokens 至少为 1000').max(50_000_000, 'budget_tokens 不能超过 50000000').optional(),
-});
-
-/**
- * POST /api/expert-packages/import（P3-C）：解析本地 WorkBuddy 专家包并落 personas + 团队模板。
- * path 为服务端本机目录（绝对路径；相对路径按服务进程 cwd 解析）；解析失败 400、同名重复 409。
- */
-export const importExpertPackageSchema = z.object({
-  workspace_id: z.string().uuid('workspace_id 必须是 uuid'),
-  path: z.string().trim().min(1, 'path 不能为空').max(4096, 'path 不能超过 4096 字'),
-});
-
-/** PATCH /api/personas/:id：三个字段全可选，至少提供一个 */
-export const patchPersonaSchema = z
-  .object({
-    name: z.string().trim().min(1, 'name 不能为空').max(100, 'name 不能超过 100 字').optional(),
-    description: z.string().max(2000, 'description 不能超过 2000 字').optional(),
-    body_md: z.string().min(1, 'body_md 不能为空').max(PERSONA_BODY_MAX_CHARS, `body_md 不能超过 ${PERSONA_BODY_MAX_CHARS} 字`).optional(),
-  })
-  .refine((v) => v.name !== undefined || v.description !== undefined || v.body_md !== undefined, {
-    message: '至少提供 name / description / body_md',
-  });
-
-/**
- * POST /api/sessions/:id/fork：从某条消息（缺省=最后一条）分叉出新会话。
- * - from_message_id：必须是源会话内的消息 id（服务端再校验归属）；
- * - title：可选改名（1–50 字，trim 后判空），缺省继承源会话标题。
- */
-export const forkSessionSchema = z.object({
-  from_message_id: z.string().uuid('from_message_id 必须是消息 uuid').optional(),
-  title: z.string().trim().min(1, 'title 不能为空').max(50, 'title 不能超过 50 字').optional(),
-});
-
-/**
- * POST /api/sessions/:id/turns/:turnId/answer：回答 awaiting_input 轮次。
- * `option_id` / `text` 至少给一个（两者都给时由调用方语义决定，服务端只做参数校验）。
- */
-export const answerTurnSchema = z
-  .object({
-    option_id: z.string().trim().min(1, 'option_id 不能为空').optional(),
-    text: z.string().trim().min(1, 'text 不能为空').optional(),
-  })
-  .refine((value) => value.option_id !== undefined || value.text !== undefined, {
-    message: '至少提供 option_id 或 text',
-  });
-
-/**
- * POST /api/sessions/:id/turns/:turnId/approvals/:requestId：三档确认的审批决策。
- * `decision` 只允许 allow/deny；`scope` 为三档（`once` 不落规则）。
- */
-export const approvalDecisionSchema = z.object({
-  decision: z.enum(['allow', 'deny']),
-  scope: z.enum(['once', 'task', 'workspace']),
-});
+// RETIRE-CHAT：patchSessionSchema / persona / team / expert-package / fork / answerTurn /
+// approvalDecisionSchema 等会话与专家组专属请求 schema 随 API 一并下线。
 
 /**
  * PATCH /api/settings：端口 / DB 路径 / 并发上限全可选，至少提供一个；

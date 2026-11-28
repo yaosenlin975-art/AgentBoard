@@ -13,7 +13,7 @@ import request from 'supertest';
 import type { Express } from 'express';
 import type { AgentAdapter } from '@agentboard/adapters';
 import { createTestDb, type TestDb } from './helpers.js';
-import { FakeAdapter, settle, type FakeTurnControl } from './fakeAdapter.js';
+import { FakeAdapter } from './fakeAdapter.js';
 import { createApp, type CreatedApp } from '../src/index.js';
 import {
   configDir,
@@ -22,12 +22,6 @@ import {
   DEFAULT_PORT,
   defaultDbPath,
 } from '../src/config.js';
-import {
-  initSessionManager,
-  resetSessionManager,
-  setMaxConcurrentTurns,
-} from '../src/services/sessionManager.js';
-import { ValidationError } from '../src/errors.js';
 import {
   DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
   DEFAULT_ATTACHMENT_QUOTA_BYTES,
@@ -66,20 +60,12 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  resetSessionManager();
   t.cleanup();
   rmSync(spaceDir, { recursive: true, force: true });
   if (savedAppData === undefined) delete process.env.APPDATA;
   else process.env.APPDATA = savedAppData;
   rmSync(cfgDir, { recursive: true, force: true });
 });
-
-/** 建工作空间（合法目录），返回 id */
-async function mkSpace(name = 'demo'): Promise<string> {
-  const res = await request(app).post('/api/workspaces').send({ name, path: spaceDir });
-  expect(res.status).toBe(200);
-  return res.body.id as string;
-}
 
 /** 在隔离的配置目录写入 config.json */
 function writeConfigFile(value: Record<string, unknown>): void {
@@ -184,47 +170,5 @@ describe('PATCH /api/settings', () => {
   });
 });
 
-describe('并发上限即时生效', () => {
-  it('PATCH maxConcurrentTurns=1 后起 2 轮：第 2 轮等槽位，释放后运行', async () => {
-    const patch = await request(app).patch('/api/settings').send({ maxConcurrentTurns: 1 });
-    expect(patch.status).toBe(200);
-    expect(patch.body.maxConcurrentTurns).toBe(1);
-
-    const wsId = await mkSpace();
-    const held: FakeTurnControl[] = [];
-    adapter.script = (control) => {
-      held.push(control); // 全部挂起，逐轮手动放行
-    };
-
-    const a = await request(app)
-      .post('/api/sessions')
-      .send({ cli: 'codebuddy', workspace_id: wsId, prompt: 'A 轮' });
-    expect(a.status).toBe(200);
-    await settle();
-    expect(adapter.calls).toHaveLength(1);
-
-    const b = await request(app)
-      .post('/api/sessions')
-      .send({ cli: 'codebuddy', workspace_id: wsId, prompt: 'B 轮' });
-    expect(b.status).toBe(200);
-    await settle();
-    expect(adapter.calls).toHaveLength(1); // B 受理但等槽位，runTurn 未被调
-
-    held[0]!.finish(0, 'fake-as-a');
-    await settle();
-    expect(adapter.calls.map((c) => c.prompt)).toEqual(['A 轮', 'B 轮']);
-
-    held[1]!.finish(0, 'fake-as-b');
-    await settle();
-  });
-
-  it('setMaxConcurrentTurns：未装配报错；非法值 ValidationError；合法值生效', () => {
-    resetSessionManager();
-    expect(() => setMaxConcurrentTurns(2)).toThrow('sessionManager 未装配');
-
-    initSessionManager(t.db, fakeResolver, { maxConcurrentTurns: 3 });
-    expect(() => setMaxConcurrentTurns(0)).toThrow(ValidationError);
-    expect(() => setMaxConcurrentTurns(1.5)).toThrow(ValidationError);
-    expect(() => setMaxConcurrentTurns(2)).not.toThrow();
-  });
-});
+// RETIRE-CHAT：并发上限即时生效（sessionManager 槽位排队）用例随会话运行时下线删除；
+// maxConcurrentTurns 仍作为设置字段持久化（上方 PATCH 用例覆盖）。

@@ -312,18 +312,7 @@ describe('issue dependency (DEP-1)', () => {
     expect(dependencyRows()).toBe(1);
   });
 
-  it('dispatchPathIsBlockedAndLeavesNoSession', async () => {
-    const blocked = await mkIssue('派发被阻塞');
-    const blocker = await mkIssue('前置未完成');
-    expect((await addDep(blocked, blocker)).status).toBe(201);
-    adapter.script = () => undefined; // 挂起，避免起轮
-
-    const res = await request(app).post('/api/sessions').send({ cli: 'codebuddy', model: 'm1', issue_id: blocked });
-    expect(res.status).toBe(409);
-    expect(res.body.error.message).toContain('前置未完成');
-    expect((t.db.prepare('SELECT COUNT(*) AS n FROM session').get() as { n: number }).n).toBe(0);
-    expect(t.db.prepare('SELECT claimed_by, status FROM issue WHERE id=?').get(blocked)).toEqual({ claimed_by: null, status: '待规划' });
-  });
+  // RETIRE-CHAT：派发路径的依赖阻塞用例随 session API 下线删除；依赖 CRUD 与删前置解锁评论仍覆盖。
 
   it('deletingBlockerLeavesUnlockCommentAndFreesDependent', async () => {
     const dependent = await mkIssue('依赖方');

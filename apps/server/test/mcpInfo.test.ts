@@ -9,7 +9,6 @@ import { createTestDb, type TestDb } from './helpers.js';
 import { createApp, type CreatedApp } from '../src/index.js';
 import { readSettings } from '../src/config.js';
 import { buildMcpInfo, fetchMcpTools, resolveMcpEntry, resetMcpToolsCache } from '../src/services/mcpInfo.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 
 const mcpEntry = resolveMcpEntry();
 const mcpBuilt = existsSync(mcpEntry);
@@ -24,7 +23,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  resetSessionManager();
   t.cleanup();
 });
 

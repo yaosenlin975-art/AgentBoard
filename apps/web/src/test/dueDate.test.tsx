@@ -68,7 +68,7 @@ describe('逾期判定（含当天时间已过）', () => {
 describe('卡片徽标', () => {
   it('有截止显示「截止 11-10」；逾期显示「逾期 N 天」并带警示态', () => {
     const far = new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10);
-    const { unmount } = render(<IssueCard issue={issue({ id: 'far', due_date: far })} sessionRunning={false} />);
+    const { unmount } = render(<IssueCard issue={issue({ id: 'far', due_date: far })} />);
     const badge = screen.getByTestId('due-badge-far');
     expect(badge).toHaveTextContent('截止');
     expect(badge.getAttribute('data-overdue')).toBe('false');
@@ -78,7 +78,7 @@ describe('卡片徽标', () => {
     const pastDate = new Date();
     pastDate.setDate(pastDate.getDate() - 5);
     const past = `${pastDate.getFullYear()}-${String(pastDate.getMonth() + 1).padStart(2, '0')}-${String(pastDate.getDate()).padStart(2, '0')}`;
-    render(<IssueCard issue={issue({ id: 'past', due_date: past })} sessionRunning={false} />);
+    render(<IssueCard issue={issue({ id: 'past', due_date: past })} />);
     const overdueBadge = screen.getByTestId('due-badge-past');
     expect(overdueBadge).toHaveTextContent('逾期 5 天');
     expect(overdueBadge.getAttribute('data-overdue')).toBe('true');
@@ -86,7 +86,7 @@ describe('卡片徽标', () => {
   });
 
   it('无截止不渲染徽标', () => {
-    render(<IssueCard issue={issue({ id: 'none' })} sessionRunning={false} />);
+    render(<IssueCard issue={issue({ id: 'none' })} />);
     expect(screen.queryByTestId('due-badge-none')).toBeNull();
   });
 });

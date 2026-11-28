@@ -38,10 +38,10 @@ describe('旧色板已收敛到令牌（读源码）', () => {
     });
   }
 
-  it('任务树：领取按钮=accent/accent-soft，领取徽标=accent-soft+accent，提交=accent+accent-ink', () => {
+  it('任务树：领取按钮=accent/accent-soft，占用徽标=中性令牌（RETIRE-CHAT：运行中态已下线），提交=accent+accent-ink', () => {
     const tree = read('apps/web/src/components/board/IssueTreeView.tsx');
     expect(tree).toContain('text-accent hover:bg-accent-soft');
-    expect(tree).toMatch(/tree-claim[\s\S]{0,240}bg-accent-soft[\s\S]{0,80}text-accent/);
+    expect(tree).toMatch(/tree-claim[\s\S]{0,240}bg-surface-raised[\s\S]{0,80}text-ink-2/);
     expect(tree).toContain('bg-accent px-2.5 py-1.5');
     expect(tree).toContain('text-accent-ink');
   });

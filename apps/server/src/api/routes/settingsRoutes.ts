@@ -10,7 +10,6 @@ import type { ModelInfo } from '@agentboard/shared';
 import { zhZodIssue } from '../zod.js';
 import type { Db } from '../../db/connection.js';
 import { ApiError, NotFoundError, ValidationError } from '../../errors.js';
-import { setMaxConcurrentTurns } from '../../services/sessionManager.js';
 import type { RestartDeps } from '../systemRoutes.js';
 import { readSettings, writeSettings } from '../../config.js';
 import { AttachmentStore } from '../../services/attachments.js';
@@ -113,9 +112,7 @@ export function createSettingsRouter(deps: SettingsRouterDeps): Router {
       patch.cliDefaultModels = await resolveCliDefaultModels(body.cliDefaultModels, current.cliDefaultModels, deps.getAdapter);
     }
     const next = writeSettings(patch);
-    if (body.maxConcurrentTurns !== undefined && body.maxConcurrentTurns !== current.maxConcurrentTurns) {
-      setMaxConcurrentTurns(body.maxConcurrentTurns);
-    }
+    // RETIRE-CHAT：maxConcurrentTurns 仍随设置持久化（历史兼容），不再有运行时消费方
     attachments.configure({
       attachmentQuotaBytes: next.attachmentQuotaBytes,
       attachmentStagedTtlMs: next.attachmentStagedTtlMs,

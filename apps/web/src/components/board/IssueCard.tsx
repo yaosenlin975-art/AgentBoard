@@ -9,7 +9,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import type { Issue, Priority } from '@agentboard/shared';
 import { formatDueShort, isOverdue, overdueDays } from '../../lib/planningSort';
 import { Badge } from '../ui/Badge';
-import { IconBolt, IconComment, IconLock } from '../ui/Icon';
+import { IconComment, IconLock } from '../ui/Icon';
 import { dependencyBadge } from '../../lib/dependency';
 import { GRAB_CURSOR, GRABBING_CURSOR } from '../../lib/cursor';
 import { DecisionMark } from '../decisions/DecisionMark';
@@ -38,7 +38,7 @@ function IssueCardPriority({ issue }: { issue: Issue }) {
   );
 }
 
-function IssueCardContents({ issue, sessionRunning }: { issue: Issue; sessionRunning: boolean }) {
+function IssueCardContents({ issue }: { issue: Issue }) {
   const claimedBy = issue.claimed_by;
   const claimed = claimedBy !== null;
   const depBadge = dependencyBadge(issue);
@@ -78,22 +78,9 @@ function IssueCardContents({ issue, sessionRunning }: { issue: Issue; sessionRun
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
         <DecisionMark issue={issue} />
         {claimed && (
-          <Badge
-            tone={sessionRunning ? 'green' : 'neutral'}
-            title={sessionRunning ? '占用中（会话运行中）' : '占用中'}
-          >
+          <Badge tone="neutral" title="占用中">
             <span data-testid={`claimed-badge-${issue.id}`}>{claimedCli(claimedBy)}</span>
-            {sessionRunning && (
-              <span data-testid={`session-running-${issue.id}`} className="" aria-hidden>
-                ●
-              </span>
-            )}
           </Badge>
-        )}
-        {issue.session_id !== null && (
-          <span data-testid={`session-link-${issue.id}`} title="关联会话" className="inline-flex text-ink-3">
-            <IconBolt />
-          </span>
         )}
         {issue.comment_count > 0 && (
           <span
@@ -138,11 +125,9 @@ function IssueCardContents({ issue, sessionRunning }: { issue: Issue; sessionRun
 
 export function IssueCardPreview({
   issue,
-  sessionRunning,
   width,
 }: {
   issue: Issue;
-  sessionRunning: boolean;
   width?: number;
 }) {
   return (
@@ -154,7 +139,7 @@ export function IssueCardPreview({
     >
       <IssueCardPriority issue={issue} />
       <div className="space-y-2 p-3 pl-4">
-        <IssueCardContents issue={issue} sessionRunning={sessionRunning} />
+        <IssueCardContents issue={issue} />
       </div>
     </div>
   );
@@ -168,14 +153,12 @@ function claimedCli(claimedBy: string): string {
 /** CR2-6：memo 化 —— 搜索/选择等无关重渲时，issue 引用未变的卡片直接跳过 */
 export const IssueCard = memo(function IssueCard({
   issue,
-  sessionRunning,
   density = 'comfortable',
   selectable = false,
   selected = false,
   onToggleSelect,
 }: {
   issue: Issue;
-  sessionRunning: boolean;
   /** BORROW-1.1：紧凑密度减小内边距/行距（仅显示层，不影响排序） */
   density?: 'comfortable' | 'compact';
   /** 两段式选择的第二段：选中范围内卡片可勾选；此时点击不再打开详情 */
@@ -282,7 +265,7 @@ export const IssueCard = memo(function IssueCard({
         {...listeners}
         className={density === 'compact' ? 'space-y-1 py-1.5 pl-3 pr-2' : 'space-y-1.5 py-2 pl-3.5 pr-2'}
       >
-        <IssueCardContents issue={issue} sessionRunning={sessionRunning} />
+        <IssueCardContents issue={issue} />
       </div>
     </div>
   );

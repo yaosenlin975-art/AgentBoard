@@ -1,6 +1,7 @@
 /**
  * 留言游标与 consume 恰好一次标注（issue 0afcf471）：
- * claim 建游标（领取输出视为已读）、consume 推进且重复调用为空、release/done 重置、绑定会话唤醒回归。
+ * claim 建游标（领取输出视为已读）、consume 推进且重复调用为空、release/done 重置；
+ * RETIRE-CHAT：绑定会话仅保留历史数据兼容（woke 恒 false，游标标注不变）。
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,9 +11,8 @@ import request from 'supertest';
 import type { Express } from 'express';
 import type { AgentAdapter } from '@agentboard/adapters';
 import { createTestDb, type TestDb, issuePayload } from './helpers.js';
-import { FakeAdapter, settle } from './fakeAdapter.js';
+import { FakeAdapter } from './fakeAdapter.js';
 import { createApp, type CreatedApp } from '../src/index.js';
-import { resetSessionManager } from '../src/services/sessionManager.js';
 
 let t: TestDb;
 let adapter: FakeAdapter;
@@ -42,7 +42,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  resetSessionManager();
   t.cleanup();
   rmSync(spaceDir, { recursive: true, force: true });
 });
@@ -84,16 +83,6 @@ async function consume(issueId: string): Promise<{
   const res = await request(app).post(`/api/issues/${issueId}/comments/consume`);
   expect(res.status).toBe(200);
   return res.body;
-}
-
-/** 挂起首轮的派发：返回会话体（issue 已绑定会话占用） */
-async function dispatchHeld(workspaceId: string, issueId: string): Promise<Record<string, unknown>> {
-  adapter.script = () => undefined; // 挂起
-  const res = await request(app)
-    .post('/api/sessions')
-    .send({ cli: 'codebuddy', model: 'm1', issue_id: issueId });
-  expect(res.status).toBe(200);
-  return res.body as Record<string, unknown>;
 }
 
 describe('POST /api/issues/:id/comments/consume', () => {
@@ -156,15 +145,17 @@ describe('POST /api/issues/:id/comments/consume', () => {
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
-  it('绑定会话占用：用户评论 woke=true 回归不破，consume 将该条标为待读', async () => {
+  it('历史绑定会话占用（RETIRE-CHAT）：评论 woke 恒 false，consume 仍将该条标为待读', async () => {
     const wsId = await mkSpace();
     const id = await mkIssue(wsId);
-    await dispatchHeld(wsId, id);
+    // 裸 SQL 造历史绑定态：session 行 + issue.session_id（会话运行时已下线，仅数据兼容）
+    t.db.prepare("INSERT INTO session (id, workspace_id, issue_id, cli, status, created_at) VALUES ('sess-hist', ?, ?, 'codebuddy', '运行中', ?)").run(wsId, id, Date.now());
+    await request(app).post(`/api/issues/${id}/claim`).send({ agent_id: 'kb-agent' });
+    t.db.prepare("UPDATE issue SET session_id='sess-hist' WHERE id=?").run(id);
 
     const res = await request(app).post(`/api/issues/${id}/comments`).send({ content: '绑定会话留言' });
     expect(res.status).toBe(200);
-    expect(res.body.woke).toBe(true);
-    await settle();
+    expect(res.body.woke).toBe(false);
 
     const result = await consume(id);
     expect(result.new_comment_ids).toEqual([(res.body.comment as { id: string }).id]);
