@@ -158,7 +158,7 @@ describe('CLOSE-FLOW：done --close 与 close 自动释放自有占用', () => {
     };
     const result = await run(['done', 'iss1', '--close']);
     expect(result.code).toBe(0);
-    expect(result.out).toBe('OK done id=iss1 | status=已关闭 | owner=- | commit=- | changelog_id=- | decision_id=-\n');
+    expect(result.out).toBe('OK done id=iss1 | status=已关闭 | owner=- | commit=- | changelog_id=- | decision_id=- | pending=-\n');
     expect(calls.map(c => `${c.method} ${c.url}`)).toEqual([
       'POST /api/issues/iss1/done',
       'POST /api/issues/iss1/close',
@@ -356,7 +356,7 @@ describe('GIT-OBSERVABLE：done 自动提交未完成必须可感知（卡 9fa0d
       ? { status: 200, body: { ...ISSUE, status: '待验收', git_commit: NOT_COMMITTED } }
       : undefined);
     const result = await run(['done', 'iss1', '--scope', 'src/feature.ts']);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(5);
     expect(result.out).toContain('OK done id=iss1 | status=待验收 | owner=- | commit=not-committed');
     expect(result.err).toContain('自动提交未完成');
     expect(result.err).toContain('git add -- src/feature.ts');
@@ -384,7 +384,7 @@ describe('GIT-OBSERVABLE：done 自动提交未完成必须可感知（卡 9fa0d
       return undefined;
     };
     const result = await run(['done', 'iss1', '--close']);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(5);
     expect(calls.some(c => c.url === '/api/issues/iss1/close')).toBe(false);
     expect(result.err).toContain('已跳过 close');
     expect(result.err).toContain('kb close iss1');

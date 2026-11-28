@@ -72,6 +72,14 @@ function parseLimit(raw: string | undefined): number | undefined {
   return value;
 }
 
+/** CLI-4：`--fence <n>` 非负整数；显式值优先于本地 claim 文件 */
+function parseFence(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`--fence 取值必须是非负整数（当前 ${raw}）`);
+  return value;
+}
+
 /** 全局退出码表：help 末尾与 Docs/api.md §12.1 同源口径 */
 const EXIT_CODE_HELP = `
 退出码：
@@ -82,6 +90,8 @@ const EXIT_CODE_HELP = `
      幂等键复用、删除被阻塞（含子任务 / 知识页 / 运行中会话 / 占用中）、任务 id 前缀多命中；命令未改动数据，按提示处置后重试
   3  kb dep 与待决策族（kb ask / answer / ask-extend）专用：依赖或决策参数错误（自环 / 跨工作区 / VALIDATION_ERROR / 选项不足 / 非法 grace 或 seconds）
   4  kb dep 专用：依赖边不存在
+  5  done / finish 已生效（状态 → 待验收）但自动提交未完成（NO_BASELINE / COMMIT_FAILED / ZERO_HIT / NO_SCOPE / PARALLEL_UNDECLARED）：
+     卡已是待验收，回执带 COMMIT_NOTE 与补救命令；按提示补提交后可用 kb close 收口。带 --close 时跳过 close。
 kb grep（本地检索，不适用上表）：0 命中；1 未命中；2 出错（参数非法 / 根目录不存在 / 正则无效）
   默认错误写 stderr：ERROR <code> <message>；--raw-json 输出完整 JSON；KB_OUTPUT=legacy 恢复旧文本输出。
 `;
@@ -399,6 +409,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--ids-file <path>', '批量释放：每行一个任务 id（≥8 位前缀），空行与 # 注释忽略')
     .option('--dry-run', '批量模式只打印将处理的清单，不写任何数据')
     .option('--request-id <uuid>', '幂等请求 id；批量时作为基底按 (动作, 任务) 派生，同输入重跑不重复写')
+    .option('--fence <n>', '显式占用代次（非负整数，优先于本地 claim 文件；批量模式不支持）')
     .addHelpText('after', `
 说明：与 fail（需写失败原因）不同，release 只退回待规划并清空占用，释放后他人可重新 claim。
 示例：
@@ -408,10 +419,11 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
   kb release --ids-file ids.txt                    # 批量：逐条串行，末尾汇总
 退出码：0 成功（状态 → 待规划）；2 非当前占用者 / fence 已过期 / 未被占用；1 参数错误、任务不存在、批量中有失败
 `)
-    .action(async (id: string | undefined, opts: { requestId?: string; idsFile?: string; dryRun?: boolean }) => {
+    .action(async (id: string | undefined, opts: { requestId?: string; idsFile?: string; dryRun?: boolean; fence?: string }) => {
       const ctx = makeCtx(program, ctxIo);
       if (opts.idsFile !== undefined) {
         if (id !== undefined) throw new Error('不能同时指定 <issue-id> 与 --ids-file');
+        if (opts.fence !== undefined) throw new Error('--fence 不支持 --ids-file 批量模式');
         await runBulk(ctx, {
           action: 'release',
           idsFile: opts.idsFile,
@@ -422,7 +434,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
         return;
       }
       if (id === undefined) throw new Error('缺少任务 id：给 <issue-id>，或用 --ids-file 批量');
-      await release(ctx, id, { requestId: opts.requestId });
+      await release(ctx, id, { requestId: opts.requestId, fence: parseFence(opts.fence) });
     });
 
   program
@@ -470,6 +482,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--design-not-advanced', 'ARCH-04：确认本卡不推进关联设计页（landed=proposed 时跳过门禁，声明写入 notes）')
     .option('--no-changelog', 'SK-05：显式声明本次没有用户可见变更（不写变更日志）；与服务端门禁的出口，与 --close-record 互斥')
     .option('--board-only', '纯看板任务：只提交 .agentboard 看板快照，不提交业务代码；与 --scope / --all 互斥')
+    .option('--fence <n>', '显式占用代次（非负整数，优先于本地 claim 文件）')
     .addHelpText('after', `
 示例：
   kb done 0f6ba9ab-996d-4af5-b0cd-d9208c44936f --notes '改完并跑通测试'
@@ -481,14 +494,15 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
   kb done 0f6ba9ab --no-changelog               # 本次没有用户可见变更（纯内部重构 / 仅看板操作）
   kb done 0f6ba9ab --board-only                 # 纯看板任务：只提交看板快照
 变更日志门禁（SK-05）：以下任一即放行 —— ① 先 kb changelog create --issue <卡 id> 写一条归属本卡的变更日志；② --close-record（自带 changelog）；③ --no-changelog 显式声明没有用户可见变更。都没有 → 服务端 400 CHANGELOG_ACK_REQUIRED（done 未执行）。
-退出码：0 成功（状态 → 待验收；带 --close 则 → 已关闭）；2 未被占用 / 非当前占用者 / 占用已改变 / close 阶段冲突；1 参数错误、任务不存在、close-record 子步骤失败（changelog/知识页失败时 done 未执行）、设计页仍为 proposed 且未声明（done 未执行），或**done 已生效但自动提交未完成**（无基线 / 提交失败 / scope 零命中 / 未声明 scope——此时状态已是待验收，按 stderr 里的补救命令执行即可）
+退出码：0 成功（状态 → 待验收；带 --close 则 → 已关闭）；2 未被占用 / 非当前占用者 / 占用已改变 / close 阶段冲突；1 参数错误、任务不存在、close-record 子步骤失败（changelog/知识页失败时 done 未执行）、设计页仍为 proposed 且未声明（done 未执行）；5 done 已生效但自动提交未完成（无基线 / 提交失败 / scope 零命中 / 未声明 scope）——状态已是待验收，回执带 COMMIT_NOTE 与补救命令；带 --close 时跳过 close
 GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板快照；未声明 scope 或使用 --board-only 时只提交看板快照；显式 --all 才连同卡外改动一起提交。
 自动提交未完成时 stderr 输出「未提交 + 原因 + 可照抄的补救命令」；带 --close 时该场景会跳过 close（避免未提交的卡被关闭后无法用 done 补救），修复后执行 kb close <issue-id>。
 非 git 工作区（未装 git / 非仓库 / 仓库损坏）只落 stderr 警告、退出码保持 0（结果状态 unavailable）。
 `)
-    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; scope?: string[]; all?: boolean; requestId?: string; close?: boolean; closeRecord?: boolean; changelogTitle?: string; type?: string; changelogBody?: string; knowledgePage?: string; designNotAdvanced?: boolean; changelog?: boolean; boardOnly?: boolean }) =>
+    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; scope?: string[]; all?: boolean; requestId?: string; close?: boolean; closeRecord?: boolean; changelogTitle?: string; type?: string; changelogBody?: string; knowledgePage?: string; designNotAdvanced?: boolean; changelog?: boolean; boardOnly?: boolean; fence?: string }) =>
       done(makeCtx(program, ctxIo), id, {
         notes: opts.notes, notesStdin: opts.notesStdin === true, scope: opts.scope, all: opts.all === true,
+        fence: parseFence(opts.fence),
         requestId: opts.requestId, close: opts.close === true, closeRecord: opts.closeRecord === true,
         changelogTitle: opts.changelogTitle, changelogType: opts.type, changelogBody: opts.changelogBody,
         knowledgePage: opts.knowledgePage, designNotAdvanced: opts.designNotAdvanced === true,
@@ -512,15 +526,18 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
     .option('--board-only', '纯看板任务，只提交快照')
     .option('--design-not-advanced', '确认本卡不推进关联设计页')
     .option('--title <title>', '变更日志标题（默认模式必填）')
+    .option('--fence <n>', '显式占用代次（非负整数，优先于本地 claim 文件）')
     .addHelpText('after', `
 示例：
   Get-Content -Raw notes.md | kb finish <id> --title '调整 CLI' --type 调整 --notes-stdin --scope packages/cli
   Get-Content -Raw notes.md | kb finish <id> --no-changelog --notes-stdin
-退出码：0 成功；2 占用/状态/门禁冲突；1 参数或子步骤失败（done 可能已生效，按 stderr 处理）
+退出码：0 成功；2 占用/状态/门禁冲突；1 参数或子步骤失败（done 可能已生效，按 stderr 处理）；
+        5 done 已生效但自动提交未完成（回执带 COMMIT_NOTE 与补救命令，带 --close 时跳过 close）
 `)
-    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; scope?: string[]; requestId?: string; close?: boolean; knowledgePage?: string; type?: string; changelog?: boolean; boardOnly?: boolean; designNotAdvanced?: boolean; title?: string }) =>
+    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; scope?: string[]; requestId?: string; close?: boolean; knowledgePage?: string; type?: string; changelog?: boolean; boardOnly?: boolean; designNotAdvanced?: boolean; title?: string; fence?: string }) =>
       finish(makeCtx(program, ctxIo), id, {
         notes: opts.notes, notesStdin: opts.notesStdin === true, scope: opts.scope,
+        fence: parseFence(opts.fence),
         requestId: opts.requestId, close: opts.close === true, knowledgePage: opts.knowledgePage,
         changelogType: opts.type, noChangelog: opts.changelog === false,
         boardOnly: opts.boardOnly === true, designNotAdvanced: opts.designNotAdvanced === true,
@@ -610,27 +627,33 @@ GIT-ON-DONE：默认提交 --scope 声明的卡内路径与 .agentboard 看板�
     .option('--ids-file <path>', '批量标记失败：每行一个任务 id（≥8 位前缀），空行与 # 注释忽略')
     .option('--dry-run', '批量模式只打印将处理的清单，不写任何数据')
     .option('--request-id <uuid>', '幂等请求 id；批量时作为基底按 (动作, 任务) 派生，同输入重跑不重复写')
+    .option('--fence <n>', '显式占用代次（非负整数，优先于本地 claim 文件；批量模式不支持）')
+    .option('--to <状态>', '失败后的目标状态（须为本工作区 kind ∈ {open, blocked} 的状态；缺省为待规划）')
     .addHelpText('after', `
 示例：
   kb fail 0f6ba9ab-996d-4af5-b0cd-d9208c44936f --reason '依赖未就绪，退回'
+  kb fail <id> --reason '阻塞但保留在待规划' --to 待规划
   kb fail --ids-file ids.txt --reason '批量退回' --dry-run
-退出码：0 成功；2 非当前占用者 / fence 已过期 / 未被占用；1 参数错误、任务不存在、批量中有失败
+退出码：0 成功；2 非当前占用者 / fence 已过期 / 未被占用；1 参数错误 / 目标状态非法（原样透出可用状态）/ 任务不存在 / 批量中有失败
 `)
-    .action(async (id: string | undefined, opts: { reason: string; requestId?: string; idsFile?: string; dryRun?: boolean }) => {
+    .action(async (id: string | undefined, opts: { reason: string; requestId?: string; idsFile?: string; dryRun?: boolean; fence?: string; to?: string }) => {
       const ctx = makeCtx(program, ctxIo);
       if (opts.idsFile !== undefined) {
         if (id !== undefined) throw new Error('不能同时指定 <issue-id> 与 --ids-file');
+        if (opts.fence !== undefined) throw new Error('--fence 不支持 --ids-file 批量模式');
         await runBulk(ctx, {
           action: 'fail',
           idsFile: opts.idsFile,
           dryRun: opts.dryRun === true,
           requestId: opts.requestId,
-          run: (ref, requestId) => failIssue(ctx, ref, { reason: opts.reason, requestId }),
+          run: (ref, requestId) => failIssue(ctx, ref, { reason: opts.reason, requestId, to: opts.to }),
         });
         return;
       }
       if (id === undefined) throw new Error('缺少任务 id：给 <issue-id>，或用 --ids-file 批量');
-      await fail(ctx, id, { reason: opts.reason, requestId: opts.requestId });
+      await fail(ctx, id, {
+        reason: opts.reason, requestId: opts.requestId, fence: parseFence(opts.fence), to: opts.to,
+      });
     });
 
   program

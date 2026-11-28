@@ -8,6 +8,8 @@ import { normalizeIssueRef } from '../issueRef.js';
 export interface ReleaseArgs {
   /** 幂等请求 id：与 workspace_id 一起才能命中服务端的 owner 幂等包装；重试必须复用同一 uuid */
   requestId?: string;
+  /** 显式 fence：优先于本地 claim 文件（非负整数） */
+  fence?: number;
 }
 
 /**
@@ -26,7 +28,8 @@ export async function releaseIssue(ctx: Ctx, id: string, args: ReleaseArgs): Pro
   };
   // BORROW-0.3：本地有 claim 记录就自动带 fence（软模式：无记录不带，服务端放行）
   const storedFence = await loadClaimedFence(ctx.base, issueId, ctx.agentId);
-  if (storedFence !== undefined) body.fence = storedFence;
+  const fence = args.fence ?? storedFence;
+  if (fence !== undefined) body.fence = fence;
   const issue = await request<Issue & { comment?: IssueComment | null }>(
     ctx.base, 'POST', `/api/issues/${encodeURIComponent(issueId)}/release`, body, args.requestId,
   );

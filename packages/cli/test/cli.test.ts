@@ -720,7 +720,7 @@ describe('work / finish', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'finish', 'iss1', '--notes', 'ok', '--title', '标题', '--type', '调整', '--knowledge-page', 'page-1'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toBe('OK finish id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=log-1 | decision_id=-\n');
+    expect(t.out()).toBe('OK finish id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=log-1 | decision_id=- | pending=-\n');
     expect(calls.some(c => c.method === 'POST' && c.url === '/api/workspaces/ws1/changelog')).toBe(true);
     expect(calls.some(c => c.method === 'POST' && c.url === '/api/issues/iss1/done')).toBe(true);
   });
@@ -908,7 +908,7 @@ describe('done / fail', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'done', 'iss1', '--notes', 'ok'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toBe('OK done id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=- | decision_id=-\n');
+    expect(t.out()).toBe('OK done id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=- | decision_id=- | pending=-\n');
   });
 
   it('done raw-json 与 legacy 保持完整对象和原文本', async () => {
@@ -979,7 +979,7 @@ describe('done / fail', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'done', 'iss1', '--close-record', '--changelog-title', 't', '--type', '修复'], t.io);
     expect(code).toBe(2);
-    expect(t.err()).toContain('close-record 部分完成：changelog 已创建（log-2）');
+    expect(t.err()).toContain('changelog log-2 已保留：done 未确认成功');
   });
 
   it('OPT-09 close-record：缺 --changelog-title / --type → 退出 1 且零请求', async () => {
@@ -1084,7 +1084,7 @@ describe('done / fail', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'done', 'iss1'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toBe('OK done id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=- | decision_id=-\n');
+    expect(t.out()).toBe('OK done id=iss1 | status=待验收 | owner=- | commit=- | changelog_id=- | decision_id=- | pending=-\n');
   });
 
   it('fail：POST 体 {agent_id, reason}，输出待规划；缺 --reason → 退出码 1', async () => {

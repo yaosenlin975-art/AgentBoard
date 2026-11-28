@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Issue, KnowledgeHint } from '@agentboard/shared';
 import { CommanderError } from 'commander';
-import { writeAgentRecord } from '../agentOutput.js';
+import { writeAgentBlock, writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import { clearClaimedFence, loadClaimedFence } from '../claimStore.js';
 import type { Ctx } from '../io.js';
@@ -47,6 +47,8 @@ export interface DoneArgs {
   noChangelog?: boolean;
   /** 纯看板任务：不声明业务代码，只提交工作区看板快照 */
   boardOnly?: boolean;
+  /** 显式 fence：优先于本地 claim 文件（非负整数） */
+  fence?: number;
 }
 
 /** 收尾固定提交的看板产物；与 server 的 WORKSPACE_SNAPSHOT_COMMIT_PATHS 同口径 */
@@ -210,7 +212,8 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
   };
   // BORROW-0.3：本地有 claim 记录就自动带 fence（软模式：无记录不带，服务端放行）
   const storedFence = await loadClaimedFence(ctx.base, issueId, ctx.agentId);
-  if (storedFence !== undefined) body.fence = storedFence;
+  const fence = args.fence ?? storedFence;
+  if (fence !== undefined) body.fence = fence;
   if (args.notesStdin === true) {
     const text = (await ctx.io.readStdin()).replace(/\r\n/g, '\n');
     body.notes = text.endsWith('\n') ? text.slice(0, -1) : text;
@@ -261,7 +264,7 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
       designDeclaration = `设计页：本卡不推进设计（${pendingDesignPages.map(page => page.id).join('、')}）`;
     }
   }
-  let closeRecordInfo: { changelog_id: string; knowledge_id: string | null } | null = null;
+  let closeRecordInfo: { changelog_id: string; knowledge_id: string | null; revision: number; workspace_id: string } | null = null;
   if (args.closeRecord === true) {
     const current = await loadIssue();
     const workspaceId = current.workspace_id;
@@ -278,7 +281,7 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
       });
       knowledgeId = resolved.id;
     }
-    const record = await request<{ id: string }>(
+    const record = await request<{ id: string; revision?: number; workspace_id?: string }>(
       ctx.base, 'POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/changelog`,
       {
         title: changelogTitle,
@@ -293,7 +296,12 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
       ctx.io.writeErr('close-record 中止：changelog 未创建，done 未执行\n');
       throw error;
     });
-    closeRecordInfo = { changelog_id: record.id, knowledge_id: knowledgeId };
+    closeRecordInfo = {
+      changelog_id: record.id,
+      knowledge_id: knowledgeId,
+      revision: record.revision ?? 1,
+      workspace_id: record.workspace_id ?? workspaceId,
+    };
     const line = `close-record: changelog=${record.id} knowledge=${knowledgeId ?? '（未提供）'}`;
     body.notes = body.notes === undefined ? line : `${body.notes}\n\n${line}`;
   }
@@ -302,9 +310,26 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
   }
   const issue = await request<Issue & { knowledge_hint?: KnowledgeHint | null; git_commit?: GitCommitInfo | null }>(
     ctx.base, 'POST', `/api/issues/${encodeURIComponent(issueId)}/done`, body, args.requestId,
-  ).catch((error) => {
+  ).catch(async (error) => {
     if (closeRecordInfo !== null) {
-      ctx.io.writeErr(`close-record 部分完成：changelog 已创建（${closeRecordInfo.changelog_id}）；done 未执行\n`);
+      const info = closeRecordInfo;
+      const rollbackHint = `changelog ${info.changelog_id} 已保留：done 未确认成功，核对卡状态后用 `
+        + `kb changelog delete ${info.changelog_id} --expected-revision ${info.revision} --workspace ${info.workspace_id} 处理`;
+      if (error instanceof CliHttpError && error.status >= 400 && error.status < 500) {
+        try {
+          await request<void>(
+            ctx.base,
+            'DELETE',
+            `/api/workspaces/${encodeURIComponent(info.workspace_id)}/changelog/${encodeURIComponent(info.changelog_id)}`,
+            { expected_revision: info.revision, actor: ctx.agentId },
+          );
+          ctx.io.writeErr(`close-record 已回滚：已删除 changelog ${info.changelog_id}\n`);
+        } catch {
+          ctx.io.writeErr(`${rollbackHint}\n`);
+        }
+      } else {
+        ctx.io.writeErr(`${rollbackHint}\n`);
+      }
     }
     throw error;
   });
@@ -334,11 +359,14 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
         `commit=${gitCommit?.status ?? '-'}`,
         `changelog_id=${closeRecordInfo?.changelog_id ?? '-'}`,
         `decision_id=${issue.open_decision_id ?? '-'}`,
+        `pending=${gitCommit === null ? '-' : gitCommit.pending.length}`,
       ]);
+      if (gitCommit?.note) writeAgentBlock(ctx, 'COMMIT_NOTE', gitCommit.note);
       return;
     }
     ctx.io.write(`已完成: ${issue.id}\n状态: ${issue.status}（占用已释放，notes 落评论流）\n`);
     ctx.io.write(`占用者: ${issue.claimed_by ?? '（未占用）'}\n`);
+    if (gitCommit?.note) ctx.io.write(`${gitCommit.note}\n`);
     if (closeRecordInfo !== null) {
       ctx.io.write(`收尾记录: changelog=${closeRecordInfo.changelog_id} knowledge=${closeRecordInfo.knowledge_id ?? '（未提供）'}\n`);
     }
@@ -359,7 +387,7 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
       printDone();
       warnCommit();
       ctx.io.writeErr(`已跳过 close（避免未提交的卡被关闭后无法用 done 补救）；修复后执行：kb close ${issue.id}\n`);
-      throw new CommanderError(1, 'agentboard.done.commit', '');
+      throw new CommanderError(5, 'agentboard.done.commit', '');
     }
     const outcome = await closeIssueWithOwnRelease(ctx, issue.id)
       .catch(error => {
@@ -380,7 +408,9 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
         `commit=${gitCommit?.status ?? '-'}`,
         `changelog_id=${closeRecordInfo?.changelog_id ?? '-'}`,
         `decision_id=${closed.open_decision_id ?? '-'}`,
+        `pending=${gitCommit === null ? '-' : gitCommit.pending.length}`,
       ]);
+      if (gitCommit?.note) writeAgentBlock(ctx, 'COMMIT_NOTE', gitCommit.note);
       warnCommit();
       return;
     }
@@ -398,5 +428,5 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
 
   printDone();
   warnCommit();
-  if (commitBlocked) throw new CommanderError(1, 'agentboard.done.commit', '');
+  if (commitBlocked) throw new CommanderError(5, 'agentboard.done.commit', '');
 }
