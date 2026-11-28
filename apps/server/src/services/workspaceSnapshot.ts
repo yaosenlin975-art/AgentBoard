@@ -495,6 +495,7 @@ const GITIGNORE_CONTENT = [
   '*.db-shm',
   'localize.json',
   'attachments/',
+  'claims/',
   '',
 ].join('\n');
 

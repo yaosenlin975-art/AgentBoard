@@ -310,6 +310,30 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     res.json(draft);
   });
 
+  // KB-FIX-SRV-2 §3.6：跨工作区写闸门。对 /issues/:id* 的非 GET/HEAD 请求，
+  // X-AgentBoard-CWD-Workspace 指向的 cwd 工作区与卡所属工作区不一致、
+  // 且未带 X-AgentBoard-Allow-Cross-Workspace: 1 → 409 CROSS_WORKSPACE_WRITE（零写入）。
+  // 注册在既有 /issues/:id 中间件之前：跨区拒绝先于取库/迁移判定；POST /issues（无 :id）不受影响。
+  const CWD_WORKSPACE_HEADER = 'x-agentboard-cwd-workspace';
+  const ALLOW_CROSS_WORKSPACE_HEADER = 'x-agentboard-allow-cross-workspace';
+  router.use('/issues/:id', (req, _res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    const cwdWorkspaceId = req.get(CWD_WORKSPACE_HEADER);
+    if (cwdWorkspaceId === undefined || cwdWorkspaceId === '') return next();
+    if (req.get(ALLOW_CROSS_WORKSPACE_HEADER) === '1') return next();
+    const issueId = String(req.params.id);
+    const hit = locateIssueRouted(issueId);
+    if (hit === null) return next(); // 卡不存在交给后续路由 404，闸门不抢答
+    const issueWorkspaceId = hit.value.workspace_id;
+    if (issueWorkspaceId === cwdWorkspaceId) return next();
+    const nameOf = (workspaceId: string): string => getWorkspace(db, workspaceId)?.name ?? workspaceId;
+    throw new ApiError(
+      409,
+      'CROSS_WORKSPACE_WRITE',
+      `卡 ${issueId} 属于工作区 ${nameOf(issueWorkspaceId)}(${issueWorkspaceId})，当前目录属于工作区 ${nameOf(cwdWorkspaceId)}(${cwdWorkspaceId})；跨工作区写入需当轮授权后加 --allow-cross-workspace`,
+    );
+  });
+
   router.use('/issues/:id', (req, _res, next) => {
     const raw = req.query.workspace_id ?? req.body?.workspace_id;
     // STORE-4a：本请求的业务库——workspace_id 已知按工作区取库；未知则按 id 定位（中心→fan-out）

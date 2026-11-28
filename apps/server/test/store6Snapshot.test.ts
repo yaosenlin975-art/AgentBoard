@@ -145,6 +145,7 @@ describe('STORE-6（M4b）中心库快照 / 附件携带 / git 接线', () => {
     const gitignore = readFileSync(join(stateDir, '.gitignore'), 'utf8');
     expect(gitignore).toContain('*.db');
     expect(gitignore).toContain('attachments/');
+    expect(gitignore).toContain('claims/');
     expect(gitignore).toContain('localize.json');
     expect(readFileSync(join(stateDir, 'README.md'), 'utf8')).toContain('snapshot import');
     expect(validateWorkspaceSnapshot(snapshotDir()).rows.get('issue')?.length).toBe(2);
