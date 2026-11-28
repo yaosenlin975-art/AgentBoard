@@ -126,6 +126,15 @@ function commentContent(content: string, options: CommentRenderOptions, commentI
 }
 
 /**
+ * agent-v1 评论正文预览：`--comments all` 出全文；否则按 500 码位截断并给出续读参数。
+ * show / work 共用，避免两处各写一份窗口口径。
+ */
+export function agentCommentContent(content: string, issueId: string, commentId: string, limit: number | 'all'): string {
+  if (limit === 'all') return content;
+  return commentContent(content, { previewChars: COMMENT_PREVIEW_CHARS, issueId }, commentId);
+}
+
+/**
  * 评论列表（含作者），按返回序（服务端 ts 升序）；is_new 为真时行首加 [新] 前缀（kb show 经 consume 标注的待读留言）。
  *
  * CLI-CRASH：形参放宽为 unknown 并先做数组归一——错误分支/分页响应（`{items}`）/异常体都可能不是数组，

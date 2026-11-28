@@ -569,10 +569,9 @@ describe('claim', () => {
     const code = await main(['node', 'kb', '--server', base, 'claim', 'iss1'], t.io);
     expect(code).toBe(0);
     expect(calls[0]).toEqual({ method: 'POST', url: '/api/issues/iss1/claim', body: { agent_id: 'kb-cli' } });
-    expect(t.out()).toBe('OK claim id=iss1 | status=进行中 | owner=kb-cli | decision_id=-\n');
+    expect(t.out()).toBe('OK claim id=iss1 | status=进行中 | owner=kb-cli | decision_id=- | fence=- | workspace=ws1 | path=D:/ws/frontend\nNEXT kb work iss1\n');
     expect(t.out()).not.toContain('描述');
     expect(t.out()).not.toContain('开工前注意兼容旧数据');
-    expect(calls.map(call => call.url)).toEqual(['/api/issues/iss1/claim']);
   });
 
   it('KB_OUTPUT=legacy claim 保留旧详情、工作空间路径和评论', async () => {
@@ -634,7 +633,7 @@ describe('claim', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'claim', 'iss1'], t.io);
     expect(code).toBe(2);
-    expect(t.err()).toBe('ERROR ISSUE_CLAIMED 已被 board-web-accounts 占用；先 kb release <issue-id> 或换卡，勿重复 claim\n');
+    expect(t.err()).toContain('ERROR ISSUE_CLAIMED 已被 board-web-accounts 占用；先 kb release <issue-id> 或换卡，勿重复 claim\n');
   });
 
   it('CLAIM-MSG 状态不可领取：点明无人占用与当前状态，退出码 2', async () => {
@@ -665,10 +664,12 @@ describe('work / finish', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'work', 'iss1', '--no-knowledge'], t.io);
     expect(code).toBe(0);
-    expect(t.out()).toBe('OK work id=iss1 | status=进行中 | owner=kb-cli | decision_id=-\n');
-    expect(t.out()).not.toContain('描述');
-    expect(t.out()).not.toContain('前置');
-    expect(calls.some(call => call.url.endsWith('/comments') || call.url.endsWith('/workspaces'))).toBe(false);
+    expect(t.out()).toContain('OK work id=iss1 | resumed=1\n');
+    expect(t.out()).toContain('STATE status=进行中 | owner=kb-cli | fence=- | workspace=ws1 | path=D:/ws/frontend');
+    expect(t.out()).toContain('DESC 5');
+    expect(t.out()).toContain('DEPS blockers=iss0:已关闭 | blocked=-');
+    expect(t.out()).toContain('COMMENTS 2/2');
+    expect(calls.some(call => call.url.endsWith('/comments'))).toBe(true);
   });
 
   it('KB_OUTPUT=legacy work 保留卡片正文和依赖视图', async () => {
@@ -685,7 +686,7 @@ describe('work / finish', () => {
     const t = makeIo();
     expect(await main(['node', 'kb', '--server', base, 'work', 'iss1', '--no-knowledge'], t.io)).toBe(0);
     expect(t.out()).toContain('工作包: iss1');
-    expect(t.out()).toContain('已完成解析层');
+    expect(t.out()).toContain('描述\n多行');
     expect(t.out()).toContain('前置（1）');
   });
 

@@ -139,7 +139,7 @@ function secondsLeft(graceUntil: number, now = Date.now()): number {
 
 /** 轮询期间顺带续租（宽限内租约不能过期）；失败静默——提问者可能不是当前占用者 */
 async function touchLease(ctx: Ctx, issueId: string): Promise<void> {
-  const fence = loadClaimedFence(issueId);
+  const fence = await loadClaimedFence(ctx.base, issueId, ctx.agentId);
   try {
     await request(ctx.base, 'POST', `/api/issues/${encodeURIComponent(issueId)}/heartbeat`, {
       agent_id: ctx.agentId,
@@ -202,7 +202,7 @@ export async function ask(ctx: Ctx, id: string, opts: AskOptions): Promise<void>
       fail3(ctx, '--checkpoint-file/--checkpoint-stdin 内容必须是合法 JSON', 'INVALID_ARGUMENT');
     }
   }
-  const fence = loadClaimedFence(issue.id);
+  const fence = await loadClaimedFence(ctx.base, issue.id, ctx.agentId);
   const body = {
     agent_id: ctx.agentId,
     question: opts.question,

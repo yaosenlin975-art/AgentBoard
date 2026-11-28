@@ -56,11 +56,11 @@ async function releaseOwnClaim(ctx: Ctx, issue: Issue): Promise<void> {
     agent_id: ctx.agentId,
     workspace_id: issue.workspace_id,
   };
-  const storedFence = loadClaimedFence(issue.id);
+  const storedFence = await loadClaimedFence(ctx.base, issue.id, ctx.agentId);
   if (storedFence !== undefined) body.fence = storedFence;
   // 不传 close 的 --request-id：幂等键按 (resource, payload) 校验，跨端点复用会 409 IDEMPOTENCY_KEY_REUSED
   await request<Issue>(ctx.base, 'POST', `/api/issues/${encodeURIComponent(issue.id)}/release`, body);
-  clearClaimedFence(issue.id);
+  await clearClaimedFence(ctx.base, issue.id);
 }
 
 export interface CloseOutcome {

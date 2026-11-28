@@ -12,6 +12,8 @@ import { main } from '../src/index.js';
 
 interface Recorded { method: string; url: string; body: unknown; }
 
+const AGENT = process.env.KB_AGENT || 'kb-cli';
+
 const ISSUE = {
   id: 'iss-fence', workspace_id: 'ws1', title: 'fence 卡', description: '', priority: '高',
   labels: [], status: '进行中', sort_order: 0, claimed_by: 'agent-x', claimed_at: 1,
@@ -98,7 +100,7 @@ describe('CLI fence 持久化', () => {
       return undefined;
     };
     mkdirClaims();
-    writeFileSync(claimFile(), JSON.stringify({ issue_id: 'iss-fence', fence: 999, agent_id: 'agent-x', claimed_at: 1, base }), 'utf8');
+    writeFileSync(claimFile(), JSON.stringify({ issue_id: 'iss-fence', fence: 999, agent_id: AGENT, claimed_at: 1, base }), 'utf8');
     const result = await run(['done', 'iss-fence', '--notes', '完成']);
     expect(result.code).toBe(2);
     expect(result.err).toContain('重新 kb claim');
@@ -122,11 +124,48 @@ describe('CLI fence 持久化', () => {
       return undefined;
     };
     mkdirClaims();
-    writeFileSync(claimFile(), JSON.stringify({ issue_id: 'iss-fence', fence: 3, agent_id: 'agent-x', claimed_at: 1, base }), 'utf8');
+    writeFileSync(claimFile(), JSON.stringify({ issue_id: 'iss-fence', fence: 3, agent_id: AGENT, claimed_at: 1, base }), 'utf8');
     const result = await run(['fail', 'iss-fence', '--reason', '受阻']);
     expect(result.code).toBe(0);
     const failCall = calls.find((c) => c.url === '/api/issues/iss-fence/fail');
     expect((failCall!.body as { fence?: number }).fence).toBe(3);
+    expect(existsSync(claimFile())).toBe(false);
+  });
+
+  it('子目录 claim、回根目录 done 仍读到同一 fence', async () => {
+    handler = (method, url) => {
+      if (method === 'GET' && url === '/api/issues/iss-fence') return { status: 200, body: ISSUE };
+      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', path: cwd }] };
+      if (method === 'POST' && url === '/api/issues/iss-fence/claim') return { status: 200, body: { ...ISSUE, claim_fence: 11 } };
+      if (method === 'POST' && url === '/api/issues/iss-fence/done') return { status: 200, body: { ...ISSUE, status: '待验收', claimed_by: null } };
+      return undefined;
+    };
+    const sub = join(cwd, 'sub');
+    mkdirSync(sub);
+    process.chdir(sub);
+    const claimed = await run(['claim', 'iss-fence']);
+    expect(claimed.code).toBe(0);
+    process.chdir(cwd);
+    // 落盘在工作区根，而不是发起 claim 的子目录
+    expect(existsSync(claimFile())).toBe(true);
+    expect(existsSync(join(sub, '.agentboard', 'claims', 'iss-fence.json'))).toBe(false);
+    const finished = await run(['done', 'iss-fence', '--notes', '完成']);
+    expect(finished.code).toBe(0);
+    const doneCall = calls.find((c) => c.url === '/api/issues/iss-fence/done');
+    expect((doneCall!.body as { fence?: number }).fence).toBe(11);
+  });
+
+  it('agent_id 与当前身份不符：视为无记录，不带 fence', async () => {
+    handler = (method, url) => {
+      if (method === 'POST' && url === '/api/issues/iss-fence/fail') return { status: 200, body: { ...ISSUE, status: '待规划', claimed_by: null } };
+      return undefined;
+    };
+    mkdirClaims();
+    writeFileSync(claimFile(), JSON.stringify({ issue_id: 'iss-fence', fence: 4, agent_id: 'someone-else', claimed_at: 1, base }), 'utf8');
+    const result = await run(['fail', 'iss-fence', '--reason', '受阻']);
+    expect(result.code).toBe(0);
+    const failCall = calls.find((c) => c.url === '/api/issues/iss-fence/fail');
+    expect((failCall!.body as { fence?: number }).fence).toBeUndefined();
     expect(existsSync(claimFile())).toBe(false);
   });
 });

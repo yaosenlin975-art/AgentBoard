@@ -20,7 +20,7 @@ export async function failIssue(ctx: Ctx, id: string, args: FailArgs): Promise<I
     reason: args.reason,
   };
   // BORROW-0.3：本地有 claim 记录就自动带 fence（软模式：无记录不带，服务端放行）
-  const storedFence = loadClaimedFence(issueId);
+  const storedFence = await loadClaimedFence(ctx.base, issueId, ctx.agentId);
   if (storedFence !== undefined) body.fence = storedFence;
   if (args.requestId !== undefined) {
     body.workspace_id = target.issue?.workspace_id
@@ -29,7 +29,7 @@ export async function failIssue(ctx: Ctx, id: string, args: FailArgs): Promise<I
   const issue = await request<Issue>(
     ctx.base, 'POST', `/api/issues/${encodeURIComponent(issueId)}/fail`, body, args.requestId,
   );
-  clearClaimedFence(issueId);
+  await clearClaimedFence(ctx.base, issueId);
   return issue;
 }
 

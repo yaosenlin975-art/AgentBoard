@@ -209,7 +209,7 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
     return issueDetail;
   };
   // BORROW-0.3：本地有 claim 记录就自动带 fence（软模式：无记录不带，服务端放行）
-  const storedFence = loadClaimedFence(issueId);
+  const storedFence = await loadClaimedFence(ctx.base, issueId, ctx.agentId);
   if (storedFence !== undefined) body.fence = storedFence;
   if (args.notesStdin === true) {
     const text = (await ctx.io.readStdin()).replace(/\r\n/g, '\n');
@@ -312,7 +312,7 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
   if (issue.status !== '待验收') {
     throw new Error(`完成后状态异常：期望「待验收」，服务端返回「${issue.status}」（任务 ${issue.id}）`);
   }
-  clearClaimedFence(issueId);
+  await clearClaimedFence(ctx.base, issueId);
 
   const gitCommit = issue.git_commit ?? null;
   /** not-committed 且不是「仅提示」类原因 → 需要非 0 退出码（done 本身已生效） */

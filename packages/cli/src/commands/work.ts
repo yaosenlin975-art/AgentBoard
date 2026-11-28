@@ -1,9 +1,13 @@
-import type { Issue } from '@agentboard/shared';
-import { writeAgentRecord } from '../agentOutput.js';
+import type { Issue, IssueComment, TaskKnowledge } from '@agentboard/shared';
+import { escapeAgentField, formatAgentList, writeAgentBlock, writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
+import { issueWorkspaceRoot, loadClaimedFence } from '../claimStore.js';
 import type { Ctx } from '../io.js';
 import { resolveIssueByRef } from '../issueRef.js';
-import { claim } from './claim.js';
+import {
+  agentCommentContent, COMMENT_DEFAULT_LIMIT, COMMENT_PREVIEW_CHARS, formatDateTime, selectRecentComments,
+} from '../render.js';
+import { claimIssue } from './claim.js';
 
 interface DependencyRef {
   issue_id: string;
@@ -22,6 +26,18 @@ type WorkIssue = Issue & {
   next_description_offset_chars?: number | null;
 };
 
+const KB_AGENT_WARNING = '警告：未设置 KB_AGENT，占用与评论记在公共身份 kb-cli 名下；并行 agent 请各设唯一 KB_AGENT\n';
+
+function windowText(value: string): { content: string; truncated: boolean; nextOffset: number | null } {
+  const characters = Array.from(value);
+  if (characters.length <= 12000) return { content: value, truncated: false, nextOffset: null };
+  return { content: characters.slice(0, 12000).join(''), truncated: true, nextOffset: 12000 };
+}
+
+function depRefs(refs: DependencyRef[]): string {
+  return refs.length > 0 ? refs.map((ref) => `${ref.issue_id.slice(0, 8)}:${ref.status}`).join(' ') : '-';
+}
+
 export interface WorkArgs {
   knowledge?: boolean;
   knowledgeQuery?: string;
@@ -30,45 +46,92 @@ export interface WorkArgs {
 }
 
 /**
- * `kb work`：复用 claim 的原子写，再读取有界正文与结构化依赖。
- * 失败发生在 claim 之前由现有 claim 报错；claim 成功后的读取失败不回滚占用，
- * 而是明确告诉调用方卡已被占用、可用 `kb show` 继续。
+ * `kb work`：一次命令给齐开工所需的工作包（卡面 + fence + 依赖 + 知识 + 评论预览）。
+ * 已被同一 KB_AGENT 占用且进行中时不重复 claim（resumed=1），只续本地 fence。
  */
 export async function work(ctx: Ctx, id: string, args: WorkArgs = {}): Promise<void> {
-  if (ctx.json || ctx.outputMode === 'agent-v1') {
-    // work 用自己的完整 JSON 或短回执覆盖 claim 的中间回执。
-    const quietIo = { ...ctx.io, write: () => {} };
-    await claim({ ...ctx, io: quietIo, json: false }, id, args);
+  if (process.env.KB_AGENT === undefined) ctx.io.writeErr(KB_AGENT_WARNING);
+  const description = !ctx.json ? 'description_offset_chars=0&description_max_chars=12000' : undefined;
+  const initialIssue = await resolveIssueByRef(ctx, id, description) as WorkIssue;
+  const resumed = initialIssue.claimed_by === ctx.agentId && initialIssue.status === '进行中';
+  let issue = initialIssue;
+  let fence: number | undefined;
+  if (resumed) {
+    fence = await loadClaimedFence(ctx.base, issue.id, ctx.agentId);
   } else {
-    await claim(ctx, id, args);
+    const claimed = await claimIssue(ctx, initialIssue.id, args);
+    issue = claimed.issue as WorkIssue;
+    fence = claimed.fence;
   }
-  // claim 已校验状态并写 fence；完整 id 由 resolve 处理前缀。
-  const issue = await resolveIssueByRef(ctx, id) as WorkIssue;
   const deps = await request<DependencyView>(
     ctx.base,
     'GET',
     `/api/issues/${encodeURIComponent(issue.id)}/dependencies?workspace_id=${encodeURIComponent(issue.workspace_id)}`,
   );
+  const wantComments = ctx.json || ctx.outputMode === 'agent-v1';
+  const allComments: Array<IssueComment & { is_new?: boolean }> = wantComments
+    ? await request<Array<IssueComment & { is_new?: boolean }>>(ctx.base, 'GET', `/api/issues/${encodeURIComponent(issue.id)}/comments`)
+    : [];
+  const limit = args.comments ?? COMMENT_DEFAULT_LIMIT;
+  const selection = selectRecentComments(allComments, limit);
+
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({
       issue,
+      fence: fence ?? null,
+      blockers: deps.blockers,
+      blocked: deps.blocked,
+      comments: allComments,
       ...(typeof issue.description === 'string' ? {
         description: issue.description,
         description_truncated: Boolean(issue.description_truncated),
         next_description_offset_chars: issue.next_description_offset_chars ?? null,
       } : {}),
-      blockers: deps.blockers,
-      blocked: deps.blocked,
     }, null, 2)}\n`);
     return;
   }
   if (ctx.outputMode === 'agent-v1') {
+    writeAgentRecord(ctx, [`OK work id=${issue.id}`, `resumed=${resumed ? 1 : 0}`]);
+    writeAgentRecord(ctx, [`TITLE ${issue.title}`]);
+    const labels = issue.labels.length > 0 ? issue.labels.join(',') : '-';
+    const due = issue.due_date == null ? '-' : `${issue.due_date}${issue.due_time == null ? '' : ` ${issue.due_time}`}`;
+    writeAgentRecord(ctx, [`META priority=${issue.priority}`, `labels=${labels}`, `parent=${issue.parent_issue_id ?? '-'}`, `due=${due}`]);
+    const descriptionWindow = windowText(issue.description);
+    writeAgentBlock(ctx, 'DESC', descriptionWindow.content);
+    if (descriptionWindow.truncated) {
+      writeAgentRecord(ctx, [`DESC_NEXT ${descriptionWindow.nextOffset}`]);
+    } else if (issue.description_truncated === true) {
+      writeAgentRecord(ctx, [`DESC_NEXT ${issue.next_description_offset_chars ?? 12000}`]);
+    }
+    const knowledge = (issue as { knowledge?: TaskKnowledge }).knowledge;
+    const workspacePath = await issueWorkspaceRoot(ctx.base, issue.id);
     writeAgentRecord(ctx, [
-      `OK work id=${issue.id}`,
-      `status=${issue.status}`,
+      `STATE status=${issue.status}`,
       `owner=${issue.claimed_by ?? '-'}`,
-      `decision_id=${issue.open_decision_id ?? '-'}`,
+      `fence=${fence ?? '-'}`,
+      `workspace=${issue.workspace_id}`,
+      `path=${workspacePath}`,
+      `comments=${issue.comment_count}`,
+      `updated_at=${formatDateTime(issue.updated_at).slice(0, 16)}`,
+      `updated_ms=${issue.updated_at}`,
     ]);
+    writeAgentRecord(ctx, [`DEPS blockers=${depRefs(deps.blockers)}`, `blocked=${depRefs(deps.blocked)}`]);
+    if (args.knowledge !== false && knowledge?.items.length) {
+      ctx.io.write(formatAgentList('KNOWLEDGE', knowledge.items.map((item) => [item.id, item.scope, `v${item.revision}`, item.title])));
+    }
+    if (selection.total > 0) {
+      writeAgentRecord(ctx, [`COMMENTS ${selection.visible.length}/${selection.total}`]);
+      for (const comment of selection.visible) {
+        const content = agentCommentContent(comment.content, issue.id, comment.id, limit);
+        writeAgentBlock(ctx, `COMMENT ${escapeAgentField(comment.id)} ${escapeAgentField(comment.author)} ${comment.ts} new=${comment.is_new === true}`, content);
+      }
+      if (selection.hidden > 0) {
+        ctx.io.write(`NEXT kb show ${issue.id} --comments all\n`);
+      } else if (limit !== 'all') {
+        const truncated = selection.visible.find((comment) => Array.from(comment.content).length > COMMENT_PREVIEW_CHARS);
+        if (truncated) ctx.io.write(`NEXT kb show ${issue.id} --comment ${truncated.id} --offset ${COMMENT_PREVIEW_CHARS}\n`);
+      }
+    }
     return;
   }
   ctx.io.write(`工作包: ${issue.id}\n`);

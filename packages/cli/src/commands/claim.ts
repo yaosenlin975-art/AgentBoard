@@ -1,18 +1,28 @@
-import type { Issue, IssueComment, Workspace, TaskKnowledge } from '@agentboard/shared';
-import { writeAgentRecord } from '../agentOutput.js';
+import type { Issue, IssueComment, TaskKnowledge } from '@agentboard/shared';
+import { formatAgentList, writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
-import { saveClaimedFence } from '../claimStore.js';
+import { saveClaimedFence, workspaceRootForIssue } from '../claimStore.js';
 import type { Ctx } from '../io.js';
 import { normalizeIssueRef } from '../issueRef.js';
 import { COMMENT_DEFAULT_LIMIT, COMMENT_PREVIEW_CHARS, commentLines, issueLines, selectRecentComments } from '../render.js';
 
+const KB_AGENT_WARNING = '警告：未设置 KB_AGENT，占用与评论记在公共身份 kb-cli 名下；并行 agent 请各设唯一 KB_AGENT\n';
+
 /** 原子领取；409（已被占用）由 index.ts 统一映射退出码 2 */
-export async function claim(
-  ctx: Ctx,
-  id: string,
-  opts: { knowledge?: boolean; knowledgeQuery?: string; requestId?: string; comments?: number | 'all' } = {},
-): Promise<void> {
-  // CLI-02：允许 ≥8 位前缀（完整 id 零成本透传）
+export interface ClaimArgs {
+  knowledge?: boolean;
+  knowledgeQuery?: string;
+  requestId?: string;
+  comments?: number | 'all';
+}
+
+export interface ClaimOutcome {
+  issue: Issue & { knowledge?: TaskKnowledge; claim_fence?: number };
+  fence: number | undefined;
+}
+
+/** claim / work 共用的原子领取段：解析 + POST + fence 落盘；输出交给调用方 */
+export async function claimIssue(ctx: Ctx, id: string, opts: ClaimArgs = {}): Promise<ClaimOutcome> {
   const target = await normalizeIssueRef(ctx, id);
   const issueId = target.id;
   const body: { agent_id: string; knowledge_enabled?: false; knowledge_query?: string; workspace_id?: string } = {
@@ -21,46 +31,57 @@ export async function claim(
   if (opts.knowledge === false) body.knowledge_enabled = false;
   if (opts.knowledgeQuery) body.knowledge_query = opts.knowledgeQuery;
   if (opts.requestId !== undefined) {
-    // 服务端要求幂等 owner 操作提供 workspace_id；只在显式传 --request-id 时才多这一次解析
     body.workspace_id = target.issue?.workspace_id
       ?? (await request<Issue>(ctx.base, 'GET', `/api/issues/${encodeURIComponent(issueId)}`)).workspace_id;
   }
   const issue = await request<Issue & { knowledge?: TaskKnowledge; claim_fence?: number }>(
     ctx.base, 'POST', `/api/issues/${encodeURIComponent(issueId)}/claim`, body, opts.requestId,
   );
-  // OPT-08：领取结果以服务端返回的最新状态为准；状态不符直接报错，不打印「领取成功」
   if (issue.status !== '进行中') {
     throw new Error(`领取后状态异常：期望「进行中」，服务端返回「${issue.status}」（任务 ${issue.id}）`);
   }
-  // BORROW-0.3：领取成功即持久化 fence，done/fail 自动携带；失败仅告警不影响领取
   if (typeof issue.claim_fence === 'number') {
     try {
-      saveClaimedFence({ issue_id: issue.id, fence: issue.claim_fence, agent_id: ctx.agentId, claimed_at: issue.claimed_at, base: ctx.base });
+      await saveClaimedFence(ctx.base, { issue_id: issue.id, fence: issue.claim_fence, agent_id: ctx.agentId, claimed_at: issue.claimed_at, base: ctx.base });
     } catch (error) {
       ctx.io.writeErr(`警告：fence 本地持久化失败（${error instanceof Error ? error.message : String(error)}）；done/fail 将按软模式不带 fence\n`);
     }
   }
   if (issue.knowledge?.warning) ctx.io.writeErr('警告：知识检索不可用，任务领取已成功。\n');
+  return { issue, fence: issue.claim_fence };
+}
+
+export async function claim(ctx: Ctx, id: string, opts: ClaimArgs = {}): Promise<void> {
+  if (process.env.KB_AGENT === undefined) ctx.io.writeErr(KB_AGENT_WARNING);
+  const { issue, fence } = await claimIssue(ctx, id, opts);
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify(issue, null, 2)}\n`);
     return;
   }
   if (ctx.outputMode === 'agent-v1') {
+    const path = await workspaceRootForIssue(ctx.base, issue.workspace_id);
     writeAgentRecord(ctx, [
       `OK claim id=${issue.id}`,
       `status=${issue.status}`,
       `owner=${issue.claimed_by ?? '-'}`,
       `decision_id=${issue.open_decision_id ?? '-'}`,
+      `fence=${fence ?? '-'}`,
+      `workspace=${issue.workspace_id}`,
+      `path=${path}`,
     ]);
+    if (opts.knowledge !== false && issue.knowledge?.items.length) {
+      ctx.io.write(formatAgentList('KNOWLEDGE', issue.knowledge.items.map((item) => [item.id, item.scope, `v${item.revision}`, item.title])));
+    }
+    ctx.io.write(`NEXT kb work ${issue.id}\n`);
     return;
   }
   const comments = await request<IssueComment[]>(
     ctx.base,
     'GET',
-    `/api/issues/${encodeURIComponent(issueId)}/comments`,
+    `/api/issues/${encodeURIComponent(issue.id)}/comments`,
   );
-  const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
-  const ws = spaces.find((s) => s.id === issue.workspace_id);
+  const spaces = await request<Array<{ id: string; path: string }>>(ctx.base, 'GET', '/api/workspaces');
+  const ws = spaces.find((space) => space.id === issue.workspace_id);
   const limit = opts.comments ?? COMMENT_DEFAULT_LIMIT;
   const selection = selectRecentComments(comments, limit);
   ctx.io.write(`领取成功（agent: ${ctx.agentId}）\n`);

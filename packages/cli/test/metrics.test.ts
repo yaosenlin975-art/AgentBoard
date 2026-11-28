@@ -142,7 +142,8 @@ describe('ARCH-06 KB_METRICS 输出体积埋点', () => {
 
     const claimMeasured = await run(['claim', 'iss1'], '1');
     expect(claimMeasured.code).toBe(0);
-    expect(claimMeasured.err).toMatch(/^\[kb\] cmd=claim out=\d+B lines=\d+\n$/);
+    expect(claimMeasured.err).toContain('警告：未设置 KB_AGENT');
+    expect(claimMeasured.err).toMatch(/\[kb\] cmd=claim out=\d+B lines=\d+\n$/);
 
     const knowledgeMeasured = await run(['knowledge', 'search', '缓存', '--scope', 'common'], '1');
     expect(knowledgeMeasured.code).toBe(0);

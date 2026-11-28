@@ -25,12 +25,12 @@ export async function releaseIssue(ctx: Ctx, id: string, args: ReleaseArgs): Pro
       ?? (await request<Issue>(ctx.base, 'GET', `/api/issues/${encodeURIComponent(issueId)}`)).workspace_id,
   };
   // BORROW-0.3：本地有 claim 记录就自动带 fence（软模式：无记录不带，服务端放行）
-  const storedFence = loadClaimedFence(issueId);
+  const storedFence = await loadClaimedFence(ctx.base, issueId, ctx.agentId);
   if (storedFence !== undefined) body.fence = storedFence;
   const issue = await request<Issue & { comment?: IssueComment | null }>(
     ctx.base, 'POST', `/api/issues/${encodeURIComponent(issueId)}/release`, body, args.requestId,
   );
-  clearClaimedFence(issueId);
+  await clearClaimedFence(ctx.base, issueId);
   return issue;
 }
 

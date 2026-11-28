@@ -138,8 +138,9 @@ describe('OPT-04 kb show / kb claim 接线', () => {
     stubFetch(twelve());
     const harness = context();
     await claim(harness.ctx, 'card-1');
-    expect(harness.output).toBe('OK claim id=card-1 | status=进行中 | owner=codex | decision_id=-\n');
-    expect(urls.some(url => url.endsWith('/comments') || url.endsWith('/workspaces'))).toBe(false);
+    expect(harness.output).toBe('OK claim id=card-1 | status=进行中 | owner=codex | decision_id=- | fence=- | workspace=workspace-1 | path=D:\\\\demo\nNEXT kb work card-1\n');
+    expect(urls.some(url => url.endsWith('/comments'))).toBe(false);
+    expect(urls.some(url => url.endsWith('/workspaces'))).toBe(true);
   });
 
   it('KB_OUTPUT=legacy claim 保留工作区路径与最近评论', async () => {
@@ -170,6 +171,6 @@ describe('OPT-04 kb show / kb claim 接线', () => {
     stubFetch(twelve());
     const harness = context();
     expect(await main(['node', 'kb', 'claim', 'card-1', '--comments', '2', '--no-knowledge'], harness.ctx.io)).toBe(0);
-    expect(harness.output).toBe('OK claim id=card-1 | status=进行中 | owner=codex | decision_id=-\n');
+    expect(harness.output).toBe('OK claim id=card-1 | status=进行中 | owner=codex | decision_id=- | fence=- | workspace=workspace-1 | path=D:\\\\demo\nNEXT kb work card-1\n');
   });
 });
