@@ -298,7 +298,7 @@ node scripts/package-portable.mjs --skip-build --no-zip  # 只重组装、不构
 - 不打包：`node_modules`（仅保留 better-sqlite3 / bindings / file-uri-to-path / sherpa 原生依赖）、测试文件、`.logs`、`Temp`、`Docs` 草稿、`.git`。
 - 冒烟用独立端口，不动 8787 生产实例。
 
-### NSIS 安装包：安装范围、CLI 与 PATH
+### NSIS 安装包：安装范围、自启、CLI 与 PATH
 
 安装包 `desktop/src-tauri/target/release/bundle/nsis/AgentBoard_0.1.0_x64-setup.exe` 是 `installMode=both`，`MULTIUSER_EXECUTIONLEVEL Highest`：双击或 `Start-Process` 都走 ShellExecute 提权（非提升进程用 CreateProcess 直接起会 `EACCES`），加 `/CurrentUser` 才落到当前用户范围。
 
@@ -312,7 +312,9 @@ node scripts/desktop/test-installed-cli.mjs --run --sha256 <安装包哈希>
 ```
 
 - 安装内容：主程序 `agentboard-desktop.exe`、`apps\`、`cli\kb.cmd`、`runtime\node.exe`（自带 Node，目标机不需要装 Node），并写卸载注册表、开始菜单与桌面快捷方式。
-- CLI：`<安装目录>\cli\kb.cmd` 用包内 `runtime\node.exe` 跑 `cli\index.js`；安装钩子把 `<安装目录>\cli` 写入 `HKCU\Environment\Path` 首位并广播 `WM_SETTINGCHANGE`。PATH 只对新启动的进程生效，验证必须起新进程。
+- 开机自启：交互安装在目录页后显示选项页，默认勾选；勾选后写入当前安装上下文的 `Run\AgentBoard`，目标为 `"<安装目录>\agentboard-desktop.exe" --autostart`。当前用户模式写 HKCU，所有用户模式写 HKLM；静默安装跳过页面并使用默认勾选值。卸载仅删除仍与当前安装目录完全匹配的值，`/UPDATE` 保留。
+- 自启 owner：桌面设置读取 HKCU 与 HKLM 的 `Run\AgentBoard`，HKCU 优先；桌面设置只写 HKCU。CLI `kb autostart install` 与桌面共用 `AgentBoard` 值名，后写入的一方接管同一入口；设置页仅在桌面 exe 是当前目标时显示已启用，CLI owner 可确认后由桌面接管。
+- CLI：`<安装目录>\cli\kb.cmd` 用包内 `runtime\node.exe` 跑 `cli\index.js`；安装钩子把 `<安装目录>\cli` 写入安装范围对应的 `Environment\Path` 首位（CurrentUser→HKCU，AllUsers→HKLM）并广播 `WM_SETTINGCHANGE`。PATH 只对新启动的进程生效，验证必须起新进程。
 - 卸载：只删除与安装目录完全匹配的 `…\cli` token，其余 PATH 项与 `%变量%` 展开项原样保留；`/UPDATE` 流程不动 PATH。
 - 已知缺陷（本机实测，见 `Docs/desktop-build-pitfalls.md` 坑 6）：tauri 自带 makensis 的 `NSIS_MAX_STRLEN=1024`，用户 PATH 超过该长度时安装钩子 `ReadRegStr` 读到空串，把 PATH 写成只剩 cli 目录，原有 PATH 整段丢失；卸载再把该 token 删掉后 PATH 变成空字符串。安装前若 `HKCU\Environment\Path` 长度 > 1024，先备份 PATH。
 - 回滚：`reg add HKCU\Environment /v Path /t REG_EXPAND_SZ /d "<备份值>" /f`（必须保持 `REG_EXPAND_SZ`，否则 `%SystemRoot%` 一类展开项失效）。

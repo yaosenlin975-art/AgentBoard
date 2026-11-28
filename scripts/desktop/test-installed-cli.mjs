@@ -3,7 +3,7 @@
  * NSIS 安装包真实安装/卸载验收（当前用户模式，临时目录）。
  *
  * 快照 HKCU PATH / agentboard 键 / 卸载键 / HKCU Run / 快捷方式，静默安装到 .logs 下临时目录，
- * 逐项记录验收结果，卸载后无论成败一律恢复快照。任一检查项 FAIL 则退出码 1。
+ * 逐项记录 PATH、自启 Run 值与 CLI，卸载后无论成败一律恢复快照。任一检查项 FAIL 则退出码 1。
  *
  * 探针结论（详见 Docs/desktop-build-pitfalls.md）：
  * - 静默模式跳过 Page custom，`PageReinstall` 不会 ExecWait 旧卸载器，生产安装不被卸载；
@@ -11,7 +11,7 @@
  *   所以先把该默认值预置为临时目录，把 INSTDIR 钉死在临时目录；
  * - 安装包 RequestExecutionLevel highest，必须 ShellExecute，CreateProcess 会 EACCES。
  *
- * 用法：node scripts/desktop/test-installed-cli.mjs --run [--setup <setup.exe>] [--sha256 <hex>] [--install-dir <dir>]
+ * 用法：node scripts/desktop/test-installed-cli.mjs --run [--setup <setup.exe>] [--sha256 <hex>] [--install-dir <dir>] [--backup-dir <dir>]
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -26,7 +26,7 @@ const flag = (name) => {
   return i === -1 ? undefined : process.argv[i + 1];
 };
 if (!process.argv.includes('--run')) {
-  console.log('usage: node scripts/desktop/test-installed-cli.mjs --run [--setup <path>] [--sha256 <hex>] [--install-dir <path>]');
+  console.log('usage: node scripts/desktop/test-installed-cli.mjs --run [--setup <path>] [--sha256 <hex>] [--install-dir <path>] [--backup-dir <path>]');
   process.exit(2);
 }
 assert.equal(process.platform, 'win32', 'NSIS 验收只能在 Windows 跑');
@@ -34,7 +34,7 @@ assert.equal(process.platform, 'win32', 'NSIS 验收只能在 Windows 跑');
 const SETUP = resolve(flag('--setup') ?? join(ROOT, 'desktop', 'src-tauri', 'target', 'release', 'bundle', 'nsis', 'AgentBoard_0.1.0_x64-setup.exe'));
 const EXPECT_SHA = flag('--sha256');
 const INSTALL_DIR = resolve(flag('--install-dir') ?? join(ROOT, '.logs', 'nsis-cli-4-install', 'AgentBoard'));
-const BACKUP = join(ROOT, '.logs', 'nsis-cli-4-install', 'backup');
+const BACKUP = resolve(flag('--backup-dir') ?? join(ROOT, '.logs', 'nsis-cli-4-install', 'backup'));
 const CLI_DIR = join(INSTALL_DIR, 'cli');
 const HKCU_ENV = 'HKCU\\Environment';
 const PRODUCT_KEY = 'HKCU\\Software\\agentboard\\AgentBoard';
@@ -125,7 +125,7 @@ function writeValue(key, name, type, data) {
   const body = [
     'Windows Registry Editor Version 5.00\r\n',
     `\r\n[${key.replace(/^HKCU/, 'HKEY_CURRENT_USER')}]\r\n`,
-    `"${name}"=hex(${type === 'REG_EXPAND_SZ' ? 2 : 1}):${rows.join(',\r\n  ')}\r\n`,
+    `"${name}"=hex(${type === 'REG_EXPAND_SZ' ? 2 : 1}):${rows.join(',\\\r\n  ')}\r\n`,
   ].join('');
   writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(body, 'utf16le')]));
   reg(['import', file]);
@@ -230,6 +230,9 @@ try {
   check('静默安装 #1 退出码 0', res.status === 0, `exit=${res.status}`);
   check('安装落进临时目录（/D 未被劫持）', existsSync(join(INSTALL_DIR, 'uninstall.exe')), INSTALL_DIR);
   check('cli\\kb.cmd 与 runtime\\node.exe 就位', existsSync(join(CLI_DIR, 'kb.cmd')) && existsSync(join(INSTALL_DIR, 'runtime', 'node.exe')));
+  const expectedRun = `"${join(INSTALL_DIR, 'agentboard-desktop.exe')}" --autostart`;
+  const runAfterInstall = tryReadValue(RUN_KEY, 'AgentBoard');
+  check('安装后 Run 指向临时桌面 exe 并带 --autostart', runAfterInstall?.type === 'REG_SZ' && runAfterInstall.data.toLowerCase() === expectedRun.toLowerCase(), `type=${runAfterInstall?.type ?? 'missing'} data=${runAfterInstall?.data ?? ''}`);
 
   const path1 = readValue(HKCU_ENV, 'Path');
   const tokens1 = path1.data.split(';');
@@ -245,6 +248,8 @@ try {
   check('静默安装 #2 退出码 0', res.status === 0, `exit=${res.status}`);
   const path2 = readValue(HKCU_ENV, 'Path');
   check('重复安装 PATH 幂等（无重复 token）', path2.data === path1.data, `#1=${path1.data.length} #2=${path2.data.length}`);
+  const runAfterReinstall = tryReadValue(RUN_KEY, 'AgentBoard');
+  check('重复安装保留临时桌面 Run 值', runAfterReinstall?.type === 'REG_SZ' && runAfterReinstall.data.toLowerCase() === expectedRun.toLowerCase(), runAfterReinstall?.data ?? 'missing');
 
   const w = step('where kb', 'where.exe', ['kb'], { env: { ...process.env, PATH: [CLI_DIR, join(process.env.SystemRoot, 'System32'), process.env.SystemRoot].join(';') } });
   check('where kb 指向临时安装目录', w.status === 0 && w.stdout.trim().split(/\r?\n/)[0].toLowerCase() === join(CLI_DIR, 'kb.cmd').toLowerCase(), w.stdout.trim() || `exit=${w.status}`);
@@ -267,6 +272,8 @@ try {
   writeFileSync(join(BACKUP, 'uninstall.log'), `${res.stdout}\n${res.stderr}`);
   check('静默卸载退出码 0', res.status === 0, `exit=${res.status}`);
   check('卸载后 cli 目录被移除', !existsSync(CLI_DIR));
+  const runAfterUninstall = tryReadValue(RUN_KEY, 'AgentBoard');
+  check('卸载后删除指向临时安装目录的 Run 值', runAfterUninstall === null, runAfterUninstall?.data ?? 'AgentBoard 值不存在');
   const pathAfterUn = readValue(HKCU_ENV, 'Path');
   check('卸载后 PATH 不含 cli 目录', !pathAfterUn.data.toLowerCase().includes(cliLower), `data="${pathAfterUn.data}"`);
   check('卸载后 PATH 等于快照', pathAfterUn.data === snapshot.hkcuPath.data, `实际 "${pathAfterUn.data.slice(0, 80)}" len=${pathAfterUn.data.length}`);
@@ -276,7 +283,8 @@ try {
 
   check('回灌后 HKCU PATH 等于快照', readValue(HKCU_ENV, 'Path').data === snapshot.hkcuPath.data);
   check('回灌后 HKCU Run 值一致', tryReadValue(RUN_KEY, 'AgentBoard')?.data === snapshot.runValue?.data);
-  check('回灌后卸载键一致', run('reg.exe', ['query', UNINST_KEY]).status === 0);
+  const uninstExistsAfter = run('reg.exe', ['query', UNINST_KEY]).status === 0;
+  check('回灌后卸载键一致', uninstExistsAfter === Boolean(snapshot.uninstKeyReg), `快照=${Boolean(snapshot.uninstKeyReg)} 当前=${uninstExistsAfter}`);
   check('回灌后开始菜单快捷方式一致', existsSync(join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'AgentBoard.lnk')) === startMenuBefore);
   for (const { lnk, bak } of snapshot.lnks) check(`回灌后快捷方式 ${lnk}`, existsSync(lnk) === Boolean(bak));
   check('HKLM PATH 未被改动', readValue(HKLM_ENV, 'Path').data === snapshot.hklmPath);

@@ -386,9 +386,18 @@ PE 时间戳读取：`PE+8` 处为 COFF `TimeDateStamp`（Unix 秒）。
 
 ---
 
-## 坑 6：NSIS CLI/PATH 安装钩子（真实安装验收）
+## 坑 6：NSIS 自启与 CLI/PATH 安装钩子（真实安装验收）
 
-`desktop/src-tauri/windows/installer-hooks.nsh` 在安装后把 `<安装目录>\cli` 写进 `HKCU\Environment\Path` 首位，卸载时删除该 token。真实静默安装暴露三类问题，验收脚本 `scripts/desktop/test-installed-cli.mjs` 逐项记录。
+`desktop/src-tauri/windows/installer-hooks.nsh` 在安装后配置桌面自启并把 `<安装目录>\cli` 写进对应 `Environment\Path` 首位，卸载时删除桌面自启值与该 PATH token。真实静默安装暴露多类问题，验收脚本 `scripts/desktop/test-installed-cli.mjs` 逐项记录。
+
+### 自启选择页、Run hive 与 owner
+
+- 交互安装在目录页后显示「开机自启」页，默认勾选；静默 `/S` 跳过页面回调，未设置变量时仍按默认勾选写入。
+- 安装钩子使用 `WriteRegStr SHCTX` 写 `Run\AgentBoard`，值为 `"$INSTDIR\agentboard-desktop.exe" --autostart`。NSIS 的 `SHCTX` 随安装范围映射到 HKCU 或 HKLM；当前用户模式写 HKCU，所有用户模式写 HKLM。
+- 卸载只在现有值与当前 `$INSTDIR` 的桌面 exe 命令完全一致时删除；`/UPDATE` 不改写或删除自启值。CLI 与桌面共用值名 `AgentBoard`，因此同一时间只有一个启动目标。
+- 设置页读取 HKCU 与 HKLM，HKCU 优先；只有桌面 exe owner 才算已启用。设置页变更只写 HKCU；HKLM 桌面项可读但不由设置页删除。
+- PATH 钩子的 PowerShell 需要真实 hive 名，不能直接解释 `SHCTX`。它先向 SHCTX 的产品键写哨兵，再从 HKLM 回读判定 hive；无 HKLM 写权限时按 HKCU 处理。该哨兵流程只用于 PATH 钩子，Run 值直接由 NSIS `SHCTX` 写入。
+- 本机当前用户范围实测覆盖 Run 安装、重复安装与卸载断言；AllUsers/HKLM 真实安装需隔离提权环境，本轮未验证。
 
 ### 判据 1：`NSIS_MAX_STRLEN` 截断超长 PATH【数据丢失级】
 
@@ -437,6 +446,12 @@ SHCTX→hive 映射：NSIS 的 `SHCTX` 在 PowerShell 里没有对应物。钩�
 ### 静默模式跳过 Page custom（生产安装不被卸载）
 
 `Page custom PageReinstall PageLeaveReinstall` 在检测到旧安装时会 `ExecWait` 旧卸载器。探针实测：`/S` 静默模式下 custom page 的 create 与 leave 函数**都不执行**，只有 Section 执行。所以 `/S` 安装不会触发旧卸载器，`D:\Program Files\AgentBoard` 生产安装不被卸载——但 Section 仍会覆盖写 `Uninstall\AgentBoard`、`agentboard\AgentBoard`、快捷方式与 HKCU Run，验收脚本必须先 `reg export` 快照、结束后回灌。
+
+### Windows 通知点击只在 toast 横幅存活期间上报
+
+`tauri-plugin-notification` 在 Windows 上只在 toast 仍显示于桌面时报告 `tap`；通知进入操作中心后再点击不会上报。验收须从真实安装包触发通知，并在横幅消失前点击；记录通知是否发出、点击是否送达，以及最终打开的 workspace 与 issue。壳日志中的 `show()` 成功只证明通知已提交给 Windows 通知服务，不等于横幅已显示或点击链路已完成。
+
+运行交互验收时，Windows 用户会话须保持解锁；验收脚本先截取屏幕右下角并确认 toast 卡片已绘制，再点击横幅；锁屏状态不作为点击验收环境。
 
 ### 复现命令
 

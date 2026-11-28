@@ -2,13 +2,13 @@
 id: 54c78741-1559-4bad-be50-d50f77182ff8
 slug: desktop-autostart-notify-jump
 title: "桌面端开机自启（安装页勾选）与待验收通知点击跳转设计"
-revision: 2
+revision: 4
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: ui
 category: design
-landed: proposed
+landed: landed
 sources:
   - source_id: "file:desktop/src-tauri/src/autostart.rs"
     source_type: file
@@ -75,12 +75,12 @@ evidence:
   - source_id: "url:tauri-notification-platform"
     locator: "https://v2.tauri.app/plugin/notification/"
     snapshot: "Windows 平台限制：toast 离开屏幕后点击不再上报（Bug3 已知边界依据）。"
-content_hash: 30f9bd9a4a053fc2312478d1c7b926f7271bef5a4c2ba96b3aba8478d8eb50a1
+content_hash: 40a59bcfce12cb29e8efe747a74501782e084f13213c5f375719b2a9415643cc
 expires_at: null
 created_at: 1795703745398
-updated_at: 1795703802065
+updated_at: 1795754478460
 created_by: kb-cli
-updated_by: kb-cli
+updated_by: nsis-cli-w1
 change_note: ""
 ---
 
@@ -139,10 +139,10 @@ change_note: ""
 ## 接口与数据结构
 
 - Run 值（桌面写入）：`"<$INSTDIR>\agentboard-desktop.exe" --autostart`（REG_SZ）。
-- 自启注册位置随安装模式：CurrentUser→HKCU Run；AllUsers→HKLM Run。owner 判定需扩展识别 HKLM（当前只读 HKCU）——G1/G2 需让 `read_windows` 与安装器写入的 hive 一致，否则桌面装在 AllUsers 时设置页读不到自己写的项。
+- 自启注册位置随安装模式：CurrentUser→HKCU Run；AllUsers→HKLM Run。owner 判定读取 HKCU 与 HKLM，HKCU 优先；桌面设置写入仍限定 HKCU。
 - `AutoStartStatus`：`enabled` 新语义 = owner=="desktop"。
 - 通知 extra：`agentboardDecisionTarget`（保留）+ 新增 `agentboardIssueTarget`。
-- Web 事件：新增 CustomEvent `agentboard:open-issue`，detail = `{workspace_id, issue_id}`；pending 变量 `__AGENTBOARD_PENDING_ISSUE__`。
+- Web 事件：新增 CustomEvent `agentboard:open-issue`，detail = `{workspaceId, issueId}`；pending 变量 `__AGENTBOARD_PENDING_ISSUE__`。
 
 ## 关键流程
 
@@ -162,22 +162,14 @@ change_note: ""
 ## 风险与回滚
 
 - 风险1：nsDialogs 自定义页插入顺序与 MUI_PAGE 宏交互可能编译失败或页序错乱。缓解：先 makensis 编译探针，失败回退为「安装即默认自启（不加页）」并回报。
-- 风险2：AllUsers 写 HKLM 需提权，普通安装可能 access denied。缓解：EnableMode 类似 auto-launch 的 Dynamic 回退 HKCU；实测记录。
-- 风险3：read_windows 只读 HKCU，桌面装在 AllUsers 时设置页看不到自己写的 HKLM 项 → G2 必须同时读 HKLM，否则 owner 误判为 none。
+- 风险2：AllUsers 安装通过 `SHCTX` 写 HKLM Run，并依赖安装器提权；本机未在隔离提权环境验证该分支。设置页可读取 HKLM owner，但自启切换只写 HKCU。
+- 状态3：已解决。`read_windows` 读取 HKCU 与 HKLM，HKCU 优先；AllUsers 桌面 owner 可被设置页识别。
 - 风险4：tauri-plugin-notification 上游限制导致「操作中心点击不跳转」，非本设计可解，验收区分 toast 内点击（应生效）与操作中心点击（不保证）。
 - 回滚：G1 钩子页与 Run 写入集中在 installer-hooks.nsh，可整体撤；G2/G3 为独立代码提交，逐卡 revert。
 
-## 排期与文件所有权（RULE-2）
+## 实现落地
 
-- 依赖 NSIS-CLI-4（3596f989）关闭后启动：本功能改 `installer-hooks.nsh`、`tauri.conf.json`，与在飞 CLI-4 撞文件，须 blocks。
-- 拆卡草案：
-  - AUTO-1：G2 设置页开关语义 + autostart.rs enabled/HKLM（Rust+Web，owner=桌面壳会话）
-  - AUTO-2：G1 安装页勾选框 + Run 写/删 + SHCTX hive（installer-hooks.nsh，owner=同会话，blocks 于 CLI-4）
-  - AUTO-3：G3 通知 IssueTarget 跳转链（Rust+Web，独立文件，可与 AUTO-1/2 并行）
-  - AUTO-4：重新打包 + 真实安装/卸载自启验收 + 文档收口 + 设计页 landed
-
-## 留给实现者的决定
-
-- 多条 review 时打开第一条 vs 跳到看板待验收列（本设计取第一条，可调整）。
-- nsDialogs 页文案与图标位置。
-- HKLM 回退策略的具体判定顺序。
+- G1：安装器在目录页后插入默认勾选的 nsDialogs 自启页；静默安装采用默认勾选。安装使用 `SHCTX` 写 `Run\AgentBoard`，目标为桌面 exe 加 `--autostart`；卸载只移除与当前安装目录完全匹配的值，升级不改写。
+- G2：owner 读取 HKCU 与 HKLM，HKCU 优先；`enabled` 只在 owner 为 desktop 时为 true。桌面设置写 HKCU；owner 为 CLI 时通过确认接管同名 Run 值。
+- G3：通知 extra 使用 `agentboardIssueTarget`，内容序列化为 `{workspaceId, issueId}`。仅 `tap` 动作接受目标；壳唤醒主窗口并派发 `agentboard:open-issue`，Web 侧切换 workspace、聚焦 issue 并打开详情。
+- Windows 通知的点击回调只在 toast 横幅仍显示时送达；进入操作中心后点击不保证触发。
