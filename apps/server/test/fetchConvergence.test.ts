@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,7 +11,7 @@ import { createIssue, updateIssue } from '../src/db/repos/issue.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createApp } from '../src/index.js';
 import { resetSessionManager } from '../src/services/sessionManager.js';
-import { createTestDb, type TestDb } from './helpers.js';
+import { assertBuildFresh, createTestDb, type TestDb } from './helpers.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const run = promisify(execFile);
@@ -39,23 +39,9 @@ function listRead(): { url: URL; bytes: number } {
   return matches[0]!;
 }
 
-function sourcesChanged(dir: string, builtAt: number): boolean {
-  return readdirSync(dir, { withFileTypes: true }).some(entry => {
-    const path = join(dir, entry.name);
-    return entry.isDirectory() ? sourcesChanged(path, builtAt) : statSync(path).mtimeMs > builtAt;
-  });
-}
-
 beforeAll(async () => {
-  const tsc = join(repo, 'packages/cli/node_modules/typescript/bin/tsc');
-  for (const packageName of ['shared', 'cli']) {
-    const path = join(repo, 'packages', packageName);
-    const entry = join(path, 'dist/index.js');
-    const builtAt = existsSync(entry) ? statSync(entry).mtimeMs : 0;
-    if (sourcesChanged(join(path, 'src'), builtAt)) {
-      await run(process.execPath, [tsc, '-p', join(path, 'tsconfig.build.json')], { windowsHide: true });
-    }
-  }
+  assertBuildFresh(join(repo, 'packages/shared'), 'pnpm --filter @agentboard/shared build');
+  assertBuildFresh(join(repo, 'packages/cli'), 'pnpm --filter @agentboard/cli build');
   db = createTestDb();
   cwd = mkdtempSync(join(tmpdir(), 'agentboard-fetch-convergence-'));
   workspace = createWorkspace(db.db, { name: 'fetch-convergence', path: cwd }).id;

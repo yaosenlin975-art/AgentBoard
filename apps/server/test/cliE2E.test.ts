@@ -9,18 +9,18 @@
  * - 工作区目录、子进程 cwd（claim fence 落 `.agentboard/claims/`）都在临时目录，afterAll 整棵删除；
  * - 子进程显式 `--server <随机端口>`，去掉继承的 KB_SERVER / KB_METRICS。
  *
- * dist 新鲜度：CLI 子进程跑 packages/cli/dist/index.js。src 比 dist 新时先就地 tsc 构建，
+ * dist 新鲜度：CLI 子进程跑 packages/cli/dist/index.js。src 比 dist 新时报错，先手工构建，
  * 避免「测试跑的是旧产物」造成假绿（演练旧行为时必须真变红）。
  */
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestDb, type TestDb } from './helpers.js';
+import { assertBuildFresh, createTestDb, type TestDb } from './helpers.js';
 import { createApp } from '../src/index.js';
 import { resetSessionManager } from '../src/services/sessionManager.js';
 
@@ -29,41 +29,6 @@ const repoRoot = resolve(testDir, '../../..');
 const cliDir = resolve(repoRoot, 'packages/cli');
 const sharedDir = resolve(repoRoot, 'packages/shared');
 const cliEntry = join(cliDir, 'dist', 'index.js');
-
-/** 目录内最新 mtime（递归）；目录不存在返回 0 */
-function newestMtime(dir: string): number {
-  if (!existsSync(dir)) return 0;
-  let newest = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    newest = Math.max(newest, entry.isDirectory() ? newestMtime(full) : statSync(full).mtimeMs);
-  }
-  return newest;
-}
-
-function tscBin(): string {
-  const candidates = [
-    join(cliDir, 'node_modules', 'typescript', 'bin', 'tsc'),
-    join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc'),
-  ];
-  const found = candidates.find(candidate => existsSync(candidate));
-  if (found === undefined) throw new Error('找不到 typescript 编译器（tsc），无法构建 CLI e2e 依赖的 dist');
-  return found;
-}
-
-function buildPackage(dir: string): void {
-  execFileSync(process.execPath, [tscBin(), '-p', join(dir, 'tsconfig.build.json')], {
-    cwd: dir,
-    stdio: 'pipe',
-    windowsHide: true,
-  });
-}
-
-/** dist 缺产物或落后于 src 就先构建（shared 是 CLI 运行期依赖，同样按 mtime 判定） */
-function ensureCliBuilt(): void {
-  if (newestMtime(join(sharedDir, 'src')) > newestMtime(join(sharedDir, 'dist'))) buildPackage(sharedDir);
-  if (!existsSync(cliEntry) || newestMtime(join(cliDir, 'src')) > statSync(cliEntry).mtimeMs) buildPackage(cliDir);
-}
 
 interface ListEnvelope {
   items: Array<Record<string, unknown>>;
@@ -150,7 +115,8 @@ async function listJson(args: string[]): Promise<ListEnvelope> {
 }
 
 beforeAll(async () => {
-  ensureCliBuilt();
+  assertBuildFresh(sharedDir, 'pnpm --filter @agentboard/shared build');
+  assertBuildFresh(cliDir, 'pnpm --filter @agentboard/cli build');
   t = createTestDb();
   spaceDir = mkdtempSync(join(tmpdir(), 'agentboard-cli-e2e-space-'));
   const created = await createApp({
@@ -268,12 +234,12 @@ describe('kb 黑盒 e2e', () => {
 
     const claimed = await runCli(['claim', issueId]);
     expect(claimed.code).toBe(0);
-    expect(claimed.stdout).toContain('领取成功');
-    expect(claimed.stdout).toContain('状态: 进行中');
+    expect(claimed.stdout).toContain('OK claim');
+    expect(claimed.stdout).toContain('status=进行中');
 
     const done = await runCli(['done', issueId, '--notes', 'CLI e2e 收尾', '--no-changelog']);
     expect(done.code).toBe(0);
-    expect(done.stdout).toContain('状态: 待验收');
-    expect(done.stdout).toContain('占用者: （未占用）');
+    expect(done.stdout).toContain('status=待验收');
+    expect(done.stdout).toContain('owner=-');
   });
 });

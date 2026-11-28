@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express, { type Express } from 'express';
@@ -21,6 +21,29 @@ export interface TestDb {
  */
 export function issuePayload(workspaceId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return { workspace_id: workspaceId, allow_empty: true, ...overrides };
+}
+
+/**
+ * 测试依赖的包构建产物按 mtime 校验；发现缺失或落后于 src 直接失败，
+ * 不就地重建（dist 可能被全局 kb 共用）。
+ */
+export function assertBuildFresh(packageDir: string, buildCommand: string): void {
+  const entry = join(packageDir, 'dist', 'index.js');
+  const sourceDir = join(packageDir, 'src');
+  /** 递归找最新源码 mtime：src 下任一文件（含子目录）都可能比入口新 */
+  const newestMtime = (dir: string): number => {
+    if (!existsSync(dir)) return 0;
+    let newest = 0;
+    for (const file of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, file.name);
+      newest = Math.max(newest, file.isDirectory() ? newestMtime(full) : statSync(full).mtimeMs);
+    }
+    return newest;
+  };
+  const entryMtime = existsSync(entry) ? statSync(entry).mtimeMs : 0;
+  if (entryMtime === 0 || newestMtime(sourceDir) > entryMtime) {
+    throw new Error(`${packageDir} 的构建产物缺失或落后于 src；测试不就地重建（dist 被全局 kb 共用）。先执行：${buildCommand}`);
+  }
 }
 
 /**
