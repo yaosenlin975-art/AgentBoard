@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { CommanderError, type Command } from 'commander';
@@ -205,7 +205,7 @@ function validateSources(flag: string, raw: unknown): void {
       fail(`${flag}${at}.captured_at 必须是 epoch 毫秒的非负整数（当前：${preview(item.captured_at)}）；PowerShell 取法：[DateTimeOffset]::Now.ToUnixTimeMilliseconds()）`);
     }
     if (typeof item.content_hash !== 'string' || !HEX64.test(item.content_hash)) {
-      fail(`${flag}${at}.content_hash 必须是 64 位十六进制 sha256（当前：${preview(item.content_hash)}）；命令行取法：Get-FileHash -Algorithm SHA256 <文件> 取 Hash`);
+      fail(`${flag}${at}.content_hash 必须是 64 位十六进制 sha256（当前：${preview(item.content_hash)}）；命令行取法：Get-FileHash -Algorithm SHA256 <文件> 取 Hash，或去掉 content_hash 让 CLI 按 locator 自动计算（file 来源且文件存在时）`);
     }
     if (item.snapshot !== undefined) expectString(flag, `${at}.snapshot`, item.snapshot, 100000);
   });
@@ -257,6 +257,27 @@ function applyHashFromFiles(flag: string, raw: unknown, specs: string[] | undefi
   }
 }
 
+/**
+ * KB-FIX-CLI-6：file 来源不再手填 hash 与时间。
+ * source_type=file 的条目缺 captured_at → Date.now()；缺 content_hash 且 locator 是 cwd 下存在的文件 → 自动算 sha256。
+ * 显式给出的值不覆盖；locator 不存在时不动，交给 validateSources 报错（报错文案含自动计算提示）。
+ */
+function autoFillFileSources(raw: unknown): void {
+  if (!Array.isArray(raw)) return;
+  for (const item of raw) {
+    if (!isPlainObject(item) || item.source_type !== 'file') continue;
+    if (item.captured_at === undefined) item.captured_at = Date.now();
+    if (item.content_hash === undefined && typeof item.locator === 'string' && item.locator !== '') {
+      const absolute = resolve(process.cwd(), item.locator);
+      if (existsSync(absolute)) {
+        try {
+          item.content_hash = createHash('sha256').update(readFileSync(absolute)).digest('hex');
+        } catch { /* 读不到（目录/权限）交给 validateSources 报缺 hash */ }
+      }
+    }
+  }
+}
+
 // ---------------- help 文案 ----------------
 
 const FIELD_HELP = `
@@ -265,8 +286,8 @@ const FIELD_HELP = `
     source_id    字符串 1–200        必填  来源稳定标识，如 "file:README.md" / "url:https://…" / "agent:board-server"
     source_type  file | url | agent  必填
     locator      字符串 1–2000       必填  定位：文件相对路径 / URL / agent 名
-    captured_at  非负整数            必填  采集时刻 epoch 毫秒（PowerShell：[DateTimeOffset]::Now.ToUnixTimeMilliseconds()）
-    content_hash 64 位十六进制       必填  来源内容 sha256（可用 --hash-from-file <source_id>=<path> 自动填，见下）
+    captured_at  非负整数            file 可省略  采集时刻 epoch 毫秒；file 来源省略时 CLI 自动取当前时刻（显式给出不会被覆盖；url / agent 仍必填）
+    content_hash 64 位十六进制       file 可省略  来源内容 sha256；file 来源省略且 locator 是 cwd 下存在的文件时 CLI 自动计算（也可用 --hash-from-file <source_id>=<path> 精确回填，见下）
     snapshot     字符串 可选         仅 url / agent 来源可带；file 来源带 snapshot 会被服务端拒（「本地代码来源只保存路径和 hash」）
   --evidence 数组，每条对象：
     source_id    字符串 1–200        必填  必须精确指向上面某个 source_id（不要拿 locator 猜对应关系）
@@ -315,10 +336,13 @@ const CREATE_HELP = `${FIELD_HELP}
     --hash-from-file 'file:README.md=README.md'
   （--sources-file 带 UTF-8 BOM 也能读：CLI 会先剥 BOM 再解析，并在 stderr 提示；--hash-from-file 可重复）
 
-最小文件样例 sources.json：
-  [{"source_id":"file:README.md","source_type":"file","locator":"README.md","captured_at":1763000000000,"content_hash":"0000000000000000000000000000000000000000000000000000000000000000"}]
+最小文件样例 sources.json（file 来源只需三个字段，captured_at / content_hash 由 CLI 自动补）：
+  [{"source_id":"file:README.md","source_type":"file","locator":"README.md"}]
 最小文件样例 evidence.json：
   [{"source_id":"file:README.md","locator":"README.md:1-20"}]
+
+最短可复制示例（PowerShell，file 来源不手填 hash/时间；sources.json 用上面的三字段格式）：
+  Get-Content body.md -Raw | kb knowledge create --scope workspace --workspace <id> --title '<标题>' --slug <slug> --domain board --category design --landed proposed --sources-file sources.json --evidence-file evidence.json --stdin
 
 输出：agent-v1 成功时只回 PAGE 行；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复旧文本。
       引用串用 kb knowledge link <page-id> 生成（默认 [[wikilink]]，--format token 取 knowledge:<uuid>）。
@@ -829,6 +853,7 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
     }
     // 先回填 sha256 再校验：避免用户为了通过 content_hash 校验手工算 hash
     if (sourcesRaw !== undefined) applyHashFromFiles('--hash-from-file', sourcesRaw, opts.hashFromFile);
+    if (sourcesRaw !== undefined) autoFillFileSources(sourcesRaw);
     if (sourcesRaw !== undefined) validateSources('--sources', sourcesRaw);
     if (evidenceRaw !== undefined) validateEvidence('--evidence', evidenceRaw);
     return {
@@ -850,7 +875,7 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       validateCategory(opts.category); validateLanded(opts.landed); validateDomain(opts.domain);
       const ctx = context();
       const missing: string[] = [];
-      if (!opts.stdin) missing.push('--stdin：正文（最小例：Get-Content body.md -Raw -Encoding UTF8 | kb knowledge create --scope common --title "标题" --slug some-slug --domain knowledge --stdin --sources-file sources.json --evidence-file evidence.json --category design）');      if (opts.sources === undefined && opts.sourcesFile === undefined) missing.push('--sources-file sources.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","source_type":"file","locator":"Docs/api.md","captured_at":1763000000000,"content_hash":"<64 位 hex>"}]（也可用 --sources \'<同一 JSON>\'）');      if (opts.evidence === undefined && opts.evidenceFile === undefined) missing.push('--evidence-file evidence.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","locator":"Docs/api.md:1-20"}]（也可用 --evidence \'<同一 JSON>\'）');      if (missing.length > 0) fail(`create 缺少必填项（逐项补齐后重跑）：\n  - ${missing.join('\n  - ')}\n完整字段说明：kb knowledge create --help`);
+      if (!opts.stdin) missing.push('--stdin：正文（最小例：Get-Content body.md -Raw -Encoding UTF8 | kb knowledge create --scope common --title "标题" --slug some-slug --domain knowledge --stdin --sources-file sources.json --evidence-file evidence.json --category design）');      if (opts.sources === undefined && opts.sourcesFile === undefined) missing.push('--sources-file sources.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","source_type":"file","locator":"Docs/api.md"}]（file 来源的 captured_at/content_hash 由 CLI 自动补；也可用 --sources \'<同一 JSON>\'）');      if (opts.evidence === undefined && opts.evidenceFile === undefined) missing.push('--evidence-file evidence.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","locator":"Docs/api.md:1-20"}]（也可用 --evidence \'<同一 JSON>\'）');      if (missing.length > 0) fail(`create 缺少必填项（逐项补齐后重跑）：\n  - ${missing.join('\n  - ')}\n完整字段说明：kb knowledge create --help`);
       const data = await request(ctx.base, 'POST', '/api/knowledge/pages', { ...await scopeFor(ctx, opts), ...await content(ctx, opts), title: opts.title, slug: opts.slug });
       outputReceipt(ctx, data);
     });

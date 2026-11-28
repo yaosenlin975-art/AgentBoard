@@ -33,7 +33,7 @@ description: 机动开发巡检班次：把各工作区「待规划」且无需�
 
 1. `kb list-spaces`；退出码 1（服务不可达）→ 🛑 停班，报告「看板服务未启动」，不做任何卡。
 2. `GET http://127.0.0.1:8787/api/version` 读 `db_path`（有 `db_scope` 一并读）；把实际 db 路径写进班次报告开头，禁止默认「就是中心库」。查不到 → 记为「db 路径未确认」，不得当作已确认。
-3. 对每个目标工作区跑 `git -C <path> rev-parse --is-inside-work-tree`：输出 `true` = 走 `../using-agentboard/references/workspace-and-git.md` 的 GIT-ON-DONE；非 git 仓库或命令失败 = 走无提交降级路径，报告开头逐区写明「非 git 仓库，本班次无自动提交」。
+3. 对每个目标工作区跑 `git -C <path> rev-parse --is-inside-work-tree`：输出 `true` = 走 `../using-agentboard/references/workspace-and-git.md` 的「done 时的提交范围」；非 git 仓库或命令失败 = 走无提交降级路径，报告开头逐区写明「非 git 仓库，本班次无自动提交」。
 4. 以上三项未记录前，不得进入扫描。
 
 ### 2. 扫描（禁用旧快照）

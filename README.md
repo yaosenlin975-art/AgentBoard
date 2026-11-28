@@ -334,20 +334,20 @@ cd packages/cli && npm link   # 或直接 node packages/cli/dist/index.js <命�
 
 ```bash
 kb create-space <name> <path>        # 创建工作空间；path 必须已存在且是目录
-kb create-issue <workspace> <title> -d '<描述>'  # 创建任务；workspace 用 id 或名称，描述必填（长描述先建卡再 kb update --description-stdin）
+kb create-issue <workspace> <title> -d '<描述>'  # 创建任务；workspace 用 id 或名称，描述必填；长描述 --description-stdin 管道读入（与 -d 互斥），一次建卡
 kb list-spaces
 kb list-tasks [--workspace <id|名>] [--status 待规划]  # 缺省只列未完成无主卡；--status 给该状态全貌，不叠加无主筛选
-kb next [--workspace <id|名>]      # 找可领卡入口（待规划 · 无占用 · 前置已解除）
+kb next [--workspace <id|名>] [--limit N] [--offset N]  # 找可领卡入口（待规划 · 无占用 · 前置已解除）；agent-v1 表头 READY，NEXT 游标配 --offset 续页，未解除前置出 BLOCKED 段
 # list-tasks --all-status 为全量（整区全状态、含占用与已关闭），单次约 2.6 MB，仅在确需整盘时用
 kb stats --workspace <id>          # 五状态计数 + 未完成无主 + 被阻塞（收尾复算用）
-kb show <issue-id> [--mark-read]
+kb show <issue-id> [--mark-read] [--since <updated_ms>] [--comment <评论id> --offset N]  # --since 无变化只回单行 UNCHANGED；--comment 续读被截断评论
 kb claim <issue-id>                # 原子领取；已被占用退出码 2
-kb work <issue-id>                 # 原子领取并返回有界卡面/依赖/最近评论工作包；--raw-json 输出完整 JSON
+kb work <issue-id>                 # 开工热路径：一次取齐卡面/依赖/知识/评论/fence；本 agent 已占用时续做（resumed=1）不重复领取；--raw-json 输出完整 JSON
 kb comment <issue-id> "内容"       # 长文/中文用 --stdin
 kb accept <issue-id>               # 待验收卡写结构化验收记录（不改状态）
 kb done <issue-id> --notes "..."   # 完成 → 待验收；见下方「done 的三道门禁」
 kb finish <issue-id> --title <标题> --type 修复 --notes-stdin  # done --close-record 的短入口；--no-changelog 等价无日志 done
-kb fail <issue-id> --reason "..."  # 失败 → 待规划
+kb fail <issue-id> --reason "..." [--to <状态>]  # 失败 → 待规划；--to 把需人介入的卡送去其它 open/blocked 状态，避免被 next 再捞出
 kb release <issue-id>              # 释放占用 → 待规划（不是失败；仅当前占用者可执行）
 kb reopen <issue-id> [--to <状态>] # 已关闭/已废弃 → 指定状态（默认待规划）；待验收卡不能用它退回
 kb close <issue-id>                # 待验收 → 已关闭
@@ -370,9 +370,9 @@ AgentBoard CLI 默认输出 agent-v1 文本：列表用 `<KIND> <count>` 与字�
 
 | 门禁 | 触发条件 | 放行方式 |
 | --- | --- | --- |
-| **SK-05 变更日志** | 无归属本卡的变更日志 | ① 先 `kb changelog create --issue <卡 id>`；② `--close-record --changelog-title '<标题>' --type 修复`（自带日志，一步式）；③ 确实无用户可见变更时 `--no-changelog` |
-| **ARCH-04 设计页** | 关联设计页仍为 `landed=proposed` | 推进设计页后重试，或 `--design-not-advanced` 显式声明本卡不推进 |
-| **GIT-ON-DONE `--scope`** | 需要提交业务代码与知识页 | `--scope <路径>`，多个路径**重复传参**（`--scope a --scope b`，不要用逗号串）；`--all` 纳入全部未提交改动；`--board-only` 纯看板任务只提交看板快照 |
+| **变更日志** | 无归属本卡的变更日志 | ① 先 `kb changelog create --issue <卡 id>`；② `--close-record --changelog-title '<标题>' --type 修复`（自带日志，一步式）；③ 确实无用户可见变更时 `--no-changelog` |
+| **设计页** | 关联设计页仍为 `landed=proposed` | 推进设计页后重试，或 `--design-not-advanced` 显式声明本卡不推进 |
+| **提交范围 `--scope`** | 需要提交业务代码与知识页 | `--scope <路径>`，多个路径**重复传参**（`--scope a --scope b`，不要用逗号串）；`--all` 纳入全部未提交改动；`--board-only` 纯看板任务只提交看板快照 |
 
 未写 `--scope` 时只提交 `.agentboard` 看板快照；显式 `--scope` 时提交业务路径，并由服务端追加同一组看板快照。
 
@@ -386,8 +386,9 @@ kb done <id> --close-record --changelog-title '<标题>' --type 修复 --notes-s
 kb close <id>                                       # 若上一步未带 --close
 ```
 
-`--close-record` 一次覆盖 SK-05（自带变更日志）；`--scope` 解决提交范围；设计页无关的卡通常无需 `--design-not-advanced`。要做到一步收口，把 `--close` 也加上：`kb done <id> --close-record --changelog-title '…' --type 修复 --scope <路径> --close`。
+`--close-record` 一次覆盖变更日志门禁（自带日志）；`--scope` 解决提交范围；设计页无关的卡通常无需 `--design-not-advanced`。要做到一步收口，把 `--close` 也加上：`kb done <id> --close-record --changelog-title '…' --type 修复 --scope <路径> --close`。
 
+- 跨工作区写：非 GET 的 issues 请求自动带 cwd 工作区头，卡属别区且未授权时服务端 409 `CROSS_WORKSPACE_WRITE` 零写入；仅当轮授权后加全局 `--allow-cross-workspace` 放行。
 - 服务地址：`--server <url>` 或环境变量 `KB_SERVER`（默认 `http://127.0.0.1:8787`）。
 - agent 身份：环境变量 `KB_AGENT=<名字>`；未设 KB_AGENT 时默认 kb-cli，agent 评论不触发唤醒。
 - 版本：`kb --version` 输出 CLI 包版本；服务端所有 `/api` 响应带 `x-agentboard-version` 头并暴露 `GET /api/version`。CLI 每次请求比对响应头，major 不同、双方 0.x 且 minor 不同或服务端未上报版本时在 stderr 警告一次（仅警告不阻断，patch 差异不警告）。

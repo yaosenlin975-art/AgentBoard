@@ -104,6 +104,39 @@ describe('knowledge CLI', () => {
     expect(stream.err.join('')).toContain('64 位十六进制');
   });
 
+  it('KB-FIX-CLI-6：file 来源只写三字段，CLI 自动补 sha256 与 captured_at', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kb-cli6-'));
+    const file = join(dir, 'src.md');
+    writeFileSync(file, '来源正文', 'utf8');
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io();
+    const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'file:src.md', source_type: 'file', locator: file }]), '--evidence', JSON.stringify([{ source_id: 'file:src.md', locator: 'src.md:1-1' }])], stream);
+    expect(code).toBe(0);
+    const body = JSON.parse(fetch.mock.calls[0]![1].body);
+    const src = body.sources[0];
+    expect(src.content_hash).toBe(createHash('sha256').update('来源正文').digest('hex'));
+    expect(typeof src.captured_at).toBe('number');
+    expect(src.captured_at).toBeGreaterThan(0);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('KB-FIX-CLI-6：显式 captured_at / content_hash 不被自动值覆盖', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kb-cli6-'));
+    const file = join(dir, 'src.md');
+    writeFileSync(file, '来源正文', 'utf8');
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io();
+    const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'file:src.md', source_type: 'file', locator: file, captured_at: 123, content_hash: 'f'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'file:src.md', locator: 'src.md:1-1' }])], stream);
+    expect(code).toBe(0);
+    expect(JSON.parse(fetch.mock.calls[0]![1].body).sources[0]).toMatchObject({ captured_at: 123, content_hash: 'f'.repeat(64) });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('KB-FIX-CLI-6：locator 文件不存在且缺 hash → 退出 1 且提示可自动计算', async () => {
+    vi.stubGlobal('fetch', vi.fn()); const stream = io();
+    const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'a', source_type: 'file', locator: 'no-such-file-9f3a.md' }]), '--evidence', JSON.stringify([{ source_id: 'a', locator: 'issue:1' }])], stream);
+    expect(code).toBe(1);
+    expect(stream.err.join('')).toContain('或去掉 content_hash 让 CLI 按 locator 自动计算');
+  });
+
   it('sources 不是合法 JSON：给出中文提示并推荐 --sources-file', async () => {
     vi.stubGlobal('fetch', vi.fn()); const stream = io();
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources', '[{"source_id":', '--evidence', '[]'], stream);
