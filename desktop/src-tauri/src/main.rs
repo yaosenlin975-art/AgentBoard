@@ -20,6 +20,7 @@ mod server_process;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::{fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{
@@ -27,12 +28,21 @@ use tauri::menu::{
     WINDOW_SUBMENU_ID,
 };
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
+};
 
 use server_process::ServerHandle;
 
 /// 主窗口 label：托盘 / 菜单 / 单例 / 重建都按这一个 key 找窗口。
 const MAIN_WINDOW: &str = "main";
+const TASK_WIDGET_WINDOW: &str = "task-widget";
+const TASK_WIDGET_STATE_FILE: &str = "task-widget.json";
+const TASK_WIDGET_EXPANDED_WIDTH: f64 = 380.0;
+const TASK_WIDGET_EXPANDED_HEIGHT: f64 = 420.0;
+const TASK_WIDGET_COMPACT_WIDTH: f64 = 120.0;
+const TASK_WIDGET_COMPACT_HEIGHT: f64 = 46.0;
 
 /// 托盘 id：托盘句柄在 setup 里 `mem::forget`（必须活到进程结束），
 /// 需要反查时统一用 `app.tray_by_id(TRAY_ID)`；菜单状态需要随启动结果变化时也靠它回取托盘。
@@ -57,6 +67,91 @@ struct DecisionTarget {
 struct IssueTarget {
     workspace_id: String,
     issue_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskWidgetGeometry {
+    monitor_name: Option<String>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskWidgetPreferences {
+    visible: bool,
+    compact: bool,
+    geometry: Option<TaskWidgetGeometry>,
+}
+
+struct TaskWidgetStore {
+    path: PathBuf,
+    preferences: Mutex<TaskWidgetPreferences>,
+    creation: Mutex<()>,
+}
+
+impl TaskWidgetStore {
+    fn load(path: PathBuf) -> Self {
+        let preferences = fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        Self {
+            path,
+            preferences: Mutex::new(preferences),
+            creation: Mutex::new(()),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TaskWidgetWorkArea {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale_factor: f64,
+}
+
+fn fit_task_widget_geometry(
+    geometry: &TaskWidgetGeometry,
+    area: TaskWidgetWorkArea,
+) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let scale_factor = if area.scale_factor.is_finite() && area.scale_factor > 0.0 {
+        area.scale_factor
+    } else {
+        1.0
+    };
+    let area_width = area.width.max(1);
+    let area_height = area.height.max(1);
+    let width = (geometry.width.max(1.0) * scale_factor)
+        .round()
+        .clamp(1.0, area_width as f64) as u32;
+    let height = (geometry.height.max(1.0) * scale_factor)
+        .round()
+        .clamp(1.0, area_height as f64) as u32;
+    let right = area
+        .x
+        .saturating_add(area_width.min(i32::MAX as u32) as i32)
+        .saturating_sub(width.min(i32::MAX as u32) as i32);
+    let bottom = area
+        .y
+        .saturating_add(area_height.min(i32::MAX as u32) as i32)
+        .saturating_sub(height.min(i32::MAX as u32) as i32);
+    let x = (area.x as f64 + geometry.x.max(0.0) * scale_factor)
+        .round()
+        .clamp(area.x as f64, right.max(area.x) as f64) as i32;
+    let y = (area.y as f64 + geometry.y.max(0.0) * scale_factor)
+        .round()
+        .clamp(area.y as f64, bottom.max(area.y) as f64) as i32;
+
+    (
+        PhysicalPosition::new(x, y),
+        PhysicalSize::new(width, height),
+    )
 }
 
 /// 在托盘上给一条可见反馈（不新增权限：走 tray tooltip + 系统通知）。
@@ -100,6 +195,7 @@ struct ShellState {
     port: u16,
     /// `--autostart`（登录自启拉起）：启动完成后不显示窗口，最小化到托盘；服务仍由壳既有逻辑启动。
     autostart: bool,
+    task_widget: TaskWidgetStore,
 }
 
 struct BootState {
@@ -114,6 +210,34 @@ struct BootState {
     /// 启动线程是否已收口（写回结果、竞态分支已执行完）。退出等待只认这个只增不减的标记：
     /// `outcome` 会被 `apply_boot` 用 `take()` 消费掉，拿它当判据会让退出空间恒等满上限（063c0ca5）。
     settled: AtomicBool,
+}
+
+fn task_widget_preferences(app: &AppHandle) -> TaskWidgetPreferences {
+    app.state::<ShellState>()
+        .task_widget
+        .preferences
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+fn persist_task_widget_preferences(app: &AppHandle) {
+    let state = app.state::<ShellState>();
+    let preferences = state.task_widget.preferences.lock().unwrap().clone();
+    let path = state.task_widget.path.clone();
+    let Ok(contents) = serde_json::to_vec_pretty(&preferences) else {
+        diagnostics::error("任务浮窗状态序列化失败".to_string());
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            diagnostics::error(format!("创建任务浮窗状态目录失败：{error}"));
+            return;
+        }
+    }
+    if let Err(error) = fs::write(&path, contents) {
+        diagnostics::error(format!("保存任务浮窗状态失败：{error}"));
+    }
 }
 
 /// 启动结果落地：页面已加载且结果已产生时，导航到服务页或把错误显示在本地页上，然后显示窗口。
@@ -148,6 +272,16 @@ fn apply_boot(app: &AppHandle) {
     if !state.autostart {
         let _ = window.show();
         let _ = window.set_focus();
+    }
+    if state.boot.boot_ok.load(Ordering::SeqCst)
+        && state
+            .task_widget
+            .preferences
+            .lock()
+            .unwrap()
+            .visible
+    {
+        set_task_widget_visible(app, true);
     }
 }
 
@@ -839,7 +973,25 @@ fn build_tray_menu(app: &AppHandle, self_launched: Option<bool>) -> tauri::Resul
     let (stop_text, stop_enabled) = service_menu_label(self_launched);
     let stop_item = MenuItem::with_id(app, "stop-service", stop_text, stop_enabled, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    Menu::with_items(app, &[&open_item, &show_item, &stop_item, &quit_item])
+    #[cfg(target_os = "windows")]
+    {
+        let task_widget_item =
+            MenuItem::with_id(app, "toggle-task-widget", "切换任务浮窗", true, None::<&str>)?;
+        Menu::with_items(
+            app,
+            &[
+                &open_item,
+                &show_item,
+                &task_widget_item,
+                &stop_item,
+                &quit_item,
+            ],
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Menu::with_items(app, &[&open_item, &show_item, &stop_item, &quit_item])
+    }
 }
 
 /// 当前服务归属：Some(true)=壳自拉，Some(false)=附着外部实例，None=服务未起来。
@@ -1252,6 +1404,339 @@ fn build_main_window(
     Ok(window)
 }
 
+fn task_widget_work_area(monitor: &Monitor) -> TaskWidgetWorkArea {
+    let area = monitor.work_area();
+    TaskWidgetWorkArea {
+        x: area.position.x,
+        y: area.position.y,
+        width: area.size.width,
+        height: area.size.height,
+        scale_factor: monitor.scale_factor(),
+    }
+}
+
+fn task_widget_fit_area(
+    area: TaskWidgetWorkArea,
+    outer_size: PhysicalSize<u32>,
+    inner_size: PhysicalSize<u32>,
+) -> TaskWidgetWorkArea {
+    TaskWidgetWorkArea {
+        width: area
+            .width
+            .saturating_sub(outer_size.width.saturating_sub(inner_size.width)),
+        height: area
+            .height
+            .saturating_sub(outer_size.height.saturating_sub(inner_size.height)),
+        ..area
+    }
+}
+
+fn capture_task_widget_geometry(
+    window: &WebviewWindow,
+    previous: Option<&TaskWidgetGeometry>,
+    compact: bool,
+) -> Option<TaskWidgetGeometry> {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())?;
+    let area = task_widget_work_area(&monitor);
+    let position = window.outer_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let scale_factor = area.scale_factor.max(0.1);
+    Some(TaskWidgetGeometry {
+        monitor_name: monitor.name().cloned(),
+        x: (position.x - area.x) as f64 / scale_factor,
+        y: (position.y - area.y) as f64 / scale_factor,
+        width: if compact {
+            previous
+                .map(|geometry| geometry.width)
+                .unwrap_or(TASK_WIDGET_EXPANDED_WIDTH)
+        } else {
+            size.width as f64 / scale_factor
+        },
+        height: if compact {
+            previous
+                .map(|geometry| geometry.height)
+                .unwrap_or(TASK_WIDGET_EXPANDED_HEIGHT)
+        } else {
+            size.height as f64 / scale_factor
+        },
+    })
+}
+
+fn save_task_widget_geometry(app: &AppHandle, window: &WebviewWindow) {
+    let state = app.state::<ShellState>();
+    let (compact, previous) = {
+        let preferences = state.task_widget.preferences.lock().unwrap();
+        (preferences.compact, preferences.geometry.clone())
+    };
+    let Some(geometry) = capture_task_widget_geometry(window, previous.as_ref(), compact) else {
+        return;
+    };
+    state
+        .task_widget
+        .preferences
+        .lock()
+        .unwrap()
+        .geometry = Some(geometry);
+    persist_task_widget_preferences(app);
+}
+
+fn restore_task_widget_geometry(
+    window: &WebviewWindow,
+    preferences: &TaskWidgetPreferences,
+) -> Result<(), String> {
+    let Some(saved) = preferences.geometry.as_ref() else {
+        return Ok(());
+    };
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| error.to_string())?;
+    let matching = saved.monitor_name.as_ref().and_then(|saved_name| {
+        monitors
+            .iter()
+            .find(|monitor| monitor.name() == Some(saved_name))
+            .cloned()
+    });
+    let primary = window
+        .primary_monitor()
+        .map_err(|error| error.to_string())?;
+    let monitor = matching
+        .or(primary)
+        .or_else(|| monitors.into_iter().next())
+        .ok_or_else(|| "没有可用显示器".to_string())?;
+    let area = task_widget_fit_area(
+        task_widget_work_area(&monitor),
+        window.outer_size().map_err(|error| error.to_string())?,
+        window.inner_size().map_err(|error| error.to_string())?,
+    );
+    let geometry = if preferences.compact {
+        TaskWidgetGeometry {
+            monitor_name: saved.monitor_name.clone(),
+            x: saved.x,
+            y: saved.y,
+            width: TASK_WIDGET_COMPACT_WIDTH,
+            height: TASK_WIDGET_COMPACT_HEIGHT,
+        }
+    } else {
+        saved.clone()
+    };
+    let (position, size) = fit_task_widget_geometry(&geometry, area);
+    window
+        .set_size(size)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_position(position)
+        .map_err(|error| error.to_string())
+}
+
+fn set_task_widget_geometry(
+    window: &WebviewWindow,
+    geometry: &TaskWidgetGeometry,
+) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|error| error.to_string())?
+        .or(window
+            .primary_monitor()
+            .map_err(|error| error.to_string())?)
+        .ok_or_else(|| "没有可用显示器".to_string())?;
+    let area = task_widget_fit_area(
+        task_widget_work_area(&monitor),
+        window.outer_size().map_err(|error| error.to_string())?,
+        window.inner_size().map_err(|error| error.to_string())?,
+    );
+    let (position, size) = fit_task_widget_geometry(geometry, area);
+    window
+        .set_position(position)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_size(size)
+        .map_err(|error| error.to_string())
+}
+
+fn build_task_widget_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    let state = app.state::<ShellState>();
+    let preferences = task_widget_preferences(app);
+    let url = format!("{}/task-widget", server_process::base_url(state.port));
+    let (width, height) = if preferences.compact {
+        (TASK_WIDGET_COMPACT_WIDTH, TASK_WIDGET_COMPACT_HEIGHT)
+    } else {
+        (TASK_WIDGET_EXPANDED_WIDTH, TASK_WIDGET_EXPANDED_HEIGHT)
+    };
+    let window = WebviewWindowBuilder::new(
+        app,
+        TASK_WIDGET_WINDOW,
+        WebviewUrl::External(
+            tauri::Url::parse(&url).map_err(|error| format!("任务浮窗 URL 无效：{error}"))?,
+        ),
+    )
+    .title("AgentBoard 任务浮窗")
+    .inner_size(width, height)
+    .initialization_script(format!(
+        "window.__AB_TASK_WIDGET_COMPACT__ = {};",
+        if preferences.compact { "true" } else { "false" }
+    ))
+    .transparent(true)
+    .decorations(false)
+    .resizable(true)
+    .always_on_top(true)
+    .center()
+    .visible(false)
+    .build()
+    .map_err(|error| format!("创建任务浮窗失败：{error}"))?;
+    restore_task_widget_geometry(&window, &preferences)?;
+
+    let app_for_events = app.clone();
+    let window_for_events = window.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            save_task_widget_geometry(&app_for_events, &window_for_events);
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            set_task_widget_visible(&app_for_events, false);
+        }
+        _ => {}
+    });
+    Ok(window)
+}
+
+fn set_task_widget_visible(app: &AppHandle, visible: bool) {
+    if !cfg!(target_os = "windows") {
+        return;
+    }
+    if !visible {
+        if let Some(window) = app.get_webview_window(TASK_WIDGET_WINDOW) {
+            save_task_widget_geometry(app, &window);
+        }
+    }
+    {
+        let state = app.state::<ShellState>();
+        state
+            .task_widget
+            .preferences
+            .lock()
+            .unwrap()
+            .visible = visible;
+    }
+    persist_task_widget_preferences(app);
+
+    if !app.state::<ShellState>().boot.boot_ok.load(Ordering::SeqCst) {
+        return;
+    }
+    if visible {
+        if let Some(window) = app.get_webview_window(TASK_WIDGET_WINDOW) {
+            let _ = window.set_always_on_top(true);
+            let _ = window.show();
+            let _ = window.set_focus();
+        } else {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let state = app.state::<ShellState>();
+                let _creation = state.task_widget.creation.lock().unwrap();
+                if !task_widget_preferences(&app).visible
+                    || !state.boot.boot_ok.load(Ordering::SeqCst)
+                {
+                    return;
+                }
+                let window = match app.get_webview_window(TASK_WIDGET_WINDOW) {
+                    Some(window) => window,
+                    None => match build_task_widget_window(&app) {
+                        Ok(window) => window,
+                        Err(error) => {
+                            diagnostics::error(error);
+                            return;
+                        }
+                    },
+                };
+                if task_widget_preferences(&app).visible {
+                    let _ = window.set_always_on_top(true);
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                } else {
+                    let _ = window.hide();
+                }
+            });
+        }
+    } else if let Some(window) = app.get_webview_window(TASK_WIDGET_WINDOW) {
+        let _ = window.hide();
+    }
+}
+
+fn toggle_task_widget(app: &AppHandle) {
+    let currently_visible = app
+        .get_webview_window(TASK_WIDGET_WINDOW)
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or_else(|| task_widget_preferences(app).visible);
+    set_task_widget_visible(app, !currently_visible);
+}
+
+#[tauri::command]
+fn set_widget_compact(app: AppHandle, compact: bool) -> Result<(), String> {
+    if !cfg!(target_os = "windows") {
+        return Err("任务浮窗仅支持 Windows".to_string());
+    }
+    let current = task_widget_preferences(&app);
+    if current.compact == compact {
+        return Ok(());
+    }
+    let window = app.get_webview_window(TASK_WIDGET_WINDOW);
+    let mut geometry = current.geometry.clone();
+    if let Some(window) = window.as_ref() {
+        geometry = capture_task_widget_geometry(window, geometry.as_ref(), current.compact)
+            .or(geometry);
+        if geometry.is_none() {
+            geometry = capture_task_widget_geometry(window, None, true);
+        }
+    }
+    {
+        let state = app.state::<ShellState>();
+        let mut preferences = state.task_widget.preferences.lock().unwrap();
+        preferences.compact = compact;
+        preferences.geometry = geometry.clone();
+    }
+    persist_task_widget_preferences(&app);
+
+    if let Some(window) = window {
+        let Some(geometry) = geometry else {
+            return Err("任务浮窗当前位置不可用".to_string());
+        };
+        let target_geometry = if compact {
+            TaskWidgetGeometry {
+                width: TASK_WIDGET_COMPACT_WIDTH,
+                height: TASK_WIDGET_COMPACT_HEIGHT,
+                ..geometry
+            }
+        } else {
+            geometry
+        };
+        set_task_widget_geometry(&window, &target_geometry)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_widget_issue(
+    app: AppHandle,
+    workspace_id: String,
+    issue_id: String,
+) -> Result<(), String> {
+    if workspace_id.trim().is_empty() || issue_id.trim().is_empty() {
+        return Err("workspaceId 和 issueId 不能为空".to_string());
+    }
+    open_issue_notification_target(
+        &app,
+        IssueTarget {
+            workspace_id,
+            issue_id,
+        },
+    );
+    Ok(())
+}
+
 /// 验收辅助参数：`--quit-after-ms <n>` 或 `--quit-after-ms=<n>`；默认不启用。
 fn auto_quit_after_ms() -> Option<u64> {
     arg_value("--quit-after-ms").and_then(|value| value.parse::<u64>().ok())
@@ -1366,12 +1851,16 @@ fn main() {
         // 不引入 tauri-plugin-autostart：它另建注册入口，与 CLI 不是同一入口。
         .invoke_handler(tauri::generate_handler![
             autostart::autostart_status,
-            autostart::autostart_set
+            autostart::autostart_set,
+            open_widget_issue,
+            set_widget_compact
         ])
         .setup(|app| {
             // D14：先初始化日志，后面的启动序列才有地方落盘。
             let config_dir = server_process::config_dir_for_logs();
             diagnostics::init(&config_dir);
+            let task_widget =
+                TaskWidgetStore::load(config_dir.join(TASK_WIDGET_STATE_FILE));
 
             let exe_dir = std::env::current_exe()
                 .ok()
@@ -1412,6 +1901,7 @@ fn main() {
                 port: server_process::resolve_port(),
                 // DESKTOP-AUTOSTART：登录自启拉起的实例只驻留托盘，不抢前台。
                 autostart: has_flag("--autostart"),
+                task_widget,
             });
             register_decision_notification_actions(app.handle());
             let port = app.state::<ShellState>().port;
@@ -1451,6 +1941,8 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open-board" => open_board(app),
                     "show" => wake_main_window(app),
+                    #[cfg(target_os = "windows")]
+                    "toggle-task-widget" => toggle_task_widget(app),
                     "stop-service" => stop_service(app),
                     "quit" => {
                         let handle = app.clone();
@@ -1528,6 +2020,9 @@ fn main() {
             //   - 非托盘路径（系统关机、会话结束、外部要求退出）：只有这一次调用能停服，
             //     删掉就会留下孤儿 node 进程与陈旧 server.lock。
             if let RunEvent::Exit = event {
+                if let Some(window) = app.get_webview_window(TASK_WIDGET_WINDOW) {
+                    save_task_widget_geometry(app, &window);
+                }
                 shutdown(app);
             }
         });
@@ -1536,8 +2031,9 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        open_decision_count, platform_id, platform_init_script, poll_until,
-        review_issue_count, service_menu_label, shell_init_script, wake_steps, window_chrome,
+        fit_task_widget_geometry, open_decision_count, platform_id, platform_init_script,
+        poll_until, review_issue_count, service_menu_label, shell_init_script,
+        task_widget_fit_area, wake_steps, window_chrome, TaskWidgetGeometry, TaskWidgetWorkArea,
         WakeStep, WindowPhase, BOARD_VIEW_JS,
     };
 
@@ -1561,6 +2057,59 @@ mod tests {
         assert!(BOARD_VIEW_JS.contains("agentboard.nav"));
         assert!(BOARD_VIEW_JS.contains("st.view='board'"));
         assert!(BOARD_VIEW_JS.contains("location.reload()"));
+    }
+
+    #[test]
+    fn task_widget_geometry_scales_and_stays_inside_monitor_work_area() {
+        let geometry = TaskWidgetGeometry {
+            monitor_name: Some("secondary".to_string()),
+            x: 10_000.0,
+            y: -20.0,
+            width: 400.0,
+            height: 500.0,
+        };
+        let (position, size) = fit_task_widget_geometry(
+            &geometry,
+            TaskWidgetWorkArea {
+                x: -1920,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale_factor: 1.5,
+            },
+        );
+
+        assert_eq!((position.x, position.y), (-600, 0));
+        assert_eq!((size.width, size.height), (600, 750));
+    }
+
+    #[test]
+    fn task_widget_geometry_keeps_outer_frame_inside_work_area() {
+        let work_area = TaskWidgetWorkArea {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1504,
+            scale_factor: 2.0,
+        };
+        let fit_area = task_widget_fit_area(
+            work_area,
+            tauri::PhysicalSize::new(786, 855),
+            tauri::PhysicalSize::new(760, 840),
+        );
+        let geometry = TaskWidgetGeometry {
+            monitor_name: None,
+            x: 10_000.0,
+            y: 10_000.0,
+            width: 380.0,
+            height: 420.0,
+        };
+        let (position, size) = fit_task_widget_geometry(&geometry, fit_area);
+
+        assert_eq!((position.x, position.y), (1774, 649));
+        assert_eq!((size.width, size.height), (760, 840));
+        assert_eq!(position.x as u32 + 786, work_area.width);
+        assert_eq!(position.y as u32 + 855, work_area.height);
     }
 
     #[test]

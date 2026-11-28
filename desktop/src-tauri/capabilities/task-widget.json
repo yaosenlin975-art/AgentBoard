@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "task-widget",
+  "description": "Windows 任务浮窗的窗口拖动与任务跳转 IPC",
+  "windows": ["task-widget"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "allow-open-widget-issue",
+    "allow-set-widget-compact"
+  ]
+}

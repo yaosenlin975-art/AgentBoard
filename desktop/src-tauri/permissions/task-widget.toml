@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-open-widget-issue"
+description = "允许任务浮窗按工作区和任务 ID 打开原卡"
+commands.allow = ["open_widget_issue"]
+
+[[permission]]
+identifier = "allow-set-widget-compact"
+description = "允许任务浮窗请求紧凑或展开窗口尺寸"
+commands.allow = ["set_widget_compact"]
