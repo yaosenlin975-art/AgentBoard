@@ -110,8 +110,8 @@ beforeEach(() => {
   localStorage.clear();
   delete (window as unknown as { __AGENTBOARD_PENDING_DECISION__?: unknown }).__AGENTBOARD_PENDING_DECISION__;
   useAppStore.setState({ workspaceId: WORKSPACE_ID });
-  useNavStore.setState({ view: 'board', drawer: null, chatOrigin: null, decisionFocus: null, boardFocus: null });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
+  useNavStore.setState({ view: 'board', drawer: null, decisionFocus: null, boardFocus: null });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
 });
 
 const issue = (overrides: Partial<Issue> & Pick<Issue, 'id'>): Issue =>

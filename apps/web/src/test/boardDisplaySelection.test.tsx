@@ -61,8 +61,8 @@ function renderBoard() {
 beforeEach(() => {
   localStorage.clear();
   useAppStore.setState({ workspaceId: 'ws-1', selectedLabelsByWorkspace: {} });
-  useNavStore.setState({ view: 'board', chatOrigin: null });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {} });
+  useNavStore.setState({ view: 'board' });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null });
   mockBoardData();
 });
 

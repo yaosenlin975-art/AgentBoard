@@ -27,8 +27,8 @@ function renderPanel() {
 beforeEach(() => {
   localStorage.clear();
   resetOverlays();
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
-  useNavStore.setState({ view: 'board', drawer: null, chatOrigin: null });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
+  useNavStore.setState({ view: 'board', drawer: null });
 });
 
 describe('详情浮窗与导航视图解耦（SYS1）', () => {

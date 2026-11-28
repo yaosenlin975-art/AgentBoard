@@ -11,7 +11,6 @@ import { RefPanel } from '../components/right/RefPanel';
 import { RightPanel } from '../components/right/RightPanel';
 import { useAppStore } from '../state/appStore';
 import { usePanelStore } from '../state/panelStore';
-import { useNavStore } from '../state/navStore';
 import { resetOverlays, useOverlayStore } from '../state/overlayStore';
 import { server } from './server';
 
@@ -70,7 +69,7 @@ function withClient(node: React.ReactNode) {
 
 beforeEach(() => {
   resetOverlays();
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, refPanel: null, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
   useAppStore.setState({ workspaceId, wsStatus: 'open' });
   // RefPanel 的正文是 MarkdownView（懒加载门控依赖 IntersectionObserver），jsdom 里立即视为可见
   class ImmediateIntersectionObserver {
@@ -97,7 +96,7 @@ beforeEach(() => {
 });
 
 describe('panelStore：ref 视图', () => {
-  it('openRef 设 view=ref 并带 kind/id/title；与 detail/chat 互斥清空', () => {
+  it('openRef 设 view=ref 并带 kind/id/title；与 detail 互斥、clearView 清空', () => {
     usePanelStore.getState().openRef({ kind: 'knowledge', id: 'kp-1', title: 'BOM 守卫' });
     expect(usePanelStore.getState()).toMatchObject({
       view: 'ref',
@@ -110,10 +109,9 @@ describe('panelStore：ref 视图', () => {
     expect(usePanelStore.getState()).toMatchObject({ view: 'detail', issueId: 'i-1', refPanel: null });
 
     usePanelStore.getState().openRef({ kind: 'log', id: 'log-1', title: '日志标题' });
-    usePanelStore.getState().openChat('s-1');
-    // S2b：聊天整屏化 —— openChat 只切 navStore，面板视图清空收起（ref 浮窗计数 0）
+    usePanelStore.getState().clearView();
+    // 聊天已移除（W2）：clearView 清空面板视图与 ref 浮窗
     expect(usePanelStore.getState()).toMatchObject({ view: null, refPanel: null, rightOpen: false });
-    expect(useNavStore.getState().view).toBe('chat');
 
     usePanelStore.getState().openRef({ kind: 'log', id: 'log-1', title: '日志标题' });
     usePanelStore.getState().clearView();

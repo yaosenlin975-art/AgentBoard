@@ -15,7 +15,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { isVoiceEligible } from '../lib/voice/contract';
 import { VOICE_ELIGIBLE_SELECTOR } from '../lib/voice/contract';
 import { voiceLongPressProps, VoiceInputProvider } from '../components/voice/useLongPressVoice';
-import { usePanelStore } from '../state/panelStore';
+import { create } from 'zustand';
+
+/** 受控输入框的外部存储替身（原用 panelStore.chatDrafts，聊天移除后改本地 zustand，语义不变） */
+const useDraftStore = create<{ drafts: Record<string, string>; setDraft: (key: string, value: string) => void }>(
+  (set) => ({
+    drafts: {},
+    setDraft: (key, value) => set((s) => ({ drafts: { ...s.drafts, [key]: value } })),
+  }),
+);
 
 // VOICE-CANCEL：把采集链路换成可控假会话，只看「取消是否真的停会话且不插入文本」
 const { startSpy, stopSpy } = vi.hoisted(() => {
@@ -200,7 +208,7 @@ describe('录音中指针移出输入框（VOICE-INSERT 根因）', () => {
 });
 
 /**
- * VOICE-INSERT：聊天输入框是「React 受控 textarea + panelStore 外部存储」。
+ * VOICE-INSERT：受控输入框是「React 受控 textarea + 外部 store」。
  * 旧测试只覆盖裸 DOM input/textarea，测不出「DOM 改了但 store 没同步、下一次渲染回滚」。
  */
 describe('受控输入框 + 外部 store 的插入链路（VOICE-INSERT）', () => {
@@ -209,13 +217,13 @@ describe('受控输入框 + 外部 store 的插入链路（VOICE-INSERT）', () 
   };
 
   function ControlledComposer({ draftKey }: { draftKey: string }): React.ReactElement {
-    const value = usePanelStore((s) => s.chatDrafts[draftKey] ?? '');
-    const setChatDraft = usePanelStore((s) => s.setChatDraft);
+    const value = useDraftStore((s) => s.drafts[draftKey] ?? '');
+    const setDraft = useDraftStore((s) => s.setDraft);
     return (
       <textarea
         data-testid="controlled-composer"
         value={value}
-        onChange={(event) => setChatDraft(draftKey, event.target.value)}
+        onChange={(event) => setDraft(draftKey, event.target.value)}
       />
     );
   }
@@ -230,11 +238,11 @@ describe('受控输入框 + 外部 store 的插入链路（VOICE-INSERT）', () 
     startSpy.mockClear();
     stopSpy.mockClear();
     enableVoice();
-    usePanelStore.setState({ chatDrafts: {} });
+    useDraftStore.setState({ drafts: {} });
   });
 
   it('setter 回退分支：插入后 store 与 DOM 同步，光标在末尾', async () => {
-    usePanelStore.setState({ chatDrafts: { t: '前缀 ' } });
+    useDraftStore.setState({ drafts: { t: '前缀 ' } });
     render(<><VoiceInputProvider /><ControlledComposer draftKey="t" /></>);
     const textarea = screen.getByTestId('controlled-composer') as HTMLTextAreaElement;
     textarea.focus();
@@ -243,7 +251,7 @@ describe('受控输入框 + 外部 store 的插入链路（VOICE-INSERT）', () 
     await holdAndRelease(textarea);
 
     const expected = '前缀 这段文本不应该被插入';
-    await waitFor(() => expect(usePanelStore.getState().chatDrafts.t).toBe(expected));
+    await waitFor(() => expect(useDraftStore.getState().drafts.t).toBe(expected));
     expect(textarea.value).toBe(expected);
     expect(textarea.selectionStart).toBe(expected.length);
   });
@@ -264,7 +272,7 @@ describe('受控输入框 + 外部 store 的插入链路（VOICE-INSERT）', () 
     };
 
     try {
-      usePanelStore.setState({ chatDrafts: { t: '前缀 ' } });
+      useDraftStore.setState({ drafts: { t: '前缀 ' } });
       render(<><VoiceInputProvider /><ControlledComposer draftKey="t" /></>);
       const textarea = screen.getByTestId('controlled-composer') as HTMLTextAreaElement;
       textarea.focus();
@@ -273,7 +281,7 @@ describe('受控输入框 + 外部 store 的插入链路（VOICE-INSERT）', () 
       await holdAndRelease(textarea);
 
       const expected = '前缀 这段文本不应该被插入';
-      await waitFor(() => expect(usePanelStore.getState().chatDrafts.t).toBe(expected));
+      await waitFor(() => expect(useDraftStore.getState().drafts.t).toBe(expected));
       expect(textarea.value).toBe(expected);
       expect(textarea.selectionStart).toBe(expected.length);
     } finally {

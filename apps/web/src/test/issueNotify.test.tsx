@@ -29,7 +29,7 @@ beforeEach(() => {
   cleanup();
   delete (window as unknown as { __AGENTBOARD_PENDING_ISSUE__?: unknown }).__AGENTBOARD_PENDING_ISSUE__;
   useAppStore.setState({ workspaceId: WORKSPACE_ID });
-  useNavStore.setState({ view: 'log', drawer: null, chatOrigin: null, decisionFocus: null, boardFocus: null });
+  useNavStore.setState({ view: 'log', drawer: null, decisionFocus: null, boardFocus: null });
   usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
 });
 

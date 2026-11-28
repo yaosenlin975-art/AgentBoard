@@ -1,5 +1,6 @@
 /**
- * S1 状态模型：五视图 + 右滑出面板的互斥/正交/持久化/兜底，以及 openChat 跨 store 联动。
+ * S1 状态模型：六视图 + 右滑出面板（仅设置）的互斥/正交/持久化/兜底。
+ * 聊天移除（W2）：chat/experts 视图与 accounts 抽屉已删；旧持久化值一律回落 board。
  * 矩阵见卡评论；每个编号对应用例名里的 [n]。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +27,6 @@ function resetNav(): void {
     drawer: null,
     sidebarMode: DEFAULT_SIDEBAR_MODE,
     sidebarModeExplicit: false,
-    chatOrigin: null,
     decisionFocus: null,
     boardFocus: null,
   });
@@ -43,31 +43,33 @@ beforeEach(() => {
   usePanelStore.setState({
     view: null,
     issueId: null,
-    sessionId: null,
-    chatSession: null,
-    unread: {},
     refPanel: null,
-    chatDrafts: {},
     rightOpen: false,
   });
 });
 
 describe('视图枚举与守卫', () => {
   it('[0] 视图枚举固定，默认 board', () => {
-    expect(NAV_VIEWS).toEqual(['board', 'decisions', 'tree', 'knowledge', 'log', 'chat', 'guide', 'experts']);
+    expect(NAV_VIEWS).toEqual(['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']);
     expect(useNavStore.getState().view).toBe('board');
     expect(DEFAULT_NAV_VIEW).toBe('board');
   });
 
   it('[0b] isNavView / isNavDrawer / normalizeNavView 的边界', () => {
-    expect(isNavView('chat')).toBe(true);
     expect(isNavView('guide')).toBe(true);
+    // 聊天/专家组视图已移除（W2）：不再是合法视图
+    expect(isNavView('chat')).toBe(false);
+    expect(isNavView('experts')).toBe(false);
     expect(isNavView('detail')).toBe(false); // RightPanel 的浮窗视图不属于导航视图
     expect(isNavView(undefined)).toBe(false);
-    expect(isNavDrawer('accounts')).toBe(true);
+    // 账号抽屉已移除（W2）：只剩设置
+    expect(isNavDrawer('accounts')).toBe(false);
     expect(isNavDrawer('settings')).toBe(true);
     expect(isNavDrawer('board')).toBe(false);
     expect(normalizeNavView('log')).toBe('log');
+    // 验收点：旧持久化 view=chat/experts 回落 board
+    expect(normalizeNavView('chat')).toBe('board');
+    expect(normalizeNavView('experts')).toBe('board');
     expect(normalizeNavView('nope')).toBe('board');
     expect(normalizeNavView(null)).toBe('board');
   });
@@ -156,7 +158,7 @@ describe('侧栏形态首次进入（SIDEBAR-2）', () => {
 
 describe('视图互斥切换（单值即互斥）', () => {
   it('[1-4] 从 board 切到四个其它视图', () => {
-    for (const view of ['tree', 'knowledge', 'log', 'chat'] as const) {
+    for (const view of ['tree', 'knowledge', 'log', 'guide'] as const) {
       useNavStore.getState().setView(view);
       expect(useNavStore.getState().view).toBe(view);
       expect(currentNavView()).toBe(view);
@@ -169,10 +171,14 @@ describe('视图互斥切换（单值即互斥）', () => {
     expect(useNavStore.getState().view).toBe('board');
   });
 
-  it('[6] 非法视图值回落 board（不写入脏值）', () => {
-    useNavStore.getState().setView('chat');
+  it('[6] 非法视图值回落 board（不写入脏值）；旧 chat 值同样按非法处理', () => {
+    useNavStore.getState().setView('log');
     // 运行时可能有旧值/外部写入，强制喂一个非法值
     useNavStore.getState().setView('detail' as never);
+    expect(useNavStore.getState().view).toBe('board');
+
+    useNavStore.getState().setView('log');
+    useNavStore.getState().setView('chat' as never);
     expect(useNavStore.getState().view).toBe('board');
   });
 
@@ -206,31 +212,19 @@ describe('视图互斥切换（单值即互斥）', () => {
   });
 });
 
-describe('右滑出面板：互斥、收起、与视图正交', () => {
-  it('[7] 打开账号面板', () => {
-    useNavStore.getState().openDrawer('accounts');
-    expect(useNavStore.getState().drawer).toBe('accounts');
-  });
-
-  it('[8] 打开设置面板会替换账号面板（两者互斥）', () => {
-    useNavStore.getState().openDrawer('accounts');
+describe('右滑出面板（仅设置）：收起、与视图正交', () => {
+  it('[7] 打开设置面板', () => {
     useNavStore.getState().openDrawer('settings');
     expect(useNavStore.getState().drawer).toBe('settings');
   });
 
   it('[9] 再点同一入口收起', () => {
-    useNavStore.getState().openDrawer('accounts');
-    useNavStore.getState().toggleDrawer('accounts');
+    useNavStore.getState().openDrawer('settings');
+    useNavStore.getState().toggleDrawer('settings');
     expect(useNavStore.getState().drawer).toBeNull();
   });
 
-  it('[10] 点另一个入口直接切换', () => {
-    useNavStore.getState().openDrawer('accounts');
-    useNavStore.getState().toggleDrawer('settings');
-    expect(useNavStore.getState().drawer).toBe('settings');
-  });
-
-  it('[11] closeDrawer 收起任意面板', () => {
+  it('[11] closeDrawer 收起面板', () => {
     useNavStore.getState().openDrawer('settings');
     useNavStore.getState().closeDrawer();
     expect(useNavStore.getState().drawer).toBeNull();
@@ -262,6 +256,14 @@ describe('持久化与兜底', () => {
     expect(useNavStore.getState().view).toBe('board');
   });
 
+  it('[14a] 旧版本持久化 view=chat/experts 回落 board（W2 兼容验收点）', async () => {
+    for (const legacy of ['chat', 'experts']) {
+      localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ state: { view: legacy }, version: 0 }));
+      await useNavStore.persist.rehydrate();
+      expect(useNavStore.getState().view).toBe('board');
+    }
+  });
+
   it('[14b] 持久化缺失 state 也不崩，回落 board', async () => {
     localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ version: 0 }));
     await useNavStore.persist.rehydrate();
@@ -270,7 +272,7 @@ describe('持久化与兜底', () => {
 
   it('[15] drawer 不持久化（刷新后不自动弹面板）', async () => {
     useNavStore.getState().setView('tree');
-    useNavStore.getState().openDrawer('accounts');
+    useNavStore.getState().openDrawer('settings');
     const persisted = JSON.parse(localStorage.getItem(NAV_STORAGE_KEY) ?? '{}') as { state?: Record<string, unknown> };
     expect(persisted.state?.view).toBe('tree');
     expect(persisted.state).not.toHaveProperty('drawer');
@@ -280,42 +282,7 @@ describe('持久化与兜底', () => {
   });
 });
 
-describe('openChat 跨 store 联动（设计稿 §4 跳转联动）', () => {
-  it('[16] openChat：切 navStore 到 chat + 选中会话 + 关闭详情浮窗（S2b 整屏化）', () => {
-    useNavStore.getState().setView('board');
-    usePanelStore.getState().openDetail('issue-1');
-    expect(usePanelStore.getState().view).toBe('detail');
-
-    usePanelStore.getState().openChat('sess-1');
-
-    expect(useNavStore.getState().view).toBe('chat');
-    // NAV-CHAT-EXIT：记住来源视图，退出聊天回看板
-    expect(useNavStore.getState().chatOrigin).toBe('board');
-    expect(usePanelStore.getState()).toMatchObject({
-      // S2b：聊天整屏化 —— 面板视图清空收起，detail/ref 浮窗计数 0
-      view: null,
-      sessionId: 'sess-1',
-      issueId: null,
-      refPanel: null,
-      rightOpen: false,
-    });
-  });
-
-  it('[16b] 从引用浮窗跳聊天同样关闭浮窗', () => {
-    useNavStore.getState().setView('knowledge');
-    usePanelStore.getState().openRef({ kind: 'knowledge', id: 'kp-1', title: 'BOM 守卫' });
-
-    usePanelStore.getState().openChat('sess-2');
-
-    expect(useNavStore.getState().view).toBe('chat');
-    expect(usePanelStore.getState().refPanel).toBeNull();
-    expect(usePanelStore.getState().view).toBeNull();
-    expect(usePanelStore.getState().rightOpen).toBe(false);
-    // 来源是知识库：退出聊天应回知识库
-    useNavStore.getState().exitChat();
-    expect(useNavStore.getState().view).toBe('knowledge');
-  });
-
+describe('面板浮窗与导航视图正交', () => {
   it('[17] openDetail 不改导航视图（详情仍是浮窗）', () => {
     useNavStore.getState().setView('tree');
     usePanelStore.getState().openDetail('issue-2');

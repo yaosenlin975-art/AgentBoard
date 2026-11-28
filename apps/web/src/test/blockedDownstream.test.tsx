@@ -122,8 +122,8 @@ beforeEach(() => {
   localStorage.clear();
   resetOverlays();
   useAppStore.setState({ workspaceId: WORKSPACE_ID });
-  useNavStore.setState({ view: 'board', drawer: null, chatOrigin: null, decisionFocus: null });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
+  useNavStore.setState({ view: 'board', drawer: null, decisionFocus: null });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
 });
 
 describe('DEC-V4-BLOCKS 阻塞下游清单', () => {

@@ -39,7 +39,7 @@ const issue = (over: Partial<Issue> = {}): Issue => ({
 
 beforeEach(() => {
   useAppStore.setState({ workspaceId: WS, selectedLabelsByWorkspace: {} });
-  usePanelStore.setState({ view: null, issueId: ID, sessionId: null });
+  usePanelStore.setState({ view: null, issueId: ID });
 });
 
 describe('强制释放后界面归位（RELEASE-REFRESH）', () => {

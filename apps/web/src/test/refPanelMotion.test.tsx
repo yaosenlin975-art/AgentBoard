@@ -34,7 +34,7 @@ const originalMatchMedia = window.matchMedia;
 
 beforeEach(() => {
   useAppStore.setState({ workspaceId: 'ws-1', selectedLabelsByWorkspace: {} });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, refPanel: { kind: 'knowledge', id: 'kp-1', title: '引用页' } });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: { kind: 'knowledge', id: 'kp-1', title: '引用页' } });
   server.use(http.get('/api/knowledge/pages/kp-1', () => HttpResponse.json(page)));
 });
 

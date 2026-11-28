@@ -29,7 +29,7 @@ function renderShell() {
 
 beforeEach(() => {
   resetOverlays();
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
   server.use(
     http.get('/api/workspaces', () => HttpResponse.json([ws])),
     http.get('/api/managed-account-capabilities', () => HttpResponse.json([])),
@@ -105,7 +105,7 @@ describe('PANEL-FLOAT 浮窗', () => {
 });
 
 describe('PANEL-ENTRY2 入口（无收起按钮 / 无 rail 胶囊）', () => {
-  it('两个入口分别落在详情与广播整屏聊天，且都不产生收起态', async () => {
+  it('入口落在详情，且不产生收起态（聊天入口已随 W2 移除）', async () => {
     renderShell();
     usePanelStore.getState().openDetail('issue-1');
     expect(await screen.findByRole('heading', { name: '任务详情' })).toBeInTheDocument();
@@ -114,8 +114,8 @@ describe('PANEL-ENTRY2 入口（无收起按钮 / 无 rail 胶囊）', () => {
     fireEvent.click(screen.getByTestId('right-panel-close'));
     await waitFor(() => expect(screen.queryByTestId('right-panel')).toBeNull());
 
-    // S2b：聊天整屏化 —— openChat 只切 navStore 并清空面板，右侧面板不出现聊天视图
-    usePanelStore.getState().openChat();
+    // 聊天已移除（W2）：清空视图后面板整块卸载，不存在任何聊天视图
+    usePanelStore.getState().clearView();
     expect(usePanelStore.getState().view).toBeNull();
     expect(screen.queryByTestId('chat-panel-view')).toBeNull();
     expect(screen.queryByTestId('right-panel')).toBeNull();

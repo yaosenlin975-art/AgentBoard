@@ -64,7 +64,7 @@ let scrollSpy: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   // FIX-2：Harness 依赖 navStore.view，用例间必须重置
-  useNavStore.setState({ view: 'board', chatOrigin: null });
+  useNavStore.setState({ view: 'board' });
   observers = [];
   scrollSpy = vi.fn();
   Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollSpy, writable: true, configurable: true });

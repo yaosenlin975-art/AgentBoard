@@ -93,7 +93,7 @@ function columnNames(): string[] {
 
 beforeEach(() => {
   useAppStore.setState({ workspaceId: WS, selectedLabelsByWorkspace: {} });
-  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false, sessionId: null, chatSession: null, unread: {} });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
 });
 
 describe('列字典纯函数', () => {

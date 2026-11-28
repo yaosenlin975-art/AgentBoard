@@ -1,15 +1,14 @@
 /**
- * 左栏品牌位与控件（NAV-TOPBAR-01：顶栏工作区名/路径移除，主题/聊天/账号/设置迁入左栏）。
+ * 左栏品牌位与控件（NAV-TOPBAR-01：顶栏工作区名/路径移除，主题/设置迁入左栏）。
  *
  * 迁移自原 `TopBar.test.tsx`（断言逐条保留，只改锚点与形态）：
  * - 无 CLI 徽标 / 无「新建 issue」按钮 / 无「工作区日志」入口；
  * - 工作区名 `text-xl`、路径 `text-xs + truncate + title 全路径`（顶栏不再有路径）；
  * - WS 状态圆点反映连接状态（不再展示文字）；
- * - 聊天入口徽标 = 未读合计，点击切 navStore 到 chat；
- * - 账号/设置入口走 drawer，Esc 可关。
+ * - 聊天/账号入口已随聊天与账号管理移除（W2）删除；设置入口走 drawer，Esc 可关。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
@@ -36,7 +35,7 @@ function renderSideBar(workspace: Workspace | null = ws): void {
   render(
     <QueryClientProvider client={qc}>
       <SideBar workspace={workspace} />
-      {/* 账号/设置面板由 DrawerPanel 渲染（左栏只负责触发） */}
+      {/* 设置面板由 DrawerPanel 渲染（左栏只负责触发） */}
       <DrawerPanel />
     </QueryClientProvider>,
   );
@@ -47,8 +46,8 @@ beforeEach(() => {
   localStorage.clear();
   document.documentElement.classList.remove('dark');
   useAppStore.setState({ wsStatus: 'connecting' });
-  useNavStore.setState({ view: 'board', drawer: null, chatOrigin: null });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
+  useNavStore.setState({ view: 'board', drawer: null });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
   resetOverlays();
 });
 
@@ -64,33 +63,33 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     expect(path.className).toContain('text-xs');
     // 旧的顶栏专属锚点不应再存在（不允许「锚点还在元素已删」的反向残留）
     expect(screen.queryByTestId('topbar-workspace-path')).toBeNull();
-    // FIX-1：NAV-TOPBAR-01 的四宫格已删除，账号/设置下沉到底部，主题并入状态行
+    // FIX-1：NAV-TOPBAR-01 的四宫格已删除，设置下沉到底部，主题并入状态行；账号入口已随聊天/账号移除（W2）删除
     expect(screen.queryByTestId('sidebar-controls')).toBeNull();
-    const bottom = screen.getByTestId('sidebar-account-settings');
-    expect(within(bottom).getByTestId('topbar-accounts')).toBeInTheDocument();
-    expect(within(bottom).getByTestId('topbar-settings')).toBeInTheDocument();
+    expect(screen.queryByTestId('sidebar-account-settings')).toBeNull();
+    expect(screen.queryByTestId('topbar-accounts')).toBeNull();
+    expect(screen.getByTestId('topbar-settings')).toBeInTheDocument();
     expect(within(screen.getByTestId('sidebar-status')).getByTestId('topbar-theme')).toBeInTheDocument();
   });
 
-  it('FIX-1 结构顺序：工作空间 → 五入口 → 账号/设置 → 状态行', () => {
+  it('FIX-1 结构顺序：工作空间 → 六入口 → 设置 → 状态行', () => {
     renderSideBar(ws);
     const sidebar = screen.getByTestId('sidebar');
     const testids = [...sidebar.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
     const idx = (id: string): number => testids.indexOf(id);
     const workspace = idx('sidebar-workspace');
     const firstEntry = idx('sidebar-entry-board');
-    const lastEntry = idx('sidebar-entry-chat');
-    const bottom = idx('sidebar-account-settings');
+    const lastEntry = idx('sidebar-entry-guide');
+    const settings = idx('topbar-settings');
     const status = idx('sidebar-status');
     expect(workspace).toBeGreaterThanOrEqual(0);
     expect(workspace).toBeLessThan(firstEntry);
     expect(firstEntry).toBeLessThan(lastEntry);
-    expect(lastEntry).toBeLessThan(bottom);
-    expect(bottom).toBeLessThan(status);
-    // 聊天入口全树唯一：没有第二个聊天按钮（四宫格里的重复入口已删）
+    expect(lastEntry).toBeLessThan(settings);
+    expect(settings).toBeLessThan(status);
+    // 聊天/账号入口已随 W2 删除：全树不存在任何聊天或账号按钮
     expect(screen.queryByTestId('topbar-chat')).toBeNull();
-    expect(screen.getAllByTestId('sidebar-entry-chat')).toHaveLength(1);
-    expect(screen.queryAllByRole('button', { name: '聊天' })).toHaveLength(1);
+    expect(screen.queryByTestId('sidebar-entry-chat')).toBeNull();
+    expect(screen.queryAllByRole('button', { name: '聊天' })).toHaveLength(0);
   });
 
   it('FIX-1 工作区浮窗锚定：品牌位容器 relative + 浮窗 absolute top-full', async () => {
@@ -171,64 +170,5 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     expect(screen.queryByText('已断开')).toBeNull();
   });
 
-  it('聊天入口：徽标 = 未读合计，点击把 navStore 切到 chat（整屏聊天）', async () => {
-    renderSideBar(null);
-    expect(screen.queryByTestId('sidebar-chat-unread')).not.toBeInTheDocument();
-
-    act(() => usePanelStore.setState({ unread: { s1: 2, s2: 3 } }));
-    expect(screen.getByTestId('sidebar-chat-unread')).toHaveTextContent('5');
-
-    const chatEntry = screen.getByTestId('sidebar-entry-chat');
-    expect(chatEntry).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(chatEntry);
-    expect(useNavStore.getState().view).toBe('chat');
-    expect(usePanelStore.getState()).toMatchObject({ view: null, rightOpen: false });
-    expect(chatEntry).toHaveAttribute('aria-expanded', 'true');
-  });
 });
 
-describe('账号管理入口（ACCOUNT-ENTRY，迁到左栏）', () => {
-  beforeEach(() => {
-    server.use(
-      http.get('/api/managed-account-capabilities', () => HttpResponse.json([
-        { app_id: 'workbuddy_desktop', capture: true, switch: true, checkin: false, capture_reason_code: 'OK', switch_reason_code: 'OK', checkin_reason_code: 'CHECKIN_PROVIDER_UNVERIFIED', reason_code: 'CHECKIN_PROVIDER_UNVERIFIED', source: 'static' },
-        { app_id: 'minimax', capture: true, switch: false, checkin: false, capture_reason_code: 'OK', switch_reason_code: 'CLIENT_NOT_INSTALLED', checkin_reason_code: 'CHECKIN_PROVIDER_UNVERIFIED', reason_code: 'CLIENT_NOT_INSTALLED', source: 'static' },
-        { app_id: 'trae', capture: false, switch: false, checkin: false, capture_reason_code: 'LOGIN_STATE_NOT_FILE_BASED', switch_reason_code: 'LOGIN_STATE_NOT_FILE_BASED', checkin_reason_code: 'CHECKIN_PROVIDER_UNVERIFIED', reason_code: 'LOGIN_STATE_NOT_FILE_BASED', source: 'static' },
-      ])),
-      http.get('/api/managed-accounts', () => HttpResponse.json([])),
-    );
-  });
-
-  it('「账号」入口打开账号抽屉；零账号平台隐藏、Codex 空态保留，Esc 可关', async () => {
-    renderSideBar(ws);
-    const entry = screen.getByTestId('topbar-accounts');
-    expect(entry).toHaveTextContent('账号');
-    expect(entry).toHaveAttribute('aria-label', '账号管理');
-
-    await userEvent.click(entry);
-    const drawer = await screen.findByTestId('drawer-panel');
-    expect(drawer).toHaveAttribute('data-drawer', 'accounts');
-    expect(entry).toHaveAttribute('aria-expanded', 'true');
-    // 口径 A：零托管账号平台隐藏；Codex 保留本机登录状态入口。
-    for (const app of ['workbuddy_desktop', 'minimax', 'trae', 'codebuddy_desktop']) {
-      expect(within(drawer).queryByTestId(`accounts-index-item-${app}`)).toBeNull();
-    }
-    expect(within(drawer).getByTestId('accounts-index-item-codex')).toBeInTheDocument();
-    expect(await within(drawer).findByTestId('accounts-source-empty-codex')).toHaveTextContent('未读取到有效的本机登录账号');
-    expect(within(drawer).queryByText('CodeBuddy Desktop')).toBeNull();
-    expect(within(drawer).getByTestId('accounts-one-click-checkin')).toBeInTheDocument();
-    expect(within(drawer).getByTestId('accounts-import-local')).toBeInTheDocument();
-
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(useNavStore.getState().drawer).toBeNull());
-    expect(entry).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('未选工作空间也能打开（账号与 workspace 无关）', async () => {
-    renderSideBar(null);
-    const entry = screen.getByTestId('topbar-accounts');
-    expect(entry).toBeEnabled();
-    await userEvent.click(entry);
-    expect(await screen.findByTestId('drawer-panel')).toHaveAttribute('data-drawer', 'accounts');
-  });
-});

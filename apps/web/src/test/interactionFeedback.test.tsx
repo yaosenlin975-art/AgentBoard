@@ -21,8 +21,7 @@ beforeEach(() => {
   cleanup();
   localStorage.clear();
   useAppStore.setState({ wsStatus: 'open', workspaceId: 'ws-1' });
-  useNavStore.setState({ view: 'board', drawer: null, chatOrigin: null });
-  usePanelStore.setState({ unread: {} });
+  useNavStore.setState({ view: 'board', drawer: null });
   server.use(http.get('/api/workspaces', () => HttpResponse.json([])));
 });
 
@@ -35,10 +34,10 @@ function renderSideBar(): void {
   );
 }
 
-describe('A2 入口点击反馈（SideBar 五入口）', () => {
-  it('五入口都有 transition-colors + reduced-motion 关闭 + data-active', () => {
+describe('A2 入口点击反馈（SideBar 六入口）', () => {
+  it('六入口都有 transition-colors + reduced-motion 关闭 + data-active', () => {
     renderSideBar();
-    for (const view of ['board', 'tree', 'knowledge', 'log', 'chat']) {
+    for (const view of ['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']) {
       const btn = screen.getByTestId(`sidebar-entry-${view}`);
       expect(btn.className).toContain('transition-colors');
       expect(btn.className).toContain('motion-reduce:transition-none');

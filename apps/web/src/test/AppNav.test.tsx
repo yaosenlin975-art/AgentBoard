@@ -37,11 +37,7 @@ beforeEach(() => {
   usePanelStore.setState({
     view: null,
     issueId: null,
-    sessionId: null,
-    chatSession: null,
-    unread: {},
     refPanel: null,
-    chatDrafts: {},
     rightOpen: false,
   });
   server.use(
@@ -62,10 +58,10 @@ afterEach(() => {
 });
 
 describe('S2a 左栏导航（navStore 驱动）', () => {
-  it('默认渲染左栏：五入口 + 工作区名/路径 + 当前视图选中态', async () => {
+  it('默认渲染左栏：六入口 + 工作区名/路径 + 当前视图选中态', async () => {
     renderApp();
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    for (const view of ['board', 'tree', 'knowledge', 'log', 'chat']) {
+    for (const view of ['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']) {
       expect(screen.getByTestId(`sidebar-entry-${view}`)).toBeInTheDocument();
     }
     expect(screen.getByTestId('sidebar-entry-board')).toHaveAttribute('aria-current', 'page');
@@ -76,7 +72,7 @@ describe('S2a 左栏导航（navStore 驱动）', () => {
     });
   });
 
-  it('逐个点五入口：navStore.view 跟着变，main 渲染对应视图', async () => {
+  it('逐个点入口：navStore.view 跟着变，main 渲染对应视图', async () => {
     renderApp();
 
     fireEvent.click(screen.getByTestId('sidebar-entry-tree'));
@@ -93,9 +89,9 @@ describe('S2a 左栏导航（navStore 驱动）', () => {
     expect(useNavStore.getState().view).toBe('log');
     await waitFor(() => expect(screen.getByTestId('changelog-panel')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTestId('sidebar-entry-chat'));
-    expect(useNavStore.getState().view).toBe('chat');
-    expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('sidebar-entry-guide'));
+    expect(useNavStore.getState().view).toBe('guide');
+    await waitFor(() => expect(screen.getByTestId('guide-view')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('sidebar-entry-board'));
     expect(useNavStore.getState().view).toBe('board');

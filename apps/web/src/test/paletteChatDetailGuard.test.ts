@@ -1,5 +1,6 @@
 /**
- * PALETTE-CHAT-DETAIL 守卫：`components/{chat,detail}` 不允许再出现旧 blue 色板。
+ * PALETTE-CHAT-DETAIL 守卫：`components/detail` 不允许再出现旧 blue 色板。
+ * （聊天移除 W2：`components/chat` 已删除，守卫只保留详情区。）
  *
  * 为什么要这条：首轮我用的 grep 口径只看了 `bg-blue-|text-blue-|border-blue-` 的**普通变体**，
  * 漏掉了 `dark:text-blue-300` 这类 `dark:` 前缀写法（复审线实测抓出 2 处）。这里把扫描写成
@@ -14,7 +15,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const SRC = join(__dirname, '..');
-const DIRS = ['components/chat', 'components/detail'];
+const DIRS = ['components/detail'];
 
 /** blue 类：允许任意变体前缀（dark:/hover:/focus-visible:/group-hover: …） */
 const BLUE = /(?:^|[\s"'`{])(?:(?:[a-z-]+:)*)?(?:bg|text|border|ring|outline|from|to|via|fill|stroke)-blue-\d{2,3}/;
@@ -31,8 +32,8 @@ function walk(dir: string): string[] {
 
 const ALLOW: { file: string; pattern: RegExp; reason: string }[] = [];
 
-describe('聊天/详情区色板守卫（PALETTE-CHAT-DETAIL）', () => {
-  it('components/{chat,detail} 不含任何 blue 色板类（含 dark:/hover: 等变体）', () => {
+describe('详情区色板守卫（PALETTE-CHAT-DETAIL）', () => {
+  it('components/detail 不含任何 blue 色板类（含 dark:/hover: 等变体）', () => {
     const hits: string[] = [];
     for (const dir of DIRS) {
       for (const file of walk(join(SRC, dir))) {

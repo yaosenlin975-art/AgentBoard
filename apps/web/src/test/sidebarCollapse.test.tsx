@@ -7,7 +7,7 @@
  * data-active/aria-current、aria-label 带数量；视觉规格由 dev 页截图与 CSS 本身保证。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import type { Workspace } from '@agentboard/shared';
@@ -105,17 +105,12 @@ beforeEach(() => {
     drawer: null,
     sidebarMode: 'collapsed',
     sidebarModeExplicit: false,
-    chatOrigin: null,
     decisionFocus: null,
   });
   usePanelStore.setState({
     view: null,
     issueId: null,
-    sessionId: null,
-    chatSession: null,
-    unread: {},
     refPanel: null,
-    chatDrafts: {},
     rightOpen: false,
   });
   resetOverlays();
@@ -130,9 +125,9 @@ beforeEach(() => {
 });
 
 describe('收起态 tooltip / 角标 / 当前项（SIDEBAR-3）', () => {
-  it('[T1] 六个入口都有 data-tip，数量进 tooltip；账号/设置/状态行也有提示', async () => {
+  it('[T1] 六个入口都有 data-tip，数量进 tooltip；设置/状态行也有提示', async () => {
     renderSideBar();
-    for (const view of ['board', 'decisions', 'tree', 'knowledge', 'log', 'chat']) {
+    for (const view of ['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']) {
       const li = screen.getByTestId(`sidebar-entry-${view}`).closest('li');
       expect(li).not.toBeNull();
       expect(li).toHaveAttribute('data-tip');
@@ -143,21 +138,8 @@ describe('收起态 tooltip / 角标 / 当前项（SIDEBAR-3）', () => {
         '待决策 · 宽限中 1 · 已超时 2',
       ),
     );
-    expect(screen.getByTestId('sidebar-entry-chat').closest('li')).toHaveAttribute('data-tip', '聊天');
-    expect(screen.getByTestId('topbar-accounts')).toHaveAttribute('data-tip', '账号管理');
     expect(screen.getByTestId('topbar-settings')).toHaveAttribute('data-tip', '设置');
     expect(screen.getByTestId('sidebar-status').getAttribute('data-tip')).toBe('服务运行中 · 主题：跟随系统');
-  });
-
-  it('[T2] 角标：有数才渲染，>99 显示 99+，tooltip 同步 99+', () => {
-    renderSideBar();
-    expect(screen.queryByTestId('sidebar-chat-unread')).toBeNull();
-
-    act(() => usePanelStore.setState({ unread: { s1: 60, s2: 60 } }));
-    const badge = screen.getByTestId('sidebar-chat-unread');
-    expect(badge).toHaveTextContent('99+');
-    expect(badge.className).toContain('ab-sidebar-badge');
-    expect(screen.getByTestId('sidebar-entry-chat').closest('li')).toHaveAttribute('data-tip', '聊天 · 99+');
   });
 
   it('[T2b] 待决策分项徽标：宽限中（琥珀）与已落锁（红）分别渲染，收起态同样可见', async () => {
@@ -206,7 +188,7 @@ describe('收起态 tooltip / 角标 / 当前项（SIDEBAR-3）', () => {
     expect(screen.getByTestId('sidebar-entry-tree')).not.toHaveAttribute('aria-current');
   });
 
-  it('[T4] aria-label 带数量：待决策 N 条 / 聊天 N 条未读', async () => {
+  it('[T4] aria-label 带数量：待决策分项播报', async () => {
     renderSideBar();
     await waitFor(() =>
       expect(screen.getByTestId('sidebar-entry-decisions')).toHaveAttribute(
@@ -214,8 +196,6 @@ describe('收起态 tooltip / 角标 / 当前项（SIDEBAR-3）', () => {
         '待决策，宽限中 1 条，已超时 2 条',
       ),
     );
-    act(() => usePanelStore.setState({ unread: { s1: 2, s2: 3 } }));
-    expect(screen.getByTestId('sidebar-entry-chat')).toHaveAttribute('aria-label', '聊天，5 条未读');
   });
 });
 

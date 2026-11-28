@@ -260,9 +260,9 @@ function mockBoardData(issues: Issue[], sessions: Session[]): void {
 
 beforeEach(() => {
   useAppStore.setState({ workspaceId: null, selectedLabelsByWorkspace: {} });
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null });
+  usePanelStore.setState({ view: null, issueId: null });
   // FIX-2：视图状态在 navStore，用例间必须重置，否则前一个用例切到 tree/log 会串味
-  useNavStore.setState({ view: 'board', chatOrigin: null, boardFocus: null });
+  useNavStore.setState({ view: 'board', boardFocus: null });
 });
 
 describe('Board 组件', () => {

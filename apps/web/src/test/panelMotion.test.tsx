@@ -54,7 +54,7 @@ function renderLeft(): void {
 beforeEach(() => {
   localStorage.clear();
   resetOverlays();
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
   document.querySelectorAll('button').forEach((b) => b.remove());
   setReducedMotion(false);
   server.use(

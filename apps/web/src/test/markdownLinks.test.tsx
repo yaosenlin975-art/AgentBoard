@@ -57,7 +57,7 @@ function renderMarkdown(md: string) {
 
 beforeEach(() => {
   useAppStore.setState({ workspaceId: wsId, wsStatus: 'open' });
-  usePanelStore.setState({ view: null, issueId: null, refPanel: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
 });
 
 describe('parseMarkdownRef / isExternalLink', () => {

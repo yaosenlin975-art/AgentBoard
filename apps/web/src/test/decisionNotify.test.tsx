@@ -87,7 +87,7 @@ beforeEach(() => {
   delete (window as unknown as { __AGENTBOARD_PENDING_DECISION__?: unknown }).__AGENTBOARD_PENDING_DECISION__;
   created = [];
   useAppStore.setState({ workspaceId: WORKSPACE_ID });
-  useNavStore.setState({ view: 'board', drawer: null, chatOrigin: null, decisionFocus: null });
+  useNavStore.setState({ view: 'board', drawer: null, decisionFocus: null });
 });
 
 afterEach(() => {

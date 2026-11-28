@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RightPanel } from '../components/right/RightPanel';
 import { usePanelStore } from '../state/panelStore';
-import { useNavStore } from '../state/navStore';
 
 vi.mock('../components/detail/DetailPanel', async () => {
   const { useState } = await import('react');
@@ -21,34 +20,11 @@ vi.mock('../components/detail/DetailPanel', async () => {
   };
 });
 
-vi.mock('../components/chat/ChatPanel', async () => {
-  const { usePanelStore } = await import('../state/panelStore');
-  return {
-    ChatPanel: () => {
-      // 与真实 Composer 一致：草稿在 panelStore 按会话存，视图按需卸载也不丢
-      const sessionId = usePanelStore((state) => state.sessionId);
-      const draft = usePanelStore((state) => state.chatDrafts[sessionId ?? ''] ?? '');
-      const setDraft = usePanelStore((state) => state.setChatDraft);
-      return (
-        <input
-          data-testid="chat-draft"
-          aria-label="聊天草稿"
-          value={draft}
-          onChange={(event) => setDraft(sessionId, event.target.value)}
-        />
-      );
-    },
-  };
-});
-
 beforeEach(() => {
   localStorage.clear();
   usePanelStore.setState({
     view: 'detail',
     issueId: 'issue-1',
-    sessionId: null,
-    chatSession: null,
-    unread: {},
     rightOpen: true,
   });
 });
@@ -148,31 +124,27 @@ describe('RightPanel', () => {
     expect(localStorage.getItem('agentboard.right-panel-width')).toBe('440');
   });
 
-  it('按需挂载视图：detail 时只有详情子树；openChat 后面板无任何视图（S2b 整屏化）', async () => {
+  it('按需挂载视图：detail 时只有详情子树；清空视图后整块卸载', async () => {
     render(<RightPanel />);
     const detail = screen.getByTestId('detail-draft');
 
     expect(screen.getByTestId('right-panel')).toHaveStyle({ width: '420px' });
     expect(screen.getByTestId('right-panel-content')).toHaveClass('motion-reduce:transition-none');
-    // DETAIL-VIEW-BUG2：detail 激活时聊天子树根本不存在（不再靠 inert/transform 遮蔽）
+    // 聊天已移除（W2）：面板任何路径下都不再渲染聊天子树
     expect(screen.queryAllByTestId('chat-panel-view')).toHaveLength(0);
 
     fireEvent.change(detail, { target: { value: 'detail draft' } });
     detail.focus();
 
-    act(() => usePanelStore.getState().openChat());
-    // S2b：聊天整屏化 —— 面板不再渲染 chat，openChat 清空面板并切 navStore
-    expect(screen.queryAllByTestId('chat-panel-view')).toHaveLength(0);
-    expect(useNavStore.getState().view).toBe('chat');
+    act(() => usePanelStore.getState().clearView());
     // 面板走退出过渡后整块卸载：子树（含 detail）随之消失
     await waitFor(() => expect(screen.queryByTestId('right-panel')).toBeNull());
     expect(screen.queryAllByTestId('detail-panel-view')).toHaveLength(0);
 
-    // 详情未保存的编辑态随重挂载回到服务端初值；openDetail 会顺手把主区切回看板
+    // 详情未保存的编辑态随重挂载回到服务端初值
     act(() => usePanelStore.getState().openDetail('issue-1'));
     expect(screen.getAllByTestId('detail-panel-view')).toHaveLength(1);
     expect(screen.queryAllByTestId('chat-panel-view')).toHaveLength(0);
-    expect(useNavStore.getState().view).toBe('board');
 
     // 关闭整块卸载：焦点回触发元素
     const trigger = document.createElement('button');

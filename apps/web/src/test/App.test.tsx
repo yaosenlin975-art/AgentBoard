@@ -30,7 +30,7 @@ function renderApp() {
 
 beforeEach(() => {
   resetOverlays();
-  usePanelStore.setState({ view: null, issueId: null, sessionId: null, chatSession: null, unread: {}, rightOpen: false });
+  usePanelStore.setState({ view: null, issueId: null, refPanel: null, rightOpen: false });
   server.use(
     http.get('/api/workspaces', () => HttpResponse.json(workspaces)),
     http.get('/api/issues', () => HttpResponse.json([])),
