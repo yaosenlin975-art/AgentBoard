@@ -24,7 +24,7 @@
  *    「两份产物共用同一 index.js sha256」对便携包不成立。这里改用三条组合判定：
  *      a) 便携包构建步骤期间 `apps/server/dist` 指纹未变（说明打包时用的是当前 dist）
  *      b) 便携包 bundle 的 mtime 晚于 dist 内最新文件（说明是新构建而非复用旧树）
- *      c) 内容包含性抽查：从 dist 的若干 .js 里取最长代码行，要求出现在 bundle 里
+ *      c) 内容包含性抽查：入口可达模块中被按名引用的导出必须出现在 bundle 里
  *    （package-portable.mjs 每次都会 rmSync 重建 stageRoot，所以 a+b 已足够；c 是加保险。）
  * 3. 每个构建步骤前后都复取一次 `apps/server/dist` 指纹；中途变了即 fail（有别的进程在动它）。
  *
@@ -668,17 +668,37 @@ function assertUnchangedDuring(label, expected) {
 }
 
 /**
- * 便携包内容包含性抽查：从源码 dist 抽标识符，要求大部分出现在 esbuild bundle 中。
+ * 便携包内容包含性抽查：候选集 = 入口可达模块中被按名 import/export-from 引用的导出。
  *
  * 为什么不能用 sha256 相等：便携包里的 server/dist/index.js 是 esbuild 打的**单文件 bundle**
  * （3.2MB vs 源码 dist 28KB 入口 + 子模块），和源码 dist 不可能字节相等。卡面「两份产物共用
  * 同一 index.js sha256」对便携包不成立，这里改用三种判据组合（见 verifyPortable）。
  *
- * 标识符命中率实测：当前 dist 1519 个唯一标识符，bundle 命中 1441（94.9%）。未命中的是
- * 被 tree-shake 掉或改名（如 DbLockedError）的少数符号。阈值取 85%：能抓住「整份 bundle 来自
- * 另一个版本」，又不会被正常的摇树误判。
+ * 为什么候选集不是「dist 全部定义名」（旧实现）：esbuild 会 tree-shake 无人导入的导出，
+ * 而 server 侧存在故意保留的死导出（如 migrateKnowledgeLinks，apps/server/src/db/schema.ts:127
+ * 注释明示保留；clientDiagnosticsRoutes 未挂载），旧判据在下线清理死代码后恒红
+ * （AUTO-4 复算实测 83.3% < 85%）。新判据从 apps/server/dist/index.js 沿相对模块说明符
+ * BFS 求可达文件集，只取可达文件里 `import {a}` / `export {a} from` 子句的绑定名——
+ * 这些名字必然进 bundle（无 minify，函数名保留），死模块与死导出天然排除。
+ * 阈值 0.85 不变：仍能抓住「整份 bundle 来自另一个版本」。
  */
 const IDENTIFIER_HIT_THRESHOLD = 0.85;
+
+/** 从 dist 入口沿相对说明符（from / 副作用 import / 动态 import() / require）BFS 可达文件集 */
+function collectReachableDistFiles(entry) {
+  const seen = new Set();
+  const queue = [entry];
+  while (queue.length) {
+    const file = resolve(queue.shift());
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/\b(?:from|import|require)\s*\(?\s*['"](\.[^'"]+\.js)['"]/g)) {
+      queue.push(join(dirname(file), m[1]));
+    }
+  }
+  return seen;
+}
 
 /**
  * N6-G4 / N8：服务端 bundle 必须含若干 ASCII 标识符标记。
@@ -706,23 +726,21 @@ function assertServerBundleHasDiagMarker(bundleFile, label) {
 
 function assertBundleContainsSource(bundleFile) {
   const bundle = readFileSync(bundleFile, 'utf8');
+  const reachable = collectReachableDistFiles(join(SERVER_DIST_DIR, 'index.js'));
+  if (reachable.size === 0) fail('内容抽查失败：从 dist 入口不可达任何文件（dist 是否是空壳？）');
   const identifiers = new Set();
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile() && entry.name.endsWith('.js')) {
-        const text = readFileSync(full, 'utf8');
-        for (const match of text.matchAll(/(?:function|const|class)\s+([A-Za-z_][A-Za-z0-9_]{12,})/g)) {
-          identifiers.add(match[1]);
-        }
+  for (const file of reachable) {
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/\b(?:import|export)\s*\{([^}]+)\}\s*from\s*['"]\.[^'"]+['"]/g)) {
+      for (const clause of m[1].split(',')) {
+        const name = clause.trim().split(/\s+as\s+/)[0].trim();
+        if (/^[A-Za-z_][A-Za-z0-9_]{12,}$/.test(name)) identifiers.add(name);
       }
     }
-  };
-  walk(SERVER_DIST_DIR);
+  }
 
   const all = [...identifiers];
-  if (all.length === 0) fail('内容抽查失败：源码 dist 里没抽到任何标识符（dist 是否是空壳？）');
+  if (all.length === 0) fail('内容抽查失败：可达模块里没有抽到任何按名引用的导出标识符（dist 是否是空壳？）');
   const hits = all.filter((id) => bundle.includes(id));
   const ratio = hits.length / all.length;
   const detail = `命中 ${hits.length}/${all.length}（${(ratio * 100).toFixed(1)}%）`;
