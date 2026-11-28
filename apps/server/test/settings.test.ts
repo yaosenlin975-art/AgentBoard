@@ -99,8 +99,7 @@ describe('GET /api/settings', () => {
       maxConcurrentTurns: DEFAULT_MAX_CONCURRENT_TURNS,
       attachmentQuotaBytes: DEFAULT_ATTACHMENT_QUOTA_BYTES,
       attachmentStagedTtlMs: DEFAULT_ATTACHMENT_STAGED_TTL_MS,
-      attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
-      travelAutoRecover: true,
+      attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
       cliDefaultModels: {},
     });
     expect(res.body.db_path).toBe(res.body.dbPath);
@@ -119,8 +118,7 @@ describe('GET /api/settings', () => {
       maxConcurrentTurns: 5,
       attachmentQuotaBytes: DEFAULT_ATTACHMENT_QUOTA_BYTES,
       attachmentStagedTtlMs: DEFAULT_ATTACHMENT_STAGED_TTL_MS,
-      attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
-      travelAutoRecover: true,
+      attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
       cliDefaultModels: {},
     });
     expect(res.body.db_path).toBe(res.body.dbPath);
@@ -159,8 +157,7 @@ describe('PATCH /api/settings', () => {
       maxConcurrentTurns: 2,
       attachmentQuotaBytes: 2048,
       attachmentStagedTtlMs: 5000,
-      attachmentCleanupIntervalMs: 10000,
-      travelAutoRecover: true,
+      attachmentCleanupIntervalMs: 10000,
       cliDefaultModels: {},
     });
 

@@ -20,16 +20,11 @@ export interface AgentBoardConfig {
   attachmentQuotaBytes: number;
   attachmentStagedTtlMs: number;
   attachmentCleanupIntervalMs: number;
-  /** TRAVEL-REC：WorkBuddy 猫猫旅行派出后自动回收（默认开；ticker 每轮实时读取，关闭后不回收） */
-  travelAutoRecover: boolean;
   /** CLI-DEFAULT-MODEL：各 CLI 默认模型（键=adapter id，值=模型 id；无全局默认、无兜底） */
   cliDefaultModels: Record<string, string>;
 }
 
-/** WorkBuddy 计费区域（ACC-KB-A1）：决定签到/额度打哪个计费域 */
-export type WorkbuddyRegion = 'cn' | 'global';
-
-/** 运行期配置：持久化设置 + 启动期 env 覆盖项（host / workbuddyRegion 不落 config.json，settings 端点不暴露） */
+/** 运行期配置：持久化设置 + 启动期 env 覆盖项（host 不落 config.json，settings 端点不暴露） */
 /** DB-1：dbPath 的实际来源（启动日志要打印，便于排障「为什么用的是这个库」） */
 export type DbPathSource = 'env' | 'settings' | 'default';
 
@@ -37,21 +32,12 @@ export interface AgentBoardRuntimeConfig extends AgentBoardConfig {
   /** dbPath 来源：env（只读 AGENTBOARD_DB）/ default（configDir()/agentboard.db）；'settings' 仅为迁移端点兼容保留，loadConfig 不再产生 */
   dbPathSource: DbPathSource;
   host: string;
-  workbuddyRegion: WorkbuddyRegion;
 }
 
 export const DEFAULT_PORT = 8787;
 /** 只监听回环：保持既有安全口径，容器里才通过 env 显式放宽到 0.0.0.0 */
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_MAX_CONCURRENT_TURNS = 3;
-/** 默认区域固定 cn：三份独立证据（知识实测 / verification 文档 / refs 脚本）都指向 CN 计费域 */
-export const DEFAULT_WORKBUDDY_REGION: WorkbuddyRegion = 'cn';
-
-/** 校验区域取值：只接受 cn / global；空值/非法返回 null（调用方决定报错还是取默认） */
-export function parseWorkbuddyRegion(raw: string): WorkbuddyRegion | null {
-  const value = raw.trim().toLowerCase();
-  return value === 'cn' || value === 'global' ? value : null;
-}
 
 /** 校验监听地址：IPv4/IPv6 字面量或主机名；空值/非法返回 null */
 export function parseHost(raw: string): string | null {
@@ -103,7 +89,6 @@ function defaultConfig(): AgentBoardConfig {
     attachmentQuotaBytes: DEFAULT_ATTACHMENT_QUOTA_BYTES,
     attachmentStagedTtlMs: DEFAULT_ATTACHMENT_STAGED_TTL_MS,
     attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
-    travelAutoRecover: true,
     cliDefaultModels: {},
   };
 }
@@ -149,9 +134,6 @@ function mergeValidFields(
   }
   if (Number.isSafeInteger(source.attachmentCleanupIntervalMs) && source.attachmentCleanupIntervalMs! >= 1) {
     target.attachmentCleanupIntervalMs = source.attachmentCleanupIntervalMs!;
-  }
-  if (typeof source.travelAutoRecover === 'boolean') {
-    target.travelAutoRecover = source.travelAutoRecover;
   }
   // CLI-DEFAULT-MODEL：只收普通对象、键值均为 string、值 trim 后 1-100；非法键值丢弃；'' 不写入该键
   // （routes 层先做按键合并与删键，这里兜底结构容错：历史非法值读侧丢弃，不抛错）
@@ -215,17 +197,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentBoardRunt
     }
     host = parsed;
   }
-  // ACC-KB-A1：计费区域 env 覆盖（不落 config.json；非法值启动即报错，避免静默打到错误域）
-  let workbuddyRegion = DEFAULT_WORKBUDDY_REGION;
-  const rawRegion = env.AGENTBOARD_WORKBUDDY_REGION;
-  if (rawRegion !== undefined && rawRegion.trim() !== '') {
-    const parsedRegion = parseWorkbuddyRegion(rawRegion);
-    if (parsedRegion === null) {
-      throw new Error(`AGENTBOARD_WORKBUDDY_REGION 非法：${rawRegion}（可选 cn / global，缺省为 ${DEFAULT_WORKBUDDY_REGION}）`);
-    }
-    workbuddyRegion = parsedRegion;
-  }
-  return { ...config, host, workbuddyRegion, dbPathSource };
+  return { ...config, host, dbPathSource };
 }
 
 /**

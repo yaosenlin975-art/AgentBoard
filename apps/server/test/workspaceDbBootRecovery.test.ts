@@ -1,11 +1,11 @@
 /**
- * STORE-4d：启动恢复遍历 + 单例按库懒创建 + 账号固定中心。
+ * STORE-4d：启动恢复遍历 + 单例按库懒创建 + 附件目录固定中心。
  *
  * 真多库（中心库 + 两个 localized 工作区库文件）+ createWorkspaceDbRouting 装配：
  * - recoverOnBoot(中心库, routing)：中心库与工作区库的运行中会话全部收敛、占用释放、system 评论落各自库；
  * - initSessionManager routing：会话行落「工作区当前库」，sendToSession/stopSession 按会话跨库解析不串库；
  * - AttachmentStore routing：upload 行+文件按库落位（懒创建目录缓存按库隔离），issue/session 维度按行探测跨库定位，processCleanup 遍历全部库；
- * - 账号/凭据路径恒为中心目录（SecretVault.root / attachments.storageDir 不随 localized 工作区漂移）。
+ * - 附件根目录恒为中心目录（attachments.storageDir 不随 localized 工作区漂移）。
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -252,8 +252,8 @@ describe('STORE-4d AttachmentStore 按库懒创建缓存', () => {
   });
 });
 
-describe('STORE-4d 账号/凭据路径恒为中心目录', () => {
-  it('存在 localized 工作区时 SecretVault 与附件根目录仍固定中心库旁', async () => {
+describe('STORE-4d 附件根目录恒为中心目录', () => {
+  it('存在 localized 工作区时附件根目录仍固定中心库旁', async () => {
     makeLocalizedWorkspace('ws-b', { keepOpen: false });
     const created = await createApp({
       db: t.db,
@@ -262,7 +262,6 @@ describe('STORE-4d 账号/凭据路径恒为中心目录', () => {
       refreshClisOnBoot: false,
       workspaceRouting: routing,
     });
-    expect(created.secretVault.root).toBe(resolve(dirname(t.db.name), 'accounts'));
     expect(created.attachments.storageDir).toBe(resolve(dirname(t.db.name), 'attachments'));
   });
 });

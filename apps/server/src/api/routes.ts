@@ -7,7 +7,6 @@
 import { Router } from 'express';
 import { createKnowledgeRouter } from './knowledgeRoutes.js';
 import { createKnowledgeExportRouter } from './knowledgeExportRoutes.js';
-import { createAccountRouter } from './accountRoutes.js';
 import { createSystemRouter, type RestartDeps } from './systemRoutes.js';
 import { createArchivedChangelogRouter } from './changelogRoutes.js';
 import { createStatusesAggregateRouter } from './workspaceStatusRoutes.js';
@@ -25,20 +24,12 @@ import { createPersonaDraftService } from '../services/personaDraft.js';
 import { setTurnEndedListener } from '../services/sessionManager.js';
 import { createSystemMiscRouter } from './routes/systemMiscRoutes.js';
 import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
-import { createBrowserRouter } from './browserRoutes.js';
-import type { BrowserOpenerDeps } from '../services/browserOpener.js';
 import { createDecisionRouter } from './decisionRoutes.js';
 import type { DraftRunner } from '../services/smartCreateDraft.js';
-import type { WorkbuddyDesktopProvider } from '../services/accounts/workbuddyDesktopProvider.js';
-import type { CheckinProviderSpec, CheckinVault } from '../services/accounts/checkinProvider.js';
-import type { AddAccountProviderSpec } from '../services/accounts/addAccountProtocol.js';
-import type { RestoreHandler } from '../services/accounts/restore.js';
-import type { QuotaService } from '../services/quotas/quotaService.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AgentAdapter } from '@agentboard/adapters';
-import type { ManagedAppId, ServerWsEvent } from '@agentboard/shared';
+import type { ServerWsEvent } from '@agentboard/shared';
 import type { Db } from '../db/connection.js';
-import type { SecretVault } from '../services/accounts/secretVault.js';
 import { AttachmentStore } from '../services/attachments.js';
 import { getWorkspace } from '../db/repos/workspace.js';
 import { getIssue } from '../db/repos/issue.js';
@@ -48,8 +39,6 @@ import { WORKSPACE_DB_MODES, getDbForWorkspace, isWorkspaceDbDisabled, locateDbF
 // STORE-4b：entity_locator 定位索引维护（repos 挂钩的中心库句柄绑定与创建/删除写入、删表重建路径）
 import { bindEntityLocatorCenter, entityLocatorNeedsBackfill, rebuildEntityLocator } from '../db/repos/entityLocator.js';
 import { requireIssueInWorkspace } from '../services/claim.js';
-import type { MinimaxClientProbe } from '../services/accounts/minimaxClientProbe.js';
-import type { ExportRunner } from '../services/accounts/credentialImport.js';
 import { httpMutation } from '../services/idempotency.js';
 import { attachmentsDirFor, readSettings } from '../config.js';
 import type { SkillsSyncOptions } from '../services/skillsSync.js';
@@ -62,12 +51,9 @@ import { resolveDocsDir, type DocsDirOverrides } from '../knowledge/paths.js';
 export interface RouterDeps {
   db: Db;
   attachments: AttachmentStore;
-  secretVault?: SecretVault;
   getAdapter: (cliId: string) => AgentAdapter;
   /** WS 广播钩子（index.ts 装配 hub.broadcast）；CHAT-AWAIT1：放宽到 ServerWsEvent 以容纳 session.turn */
   broadcast: (event: ServerWsEvent) => void;
-  /** 账号 provider 装配（ACC-05/ACC-07）；缺省时账号写接口返回 PROVIDER_UNAVAILABLE */
-  accounts?: { workbuddy?: WorkbuddyDesktopProvider; checkinProvider?: CheckinProviderSpec; checkinProviders?: Partial<Record<ManagedAppId, CheckinProviderSpec>>; vault?: CheckinVault; desktopProviders?: Partial<Record<ManagedAppId, Pick<WorkbuddyDesktopProvider, 'captureCurrent' | 'switchAccount'>>>; quotas?: Pick<QuotaService, 'get'>; minimaxClientProbe?: MinimaxClientProbe; addAccountProviders?: Partial<Record<ManagedAppId, AddAccountProviderSpec>>; restoreHandlers?: Partial<Record<ManagedAppId, RestoreHandler>> };
   /** KB-GRAPH 页面加载上限（仅测试注入；生产用 GRAPH_MAX_PAGES） */
   knowledgeGraphPageLimit?: number;
   /** P2-01：知识 Docs 目录覆盖（仅测试注入；生产用默认 <工作区>/.agentboard/Docs 与 ~/.agentboard/Docs） */
@@ -76,8 +62,6 @@ export interface RouterDeps {
   skillsRoot?: string;
   /** SYSTEM-RESTART：服务自重启依赖（生产 main() 注入；测试可注入 fake） */
   restart?: RestartDeps;
-  /** ACC-11 凭据导出 runner（仅测试注入） */
-  credentialRunner?: ExportRunner;
   /** SMART-CREATE：一次性适配器调用（仅测试注入；生产用 getAdapter().runTurn） */
   draftRunner?: DraftRunner;
   /** SMART-CREATE：草稿生成超时（ms，仅测试注入；生产 120s） */
@@ -92,8 +76,6 @@ export interface RouterDeps {
   attachmentStorageDir?: string;
   /** VOICE-1：语音模型管理依赖（仅测试注入 catalog/fetch/freeBytes/rootDir；生产用默认值） */
   voice?: VoiceRouterOptions;
-  /** ACC-INCOGNITO：无痕浏览器打开依赖（仅测试注入 spawn/existsSync；生产用系统探测） */
-  browserOpener?: BrowserOpenerDeps;
   /** ARCH-05：启动期解析并缓存的派发默认模板（缺省内置默认） */
   dispatchPromptTemplate?: string;
   /** SKILLS-SYNC：home / 技能来源 / 记录目录（仅测试注入；生产用默认探测） */
@@ -343,10 +325,7 @@ export function createRouter(deps: RouterDeps): Router {
   router.use('/statuses', createStatusesAggregateRouter(deps.db));
   router.use('/changelog', createArchivedChangelogRouter(deps.db));
   router.use('/voice', createVoiceRouter(deps.db, deps.voice ?? {}));
-  // ACC-INCOGNITO：账号授权地址用无痕窗口打开（与账号平台无关）
-  router.use(createBrowserRouter(deps.browserOpener));
   router.use(createSystemRouter({ restart: deps.restart }));
-  router.use(createAccountRouter({ db, workbuddy: deps.accounts?.workbuddy, checkinProvider: deps.accounts?.checkinProvider, checkinProviders: deps.accounts?.checkinProviders, desktopProviders: deps.accounts?.desktopProviders, vault: deps.accounts?.vault ?? deps.secretVault, secretVault: deps.secretVault, credentialRunner: deps.credentialRunner, quotas: deps.accounts?.quotas, minimaxClientProbe: deps.accounts?.minimaxClientProbe, addAccountProviders: deps.accounts?.addAccountProviders, addAccountVault: deps.secretVault, restoreHandlers: deps.accounts?.restoreHandlers }));
   // DEC-WIRE：决策 REST（DEC-3 定稿）必须在 '/issues/:id' 中间件之前注册，否则 /issues/:id/ask 与 /issues/:id/stop 会被当作 issue 子路由
   router.use(createDecisionRouter({
     db,

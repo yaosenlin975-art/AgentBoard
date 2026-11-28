@@ -9,30 +9,12 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { attachmentsDirFor, configDir, loadConfig, readSettings, type AgentBoardRuntimeConfig, type DbPathSource } from './config.js';
-import { SecretVault } from './services/accounts/secretVault.js';
-import { recoverAccountOperations } from './services/accounts/operationRunner.js';
-import { WorkbuddyDesktopProvider, defaultWorkbuddyPaths, defaultWorkbuddyProbe } from './services/accounts/workbuddyDesktopProvider.js';
-import type { CheckinProviderSpec } from './services/accounts/checkinProvider.js';
-// TRAVEL-REC：猫猫旅行到期自动回收（ticker 句柄暴露给 CreatedApp 供接线验证）
-import { startTravelRecoveryTicker, type TravelRecoveryHandle } from './services/accounts/travelRecovery.js';
-import { createCheckinProviders } from './services/accounts/httpCheckinProviders.js';
-import { createAddAccountProviders } from './services/accounts/addAccountProvider.js';
-import { ApiError } from './errors.js';
-import type { AddAccountProviderSpec } from './services/accounts/addAccountProtocol.js';
-import { MinimaxDesktopProvider, defaultMinimaxPaths, createMinimaxServerIdentityProbe } from './services/accounts/minimaxDesktopProvider.js';
-import { TraeDesktopProvider } from './services/accounts/traeProvider.js';
-import type { DesktopProvider } from './api/accountRoutes.js';
-import type { MinimaxClientProbe } from './services/accounts/minimaxClientProbe.js';
 import type { DraftRunner } from './services/smartCreateDraft.js';
 import { spawnDetached, type RestartDeps } from './api/systemRoutes.js';
 import { attachVoiceWebSocket, type VoiceRouterOptions } from './api/voiceRoutes.js';
-import type { BrowserOpenerDeps } from './services/browserOpener.js';
 import type { SkillsSyncOptions } from './services/skillsSync.js';
 import { appendServerLog, resolveServerLogPath } from './services/serverLog.js';
 import { createKnowledgeDeepLinkRoutes } from './api/knowledgeDeepLinkRoutes.js';
-import type { ManagedAppId } from '@agentboard/shared';
-import type { ExportRunner } from './services/accounts/credentialImport.js';
-import type { QuotaService } from './services/quotas/quotaService.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express, { type Express } from 'express';
 import { ADAPTERS, getAdapter as defaultGetAdapter, type AgentAdapter } from '@agentboard/adapters';
@@ -80,25 +62,6 @@ export interface CreateAppOptions {
   refreshClisOnBoot?: boolean;
   /** 静态托管目录（apps/web/dist）；提供且存在时启用 SPA fallback；默认不托管 */
   webDist?: string | null;
-  secretVault?: SecretVault;
-  /** WorkBuddy Desktop provider 注入（测试 fake 环境）；null 显式禁用；缺省 win32 按契约常量构造 */
-  workbuddyProvider?: WorkbuddyDesktopProvider | null;
-  /**
-   * ACC-07 签到 provider：默认不注入（两产品契约 unverified → 端点 409 PROVIDER_UNVERIFIED）；
-   * 只有测试/未来契约通过后的装配才传入。
-   */
-  checkinProvider?: CheckinProviderSpec;
-  /** ACC-12：三平台签到 provider（测试可注入 fake fetch / 替换 map） */
-  checkinProviders?: Partial<Record<ManagedAppId, CheckinProviderSpec>>;
-  /**
-   * TRAVEL-REC：WorkBuddy 猫猫旅行到期自动回收（默认只在注入 workbuddy 签到 provider 时启动）。
-   * false 显式关闭；对象可注入测试调度器/周期。
-   */
-  travelRecovery?: false | { schedule?: (fn: () => void, ms: number) => unknown; cancel?: (handle: unknown) => void; intervalMs?: number };
-  /** ACC-13：按平台的桌面 provider（capture/switch）；测试可注入 fake fs/进程 */
-  desktopProviders?: Partial<Record<ManagedAppId, DesktopProvider>>;
-  /** ACC-KB-B2S：协议级加号的 provider（默认按五平台协议装配；测试可注入替身） */
-  addAccountProviders?: Partial<Record<ManagedAppId, AddAccountProviderSpec>>;
   /** SYSTEM-RESTART：生产在 main() 注入真实 spawn/close/exit；测试注入 fake */
   restart?: RestartDeps;
   /** KB-GRAPH 单次页面加载上限（仅测试注入；生产默认 GRAPH_MAX_PAGES=5000） */
@@ -107,20 +70,12 @@ export interface CreateAppOptions {
   knowledgeDocsPaths?: DocsDirOverrides;
   /** 已安装技能根目录（仅测试注入；生产固定 ~/.agents/skills） */
   skillsRoot?: string;
-  /** ACC-11 凭据导出 runner（仅测试注入） */
-  credentialRunner?: ExportRunner;
-  /** ACC-QUOTA-01 额度聚合（仅测试注入；生产用内置 60s 缓存实现） */
-  quotas?: Pick<QuotaService, 'get'>;
-  /** MINIMAX-PATH 客户端探测（仅测试注入；生产用内置 60s 缓存实现） */
-  minimaxClientProbe?: MinimaxClientProbe;
   /** SMART-CREATE 草稿生成的一次性适配器调用（仅测试注入；生产用 getAdapter().runTurn） */
   draftRunner?: DraftRunner;
   /** SMART-CREATE 草稿生成超时（仅测试注入；生产 120s） */
   draftTimeoutMs?: number;
   /** VOICE-1：语音模型管理依赖（仅测试注入；生产走默认 catalog/目录/fetch） */
   voice?: VoiceRouterOptions;
-  /** ACC-INCOGNITO：无痕浏览器打开依赖（仅测试注入 spawn/existsSync；生产用系统探测） */
-  browserOpener?: BrowserOpenerDeps;
   /** SERVER-SINGLETON：实例标识（`/api/version` 的 instance_id / db_path / started_at） */
   instance?: { instanceId: string; dbPath: string; startedAt: number };
   /** 启动期解析出的 db 路径来源（不在请求期重新解析；供启动日志 db_source= 排障） */
@@ -147,18 +102,12 @@ export interface CreateAppOptions {
 export interface CreatedApp {
   app: Express;
   hub: WsHub;
-  secretVault: SecretVault;
   attachments: AttachmentStore;
-  /** TRAVEL-REC：自动回收 ticker 句柄（未注入 workbuddy provider 或显式关闭时缺省） */
-  travelRecovery?: TravelRecoveryHandle;
 }
 
 /** 装配 express app 与 WS hub（重复调用即重建 manager/装配，测试隔离安全） */
 export async function createApp(options: CreateAppOptions): Promise<CreatedApp> {
   const db = options.db;
-  // STORE-4d：SecretVault 固定中心库目录（dirname(中心库)/accounts）——账号/凭据不随工作区库漂移，
-  // 删一个工作区不影响账号（父卡验收 5）
-  const secretVault = options.secretVault ?? new SecretVault(resolve(dirname(db.name), 'accounts'));
   // STORE-4d：按库路由（生产由 main() 传入与启动恢复同一实例；缺省自建——未下沉区全部回中心库）
   const workspaceRouting = options.workspaceRouting ?? createWorkspaceDbRouting(db, {
     instanceId: options.instance?.instanceId ?? 'inst-unset',
@@ -174,7 +123,6 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
     getDbForWorkspace: workspaceRouting.getDbForWorkspace,
     listWorkspaceDbs: workspaceRouting.listWorkspaceDbs,
   });
-  recoverAccountOperations(db);
   // STORE-3a：启动塌缩——上次进程死在迁移中的 localizing 一律落 failed（写闸门生命周期跨进程兜底）；
   // job 表只在内存，启动时不可能有活任务，塌缩恒安全。恢复路径：resume / cleanup。
   recoverLocalizeGates(db);
@@ -187,22 +135,6 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
   const hub = createWsHub();
   setBroadcaster(hub.broadcast);
   setSessionSender(sendToSession);
-
-  // WorkBuddy Desktop provider：默认仅 win32 按契约常量装配（构造无副作用；路径/探针见 provider 文件头）
-  const workbuddy = options.workbuddyProvider !== undefined
-    ? options.workbuddyProvider ?? undefined
-    : process.platform === 'win32'
-      ? new WorkbuddyDesktopProvider({ db, vault: secretVault, paths: defaultWorkbuddyPaths(), probe: defaultWorkbuddyProbe, broadcast: event => hub.broadcast(event) })
-      : undefined;
-
-  // MiniMax 桌面 provider（B4S-3：restore 端点的回滚处理器要用同一个实例，故先建好再装配）
-  // S5 的服务端身份校验能力也在这里装配（provider 本身默认不装配 → PROVIDER_NOT_IMPLEMENTED）
-  const injectedMinimax = options.desktopProviders?.minimax as MinimaxDesktopProvider | undefined;
-  const minimaxProvider: MinimaxDesktopProvider = injectedMinimax
-    ?? new MinimaxDesktopProvider({ db, vault: secretVault, paths: defaultMinimaxPaths(), serverIdentityProbe: createMinimaxServerIdentityProbe(), ...(options.minimaxClientProbe ? { clientProbe: options.minimaxClientProbe } : {}) });
-  // ACC-GET：Trae 捕获 provider（只读 storage.json；能力表在 registry 按 storage 是否存在给出 true/false）
-  // ACC-SW-TRAE：Trae 登录态切换（15 条目录级快照）；restore 端点的回滚处理器要用同一个实例，故先建好再装配
-  const traeProvider = new TraeDesktopProvider({ db, vault: secretVault });
 
   if (options.refreshClisOnBoot !== false) {
     await refreshClis(options.adapters ?? ADAPTERS);
@@ -232,11 +164,7 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
     res.setHeader('x-agentboard-version', SERVER_VERSION);
     next();
   });
-  app.use('/api', createRouter({ db, getAdapter, secretVault, attachments, broadcast: (event) => hub.broadcast(event), ...(options.dispatchPromptTemplate === undefined ? {} : { dispatchPromptTemplate: options.dispatchPromptTemplate }), accounts: { workbuddy, checkinProvider: options.checkinProvider, checkinProviders: options.checkinProviders, desktopProviders: { ...options.desktopProviders, minimax: minimaxProvider, trae: options.desktopProviders?.trae ?? traeProvider } as unknown as Partial<Record<ManagedAppId, Pick<WorkbuddyDesktopProvider, 'captureCurrent' | 'switchAccount'>>>, vault: secretVault, quotas: options.quotas, minimaxClientProbe: options.minimaxClientProbe, addAccountProviders: options.addAccountProviders ?? createAddAccountProviders(), restoreHandlers: {
-          minimax: async ({ account, snapshotRef }) => { if (!snapshotRef) throw new ApiError(409, 'SNAPSHOT_MISSING', '缺少恢复依据快照，无法回滚'); await minimaxProvider.restoreFromSnapshot({ account, snapshotRef }); },
-          // ACC-SW-TRAE：trae 回滚重放（快照目录 + manifest ref 都在 provider 内解析）
-          trae: async ({ account, snapshotRef }) => { await traeProvider.restoreFromSnapshot({ account, snapshotRef }); },
-        } }, knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, credentialRunner: options.credentialRunner, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, browserOpener: options.browserOpener, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
+  app.use('/api', createRouter({ db, getAdapter, attachments, broadcast: (event) => hub.broadcast(event), ...(options.dispatchPromptTemplate === undefined ? {} : { dispatchPromptTemplate: options.dispatchPromptTemplate }), knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
   app.use('/api', apiNotFound);
 
   // P2-01（方向 B §7.3）：启动扫两目录建内存索引 + reconcile 只读报告（fire-and-forget，失败不阻断启动）。
@@ -291,20 +219,7 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
   }
 
   app.use(errorHandler);
-  // TRAVEL-REC：猫猫旅行到期自动回收——启动先做一次补偿扫描，之后每 5 分钟一轮；
-  // 开关读 settings.travelAutoRecover（默认 true，每轮实时读取，PATCH 后无需重启）。
-  const workbuddyTravelProvider = options.checkinProviders?.workbuddy_desktop ?? options.checkinProvider;
-  const travelRecovery = options.travelRecovery !== false && workbuddyTravelProvider !== undefined
-    ? startTravelRecoveryTicker(
-      { db, vault: secretVault, provider: workbuddyTravelProvider },
-      {
-        enabled: () => readSettings().travelAutoRecover,
-        log: (line: string) => appendServerLog(line),
-        ...(typeof options.travelRecovery === 'object' ? options.travelRecovery : {}),
-      },
-    )
-    : undefined;
-  return { app, hub, secretVault, attachments, ...(travelRecovery === undefined ? {} : { travelRecovery }) };
+  return { app, hub, attachments };
 }
 
 export interface StartedServer {
@@ -433,8 +348,6 @@ export async function main(): Promise<StartedServer> {
     attachmentStagedTtlMs: config.attachmentStagedTtlMs,
     attachmentCleanupIntervalMs: config.attachmentCleanupIntervalMs,
     dispatchPromptTemplate: dispatchPromptTemplate.template,
-    // 生产装配：三平台真实签到 provider（测试默认不注入，保持 ACC-07 的 gated 语义）
-    checkinProviders: createCheckinProviders({ region: config.workbuddyRegion }),
     restart: {
       // SERVER-SINGLETON：接班进程带上前任 pid，才允许受让「前任还活着但正在退出」的锁
       spawnChild: (command, args) => spawnDetached(command, args, undefined, { AGENTBOARD_RESTART_FROM: String(process.pid) }),
