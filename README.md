@@ -1,6 +1,6 @@
 # AgentBoard
 
-本地任务看板：人管理任务流转（待规划 → 进行中 → 待验收 → 已关闭），codebuddy / codex / opencode / dsh 四家 CLI agent 经统一适配层无头执行任务。带占用锁（一任务一占用者）、评论唤醒、聊天会话与 `kb` 命令行。
+本地任务看板：人管理任务流转（待规划 → 进行中 → 待验收 → 已关闭），codebuddy / codex / opencode / dsh 四家 CLI agent 经统一适配层无头执行任务。带占用锁（一任务一占用者）与 `kb` 命令行。
 
 ## 前置要求
 
@@ -56,7 +56,7 @@ DB 默认路径在非 Windows 回退 `~/.config/AgentBoard/agentboard.db`，附�
 nohup node apps/server/dist/index.js > server.log 2>&1 &
 ```
 
-`kb autostart` 已支持 macOS（写 `~/Library/LaunchAgents/com.agentboard.server.plist` 并 `launchctl bootstrap`，见下文「macOS 开机自启」）；`kb shortcut` 仍是 Windows-only。macOS 也可临时用上面的 nohup。已知缺口（均属「暂时不支持」清单）：账号凭据 vault 走 Windows DPAPI，非 Windows 一律 503，账号相关功能（凭据捕获/切换/签到）不可用，服务本体可正常启动；WorkBuddy 桌面探针（user32/UIA）不可用；MiniMax 客户端探测走注册表/盘符不可用。
+`kb autostart` 已支持 macOS（写 `~/Library/LaunchAgents/com.agentboard.server.plist` 并 `launchctl bootstrap`，见下文「macOS 开机自启」）；`kb shortcut` 仍是 Windows-only。macOS 也可临时用上面的 nohup。（原「已知缺口」清单中的账号凭据 vault/签到、WorkBuddy 桌面探针、MiniMax 客户端探测已随账号服务下线，见 `Docs/api.md` 头部下线总注。）
 
 **托盘「退出」与 LaunchAgent 托管的口径（B11）**：桌面壳退出只停「壳自己拉起的 server」；启动时端口已健康（如 LaunchAgent 开机拉起、或手动先起的服务）则为附着态，退出只断开不停服，服务 pid 不变。LaunchAgent 托管下壳启动若遇端口未就绪，先给 launchd 15s 宽限再回落自拉（避免与 launchd 抢端口/单例锁）。自拉场景退出停服后，若 plist 设了 `KeepAlive=true`（仓库 `kb autostart` 默认 `KeepAlive=false`，不会复活），launchd 会按其语义再拉起——这是自启配置行为，不是拉锯；要彻底停服并取消自启：`kb autostart uninstall`，或临时停当前实例 `launchctl bootout gui/$(id -u) com.agentboard.server`。
 
@@ -163,7 +163,7 @@ node apps/server/dist/index.js
 - **重启/拉起服务统一用 `pnpm server:ensure`**（= `node scripts/server-detached.mjs`）：探活 `/api/version`，健康则复用不重启进程，未监听则后台拉起并轮询到健康（≤30s），日志追加到 `.logs/server.log`。退出码 0 健康／1 拉起失败／2 端口被非看板服务占用／3 dist 缺失／4 已健康但需重启（dist 早于源码，或运行进程早于 dist／未上报 `started_at`）。不要手工 `Stop-Process` + `start /b`（停止成功而启动失败会留下无人监听且无日志的空窗）。
 - **产物陈旧自检用 `pnpm check:stale`**（= `node scripts/check-stale.mjs`）：跑 5 条 `--help` 冒烟（`kb` / `knowledge` / `create-issue` / `dep` / `list-spaces`），并比对各包 `dist` 与 `src` 的 mtime；产物缺失/陈旧时 exit 1 并打印重建命令（`pnpm -r build` 或单包 `pnpm --filter <包名> build`）。
 - **上下文预算自检用 `pnpm check:agent-context`**（= `node scripts/check-agent-context.mjs`）：读取真实 MCP `tools/list`，检查 8 个技能入口、`references/`、下降比例与引用完整性；`--self-test` 验证超限与跨技能引用解析。
-- **工作区初始化默认在 `<工作区>/.agentboard/agentboard.db` 建库**：`kb create-space` 登记后自动启用本地库，任务与评论落工作区；自动启用失败时保留工作区登记并降级为中心库模式，用 `kb workspace-db enable` 补做。中心库仍保存工作区注册表、账号和跨区资源；默认路径是 `%APPDATA%\AgentBoard\agentboard.db`，只受只读环境变量 `AGENTBOARD_DB` 覆盖。启动日志打印实际中心库路径与 `db_source=<env|default>`，附件目录跟随所在库目录的 `attachments/`。
+- **工作区初始化默认在 `<工作区>/.agentboard/agentboard.db` 建库**：`kb create-space` 登记后自动启用本地库，任务与评论落工作区；自动启用失败时保留工作区登记并降级为中心库模式，用 `kb workspace-db enable` 补做。中心库仍保存工作区注册表和跨区资源；默认路径是 `%APPDATA%\AgentBoard\agentboard.db`，只受只读环境变量 `AGENTBOARD_DB` 覆盖。启动日志打印实际中心库路径与 `db_source=<env|default>`，附件目录跟随所在库目录的 `attachments/`。
 - 环境变量覆盖：`AGENTBOARD_PORT`、`AGENTBOARD_DB`、`AGENTBOARD_HOST`（监听地址，缺省 `127.0.0.1`；容器里设 `0.0.0.0`，非法值启动即报错）。
 - 附件目录无需单独配置：恒为实际使用库文件所在目录下的 `attachments/`。
 
