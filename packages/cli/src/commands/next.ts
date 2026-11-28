@@ -28,6 +28,8 @@ export interface NextArgs {
   workspace?: string;
   /** 最多返回几张（≥1） */
   limit?: number;
+  /** 分页游标：跳过前 n 张可派卡（非负整数） */
+  offset?: number;
 }
 
 const NEXT_FIELDS = 'id,title,status,priority,parent_issue_id,labels,claimed_by';
@@ -81,6 +83,7 @@ function itemLines(item: NextItem, index: number): string[] {
 /** kb next：列出前置已解除的无主进行中及待规划卡。 */
 export async function next(ctx: Ctx, args: NextArgs = {}): Promise<number> {
   const limit = args.limit ?? NEXT_DEFAULT_LIMIT;
+  const offset = args.offset ?? 0;
   const workspaceId = await resolveWorkspaceWithHint(ctx.base, args.workspace, ctx.io.writeErr);
   const all = await readNextIssues(ctx, workspaceId);
   const candidates = nextCandidates(all);
@@ -91,15 +94,27 @@ export async function next(ctx: Ctx, args: NextArgs = {}): Promise<number> {
     `/api/issues/${encodeURIComponent(issue.id)}/dependencies?workspace_id=${encodeURIComponent(workspaceId)}`,
   )));
 
-  const { items: visible, total } = buildNextItems(all, candidates, views, limit);
+  // 取全量可派卡后在 CLI 侧切片：total 仍是可派卡总数，不随 limit/offset 变化
+  const { items: allItems, total } = buildNextItems(all, candidates, views, Number.MAX_SAFE_INTEGER);
+  const visible = allItems.slice(offset, offset + limit);
   if (ctx.json) {
     writeListJson(ctx, visible);
     return 0;
   }
   if (ctx.outputMode === 'agent-v1') {
-    writeAgentList(ctx, 'NEXT', visible.map(item => [
-      item.id, item.title, item.status, item.priority, item.parent_issue_id,
-    ]), visible.length < total ? visible.length : null);
+    writeAgentList(ctx, 'READY', visible.map(item => [
+      item.id.slice(0, 8), item.title, item.status, item.priority,
+      item.parent_issue_id?.slice(0, 8) ?? '-', item.labels.length > 0 ? item.labels.join(',') : '-',
+    ]), offset + visible.length < total ? offset + visible.length : null);
+    const blocked = candidates
+      .map((issue, index) => ({ issue, view: views[index]! }))
+      .filter(({ view }) => view.blockers.some(blocker => !blocker.resolved));
+    if (blocked.length > 0) {
+      writeAgentList(ctx, 'BLOCKED', blocked.map(({ issue, view }) => [
+        issue.id.slice(0, 8), issue.title, issue.status,
+        view.blockers.map(ref => `${ref.issue_id.slice(0, 8)}:${ref.status}`).join(' '),
+      ]));
+    }
     return 0;
   }
   if (visible.length === 0) {

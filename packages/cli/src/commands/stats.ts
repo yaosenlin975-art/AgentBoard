@@ -76,6 +76,7 @@ export async function stats(ctx: Ctx, args: StatsArgs = {}): Promise<number> {
   if (ctx.outputMode === 'agent-v1') {
     const fields = [
       `workspace=${escapeAgentField(result.workspace_id)}`,
+      `at=${escapeAgentField(result.generated_at.slice(0, 16))}`,
       ...BUILTIN_STATUSES.map(status => `${status}=${escapeAgentField(result.statuses[status])}`),
       `无主=${escapeAgentField(result.unclaimed_open)}`,
       `被阻塞=${escapeAgentField(result.blocked_open)}`,

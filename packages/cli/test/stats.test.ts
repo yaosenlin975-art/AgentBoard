@@ -85,7 +85,7 @@ describe('kb stats 汇总计数（OPT-11）', () => {
   it('五状态计数、未完成无主、被阻塞与覆盖总数口径正确', async () => {
     const result = await run([]);
     expect(result.code).toBe(0);
-    expect(result.out()).toBe('STATS workspace=ws1 待规划=2 进行中=1 待验收=1 已关闭=1 已废弃=1 无主=2 被阻塞=1 总数=7\n');
+    expect(result.out()).toMatch(/^STATS workspace=ws1 at=\d{4}-\d{2}-\d{2} \d{2}:\d{2} 待规划=2 进行中=1 待验收=1 已关闭=1 已废弃=1 无主=2 被阻塞=1 总数=7\n$/);
   });
 
   it('counts 路由返回 404 时整区回落；legacy 保留生成时间和复算命令', async () => {

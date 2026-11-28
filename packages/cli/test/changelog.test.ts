@@ -128,7 +128,7 @@ describe('kb changelog 活动日志', () => {
     stubFetch(withWorkspaces([{ body: { items: [{ ...RECORD, title: '标题 | 第二列' }], next_offset: 10 } }]));
     const page = io();
     expect(await main(['node', 'kb', 'changelog', 'list', '--workspace', 'w1', '--limit', '1'], page)).toBe(0);
-    expect(page.out.join('')).toBe(`LOGS 1\n${LOG_ID} | 修复 | - | 标题 \\| 第二列\nNEXT 10\n`);
+    expect(page.out.join('')).toBe(`LOGS 1\n${LOG_ID.slice(0, 8)} | 修复 | 2026-10-26 15:33 | - | 标题 \\| 第二列\nNEXT 10\n`);
 
     stubFetch(withWorkspaces([{ body: { items: [], next_offset: null } }]));
     const empty = io();
@@ -307,7 +307,7 @@ describe('kb changelog 归档只读', () => {
     const archived = io();
     expect(await main(['node', 'kb', 'changelog', 'list-archived', '--origin-workspace-id', 'w0'], archived)).toBe(0);
     expect(calls[0]!.url).toContain('/api/changelog/archived-workspaces/w0/entries?');
-    expect(archived.out.join('')).toBe(`LOGS 1\n${LOG_ID} | 修复 | - | 缓存失效修复\n`);
+    expect(archived.out.join('')).toBe(`LOGS 1\n${LOG_ID.slice(0, 8)} | 修复 | 2026-10-26 15:33 | - | 缓存失效修复\n`);
 
     stubFetch([
       { body: { ...RECORD, workspace_id: null, body_md: '归档正文🙂\n完整保留' } },

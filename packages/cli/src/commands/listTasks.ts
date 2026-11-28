@@ -300,7 +300,8 @@ function agentTaskFields(
   title = issue.title,
 ): AgentField[] {
   return [
-    issue.id, title, issue.status, issue.priority, issue.parent_issue_id, issue.claimed_by,
+    issue.id.slice(0, 8), title, issue.status, issue.priority,
+    issue.parent_issue_id?.slice(0, 8) ?? '-', issue.claimed_by,
     issue.labels.join(','), issue.comment_count,
     ...(full ? [decisionMark(issue)] : []),
     ...(tree === undefined ? [] : [tree.tree_depth, tree.tree_context]),

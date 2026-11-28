@@ -211,30 +211,40 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .description('列当前工作区可派卡（进行中优先，其次待规划；均无占用且前置全部解除）及其派活字段；不自动 claim')
     .option('--workspace <id|名>', '工作空间 id / 名称 / ≥8 位唯一前缀（缺省按 cwd 解析）')
     .option('--limit <n>', `最多返回几张（缺省 ${NEXT_DEFAULT_LIMIT}）`)
+    .option('--offset <n>', '分页游标：跳过前 n 张可派卡（非负整数；配合 NEXT 续页）')
     .addHelpText('after', `
 示例：
   kb next
   kb next --limit 5                    # 最多 5 张
+  kb next --limit 5 --offset 5         # 从上一页 NEXT 给出的游标续读
   kb next --workspace e41eb0fb --raw-json  # 完整 JSON：items[]，含 blockers/blocks/parent_issue_id
-输出：每张卡含 状态/优先级/父卡(parent_issue_id)/前置(blockers，均应为已解除)/后继(blocked)/同标签相邻卡；
-      前置未全部解除的卡不进入可派列表。
+输出：READY <显示数> + 5 列（8 位 id/标题/状态/优先级/父卡 8 位 id/labels）；还有更多时给 NEXT <下一页游标>；
+      存在前置未解除的无主候选时追加 BLOCKED <n> 段（8 位 id/标题/状态/前置）。
+      --raw-json 仍为完整 UUID 与完整字段；legacy 文本不变。
 退出码：0 成功（无可派卡时输出「（无可派卡）」仍为 0）；1 参数错误 / 工作区无法解析
 `)
-    .action(async (opts: { workspace?: string; limit?: string }) => {
-      commandExitCode = await next(makeCtx(program, ctxIo), { workspace: opts.workspace, limit: parseLimit(opts.limit) });
+    .action(async (opts: { workspace?: string; limit?: string; offset?: string }) => {
+      const rawOffset = opts.offset;
+      const offset = rawOffset === undefined ? undefined : Number(rawOffset);
+      if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) {
+        throw new Error(`--offset 取值必须是非负整数（当前 ${rawOffset}）`);
+      }
+      commandExitCode = await next(makeCtx(program, ctxIo), {
+        workspace: opts.workspace, limit: parseLimit(opts.limit), offset,
+      });
     });
 
   // OPT-11：汇总计数（替代逐状态 list-tasks 复算）
   program
     .command('stats')
-    .description('工作区汇总计数：五状态 / 未完成无主 / 被阻塞（一次请求，带工作区 id 与生成时间）')
+    .description('工作区汇总计数：五状态 / 未完成无主 / 被阻塞（一次请求，带工作区 id 与可读时间）')
     .option('--workspace <id|名>', '工作空间 id / 名称 / ≥8 位唯一前缀（缺省按 cwd 解析）')
     .addHelpText('after', `
 示例：
   kb stats
   kb stats --workspace e41eb0fb --raw-json
-输出：待规划/进行中/待验收/已关闭/已废弃 五行计数；无主（未完成）= 未完成且 claimed_by 为空；
-      被阻塞（未完成，有未解除前置）= blocked_by_open_count > 0；末尾给一条复算命令。
+输出：单行 STATS workspace=<id> at=YYYY-MM-DD HH:mm <状态>=<n> ... 无主=<n> 被阻塞=<n> 总数=<n>；
+      at 取服务端 generated_at，状态/无主/被阻塞口径可用 --raw-json 复核。
 退出码：0 成功；1 工作区无法解析 / 服务端错误
 `)
     .action(async (opts: { workspace?: string }) => {

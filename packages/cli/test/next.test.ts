@@ -105,14 +105,16 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     expect(result.code).toBe(0);
     // 1/5/6 可派；2 已占用、3 非待规划、4 前置未解除、7 已关闭都被排除
     expect(result.out()).toBe([
-      'NEXT 3',
-      'aaaaaaaa-0000-4000-8000-000000000001 | 标题-aaaaaaaa-0000-4000-8000-000000000001 | 待规划 | 中 | cccccccc-0000-4000-8000-000000000001',
-      'aaaaaaaa-0000-4000-8000-000000000005 | 标题-aaaaaaaa-0000-4000-8000-000000000005 | 待规划 | 中 | -',
-      'aaaaaaaa-0000-4000-8000-000000000006 | 标题-aaaaaaaa-0000-4000-8000-000000000006 | 待规划 | 中 | -',
+      'READY 3',
+      'aaaaaaaa | 标题-aaaaaaaa-0000-4000-8000-000000000001 | 待规划 | 中 | cccccccc | -',
+      'aaaaaaaa | 标题-aaaaaaaa-0000-4000-8000-000000000005 | 待规划 | 中 | - | cli',
+      'aaaaaaaa | 标题-aaaaaaaa-0000-4000-8000-000000000006 | 待规划 | 中 | - | cli',
+      'BLOCKED 1',
+      'aaaaaaaa | 标题-aaaaaaaa-0000-4000-8000-000000000004 | 待规划 | bbbbbbbb:进行中',
       '',
     ].join('\n'));
-    expect(result.out()).not.toContain('aaaaaaaa-0000-4000-8000-000000000002');
-    expect(result.out()).not.toContain('aaaaaaaa-0000-4000-8000-000000000004');
+    // READY 段只含 001/005/006；被占用卡 002 与被阻塞卡 004 由上面的逐字输出断言排除
+
   });
 
   it('先列可续做的进行中无主卡，再列待规划无主卡', async () => {
@@ -134,12 +136,12 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     expect(calls.some(call => call.url.includes('/owned/dependencies'))).toBe(false);
     const text = await run([]);
     expect(text.code).toBe(0);
-    expect(text.out()).toBe('NEXT 2\nresumable | 标题-resumable | 进行中 | 中 | -\nplanned | 标题-planned | 待规划 | 中 | -\n');
+    expect(text.out()).toBe('READY 2\nresumabl | 标题-resumable | 进行中 | 中 | - | -\nplanned | 标题-planned | 待规划 | 中 | - | -\nBLOCKED 1\nblocked | 标题-blocked | 进行中 | unfinish:进行中\n');
   });
 
   it('默认输出含父卡并省略依赖细节，raw-json 保留 blockers/blocks/siblings', async () => {
     const result = await run([]);
-    expect(result.out()).toContain(' | cccccccc-0000-4000-8000-000000000001\n');
+    expect(result.out()).toContain(' | cccccccc | ');
     expect(result.out()).not.toContain('bbbbbbbb-0000-4000-8000-000000000001');
     const raw = await run(['--raw-json']);
     expect(raw.code).toBe(0);
@@ -223,9 +225,11 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     const text = await run(['--limit', '1']);
     expect(text.code).toBe(0);
     expect(text.out()).toBe([
+      'READY 1',
+      'aaaaaaaa | 标题-aaaaaaaa-0000-4000-8000-000000000001 | 待规划 | 中 | cccccccc | -',
       'NEXT 1',
-      'aaaaaaaa-0000-4000-8000-000000000001 | 标题-aaaaaaaa-0000-4000-8000-000000000001 | 待规划 | 中 | cccccccc-0000-4000-8000-000000000001',
-      'NEXT 1',
+      'BLOCKED 1',
+      'aaaaaaaa | 标题-aaaaaaaa-0000-4000-8000-000000000004 | 待规划 | bbbbbbbb:进行中',
       '',
     ].join('\n'));
     const json = await run(['--limit', '2', '--json']);
@@ -244,7 +248,7 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     };
     const text = await run([]);
     expect(text.code).toBe(0);
-    expect(text.out()).toBe('NEXT 0\n');
+    expect(text.out()).toBe('READY 0\n');
     const json = await run(['--json']);
     expect(JSON.parse(json.out())).toEqual({ items: [], next_offset: null });
   });

@@ -381,7 +381,7 @@ describe('list-tasks', () => {
 
     const agent = makeIo();
     expect(await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', workspaceId], agent.io)).toBe(0);
-    expect(agent.out()).toBe(`TASKS 1\n${issueId} | UUID task | 待规划 | 中 | - | - | - | 0\n`);
+    expect(agent.out()).toBe(`TASKS 1\n${issueId.slice(0, 8)} | UUID task | 待规划 | 中 | - | - | - | 0\n`);
 
     const raw = makeIo();
     expect(await main(['node', 'kb', '--server', base, '--raw-json', 'list-tasks', '--workspace', workspaceId], raw.io)).toBe(0);

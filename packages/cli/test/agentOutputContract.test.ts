@@ -68,7 +68,7 @@ describe('跨命令 agent-v1 goldens', () => {
     }));
     const output = context();
     expect(await stats(output.ctx, { workspace: 'ws-1' })).toBe(0);
-    expect(output.out()).toBe('STATS workspace=ws-1 待规划=2 进行中=1 待验收=1 已关闭=1 已废弃=2 无主=1 被阻塞=1 总数=7\n');
+    expect(output.out()).toMatch(/^STATS workspace=ws-1 at=\d{4}-\d{2}-\d{2} \d{2}:\d{2} 待规划=2 进行中=1 待验收=1 已关闭=1 已废弃=2 无主=1 被阻塞=1 总数=7\n$/);
     expect(output.out()).not.toContain('generated_at');
   });
 

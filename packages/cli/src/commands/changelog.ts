@@ -146,7 +146,10 @@ function printAgentRecord(ctx: Ctx, record: ChangeLogRecord): void {
 }
 
 function printAgentPage(ctx: Ctx, page: PageResponse<ChangeLogRecord>): void {
-  writeAgentList(ctx, 'LOGS', page.items.map(record => [record.id, record.change_type, record.issue_id, record.title]), page.next_offset);
+  writeAgentList(ctx, 'LOGS', page.items.map(record => [
+    record.id.slice(0, 8), record.change_type, formatDateTime(record.occurred_at).slice(0, 16),
+    record.issue_id?.slice(0, 8) ?? '-', record.title,
+  ]), page.next_offset);
 }
 
 function printAgentReceipt(ctx: Ctx, record: ChangeLogRecord): void {
@@ -192,7 +195,7 @@ export function registerChangelogCommands(program: Command, context: () => Ctx):
     .option('--type <类型>', '新增|修复|调整|历史')
     .option('--query <text>', '标题/正文字面子串搜索')
     .option('--offset <n>', '分页偏移', '0')
-    .option('--limit <n>', '分页数量', '50')
+    .option('--limit <n>', '分页数量（缺省 10）', '10')
     .action(async (opts: { workspace: string; type?: string; query?: string; offset: string; limit: string }) => {
       const ctx = context();
       const workspaceId = await activeWorkspace(ctx, opts.workspace);
