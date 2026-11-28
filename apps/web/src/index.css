@@ -24,6 +24,20 @@ optgroup {
 /* 暗色主题用 .dark class 驱动（html 元素），而非 media query */
 @custom-variant dark (&:where(.dark, .dark *));
 
+[data-platform='windows'] .window-control-neutral:hover {
+  background-color: rgb(0 0 0 / 10%);
+  color: var(--ab-ink);
+}
+
+.dark [data-platform='windows'] .window-control-neutral:hover {
+  background-color: rgb(255 255 255 / 15%);
+}
+
+[data-platform='windows'] .window-control-close:hover {
+  background-color: #c0362c;
+  color: white;
+}
+
 /*
  * UNSLOP 全局令牌（方向见 Docs/designs/ui/2026-11-03-unslop-direction.md）：
  * 值班台/控制面板世界 —— 偏暖石墨中性 ramp + 单一琥珀强调色。

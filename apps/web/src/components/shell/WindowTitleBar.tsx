@@ -115,7 +115,9 @@ function windowInvoke<T>(command: string): Promise<T | undefined> {
 }
 
 const CONTROL_BASE =
-  'grid h-8 w-11 place-items-center text-ink-2 outline-none transition-colors duration-[160ms] ease-[cubic-bezier(0.2,0,0,1)] hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none';
+  'grid h-8 w-11 place-items-center text-ink-2 outline-none transition-colors duration-[160ms] ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none';
+
+const CONTROL_NEUTRAL = `${CONTROL_BASE} window-control-neutral`;
 
 /** mac 圆点：12×12，符号默认透明，仅在悬停该组时出现 */
 const MAC_DOT_BASE =
@@ -313,14 +315,14 @@ export function WindowTitleBar() {
       {/* 拖拽填充区：自身无内容，保证标题栏空档也能拖动 */}
       <span aria-hidden="true" className="h-full min-w-0 flex-1" />
       <div className="flex shrink-0 items-stretch">
-        <button type="button" aria-label="最小化窗口" title="最小化" className={CONTROL_BASE} onClick={() => void windowInvoke('minimize')}>
+        <button type="button" aria-label="最小化窗口" title="最小化" className={CONTROL_NEUTRAL} onClick={() => void windowInvoke('minimize')}>
           <MinimizeIcon />
         </button>
         <button
           type="button"
           aria-label={maximizeLabel}
           title={maximized ? '还原' : '最大化'}
-          className={CONTROL_BASE}
+          className={CONTROL_NEUTRAL}
           onClick={() => void windowInvoke('toggle_maximize')}
         >
           {maximized ? <RestoreIcon /> : <MaximizeIcon />}
@@ -330,7 +332,7 @@ export function WindowTitleBar() {
           type="button"
           aria-label="关闭窗口"
           title="关闭"
-          className={`${CONTROL_BASE} hover:bg-[#c0362c] hover:text-white`}
+          className={`${CONTROL_BASE} window-control-close`}
           onClick={() => void windowInvoke('close')}
         >
           <CloseIcon />
