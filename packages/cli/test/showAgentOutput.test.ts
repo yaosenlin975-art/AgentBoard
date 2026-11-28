@@ -63,7 +63,7 @@ describe('kb show agent-v1', () => {
       '文|\\',
       '',
     ].join('\n'));
-    expect(harness.output).toContain('STATE status=待规划 owner=owner\\|one comments=2 updated_at=111\n');
+    expect(harness.output).toContain('STATE status=待规划 owner=owner\\|one comments=2 updated_at=1970-01-01 08:00 updated_ms=111\n');
     expect(harness.output).toContain('COMMENT comment-1 agent:codex 100 new=false 10\nreply\n文|\\尾\n');
     expect(harness.output).toContain('ATTACHMENT | comment=comment-1 | file=screen.png | mime=image/png | bytes=123 | url=/api/issues/card-1/attachments/attachment-1 | delivery=unverified\n');
     expect(harness.output).toContain('COMMENT comment-2 user 200 new=false 6\nsecond\n');

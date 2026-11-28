@@ -295,6 +295,16 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
       binary: opts.binary,
     }));
 
+  /** CLI-2：show 的窗口/游标选项与 parseDescriptionChars 同口径（非法值抛错 → 退出 1） */
+  const parseShowWindow = (flag: string, raw: string | undefined, min: number): number | undefined => {
+    if (raw === undefined) return undefined;
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < min) {
+      throw new Error(`${flag} 取值必须是${min === 1 ? '正' : '非负'}整数（当前 ${raw}）`);
+    }
+    return value;
+  };
+
   program
     .command('show')
     .description('任务完整字段 + 评论列表（含作者）；默认只读，不推进评论已读游标；多 id 时输出摘要视图')
@@ -303,6 +313,10 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--comments <n|all>', '评论渲染条数：最近 n 条（缺省 5，未读优先；单条按窗口截断），all = 全量原文（多 id 时忽略）')
     .option('--description-max-chars <n>', '描述窗口大小（缺省 12000，与 MCP get_task 一致；上限 40000；多 id 时忽略）')
     .option('--description-offset <n>', '描述续读偏移（从上一窗口的 next_description_offset_chars 续读；多 id 时忽略）')
+    .option('--comment <comment-id>', '单条评论续读（走 GET /api/issues/:id/comments/:commentId 窗口；与多 id 同用为参数错误）')
+    .option('--offset <n>', '评论续读起点，缺省 0（配合 --comment；非负整数）')
+    .option('--max-chars <n>', '评论续读窗口，缺省 4000（配合 --comment；正整数）')
+    .option('--since <epoch-ms>', '增量读：卡未在该时刻之后更新时只回 UNCHANGED，不拉评论（多 id 时忽略）')
     .addHelpText('after', `
 示例：
   kb show 0f6ba9ab-996d-4af5-b0cd-d9208c44936f
@@ -310,15 +324,24 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
   kb show 0f6ba9ab --mark-read          # 明确要求推进评论已读游标
   kb show 0f6ba9ab --comments all       # 全量评论原文（与改造前逐字一致）
   kb show 0f6ba9ab --description-offset 12000   # 续读被窗口截断的描述
+  kb show 0f6ba9ab --comment 9f3c... --offset 500  # 续读单条评论被截断的正文
+  kb show 0f6ba9ab --since 1767000000000        # 未变化则只回 UNCHANGED，不拉评论
   kb show 0f6ba9ab 1c2d3e4f aa11bb22    # 多 id 摘要视图（id/标题/状态/占用者/评论数）
 退出码：0 成功；1 参数错误 / 任务不存在 / 前缀不足 8 位 / 多 id 中有读取失败；2 前缀命中多张卡（会列出候选 id）
 `)
-    .action(async (ids: string[], opts: { markRead?: boolean; comments?: string; descriptionMaxChars?: string; descriptionOffset?: string }) => {
+    .action(async (ids: string[], opts: {
+      markRead?: boolean; comments?: string; descriptionMaxChars?: string; descriptionOffset?: string;
+      comment?: string; offset?: string; maxChars?: string; since?: string;
+    }) => {
       commandExitCode = await show(makeCtx(program, ctxIo), ids, {
         markRead: opts.markRead === true,
         comments: parseCommentLimit(opts.comments),
         descriptionMaxChars: parseDescriptionChars('--description-max-chars', opts.descriptionMaxChars),
         descriptionOffset: parseDescriptionChars('--description-offset', opts.descriptionOffset),
+        comment: opts.comment,
+        commentOffset: parseShowWindow('--offset', opts.offset, 0),
+        commentMaxChars: parseShowWindow('--max-chars', opts.maxChars, 1),
+        since: parseShowWindow('--since', opts.since, 0),
       });
     });
 

@@ -467,7 +467,7 @@ describe('show', () => {
     const out = t.out();
     expect(out).toContain('TITLE 实现登录');
     expect(out).toContain('META priority=高 labels=p1 parent=-');
-    expect(out).toContain('STATE status=待规划 owner=- comments=2 updated_at=3');
+    expect(out).toContain('STATE status=待规划 owner=- comments=2 updated_at=1970-01-01 08:00 updated_ms=3');
     expect(out).toContain('评论（2）:');
     expect(out).toContain('COMMENT c1 user 5 new=false 10\n开工前注意兼容旧数据');
     expect(out).toContain('COMMENT c2 agent:codebuddy 6 new=false 6\n已完成解析层');

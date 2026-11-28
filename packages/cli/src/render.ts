@@ -131,7 +131,9 @@ function commentContent(content: string, options: CommentRenderOptions, commentI
  */
 export function agentCommentContent(content: string, issueId: string, commentId: string, limit: number | 'all'): string {
   if (limit === 'all') return content;
-  return commentContent(content, { previewChars: COMMENT_PREVIEW_CHARS, issueId }, commentId);
+  const chars = Array.from(content);
+  if (chars.length <= COMMENT_PREVIEW_CHARS) return content;
+  return `${chars.slice(0, COMMENT_PREVIEW_CHARS).join('')}…（已截断，全文 ${chars.length} 字符；续读：kb show ${issueId} --comment ${commentId} --offset ${COMMENT_PREVIEW_CHARS}）`;
 }
 
 /**

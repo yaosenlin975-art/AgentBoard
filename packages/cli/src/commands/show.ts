@@ -2,7 +2,10 @@ import type { Issue, IssueComment } from '@agentboard/shared';
 import { escapeAgentField, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import type { Ctx } from '../io.js';
-import { COMMENT_DEFAULT_LIMIT, COMMENT_PREVIEW_CHARS, commentLines, issueLines, selectRecentComments, singleLine } from '../render.js';
+import {
+  agentCommentContent, COMMENT_DEFAULT_LIMIT, COMMENT_PREVIEW_CHARS, commentLines, formatDateTime, issueLines,
+  selectRecentComments, singleLine,
+} from '../render.js';
 import { resolveIssueByRef } from '../issueRef.js';
 
 interface ConsumeResponse {
@@ -19,6 +22,14 @@ export interface ShowArgs {
   descriptionMaxChars?: number;
   /** OPT-05：描述续读偏移（缺省 0） */
   descriptionOffset?: number;
+  /** CLI-2：单条评论续读的评论 id（与多 id 同用为参数错误） */
+  comment?: string;
+  /** CLI-2：评论续读起点（缺省 0） */
+  commentOffset?: number;
+  /** CLI-2：评论续读窗口（缺省 4000） */
+  commentMaxChars?: number;
+  /** CLI-2：增量读游标；updated_at <= since 时只回 UNCHANGED */
+  since?: number;
 }
 
 /** OPT-05：与 MCP `get_task` 的 `description_max_chars` 默认值一致；上限由服务端校验（1–40000） */
@@ -134,11 +145,45 @@ async function showMany(ctx: Ctx, ids: string[]): Promise<number> {
   return results.some((result) => result.issue === undefined) ? 1 : 0;
 }
 
-function agentCommentContent(content: string, issueId: string, commentId: string, limit: number | 'all'): string {
-  if (limit === 'all') return content;
-  const chars = Array.from(content);
-  if (chars.length <= COMMENT_PREVIEW_CHARS) return content;
-  return `${chars.slice(0, COMMENT_PREVIEW_CHARS).join('')}…（已截断，全文 ${chars.length} 字符；续读：GET /api/issues/${encodeURIComponent(issueId)}/comments/${encodeURIComponent(commentId)}?content_offset_chars=${COMMENT_PREVIEW_CHARS}）`;
+interface CommentContentResponse {
+  id: string;
+  author: string;
+  ts: number;
+  content: string;
+  truncated: boolean;
+  next_content_offset_chars?: number | null;
+  next_offset_chars?: number | null;
+}
+
+/** CLI-2：单条评论续读——走既有 REST 窗口端点，零新增服务端字段 */
+async function showCommentContinuation(ctx: Ctx, ref: string, args: ShowArgs): Promise<number> {
+  const issue = await resolveIssueByRef(ctx, ref);
+  const commentId = args.comment!;
+  const offset = args.commentOffset ?? 0;
+  const maxChars = args.commentMaxChars ?? 4000;
+  const query = `content_offset_chars=${offset}&content_max_chars=${maxChars}`;
+  const payload = await request<CommentContentResponse>(
+    ctx.base,
+    'GET',
+    `/api/issues/${encodeURIComponent(issue.id)}/comments/${encodeURIComponent(commentId)}?${query}`,
+  );
+  const nextOffset = payload.next_content_offset_chars ?? payload.next_offset_chars ?? null;
+  const id = payload.id ?? commentId;
+  if (ctx.json) {
+    ctx.io.write(`${JSON.stringify(payload, null, 2)}\n`);
+    return 0;
+  }
+  if (ctx.outputMode === 'agent-v1') {
+    ctx.io.write(`COMMENT ${escapeAgentField(id)} ${escapeAgentField(payload.author)} ${payload.ts}\n`);
+    writeAgentBlock(ctx, 'CONTENT', payload.content);
+    if (nextOffset !== null && nextOffset !== undefined) ctx.io.write(`NEXT_OFFSET ${nextOffset}\n`);
+    return 0;
+  }
+  ctx.io.write(`评论 ${id} ${payload.author} ${payload.ts}\n${payload.content}\n`);
+  if (nextOffset !== null && nextOffset !== undefined) {
+    ctx.io.write(`还有后续内容，续读：kb show ${issue.id} --comment ${id} --offset ${nextOffset}\n`);
+  }
+  return 0;
 }
 
 function writeAgentShow(
@@ -154,7 +199,10 @@ function writeAgentShow(
   const due = issue.due_date == null ? '-' : `${issue.due_date}${issue.due_time == null ? '' : ` ${issue.due_time}`}`;
   writeAgentRecord(ctx, [`META priority=${issue.priority} labels=${issue.labels.join(',')} parent=${issue.parent_issue_id ?? '-'} due=${due} sort=${issue.sort_order}`]);
   writeAgentBlock(ctx, 'DESC', issue.description);
-  writeAgentRecord(ctx, [`STATE status=${issue.status} owner=${issue.claimed_by ?? '-'} comments=${issue.comment_count} updated_at=${issue.updated_at}`]);
+  writeAgentRecord(ctx, [
+    `STATE status=${issue.status} owner=${issue.claimed_by ?? '-'} comments=${issue.comment_count} `
+      + `updated_at=${formatDateTime(issue.updated_at).slice(0, 16)} updated_ms=${issue.updated_at}`,
+  ]);
   for (const line of [...descriptionHintLines(issue), ...decisionLines(issue)]) ctx.io.write(`${line}\n`);
   if (progress !== null) ctx.io.write(`${progress}\n`);
   ctx.io.write(`评论（${comments.length}${hidden > 0 ? `/${comments.length + hidden}` : ''}）:\n`);
@@ -173,14 +221,29 @@ function writeAgentShow(
 
 export async function show(ctx: Ctx, id: string | string[], args: ShowArgs = {}): Promise<number> {
   const ids = Array.isArray(id) ? id : [id];
+  if (args.comment !== undefined && ids.length > 1) {
+    throw new Error('--comment 只支持单个任务；多 id 摘要视图请省略该选项');
+  }
   if (ids.length > 1) return showMany(ctx, ids);
   const ref = ids[0]!;
+  if (args.comment !== undefined) return showCommentContinuation(ctx, ref, args);
   // OPT-05：文本模式默认按窗口读描述；--json 路径保持全量（除非显式给了窗口参数），避免破坏脚本消费
   const windowed = !ctx.json || args.descriptionMaxChars !== undefined || args.descriptionOffset !== undefined;
   const query = windowed
     ? `description_offset_chars=${args.descriptionOffset ?? 0}&description_max_chars=${args.descriptionMaxChars ?? DESCRIPTION_WINDOW_CHARS}`
     : undefined;
   const issue = await resolveIssueByRef(ctx, ref, query);
+  if (args.since !== undefined && issue.updated_at <= args.since) {
+    const readable = formatDateTime(issue.updated_at).slice(0, 16);
+    if (ctx.json) {
+      ctx.io.write(`${JSON.stringify({ ...issue, unchanged: true, comments: [] }, null, 2)}\n`);
+    } else if (ctx.outputMode === 'agent-v1') {
+      ctx.io.write(`UNCHANGED ${issue.id} updated_at=${readable} updated_ms=${issue.updated_at}\n`);
+    } else {
+      ctx.io.write(`任务 ${issue.id} 无变化，最后更新 ${readable}（updated_ms=${issue.updated_at}）\n`);
+    }
+    return 0;
+  }
   const comments = await fetchComments(ctx, issue.id, args.markRead === true);
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ ...issue, comments }, null, 2)}\n`);

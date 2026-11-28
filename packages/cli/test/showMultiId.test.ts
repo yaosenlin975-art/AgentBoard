@@ -77,7 +77,7 @@ describe('OPT-06 kb show 多 id', () => {
     const harness = context();
     expect(await show(harness.ctx, ['card-a'])).toBe(0);
     expect(harness.output).toContain('DESC 9\n描述 card-a\n');
-    expect(harness.output).toContain('STATE status=待规划 owner=- comments=3 updated_at=1');
+    expect(harness.output).toContain('STATE status=待规划 owner=- comments=3 updated_at=1970-01-01 08:00 updated_ms=1');
   });
 
   it('单 id raw-json 保留 issue 与 comments 信封', async () => {
