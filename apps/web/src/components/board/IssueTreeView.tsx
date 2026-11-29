@@ -36,11 +36,13 @@ export function IssueTreeView({
   workspaceId,
   issues,
   query,
+  allowCreate = true,
 }: {
   workspaceId: string;
   issues: Issue[];
   /** 搜索关键词：由顶栏统一持有，平铺看板与任务树共享同一条件 */
   query: string;
+  allowCreate?: boolean;
 }) {
   const queryClient = useQueryClient();
   // SYS2：状态筛选读工作区状态字典（含「已废弃」与自定义状态），不再走写死的四值列表
@@ -164,6 +166,7 @@ export function IssueTreeView({
       <div className="min-h-0 min-w-0 flex-1 overflow-auto p-2 sm:p-3">
         <TaskTreeChildren
           workspaceId={workspaceId}
+          allowCreate={allowCreate}
           parentId={null}
           issues={issues}
           filter={filter}
@@ -186,6 +189,7 @@ export function IssueTreeView({
 
 function TaskTreeChildren({
   workspaceId,
+  allowCreate,
   parentId,
   issues,
   filter,
@@ -202,6 +206,7 @@ function TaskTreeChildren({
   depth,
 }: {
   workspaceId: string;
+  allowCreate: boolean;
   parentId: string | null;
   issues: Issue[];
   filter: IssueTreeFilter;
@@ -270,6 +275,7 @@ function TaskTreeChildren({
             <TaskTreeRow
               item={item}
               workspaceId={workspaceId}
+              allowCreate={allowCreate}
               issues={issues}
               filter={filter}
               expanded={expanded}
@@ -286,6 +292,7 @@ function TaskTreeChildren({
               <div className="ml-3 min-w-0 border-l border-hairline pl-2 sm:ml-5 sm:pl-3">
                 <TaskTreeChildren
                   workspaceId={workspaceId}
+                  allowCreate={allowCreate}
                   parentId={item.id}
                   issues={issues}
                   filter={filter}
@@ -326,6 +333,7 @@ function TaskTreeChildren({
 function TaskTreeRow({
   item,
   workspaceId,
+  allowCreate,
   issues,
   filter,
   expanded,
@@ -340,6 +348,7 @@ function TaskTreeRow({
 }: {
   item: IssueTreeItem;
   workspaceId: string;
+  allowCreate: boolean;
   issues: Issue[];
   filter: IssueTreeFilter;
   expanded: boolean;
@@ -376,7 +385,7 @@ function TaskTreeRow({
   const createChild = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     const title = newTitle.trim();
-    if (title === '' || savingCreate) return;
+    if (!allowCreate || title === '' || savingCreate) return;
     setSavingCreate(true);
     setCreateError(null);
     try {
@@ -481,9 +490,11 @@ function TaskTreeRow({
                 <option key={value} value={value} disabled={isClosed(value, byName.get(value)?.kind) && blockedClose}>{value}</option>
               ))}
             </select>
-            <button type="button" aria-label={`新建子任务：${item.title}`} onClick={() => { setCreateOpen((open) => !open); setCreateError(null); }} className="rounded px-2 py-1 text-xs text-accent hover:bg-accent-soft">
-              + 子任务
-            </button>
+            {allowCreate && (
+              <button type="button" aria-label={`新建子任务：${item.title}`} onClick={() => { setCreateOpen((open) => !open); setCreateError(null); }} className="rounded px-2 py-1 text-xs text-accent hover:bg-accent-soft">
+                + 子任务
+              </button>
+            )}
             <button
               type="button"
               aria-label={`移动：${item.title}`}
@@ -503,7 +514,7 @@ function TaskTreeRow({
       )}
       {statusError && <p role="alert" className="ml-9 mt-1 text-xs text-red-600 dark:text-red-400">{statusError}</p>}
 
-      {createOpen && (
+      {allowCreate && createOpen && (
         <form onSubmit={(event) => void createChild(event)} className="ml-9 mt-2 flex min-w-0 flex-wrap gap-2">
           <label className="min-w-0 flex-1 text-xs">
             <span className="sr-only">子任务标题：{item.title}</span>

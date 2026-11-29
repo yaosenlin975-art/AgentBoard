@@ -11,6 +11,7 @@ import { HttpResponse, http } from 'msw';
 import type { Workspace } from '@agentboard/shared';
 import { WorkspaceList } from '../components/workspace/WorkspaceList';
 import { WorkspaceSidebarOverlay } from '../components/overlay/WorkspaceSidebarOverlay';
+import { useAppStore } from '../state/appStore';
 import { useOverlayStore } from '../state/overlayStore';
 import { PINNED_IDS_KEY, pinnedOrder } from '../lib/workspaceReorder';
 import { server } from './server';
@@ -71,6 +72,64 @@ function mockBase(list: Workspace[] = [wsA, wsB, wsC], onReorder?: (ids: string[
 
 beforeEach(() => {
   window.localStorage.clear();
+  useAppStore.setState({ workspaceId: null });
+});
+
+describe('工作区管理', () => {
+  it('重命名、归档与恢复同一个工作区，并可从归档分组重新打开', async () => {
+    const user = userEvent.setup();
+    let workspace = { ...wsA };
+    const updates: unknown[] = [];
+    mockBase([wsA]);
+    server.use(
+      http.get('/api/workspaces', ({ request }) => {
+        const includeArchived = new URL(request.url).searchParams.get('include_archived') === 'true';
+        return HttpResponse.json(includeArchived || workspace.archived_at == null ? [workspace] : []);
+      }),
+      http.patch('/api/workspaces/a1', async ({ request }) => {
+        const body = await request.json() as { name?: string; archived?: boolean };
+        updates.push(body);
+        workspace = body.name !== undefined
+          ? { ...workspace, name: body.name }
+          : { ...workspace, archived_at: body.archived ? 3 : null };
+        return HttpResponse.json(workspace);
+      }),
+    );
+    renderList();
+
+    await user.click(await screen.findByTestId('workspace-card-a1'));
+    await user.click(screen.getByTestId('workspace-card-menu-a1'));
+    await user.click(screen.getByRole('menuitem', { name: '重命名…' }));
+    const name = screen.getByRole('textbox', { name: '工作区名称' });
+    await user.clear(name);
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled();
+    await user.type(name, '  新名称  ');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(await screen.findByText('新名称')).toBeInTheDocument();
+    expect(screen.getByText(wsA.path)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(useAppStore.getState().workspaceId).toBe(wsA.id);
+
+    await user.click(screen.getByTestId('workspace-card-menu-a1'));
+    await user.click(screen.getByRole('menuitem', { name: '归档…' }));
+    const archive = screen.getByRole('dialog', { name: '归档工作区' });
+    expect(archive).toHaveTextContent('暂停新建和领取任务');
+    await user.click(within(archive).getByRole('button', { name: '归档' }));
+    await waitFor(() => expect(screen.queryByTestId('workspace-card-a1')).not.toBeInTheDocument());
+    expect(useAppStore.getState().workspaceId).toBeNull();
+    expect(screen.queryByText('还没有工作空间')).not.toBeInTheDocument();
+
+    const archivedGroup = await screen.findByRole('list', { name: '已归档工作区' });
+    await user.click(within(archivedGroup).getByRole('button', { name: /^新名称/ }));
+    expect(useAppStore.getState().workspaceId).toBe(wsA.id);
+    await user.click(within(archivedGroup).getByRole('button', { name: '恢复 新名称' }));
+    await user.click(within(screen.getByRole('dialog', { name: '恢复工作区' })).getByRole('button', { name: '恢复' }));
+    expect(await screen.findByTestId('workspace-card-a1')).toHaveTextContent('新名称');
+    expect(screen.getByText(wsA.path)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('list', { name: '已归档工作区' })).not.toBeInTheDocument());
+    expect(updates).toEqual([{ name: '新名称' }, { archived: true }, { archived: false }]);
+  });
+
 });
 
 describe('WorkspaceList 搜索框', () => {
@@ -288,11 +347,11 @@ describe('WorkspaceCard 布局（I-11：操作收进 kebab 菜单，命中区 �
     await openCardMenu('a1');
     // 打开即把焦点送进第一个菜单项
     await waitFor(() => expect(within(row).getByTestId('workspace-pin-a1')).toHaveFocus());
-    // 单卡列表：上移/下移禁用，↑↓ 漫游跳过禁用项（置顶 → 移除）
+    // 单卡列表：上移/下移禁用，↑↓ 漫游跳过禁用项
     expect(within(row).getByTestId('workspace-move-up-a1')).toBeDisabled();
     expect(within(row).getByTestId('workspace-move-down-a1')).toBeDisabled();
     await userEvent.keyboard('{ArrowDown}');
-    expect(within(row).getByTestId('workspace-remove-a1')).toHaveFocus();
+    expect(within(row).getByRole('menuitem', { name: '重命名…' })).toHaveFocus();
     await userEvent.keyboard('{ArrowUp}');
     expect(within(row).getByTestId('workspace-pin-a1')).toHaveFocus();
     await userEvent.keyboard('{End}');

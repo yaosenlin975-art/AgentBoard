@@ -27,6 +27,7 @@ import { Column } from './Column';
 import { IssueCardPreview } from './IssueCard';
 import { IssueTreeView } from './IssueTreeView';
 import { useNavStore } from '../../state/navStore';
+import { useOverlayStore } from '../../state/overlayStore';
 import { LabelFilterBar } from './LabelFilterBar';
 import { TopBar } from '../shell/TopBar';
 import {
@@ -67,7 +68,10 @@ type ActiveDrag = { issue: Issue; width?: number };
 /** CR-4：批量改状态的并发上限（单测断言不超此值） */
 const BATCH_PATCH_CONCURRENCY = 6;
 
-export function Board() {
+export function Board({ archived = false, allWorkspacesArchived = false }: {
+  archived?: boolean;
+  allWorkspacesArchived?: boolean;
+} = {}) {
   const workspaceId = useAppStore((s) => s.workspaceId);
   const selectedLabels = useAppStore((s) => s.selectedLabelsByWorkspace[workspaceId ?? ''] ?? NO_SELECTED_LABELS);
   const clearLabels = useAppStore((s) => s.clearLabels);
@@ -81,6 +85,9 @@ export function Board() {
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   // 新建任务弹窗（NEW-ISSUE-PLUS）：入口只在待规划列头 / 任务树工具条，不再放顶栏
   const [newIssueOpen, setNewIssueOpen] = useState(false);
+  useEffect(() => {
+    if (archived) setNewIssueOpen(false);
+  }, [archived]);
   // REL-2：进行中列头救火键 → 预览弹窗；退回后用「本次退回 id 集」做即时过滤入口
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [releasedBatch, setReleasedBatch] = useState<{ ids: ReadonlySet<string>; count: number } | null>(null);
@@ -299,6 +306,15 @@ export function Board() {
         <div className="text-center text-sm text-ink-3">
           <p className="text-base font-medium text-ink-3">看板</p>
           <p className="mt-1">请先在左侧选择或创建工作空间</p>
+          {allWorkspacesArchived && (
+            <button
+              type="button"
+              onClick={() => useOverlayStore.getState().openLeft()}
+              className="mt-2 rounded px-2 py-1 text-accent hover:bg-accent-soft"
+            >
+              查看已归档
+            </button>
+          )}
         </div>
       </div>
     );
@@ -391,7 +407,7 @@ export function Board() {
             >
               选择
             </button>
-            {treeMode && (
+            {treeMode && !archived && (
               <button
                 type="button"
                 data-testid="tree-create-issue"
@@ -473,6 +489,7 @@ export function Board() {
       {treeMode ? (
         <IssueTreeView
           workspaceId={workspaceId}
+          allowCreate={!archived}
           issues={issues ?? []}
           query={query}
         />
@@ -514,7 +531,7 @@ export function Board() {
                 selectedIds={selectedIds}
                 onToggleSelect={toggleCardSelection}
                 onToggleSelectColumn={toggleColumnSelection}
-                {...(status === '待规划' ? { onCreateIssue: openNewIssue } : {})}
+                {...(!archived && status === '待规划' ? { onCreateIssue: openNewIssue } : {})}
                 {...(status === '进行中' ? { onReleaseRunning: openReleaseRunning } : {})}
                 {...(status === '待规划'
                   ? { sortControl: planningSortControl }
@@ -536,7 +553,7 @@ export function Board() {
         </DndContext>
       )}
       {/* 新建任务入口（NEW-ISSUE-PLUS）：平铺看板在「待规划」列头，任务树在工具条（树没有列） */}
-      {workspaceId !== null && (
+      {!archived && (
         <Suspense fallback={null}>
           <NewIssueDialog open={newIssueOpen} workspaceId={workspaceId} onClose={() => setNewIssueOpen(false)} />
         </Suspense>

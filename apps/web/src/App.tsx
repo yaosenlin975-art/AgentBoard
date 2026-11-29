@@ -1,8 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { parseKnowledgeDeepLink } from './lib/knowledgeDeepLink';
-import type { Workspace } from '@agentboard/shared';
-import { api } from './api/client';
 import { useWsEvents } from './api/useWsEvents';
 import { useAppStore } from './state/appStore';
 import { useNavStore } from './state/navStore';
@@ -15,6 +12,7 @@ import { VoiceInputProvider } from './components/voice/useLongPressVoice';
 import { OnboardingTour } from './components/onboarding';
 import { ViewErrorBoundary } from './components/shell/ViewErrorBoundary';
 import { useRestartStore } from './state/restartStore';
+import { useAllWorkspaces } from './components/workspace/WorkspaceList';
 
 // WEB-BUNDLE（3451075e）：重视图改成动态导入，避免它们进首屏 modulepreload。
 // 只改加载时机，不改加载图：这些模块原本就只由主区/抽屉/右栏渲染，切换视图时才拉取。
@@ -59,12 +57,10 @@ export default function App() {
   useEffect(() => {
     if (deepLink) setView('knowledge');
   }, [deepLink, setView]);
-  const { data: workspaces } = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => api.get<Workspace[]>('/api/workspaces'),
-  });
+  const { data: workspaces } = useAllWorkspaces(true);
   const current = (workspaces ?? []).find((w) => w.id === workspaceId) ?? null;
-
+  const archived = current?.archived_at != null;
+  const allWorkspacesArchived = Boolean(workspaces?.length && workspaces.every((workspace) => workspace.archived_at != null));
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-surface-page text-ink">
@@ -79,6 +75,11 @@ export default function App() {
             <DecisionNotifier />
             {/* AUTO-3：待验收系统通知点击跳转消费端（无事件时零渲染） */}
             <IssueNotifier />
+            {archived && (
+              <p role="status" className="border-b border-hairline bg-surface-raised px-4 py-2 text-sm text-ink-2">
+                工作区已归档。暂停新建和领取任务，已有任务可继续查看和收尾。
+              </p>
+            )}
             <div className="relative flex min-h-0 flex-1">
               <main data-testid="main-content" className="min-w-0 flex-1 overflow-auto">
                 {/* G3：每个视图各包一层边界——单个视图抛错只坏这一块，左栏与其它入口不受影响 */}
@@ -122,7 +123,7 @@ export default function App() {
                   </ViewErrorBoundary>
                 ) : (
                   <ViewErrorBoundary view="board">
-                    <Board />
+                    <Board archived={archived} allWorkspacesArchived={allWorkspacesArchived} />
                   </ViewErrorBoundary>
                 )}
               </main>

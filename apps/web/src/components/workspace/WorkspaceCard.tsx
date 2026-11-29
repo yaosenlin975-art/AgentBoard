@@ -7,9 +7,7 @@
  * 名称与路径只让出「一个 28px 触发器 + 边距」的右侧空间（pr-10 = 40px；旧版为四个行内控件让出 pr-32 = 128px），
  * 因此相似仓库名（Networks… / Frameworks…）在 260px 抽屉里也能分辨；
  * 名称行 `min-w-0 flex-1 truncate` 优先占位、置顶徽标 shrink-0 排其后，路径整行 truncate 且 title 给全文。
- * 置顶 / 上移 / 下移 / 移除 收进 kebab 菜单（role=menu + role=menuitem），命中区 ≥28×28
- * （触发器 h-7 w-7，菜单项 min-h-7）。审计原文的「编辑」是对行内控件的概称：本卡原无重命名功能
- * （服务端无工作区改名端点），不新增；收进菜单的是 置顶/上移/下移/移除。
+ * 操作菜单（role=menu + role=menuitem）命中区 ≥28×28（触发器 h-7 w-7，菜单项 min-h-7）。
  *
  * 浮层口径：复用仓库既有做法（LabelFilterBar「更多」浮层 / MentionPopover），绝对定位贴在触发器下方、
  * 下方空间不足时朝上开；关闭 = 文档级 mousedown 判外部 + Esc（Esc 后焦点回触发器），
@@ -30,8 +28,8 @@ import { RemoveWorkspaceDialog } from './RemoveWorkspaceDialog';
 import { GRAB_CURSOR } from '../../lib/cursor';
 import { useWorkspaceStatuses } from '../../lib/workspaceStatuses';
 
-/** 菜单高度估算（4 项 × 28px + 内边距与描边）：下方放不下且上方更宽敞时朝上开 */
-const MENU_HEIGHT_ESTIMATE = 144;
+/** 菜单高度估算（6 项 × 28px + 内边距与描边）：下方放不下且上方更宽敞时朝上开 */
+const MENU_HEIGHT_ESTIMATE = 200;
 
 /** 菜单项选择器：menuitem 与 menuitemcheckbox（置顶是开关项）都要能键盘漫游 */
 const MENU_ITEM_SELECTOR = '[role^="menuitem"]:not([disabled])';
@@ -74,6 +72,8 @@ export function WorkspaceCard({
   onMoveUp,
   onMoveDown,
   onTogglePin,
+  onRename,
+  onArchive,
   pinned = false,
   canMoveUp = false,
   canMoveDown = false,
@@ -83,6 +83,8 @@ export function WorkspaceCard({
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onTogglePin?: () => void;
+  onRename?: () => void;
+  onArchive?: () => void;
   pinned?: boolean;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
@@ -215,10 +217,10 @@ export function WorkspaceCard({
     }
   }
 
-  /** 菜单项点击：先执行动作再收起（移除项会开 Modal，焦点由 Modal 接管） */
-  function runItem(action: (() => void) | undefined): void {
+  /** 弹窗动作将焦点留在菜单按钮，供弹窗关闭时恢复。 */
+  function runItem(action: (() => void) | undefined, restoreFocus = false): void {
     action?.();
-    closeMenu(false);
+    closeMenu(restoreFocus);
   }
 
   return (
@@ -381,6 +383,16 @@ export function WorkspaceCard({
                       下移
                     </button>
                   </>
+                )}
+                {onRename && (
+                  <button type="button" role="menuitem" onClick={() => runItem(onRename, true)} className={MENU_ITEM_CLASS}>
+                    重命名…
+                  </button>
+                )}
+                {onArchive && (
+                  <button type="button" role="menuitem" onClick={() => runItem(onArchive, true)} className={MENU_ITEM_CLASS}>
+                    归档…
+                  </button>
                 )}
                 <button
                   type="button"

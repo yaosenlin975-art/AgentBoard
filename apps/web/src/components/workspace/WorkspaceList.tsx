@@ -5,13 +5,16 @@
  * 搜索：按名称 + 路径大小写不敏感过滤视图，不改服务端排序。
  * 置顶：复用同一条 reorder 提交路径（置顶→首位；取消置顶→还原置顶前位置），按下态与原始位置记在 localStorage。
  */
-import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { Workspace } from '@agentboard/shared';
 import { api } from '../../api/client';
 import { listIssueCounts } from '../../api/endpoints';
+import { useAppStore } from '../../state/appStore';
+import { useNavStore } from '../../state/navStore';
+import { useOverlayStore } from '../../state/overlayStore';
 import {
   commitWorkspaceOrder,
   moveWorkspace,
@@ -25,7 +28,24 @@ import {
 import { WorkspaceCard } from './WorkspaceCard';
 import { NewWorkspaceDialog } from './NewWorkspaceDialog';
 import { EmptyState } from '../ui/EmptyState';
+import { Modal } from '../ui/Modal';
 import { Skeleton } from '../ui/Skeleton';
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_CLASS } from '../ui/buttonStyles';
+
+const WORKSPACES_ALL_KEY = [...WORKSPACES_KEY, 'include-archived'] as const;
+const WORKSPACE_REFRESH_MS = 15_000;
+
+export function useAllWorkspaces(refresh = false) {
+  return useQuery({
+    queryKey: WORKSPACES_ALL_KEY,
+    queryFn: () => api.get<Workspace[]>('/api/workspaces?include_archived=true'),
+    staleTime: WORKSPACE_REFRESH_MS,
+    refetchInterval: refresh ? WORKSPACE_REFRESH_MS : false,
+  });
+}
+
+type WorkspaceAction = 'rename' | 'archive' | 'restore';
+const WORKSPACE_ACTION_LABELS = { rename: '重命名', archive: '归档', restore: '恢复' } as const;
 
 /** counts 端点单次 workspace_ids 上限（服务端 MAX_COUNT_WORKSPACES = 50） */
 const COUNT_BATCH_SIZE = 50;
@@ -51,6 +71,10 @@ export function WorkspaceList() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [archiveExpanded, setArchiveExpanded] = useState<boolean | null>(null);
+  const [action, setAction] = useState<{ kind: WorkspaceAction; workspace: Workspace } | null>(null);
+  const [name, setName] = useState('');
+  const selectedWorkspaceId = useAppStore((state) => state.workspaceId);
   const [pinnedEntries, setPinnedEntries] = useState<PinnedEntry[]>(() => readPinned());
   const queryClient = useQueryClient();
   /** 同一次拖拽/移动重试复用同一个幂等键 */
@@ -59,17 +83,47 @@ export function WorkspaceList() {
   const { data: workspaces, isLoading } = useQuery({
     queryKey: WORKSPACES_KEY,
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
+    refetchInterval: WORKSPACE_REFRESH_MS,
   });
+  const { data: allWorkspaces, isLoading: loadingArchive } = useAllWorkspaces();
   const list = sortWorkspaces(workspaces ?? []);
+  const archived = sortWorkspaces((allWorkspaces ?? []).filter((workspace) => workspace.archived_at != null));
   const needle = query.trim().toLowerCase();
-  const entries = list
-    .map((workspace, index) => ({ workspace, index }))
-    .filter(
-      ({ workspace }) =>
-        needle === '' ||
-        workspace.name.toLowerCase().includes(needle) ||
-        workspace.path.toLowerCase().includes(needle),
-    );
+  const matches = (workspace: Workspace) =>
+    workspace.name.toLowerCase().includes(needle) || workspace.path.toLowerCase().includes(needle);
+  const entries = list.map((workspace, index) => ({ workspace, index })).filter(({ workspace }) => matches(workspace));
+  const archivedEntries = archived.filter(matches);
+  const archiveOpen = archiveExpanded ?? (list.length === 0 || (needle !== '' && archivedEntries.length > 0));
+
+  const edit = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: { name: string } | { archived: boolean } }) =>
+      api.patch<Workspace>(`/api/workspaces/${encodeURIComponent(id)}`, body),
+    onSuccess: async (updated, { body }) => {
+      if ('archived' in body && body.archived && useAppStore.getState().workspaceId === updated.id) {
+        useAppStore.getState().selectWorkspace(null);
+        useNavStore.getState().setView('board');
+        useOverlayStore.getState().openLeft();
+      }
+      await queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY });
+      setAction(null);
+    },
+  });
+  const openAction = (kind: WorkspaceAction, workspace: Workspace) => {
+    edit.reset();
+    setName(workspace.name);
+    setAction({ kind, workspace });
+  };
+  const closeAction = () => {
+    if (!edit.isPending) setAction(null);
+  };
+  const submitAction = (event: FormEvent) => {
+    event.preventDefault();
+    if (action === null || edit.isPending || (action.kind === 'rename' && name.trim() === '')) return;
+    edit.mutate({
+      id: action.workspace.id,
+      body: action.kind === 'rename' ? { name: name.trim() } : { archived: action.kind === 'archive' },
+    });
+  };
   /**
    * PERF-4b：可见工作区的状态计数一次聚合拉取，替代每卡一次全量 `GET /api/issues`。
    * 服务端单次上限 50 个 workspace_id，超出按 50 分批（仍是 O(n/50) 次，不是 N+1）。
@@ -170,10 +224,10 @@ export function WorkspaceList() {
 
       <div className="flex-1 overflow-y-auto px-2 pb-2" role="list" aria-label="工作空间列表">
         {isLoading && <Skeleton testId="workspace-list-loading" rows={2} className="mt-4" />}
-        {!isLoading && list.length === 0 && (
+        {!isLoading && !loadingArchive && list.length === 0 && archived.length === 0 && (
           <EmptyState className="mt-8" title="还没有工作空间" hint="点击右上角「+ 新增」创建第一个工作空间" />
         )}
-        {!isLoading && list.length > 0 && entries.length === 0 && (
+        {!isLoading && !loadingArchive && (list.length > 0 || archived.length > 0) && entries.length === 0 && archivedEntries.length === 0 && (
           <EmptyState testId="workspace-search-empty" compact className="mt-4" title="没有匹配的工作空间" hint="换个关键词，或清空搜索框" />
         )}
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -188,6 +242,8 @@ export function WorkspaceList() {
                 onMoveUp={() => moveBy(index, -1)}
                 onMoveDown={() => moveBy(index, 1)}
                 onTogglePin={() => togglePin(workspace.id)}
+                onRename={() => openAction('rename', workspace)}
+                onArchive={() => openAction('archive', workspace)}
                 statusCounts={
                   countsQuery.isError
                     ? null
@@ -199,9 +255,72 @@ export function WorkspaceList() {
             ))}
           </SortableContext>
         </DndContext>
+        {archived.length > 0 && (
+          <div role="listitem" className="mt-2 border-t border-hairline pt-2">
+            <button
+              type="button"
+              aria-expanded={archiveOpen}
+              onClick={() => setArchiveExpanded(!archiveOpen)}
+              className="flex w-full justify-between rounded px-2 py-1.5 text-left text-xs font-medium text-ink-2 hover:bg-surface-raised"
+            >
+              <span>已归档（{archived.length}）</span>
+              <span aria-hidden="true">{archiveOpen ? '▾' : '▸'}</span>
+            </button>
+            {archiveOpen && (
+              <ul className="space-y-1 pt-1" aria-label="已归档工作区">
+                {archivedEntries.map((workspace) => (
+                  <li key={workspace.id} className="flex items-center gap-1 rounded border border-hairline p-1">
+                    <button
+                      type="button"
+                      aria-pressed={selectedWorkspaceId === workspace.id}
+                      onClick={() => useAppStore.getState().selectWorkspace(workspace.id)}
+                      className="min-w-0 flex-1 rounded px-2 py-1 text-left hover:bg-surface-raised"
+                    >
+                      <span className="block truncate text-sm font-medium" title={workspace.name}>{workspace.name}</span>
+                      <span className="block truncate text-xs text-ink-3" title={workspace.path}>{workspace.path}</span>
+                    </button>
+                    <button type="button" className={BUTTON_SECONDARY} onClick={() => openAction('restore', workspace)}
+                      aria-label={`恢复 ${workspace.name}`}>
+                      恢复
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       <NewWorkspaceDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
+      <Modal
+        open={action !== null}
+        title={action === null ? '' : `${WORKSPACE_ACTION_LABELS[action.kind]}工作区`}
+        onClose={closeAction}
+      >
+        <form onSubmit={submitAction} className="space-y-3">
+          {action?.kind === 'rename' ? (
+            <label className="block text-sm text-ink-2">
+              <span className="mb-1 block">工作区名称</span>
+              <input className={`w-full ${FIELD_CLASS}`} value={name} required disabled={edit.isPending}
+                onChange={(event) => setName(event.target.value)} />
+            </label>
+          ) : (
+            <p className="text-sm text-ink-2">
+              {action?.kind === 'archive'
+                ? `归档「${action.workspace.name}」后，它将从日常列表和任务浮窗移出，并暂停新建和领取任务。已有任务仍可查看和收尾。`
+                : `恢复「${action?.workspace.name}」后，它将回到工作区列表，并可以继续新建和领取任务。`}
+            </p>
+          )}
+          {edit.error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{edit.error.message}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className={BUTTON_SECONDARY} onClick={closeAction} disabled={edit.isPending}>取消</button>
+            <button type="submit" className={BUTTON_PRIMARY}
+              disabled={edit.isPending || (action?.kind === 'rename' && name.trim() === '')}>
+              {action?.kind === 'rename' ? '保存' : action === null ? '' : WORKSPACE_ACTION_LABELS[action.kind]}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

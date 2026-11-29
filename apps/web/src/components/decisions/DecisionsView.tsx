@@ -9,9 +9,7 @@
  *   再按 `grace_until` 定时失效重取，等 ticker 落锁后服务端状态转正。
  */
 import { useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Workspace } from '@agentboard/shared';
-import { api } from '../../api/client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../../state/appStore';
 import { useNavStore } from '../../state/navStore';
 import { usePanelStore } from '../../state/panelStore';
@@ -28,6 +26,7 @@ import { useDecisionLists, useUndoDecision } from './useDecisions';
 import { setDecisionsScope, type DecisionsScope } from '../../lib/decisionsScope';
 import { useDecisionsScope } from '../../state/useDecisionsScope';
 import { ApiError } from '../../api/client';
+import { useAllWorkspaces } from '../workspace/WorkspaceList';
 import type { DecisionListItemDto } from './types';
 
 type DecisionFilter = 'all' | 'grace' | 'open' | 'stale' | 'answered';
@@ -110,10 +109,7 @@ export function DecisionsView() {
   const scope = useDecisionsScope();
   const { active, answered, loading, fetching, error } = useDecisionLists(workspaceId, scope);
   // 范围下拉计数（设计「所有工作区（3 个）」）；与 App 侧同源 queryKey，共享缓存不额外发请求
-  const { data: workspaces } = useQuery({
-    queryKey: ['workspaces'],
-    queryFn: () => api.get<Workspace[]>('/api/workspaces'),
-  });
+  const { data: workspaces } = useAllWorkspaces();
   const allScopeLabel =
     workspaces === undefined || workspaces.length === 0
       ? '所有工作区'

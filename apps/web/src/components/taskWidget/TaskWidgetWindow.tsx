@@ -40,6 +40,8 @@ export function TaskWidgetWindow() {
   const workspacesQuery = useQuery({
     queryKey: ['workspaces'],
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: true,
   });
   const workspaces = workspacesQuery.data ?? [];
   const issueQueries = useQueries({
