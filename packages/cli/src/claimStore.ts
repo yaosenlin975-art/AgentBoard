@@ -6,8 +6,8 @@
  * 文件缺失/损坏/身份不符按软模式处理（不带 fence），不阻塞收尾。
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import type { Issue, Workspace } from '@agentboard/shared';
-import { request } from './api.js';
+import type { Issue } from '@agentboard/shared';
+import { fetchWorkspaces, request } from './api.js';
 import { dirname, join } from 'node:path';
 
 export interface StoredClaim {
@@ -21,7 +21,7 @@ export interface StoredClaim {
 /** 工作区根解析；请求失败或找不到 workspace → process.cwd()，保持旧软模式行为 */
 export async function workspaceRootForIssue(base: string, workspaceId: string): Promise<string> {
   try {
-    const spaces = await request<Workspace[]>(base, 'GET', '/api/workspaces');
+    const spaces = await fetchWorkspaces(base, true);
     const root = spaces.find((space) => space.id === workspaceId)?.path;
     return root ?? process.cwd();
   } catch {

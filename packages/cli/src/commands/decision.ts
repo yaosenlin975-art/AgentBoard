@@ -17,14 +17,13 @@
  *   3 选项不足 / 重复 label / consequence 空 / 非法枚举 / 非法 grace / 非法 seconds / 决策 id 前缀不合法
  */
 import { Command, CommanderError } from 'commander';
-import { CliHttpError, request } from '../api.js';
+import { CliHttpError, fetchWorkspaces, request } from '../api.js';
 import { escapeAgentField, formatAgentError, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { loadClaimedFence } from '../claimStore.js';
 import { describeError, errorJson } from '../errors.js';
 import type { Ctx, Io } from '../io.js';
 import { resolveIssueByRef } from '../issueRef.js';
 import { matchCurrentWorkspace, matchWorkspace } from '../workspace.js';
-import type { Workspace } from '@agentboard/shared';
 
 /** 服务端详情/列表投影（DEC-1/3 定稿；shared 未收录，CLI 本地声明） */
 export interface DecisionOptionDto {
@@ -310,7 +309,7 @@ const DECISION_PREFIX_SCAN_LIMIT = 100_000;
 async function resolveDecisionRef(ctx: Ctx, ref: string): Promise<string> {
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)) return ref;
   if (ref.length < 8) throw new Error('决策 id 前缀至少 8 位（或传完整 UUID）');
-  const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+  const spaces = await fetchWorkspaces(ctx.base, true);
   if (spaces.length === 0) throw new Error(`决策不存在：${ref}`);
   // CR2-10：用 workspace_ids 一次批量读（不再逐区串行）。服务端没有游标/offset，且 repo 在缺省 limit 时只回 200 条，
   // 所以必须显式传一个大上限，否则历史决策一多就会假阴性「决策不存在」。
@@ -349,7 +348,7 @@ export async function decisions(ctx: Ctx, args: DecisionsArgs): Promise<void> {
     workspaceId = issue.workspace_id;
     issueId = issue.id;
   } else {
-    const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+    const spaces = await fetchWorkspaces(ctx.base, true);
     workspaceId = args.workspace === undefined ? matchCurrentWorkspace(spaces).id : matchWorkspace(spaces, args.workspace).id;
   }
   const query = new URLSearchParams({ workspace_id: workspaceId });
@@ -564,7 +563,7 @@ export async function askExtend(ctx: Ctx, ref: string, args: AskExtendArgs): Pro
   // 跨区守卫：显式带当前工作区；cwd 不绑定工作区时省略（由服务端按无 workspace_id 处理）
   let workspaceId: string | undefined;
   try {
-    const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+    const spaces = await fetchWorkspaces(ctx.base, true);
     workspaceId = matchCurrentWorkspace(spaces).id;
   } catch {
     workspaceId = undefined;

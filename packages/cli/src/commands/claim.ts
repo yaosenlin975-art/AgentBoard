@@ -1,6 +1,6 @@
 import type { Issue, IssueComment, TaskKnowledge } from '@agentboard/shared';
 import { formatAgentList, writeAgentRecord } from '../agentOutput.js';
-import { request } from '../api.js';
+import { fetchWorkspaces, request } from '../api.js';
 import { saveClaimedFence, workspaceRootForIssue } from '../claimStore.js';
 import type { Ctx } from '../io.js';
 import { normalizeIssueRef } from '../issueRef.js';
@@ -80,7 +80,7 @@ export async function claim(ctx: Ctx, id: string, opts: ClaimArgs = {}): Promise
     'GET',
     `/api/issues/${encodeURIComponent(issue.id)}/comments`,
   );
-  const spaces = await request<Array<{ id: string; path: string }>>(ctx.base, 'GET', '/api/workspaces');
+  const spaces = await fetchWorkspaces(ctx.base, true);
   const ws = spaces.find((space) => space.id === issue.workspace_id);
   const limit = opts.comments ?? COMMENT_DEFAULT_LIMIT;
   const selection = selectRecentComments(comments, limit);

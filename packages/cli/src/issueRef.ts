@@ -5,8 +5,8 @@
  * 命中前缀时扫一遍全部工作区的任务列表（仅在用户给前缀时才发生，完整 id 仍是单次请求）。
  * 非十六进制的引用（例如测试桩里的 `iss1`）原样透传，保持旧的精确路径行为。
  */
-import type { Issue, Workspace } from '@agentboard/shared';
-import { CliHttpError, request } from './api.js';
+import type { Issue } from '@agentboard/shared';
+import { CliHttpError, fetchWorkspaces, request } from './api.js';
 import type { Ctx } from './io.js';
 
 /** CLI-02：前缀最少位数（与知识页 resolve 口径一致） */
@@ -48,7 +48,7 @@ export interface ResolvedIssueRef {
 const PREFIX_FIELDS = 'id,workspace_id,title,status';
 
 async function listAllIssues(ctx: Ctx, fields?: string): Promise<Issue[]> {
-  const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+  const spaces = await fetchWorkspaces(ctx.base, true);
   const fieldQuery = fields === undefined ? '' : `&fields=${encodeURIComponent(fields)}`;
   const lists = await Promise.all(
     spaces.map(space =>

@@ -1,6 +1,5 @@
-import type { Workspace } from '@agentboard/shared';
 import { writeAgentRecord } from '../agentOutput.js';
-import { request } from '../api.js';
+import { fetchWorkspaces, request } from '../api.js';
 import type { Ctx } from '../io.js';
 import { matchWorkspace } from '../workspace.js';
 
@@ -15,7 +14,7 @@ export interface DeleteSpaceArgs {
  * 占用校验在服务端：有知识页 / 运行中会话 / 未解除的子任务 → 409，原样透传原因（退出码 2）。
  */
 export async function deleteSpace(ctx: Ctx, workspace: string, args: DeleteSpaceArgs): Promise<void> {
-  const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+  const spaces = await fetchWorkspaces(ctx.base, true);
   const match = matchWorkspace(spaces, workspace);
   if (args.yes !== true) {
     throw new Error(

@@ -107,7 +107,7 @@ describe('OPT-04 kb show / kb claim 接线', () => {
       if (init?.method === 'POST' && url.endsWith('/api/issues/card-1/claim')) return Response.json(issue('card-1'), { headers });
       if (url.split('?')[0]!.endsWith('/api/issues/card-1')) return Response.json(issue('card-1'), { headers });
       if (url.endsWith('/api/issues/card-1/comments')) return Response.json(comments, { headers });
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers });
       return Response.json({ error: { code: 'NOT_FOUND', message: `mock 未匹配：${url}` } }, { status: 404 });
     }));
   }
@@ -140,7 +140,7 @@ describe('OPT-04 kb show / kb claim 接线', () => {
     await claim(harness.ctx, 'card-1');
     expect(harness.output).toBe('OK claim id=card-1 | status=进行中 | owner=codex | decision_id=- | fence=- | workspace=workspace-1 | path=D:\\\\demo\nNEXT kb work card-1\n');
     expect(urls.some(url => url.endsWith('/comments'))).toBe(false);
-    expect(urls.some(url => url.endsWith('/workspaces'))).toBe(true);
+    expect(urls.some(url => new URL(url).searchParams.get('include_archived') === 'true')).toBe(true);
   });
 
   it('KB_OUTPUT=legacy claim 保留工作区路径与最近评论', async () => {

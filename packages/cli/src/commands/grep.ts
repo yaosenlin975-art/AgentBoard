@@ -14,8 +14,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CommanderError } from 'commander';
-import type { Workspace } from '@agentboard/shared';
-import { request } from '../api.js';
+import { fetchWorkspaces } from '../api.js';
 import { CliExitError } from '../errors.js';
 import type { Ctx } from '../io.js';
 import { matchCurrentWorkspace } from '../workspace.js';
@@ -405,7 +404,7 @@ async function resolveGrepRoot(ctx: Ctx, pathOption: string | undefined): Promis
   if (pathOption !== undefined && isAbsolute(pathOption)) return resolve(pathOption);
   let workspaceRoot: string;
   try {
-    const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+    const spaces = await fetchWorkspaces(ctx.base, true);
     workspaceRoot = matchCurrentWorkspace(spaces).path;
   } catch (err) {
     // 本地检索不强依赖看板服务：解析不到工作区时回退 cwd，并明确告知

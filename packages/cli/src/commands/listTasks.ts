@@ -1,5 +1,5 @@
 import type { Issue, IssueTreeItem, Workspace } from '@agentboard/shared';
-import { CliHttpError, request } from '../api.js';
+import { CliHttpError, fetchWorkspaces, request } from '../api.js';
 import { type AgentField, writeAgentList } from '../agentOutput.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
@@ -475,7 +475,7 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
   // OPT-01：缺省收敛为「当前工作区 · 未完成 · 无主」；`--status` 显式覆盖，`--tree` 保留整树上下文，
   // 需要改造前的整区全状态口径时用 `--all-status`。
   const converged = args.allStatus !== true && args.status === undefined && args.tree !== true;
-  const spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+  const spaces = await fetchWorkspaces(ctx.base, args.all !== true);
   const selected = args.all === true
     ? spaces
     : [args.workspace === undefined ? matchCurrentWorkspace(spaces) : matchWorkspace(spaces, args.workspace)];
