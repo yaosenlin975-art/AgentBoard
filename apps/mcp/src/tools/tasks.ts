@@ -244,9 +244,22 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
         : { onResult: (data: unknown, summary: string) => mcpToolSuccess(compactMutationReceipt(boundedMutationData(data)), summary) }),
     }, run);
 
-  register('list_workspaces', 'List workspaces; paths are omitted.', z.object(pageFields).strict(), async ({ limit, offset }) => {
-    const page = await api.get<PageResult<Workspace>>('/workspaces', { limit, offset });
-    return { items: page.items.map(({ id, name }) => ({ id, name })), next_offset: page.next_offset };
+  register('list_workspaces', 'List active workspaces; set include_archived to include archived rows. Paths are omitted.', z.object({
+    ...pageFields,
+    include_archived: z.boolean().optional()
+      .describe('Include archived workspaces and return archived_at for each row (default false).'),
+  }).strict(), async ({ limit, offset, include_archived }) => {
+    const page = await api.get<PageResult<Workspace>>('/workspaces', {
+      limit,
+      offset,
+      ...(include_archived === true ? { include_archived: 'true' } : {}),
+    });
+    return {
+      items: page.items.map(({ id, name, archived_at }) => include_archived === true
+        ? { id, name, archived_at: archived_at ?? null }
+        : { id, name }),
+      next_offset: page.next_offset,
+    };
   });
 
   register('list_tasks', 'List compact task rows or one task-tree level; descriptions are omitted. Defaults to unfinished unclaimed rows; pass all_status for every row.', z.object({

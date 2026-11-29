@@ -233,9 +233,13 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 
   program
     .command('list-spaces')
-    .description('列出全部工作空间（id / name / path）；--current 只列 cwd 解析到的当前工作区')
+    .description('列出工作空间（默认只列活跃区）；--current 只列 cwd 解析到的当前工作区')
     .option('--current', '只输出当前工作区（按 cwd 实体路径解析，JSON 仍为单元素数组）')
-    .action(async (opts: { current?: boolean }) => listSpaces(makeCtx(program, ctxIo), { current: opts.current === true }));
+    .option('--include-archived', '包含已归档工作区，并在文本输出中标记 archived_at')
+    .action(async (opts: { current?: boolean; includeArchived?: boolean }) => listSpaces(makeCtx(program, ctxIo), {
+      current: opts.current === true,
+      includeArchived: opts.includeArchived === true,
+    }));
 
   program
     .command('list-tasks')

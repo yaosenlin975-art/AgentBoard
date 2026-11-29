@@ -1,26 +1,47 @@
 import type { Workspace } from '@agentboard/shared';
-import { request } from '../api.js';
+import { fetchWorkspaces } from '../api.js';
 import { writeAgentList } from '../agentOutput.js';
 import { writeListJson } from '../json.js';
 import type { Ctx } from '../io.js';
 import { table } from '../render.js';
-import { matchCurrentWorkspace } from '../workspace.js';
+import { findCurrentWorkspace, matchCurrentWorkspace } from '../workspace.js';
 
 export interface ListSpacesArgs {
   /** A：只输出 cwd 解析到的当前工作区（JSON 仍为单元素数组） */
   current?: boolean;
+  /** 显式包含已归档工作区；文本与 agent-v1 输出附带 archived_at 列 */
+  includeArchived?: boolean;
 }
 
 export async function listSpaces(ctx: Ctx, args: ListSpacesArgs = {}): Promise<void> {
-  const all = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
-  // A：--current 走与 list-tasks 默认值同一个解析器（唯一根等值优先 / 路径段边界 / 多候选报歧义 / 无匹配报错）
-  const spaces = args.current === true ? [matchCurrentWorkspace(all)] : all;
+  const includeArchived = args.includeArchived === true;
+  const listed = await fetchWorkspaces(ctx.base, includeArchived);
+  let spaces: Workspace[];
+  if (args.current === true) {
+    try {
+      spaces = [matchCurrentWorkspace(listed)];
+    } catch (error) {
+      if (!includeArchived) {
+        const all = await fetchWorkspaces(ctx.base, true);
+        const archived = findCurrentWorkspace(all);
+        if (archived?.archived_at != null) {
+          throw new Error(`当前目录对应工作区已归档：${archived.name}（${archived.id}）；使用 --include-archived 查看`);
+        }
+      }
+      throw error;
+    }
+  } else {
+    spaces = listed;
+  }
+
   if (ctx.json) {
     writeListJson(ctx, spaces);
     return;
   }
   if (ctx.outputMode === 'agent-v1') {
-    writeAgentList(ctx, 'SPACES', spaces.map(space => [space.id, space.name, space.path]));
+    writeAgentList(ctx, 'SPACES', spaces.map(space => includeArchived
+      ? [space.id, space.name, space.path, space.archived_at?.toString() ?? '-']
+      : [space.id, space.name, space.path]));
     return;
   }
   if (spaces.length === 0) {
@@ -28,5 +49,8 @@ export async function listSpaces(ctx: Ctx, args: ListSpacesArgs = {}): Promise<v
     return;
   }
   // SK-10：工作区 id 是卡面/依赖/提交要抄的坐标，文本模式也给全长（任务列表的 id 列仍短 ID）
-  ctx.io.write(table(['id', 'name', 'path'], spaces.map((s) => [s.id, s.name, s.path])));
+  const headers = includeArchived ? ['id', 'name', 'path', 'archived_at'] : ['id', 'name', 'path'];
+  ctx.io.write(table(headers, spaces.map((space) => includeArchived
+    ? [space.id, space.name, space.path, space.archived_at?.toString() ?? '-']
+    : [space.id, space.name, space.path])));
 }

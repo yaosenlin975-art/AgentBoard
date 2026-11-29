@@ -297,6 +297,40 @@ describe('list-spaces', () => {
     expect(code).toBe(0);
     expect(JSON.parse(t.out())).toEqual({ items: [WS], next_offset: null });
   });
+
+  it('--include-archived 请求全部工作区并在 agent-v1 输出标记 archived_at', async () => {
+    const archived = { ...WS, id: 'ws2', name: '旧区', path: 'D:/ws/old', archived_at: 123 };
+    handler = (m, u) => (m === 'GET' && u === '/api/workspaces?include_archived=true' ? { status: 200, body: [WS, archived] } : undefined);
+    const t = makeIo();
+    const code = await main(['node', 'kb', '--server', base, 'list-spaces', '--include-archived'], t.io);
+    expect(code).toBe(0);
+    expect(calls).toEqual([{ method: 'GET', url: '/api/workspaces?include_archived=true', body: undefined }]);
+    expect(t.out()).toBe('SPACES 2\nws1 | 前端 | D:/ws/frontend | -\nws2 | 旧区 | D:/ws/old | 123\n');
+  });
+
+  it('--current 命中归档目录时给出 --include-archived 诊断', async () => {
+    const archived = { ...WS, path: process.cwd(), archived_at: 123 };
+    handler = (m, u) => {
+      if (m !== 'GET' || u.split('?')[0] !== '/api/workspaces') return undefined;
+      return { status: 200, body: u.includes('include_archived=true') ? [archived] : [] };
+    };
+    const t = makeIo();
+    const code = await main(['node', 'kb', '--server', base, '--json', 'list-spaces', '--current'], t.io);
+    expect(code).toBe(1);
+    const error = JSON.parse(t.out()) as { error: { message: string } };
+    expect(error.error.message).toContain('已归档');
+    expect(error.error.message).toContain('--include-archived');
+    expect(calls.map(call => call.url)).toEqual(['/api/workspaces', '/api/workspaces?include_archived=true']);
+  });
+
+  it('--current --include-archived 可回显归档工作区', async () => {
+    const archived = { ...WS, path: process.cwd(), archived_at: 123 };
+    handler = (m, u) => (m === 'GET' && u === '/api/workspaces?include_archived=true' ? { status: 200, body: [archived] } : undefined);
+    const t = makeIo();
+    const code = await main(['node', 'kb', '--server', base, '--json', 'list-spaces', '--current', '--include-archived'], t.io);
+    expect(code).toBe(0);
+    expect(JSON.parse(t.out())).toEqual({ items: [archived], next_offset: null });
+  });
 });
 
 describe('list-tasks', () => {

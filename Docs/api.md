@@ -59,7 +59,7 @@
 
 | 方法 路径 | 请求 | 响应 | 错误 | 源 |
 | --- | --- | --- | --- | --- |
-| `GET /api/workspaces` | query：`limit? offset?` | `Workspace[]`（created_at,id 升序）；带分页参数时 `PageResult<Workspace>`（id 升序）。每项额外带**只读** `db_mode`（center/localizing/localized/failed）、`db_path`（实际生效库）、`snapshot_lag`（整数，快照落后条数；`null` = 未导出过快照或不可读），客户端不得据此改写走库决策 | 400 分页参数非法 | routes.ts |
+| `GET /api/workspaces` | query：`include_archived?`（`true` 时包含归档）、`limit? offset?` | 默认只返回活跃工作区；显式 `include_archived=true` 返回活跃与归档，并以 `archived_at` 区分。`Workspace[]`（created_at,id 升序）；带分页参数时 `PageResult<Workspace>`（id 升序）。每项额外带**只读** `db_mode`（center/localizing/localized/failed）、`db_path`（实际生效库）、`snapshot_lag`（整数，快照落后条数；`null` = 未导出过快照或不可读），客户端不得据此改写走库决策 | 400 分页参数非法 | workspaceRoutes.ts |
 | `POST /api/workspaces` | body：`name: string`（键必填，可空串）、`path: string`（非空，须为已存在目录） | `Workspace`；name 空串时取 path 去尾部 `/` `\` 后的最后一段 | 400 path 为空 / 路径不存在或不是目录；path 重复（`workspace.path` UNIQUE，`schema.ts:9`）未映射为业务错误 → 500 `INTERNAL`（以实现为准） | routes.ts:206 |
 | `DELETE /api/workspaces/:id` | — | 204；级联删除该空间 issue/comment/session/message/附件元数据，提交后回收附件文件。**STORE-7**：已下沉（`db_mode=localized`）时不删库文件——`<ws>/.agentboard/agentboard.db`（含 -wal/-shm）与 `attachments/` 移入 `<中心库目录>/archive/<id>/`，中心库落 `workspace_archive` 记录（归档列表可见），归档目录经响应头 `X-Workspace-Archived`（URI 编码）回显 | 404 工作空间不存在；409 `CONFLICT`（body `{error:{code,message}}`，message 为可读原因：`该空间仍有 <n> 个知识页及 <m> 条历史 revision，请先删除或迁移知识页后再移除` / `该空间有 <n> 个子任务仍挂在父任务下，请先解除关联后再移除`（运行中会话不再阻断——f339eb31 会话运行时已下线）；CLI 用 `kb delete-space <id\|名> --yes`（缺 `--yes` 只回显，退出码 1；被阻塞退出码 2） | routes.ts:415 |
 
@@ -623,6 +623,7 @@ kb knowledge link cache-policy --scope common   # 默认输出 [[cache-policy]]�
 ### 11.1b CLI `--raw-json` 完整 JSON 输出形状（KB-CLI-3c，契约 knowledge:bb929054-1d44-4542-bb96-4530e42b0546）
 
 - **列表类命令**（`list-tasks` / `list-spaces` / `knowledge list` / `changelog list` / `status ls` / `dep ls` / `accounts list`）→ `{ "items": [...], "next_offset": number | null }`；空结果是 `{"items": [], "next_offset": null}`，两个字段都出现，不省略。`dep ls` 的四组视图（blockers / blocked / related / duplicate）摊平成一条 `items`，每项多一个 `direction` 标明方向。`list-spaces --current` 同为该信封，`items` 恰为 1 条（不是裸数组）。`knowledge list` 额外带 `invalid_count: number` 与 `invalid: { slug, file_name, issues: string[] }[]`（K3：只列「文件存在但校验失败」的坏页，坏页不进 `items`；`--invalid` 时 `items` 恒空）。
+- `list-spaces` 默认只列活跃区；`--include-archived` 请求 `include_archived=true`，文本与 agent-v1 输出增加 `archived_at` 列，JSON 原样保留服务端字段。`--current` 命中归档目录时默认报错并提示 `--include-archived`；显式带该参数后回显归档工作区。
 - **非 `items` 信封的特例**：`decisions` → `{ decisions: [...], counts: {...}, capabilities: {...} }`。它不是分页列表（`limit ≤ 500`、无游标），`counts` 是跨区逐区之和，改造成 `items` 会丢载荷且破坏 `apps/server` 与 CLI 的既有 shaping（`packages/cli/src/commands/decision.ts` 逐条覆写 `capabilities`，N3-05）。复算用 `.decisions.length`，不要用 `.items.length`。同形的还有 `knowledge search` / `knowledge revisions` / `changelog list`——它们本就返回分页视图并原样透传。
 - **单对象命令**（`show` / `claim` / `done` / `close` / `settings` / `knowledge show` / `decision` / `changelog show` / `workspace-db *`）→ 对象直出，不套 `items`。
 - 服务端本就返回 `{ items, next_offset }` 的分页视图（`knowledge search`、`knowledge revisions`、`changelog list`）原样透传，`next_offset` 缺省补 `null`；`decisions` 透传的是它自己的 `{ decisions, counts, capabilities }`（见上一条特例）。
@@ -953,9 +954,9 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 
 | CLI 顶层命令 | MCP 版 | MCP 工具 | 说明 / 不提供原因 |
 | --- | --- | --- | --- |
-| `kb list-spaces` | 有 | `list_workspaces` | 只读工作区清单；本机 path 刻意不暴露 |
+| `kb list-spaces` | 有 | `list_workspaces` | 默认只列活跃区；`--include-archived` / `include_archived=true` 可包含归档并返回 `archived_at`；本机 path 刻意不暴露 |
 | `kb list-tasks` | 有 | `list_tasks` | 平铺/树两种读法；列表不含正文（正文走 `get_task`） |
-| `kb next` | 有 | `next_tasks` | 与 `kb next --raw-json` 同形，共用 shared boardViews |
+| `kb next` | 有 | `next_tasks` | 与 `kb next --raw-json` 同形，共用 shared boardViews；查询带 `dispatchable=true`，旧服务不支持时回落 |
 | `kb stats` | 有 | `workspace_stats` | 与 `kb stats --raw-json` 同形，共用 shared boardViews |
 | `kb grep` | 永不提供 | — | 本机文件内容检索：需要本地路径与文件系统遍历，MCP 远程调用无意义 |
 | `kb show` | 有 | `get_task` / `get_task_comments` | 任务正文与评论分别提供窗口化读取 |

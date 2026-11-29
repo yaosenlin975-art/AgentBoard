@@ -147,6 +147,7 @@ async function readBoardIssues(api: AgentBoardApiClient, workspaceId: string): P
       workspace: workspaceId,
       kinds: UNFINISHED_KINDS,
       fields: NEXT_TASK_FIELDS,
+      dispatchable: 'true',
     });
   } catch (error) {
     if (isUnsupportedQuery(error)) return api.get<Issue[]>('/issues', { workspace: workspaceId });

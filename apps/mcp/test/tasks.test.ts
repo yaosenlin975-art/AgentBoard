@@ -206,6 +206,39 @@ describe('AgentBoard task MCP server', () => {
     expect(mutation.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'SERVER_UNREACHABLE' } });
   });
 
+  it('list_workspaces 默认排除归档，显式包含时返回 archived_at 且不暴露路径', async () => {
+    const calls: URL[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      calls.push(url);
+      if (url.pathname === '/api/workspaces') {
+        const items: Array<{ id: string; name: string; path: string; archived_at: number | null }> = [
+          { id: 'workspace-a', name: 'A', path: 'C:\\private-a', archived_at: null },
+        ];
+        if (url.searchParams.get('include_archived') === 'true') {
+          items.push({ id: 'workspace-b', name: 'B', path: 'C:\\private-b', archived_at: 123 });
+        }
+        return Response.json({ items, next_offset: null });
+      }
+      return Response.json({ error: { code: 'NOT_FOUND', message: 'unexpected' } }, { status: 404 });
+    }) as typeof fetch;
+    const harness = createHarness(baseConfig, fetchMock);
+    harnesses.push(harness);
+    await harness.start();
+
+    const active = (await harness.request('tools/call', { name: 'list_workspaces', arguments: {} })).result?.structuredContent;
+    expect(active?.data.items).toEqual([{ id: 'workspace-a', name: 'A' }]);
+    expect(calls[0]?.searchParams.has('include_archived')).toBe(false);
+
+    const all = (await harness.request('tools/call', { name: 'list_workspaces', arguments: { include_archived: true } })).result?.structuredContent;
+    expect(calls[1]?.searchParams.get('include_archived')).toBe('true');
+    expect(all?.data.items).toEqual([
+      { id: 'workspace-a', name: 'A', archived_at: null },
+      { id: 'workspace-b', name: 'B', archived_at: 123 },
+    ]);
+    expect(JSON.stringify(all)).not.toContain('private');
+  });
+
   it('pages task reads, preserves continuation offsets, and omits workspace paths', async () => {
     const calls: Array<{ url: URL; method: string }> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

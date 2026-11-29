@@ -141,8 +141,34 @@ describe('MCP board views (ARCH-01)', () => {
 
     const listCall = calls.find(({ pathname }) => pathname === '/api/issues')!;
     expect(listCall.searchParams.get('kinds')).toBe('open,started,review,blocked');
+    expect(listCall.searchParams.get('dispatchable')).toBe('true');
     expect(listCall.searchParams.get('fields')?.split(',') ?? []).toContain('parent_issue_id');
     expect(listCall.searchParams.get('fields')?.split(',') ?? []).not.toContain('description');
+  });
+
+  it('next_tasks 旧服务不认 dispatchable 时回落整区查询', async () => {
+    const calls: URL[] = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      calls.push(url);
+      if (url.pathname === '/api/issues') {
+        if (url.searchParams.get('dispatchable') === 'true') {
+          return Response.json({ error: { code: 'VALIDATION_ERROR', message: 'unknown query' } }, { status: 400 });
+        }
+        return Response.json(NEXT_ISSUES);
+      }
+      return Response.json(NEXT_DEPS[(/([^/]+)\/dependencies$/.exec(url.pathname)?.[1]) ?? ''] ?? { blockers: [], blocked: [] });
+    });
+    const harness = createHarness(baseConfig, fetcher as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+
+    const response = await harness.request('tools/call', { name: 'next_tasks', arguments: {} });
+    expect(response.result?.isError).not.toBe(true);
+    const issueCalls = calls.filter(({ pathname }) => pathname === '/api/issues');
+    expect(issueCalls).toHaveLength(2);
+    expect(issueCalls[0]?.searchParams.get('dispatchable')).toBe('true');
+    expect(issueCalls[1]?.searchParams.has('dispatchable')).toBe(false);
   });
 
   it('workspace_stats 返回与 kb stats --json 同形的 StatsResult', async () => {
