@@ -5,7 +5,6 @@
  *   env 带服务地址、当前工作区 id（全局 store 取不到留空串，并提示手填）、agent 名占位；
  * - 「复制配置」：copyText（clipboard API 失败回退 execCommand），成功后文案短暂变「已复制」；
  * - tools 非空 → 主名/别名计数（协议版本）+ details 折叠主名清单（契约只给名字数组，无读/写标记）；
- * - tools_error 非空或 mcp_built=false → 警示行 + 构建命令提示。
  */
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -91,15 +90,6 @@ export function McpSection() {
     copiedTimer.current = setTimeout(() => setCopied(false), 1500);
   };
 
-  // 警示优先级：tools_error 文案 > 「MCP 未构建」；两者都没有则不警示
-  const warningText = data === undefined
-    ? null
-    : data.tools_error
-      ? data.tools_error
-      : data.mcp_built
-        ? null
-        : 'MCP 未构建';
-
   return (
     <section data-testid="settings-section-mcp" aria-labelledby="settings-section-mcp-title" className="mt-4 border-t border-hairline pt-3">
       <h3 id="settings-section-mcp-title" className="mb-1 text-xs font-medium text-ink-2">MCP（模型上下文协议）</h3>
@@ -153,17 +143,6 @@ export function McpSection() {
             </ul>
           </details>
         </div>
-      )}
-
-      {warningText !== null && (
-        <>
-          <p role="alert" data-testid="settings-mcp-warning" className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-            {warningText}
-          </p>
-          <p data-testid="settings-mcp-build-hint" className="mt-1 text-xs text-ink-3">
-            构建命令：<code className="font-mono">pnpm --filter @agentboard/mcp build</code>
-          </p>
-        </>
       )}
     </section>
   );

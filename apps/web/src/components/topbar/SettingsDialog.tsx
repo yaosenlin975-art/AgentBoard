@@ -15,7 +15,6 @@ import { CliDefaultModelSection } from '../settings/CliDefaultModelSection';
 import { McpSection } from '../settings/McpSection';
 import { RestartServerPanel } from '../settings/RestartServerPanel';
 import { SkillsSyncSection } from '../settings/SkillsSyncSection';
-import { TravelAutoRecoverSection } from '../settings/TravelAutoRecoverSection';
 import { WorkspaceStatusSettings } from '../settings/WorkspaceStatusSettings';
 import { VoiceSection } from '../settings/VoiceSection';
 import { useAppStore } from '../../state/appStore';
@@ -221,13 +220,11 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
         <h3 className="mb-2 text-xs font-medium text-ink-2">语音输入</h3>
         <VoiceSection />
       </section>
-      {/* MCP：本机 stdio 服务接入配置（mcpServers JSON / 工具清单 / 未构建警示） */}
+      {/* MCP：本机 stdio 服务接入配置（mcpServers JSON / 工具清单） */}
       <McpSection />
       {/* SKILLS-SYNC：一键把 8 份配套技能复制到常见 agent skills 目录（含冲突三选与移除） */}
       <SkillsSyncSection />
       <RestartServerPanel />
-      {/* SETTINGS-TRAVEL：猫猫旅行自动回收开关（读写 settings.travelAutoRecover，PATCH 即时生效） */}
-      <TravelAutoRecoverSection />
       {/* SETTINGS-AUTOSTART：开机自启（桌面壳 IPC；浏览器环境显示不可用） */}
       <AutostartSection />
     </Modal>

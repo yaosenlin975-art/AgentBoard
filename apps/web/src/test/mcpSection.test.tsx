@@ -2,7 +2,7 @@
  * MCP 设置分区（GET /api/system/mcp-info）：
  * 覆盖：正常响应（标题 / JSON 正斜杠路径 / 三个 AGENTBOARD_ 键 / 工具计数与主名清单）、
  * 复制配置写入剪贴板（内容可 parse 且 args[0] 为正斜杠路径）、
- * tools_error 与 mcp_built=false 的警示行 + 构建命令提示、工作区 id 缺失提示。
+ * 工作区 id 缺失提示。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -111,23 +111,6 @@ describe('MCP 分区', () => {
       AGENTBOARD_AGENT_ID: 'your-agent-name',
     });
     expect(await screen.findByText('已复制')).toBeInTheDocument();
-  });
-
-  it('tools_error 非空：警示行显示错误文案 + 构建命令提示可见', async () => {
-    mockMcpInfo({ tools_error: '工具清单加载失败：入口模块缺失', tools: null });
-    renderSection();
-
-    expect(await screen.findByTestId('settings-mcp-warning')).toHaveTextContent('工具清单加载失败：入口模块缺失');
-    expect(screen.getByTestId('settings-mcp-build-hint')).toHaveTextContent('pnpm --filter @agentboard/mcp build');
-    expect(screen.queryByTestId('settings-mcp-tools')).toBeNull();
-  });
-
-  it('mcp_built=false 且无 tools_error：警示「MCP 未构建」+ 构建命令提示', async () => {
-    mockMcpInfo({ mcp_built: false, tools: null });
-    renderSection();
-
-    expect(await screen.findByTestId('settings-mcp-warning')).toHaveTextContent('MCP 未构建');
-    expect(screen.getByTestId('settings-mcp-build-hint')).toHaveTextContent('pnpm --filter @agentboard/mcp build');
   });
 
   it('工作区 id 取不到：JSON 留空串 + 提示手填', async () => {

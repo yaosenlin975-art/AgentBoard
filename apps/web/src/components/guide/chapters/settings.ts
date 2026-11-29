@@ -1,7 +1,7 @@
 /**
  * 第 10 章：设置（GUIDE-6）。
  * 文案取自 SettingsDialog.tsx / SkillsSyncSection.tsx / McpSection.tsx /
- * VoiceSection.tsx / RestartServerPanel.tsx / TravelAutoRecoverSection.tsx。
+ * VoiceSection.tsx / RestartServerPanel.tsx。
  * RETIRE-CHAT：智能体人设/专家包导入步骤随 persona 域下线移除。
  */
 import type { GuideChapter } from '../types';
@@ -35,10 +35,6 @@ export const chapter: GuideChapter = {
         {
           do: '到「语音输入」打开总开关，按需选语言（「跟随系统」或手动指定）并下载模型。',
           result: '开启后长按输入框 400ms 即可说话，识别全部在本机完成、不联网。',
-        },
-        {
-          do: '到「猫猫旅行」找到「自动回收猫猫旅行」开关。',
-          result: '开关默认开启，属于「即时生效，无需保存」：关掉后签到派出的猫猫不再自动回收（侧栏状态仍显示「已派出」）；要恢复自动回收再打开即可。',
         },
         {
           do: '最后是「服务重启」：点「重启服务器」后再点「确认重启」。',
