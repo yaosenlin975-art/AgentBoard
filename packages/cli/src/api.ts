@@ -1,4 +1,5 @@
 /** Task 10：kb CLI 的 HTTP 封装（全局 fetch，Node ≥20 内置；基址解析 --server > KB_SERVER > 默认）。 */
+import type { Workspace } from '@agentboard/shared';
 import { CLI_VERSION } from './version.js';
 import { writeStderr } from './io.js';
 
@@ -275,6 +276,10 @@ export async function request<T>(
   };
   const response = await fetchResponse(base, method, path, headers, body === undefined ? undefined : JSON.stringify(body));
   return decodeWithTimeout<T>(base, method, path, response);
+}
+
+export function fetchWorkspaces(base: string, includeArchived = false): Promise<Workspace[]> {
+  return request<Workspace[]>(base, 'GET', includeArchived ? '/api/workspaces?include_archived=true' : '/api/workspaces');
 }
 
 export async function requestBinary<T>(

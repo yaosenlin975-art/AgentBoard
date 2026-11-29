@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Issue, Workspace } from '@agentboard/shared';
 import { writeAgentRecord } from '../agentOutput.js';
-import { request, requestWithMeta, verifyIssueStoredText } from '../api.js';
+import { fetchWorkspaces, request, requestWithMeta, verifyIssueStoredText } from '../api.js';
 import { singleLine } from '../render.js';
 import type { Ctx } from '../io.js';
 import { normalizeIssueIdArg } from '../issueRef.js';
@@ -135,7 +135,7 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   if (args.workspace !== undefined && args.title === undefined && args.titleStdin !== true) {
     let spaces: Workspace[] | undefined;
     try {
-      spaces = await request<Workspace[]>(ctx.base, 'GET', '/api/workspaces');
+      spaces = await fetchWorkspaces(ctx.base, true);
     } catch {
       // 探测失败时不下「当标题」结论，保持原有缺标题报错
     }

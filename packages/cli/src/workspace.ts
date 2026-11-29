@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Workspace } from '@agentboard/shared';
-import { request } from './api.js';
+import { fetchWorkspaces } from './api.js';
 import { CliExitError } from './errors.js';
 
 /** CLI-WS-REF：工作区 id 前缀最少位数（与任务 id / 知识页 resolve 口径一致） */
@@ -111,22 +111,23 @@ export interface ResolvedWorkspace {
  * 不改变 `resolveWorkspaceId` 的匹配规则，供「缺省按 cwd」的新入口使用。
  */
 export async function resolveWorkspaceRef(base: string, value?: string, cwd = process.cwd()): Promise<ResolvedWorkspace> {
-  const spaces = await request<Workspace[]>(base, 'GET', '/api/workspaces');
+  const spaces = await fetchWorkspaces(base, true);
   if (value !== undefined) {
     const matched = matchWorkspace(spaces, value);
     return { id: matched.id, matched };
   }
   const current = findCurrentWorkspace(spaces, cwd);
   if (current) return { id: current.id };
-  if (spaces.length === 1) {
-    const only = spaces[0]!;
+  const active = spaces.filter(space => space.archived_at == null);
+  if (active.length === 1) {
+    const only = active[0]!;
     return { id: only.id, hint: `当前目录不属于任何工作区，已使用唯一的工作空间：${only.name}（${only.id.slice(0, 8)}）` };
   }
-  throw new Error(`当前目录不属于任何工作区，请显式指定工作区（位置参数或 --workspace）：${availableWorkspaces(spaces)}`);
+  throw new Error(`当前目录不属于任何工作区，请显式指定工作区（位置参数或 --workspace）：${availableWorkspaces(active)}`);
 }
 
 export async function resolveWorkspaceId(base: string, value?: string): Promise<string> {
-  const spaces = await request<Workspace[]>(base, 'GET', '/api/workspaces');
+  const spaces = await fetchWorkspaces(base, true);
   return (value === undefined ? matchCurrentWorkspace(spaces) : matchWorkspace(spaces, value)).id;
 }
 

@@ -53,7 +53,7 @@ let handler: Handler = () => undefined;
 beforeEach(async () => {
   calls = [];
   handler = (method, url) => {
-    if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+    if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
     if (method === 'GET' && url.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: ISSUES };
     const dep = /^\/api\/issues\/([^/]+)\/dependencies\?workspace_id=ws1$/.exec(url);
     if (method === 'GET' && dep) return { status: 200, body: DEPS[dep[1]!] ?? { blockers: [], blocked: [] } };
@@ -159,7 +159,7 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
     const projected = await run(['--json']);
     expect(projected.code).toBe(0);
     expect(calls.filter(c => c.url.startsWith('/api/issues?')).map(c => c.url)).toEqual([
-      '/api/issues?workspace=ws1&fields=id,title,status,priority,parent_issue_id,labels,claimed_by',
+      '/api/issues?workspace=ws1&dispatchable=true&fields=id,title,status,priority,parent_issue_id,labels,claimed_by',
     ]);
     expect(JSON.parse(projected.out()).items[1].siblings_by_label).toEqual([
       'aaaaaaaa-0000-4000-8000-000000000006',
@@ -242,8 +242,8 @@ describe('kb next 可派卡组合视图（OPT-10）', () => {
 
   it('无可派卡：输出「（无可派卡）」且退出码 0；--json 空 items', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
-      if (method === 'GET' && url === '/api/issues?workspace=ws1') return { status: 200, body: [issue('aaaaaaaa-0000-4000-8000-000000000009', { claimed_by: 'x' })] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
+      if (method === 'GET' && url === '/api/issues?workspace=ws1&dispatchable=true') return { status: 200, body: [issue('aaaaaaaa-0000-4000-8000-000000000009', { claimed_by: 'x' })] };
       return undefined;
     };
     const text = await run([]);

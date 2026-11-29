@@ -261,7 +261,7 @@ describe('kb answer / decisions / stop-check / show', () => {
 
   it('decisions 不带 --issue 时不传 issue_id', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'ws', path: cwd }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'ws', path: cwd }] };
       if (method === 'GET' && url.startsWith('/api/decisions?workspace_id=ws1')) {
         return { status: 200, body: { decisions: [{ ...decision(), issue_title: ISSUE.title, issue_status: ISSUE.status, option_count: 2 }], counts: { grace: 1, open: 0, stale: 0 } } };
       }
@@ -345,7 +345,7 @@ describe('kb answer / decisions / stop-check / show', () => {
 
   it('kb show 显示 open 决策锁标识；list-tasks 占用者后带 [待决策]', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'ws', path: cwd }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'ws', path: cwd }] };
       if (method === 'GET' && url.startsWith('/api/issues?workspace=ws1')) {
         return { status: 200, body: [{ ...ISSUE, decision_locked: true, open_decision_id: DECISION_ID, decision_waiting_seconds: 42 }] };
       }
@@ -378,7 +378,7 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
 
   it('成功：POST /api/decisions/:id/extend，输出稳定扩展回执', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [] };
       if (method === 'POST' && url === `/api/decisions/${DECISION_ID}/extend`) return { status: 200, body: extended };
       return undefined;
     };
@@ -393,7 +393,7 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
 
   it('--json：输出结构化结果；--by/--fence 进请求体', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [] };
       if (method === 'POST' && url === `/api/decisions/${DECISION_ID}/extend`) return { status: 200, body: extended };
       return undefined;
     };
@@ -420,7 +420,7 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
 
   it('409 EXTEND_LIMIT_EXCEEDED → 退出码 2 并带错误码', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [] };
       if (method === 'POST' && url === `/api/decisions/${DECISION_ID}/extend`) {
         return { status: 409, body: { error: { code: 'EXTEND_LIMIT_EXCEEDED', message: '延长上限 200 秒' } } };
       }
@@ -433,7 +433,7 @@ describe('kb ask-extend（DEC-V4-API-EXTEND）', () => {
 
   it('跨区（当前工作区 ≠ 决策工作区）→ 服务端 403 → 退出码 2', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws-local', name: '本地', path: cwd }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws-local', name: '本地', path: cwd }] };
       if (method === 'POST' && url === `/api/decisions/${DECISION_ID}/extend`) {
         return { status: 403, body: { error: { code: 'FORBIDDEN', message: '跨区延长需要目标工作区写权限' } } };
       }
@@ -453,7 +453,7 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
     // 599 条干扰项在前，目标在末尾：任何 500/200 上限截断都会假阴性
     const decoys = Array.from({ length: 599 }, (_, i) => ({ id: `a${String(i).padStart(7, '0')}-0000-4000-8000-000000000000` }));
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') {
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') {
         return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }, { id: 'ws2', name: 'B', path: cwd }] };
       }
       if (method === 'GET' && url.startsWith('/api/decisions?')) {
@@ -474,7 +474,7 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
   it('N-06：显示实际 on_expire；stay_locked 时缺省项标为手动', async () => {
     const target = 'deadbeef-2222-4222-8222-222222222222';
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }] };
       if (method === 'GET' && url.startsWith('/api/decisions?')) return { status: 200, body: { decisions: [{ id: target }] } };
       if (method === 'GET' && url === `/api/decisions/${target}`) return { status: 200, body: { decision: decision({ id: target }) } };
       return undefined;
@@ -489,7 +489,7 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
   it('N-06：on_expire=unlock_default 时才标注缺省项会被自动采用', async () => {
     const target = 'deadbeef-2222-4222-8222-222222222222';
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }] };
       if (method === 'GET' && url.startsWith('/api/decisions?')) return { status: 200, body: { decisions: [{ id: target }] } };
       if (method === 'GET' && url === `/api/decisions/${target}`) {
         return { status: 200, body: { decision: { ...decision({ id: target }), on_expire: 'unlock_default' } } };
@@ -504,7 +504,7 @@ describe('CR2-10：决策前缀解析（批量读 + 大上限）', () => {
 
   it('N3-05：decisions --json 对 agent 身份把 capabilities.can_answer 覆写为 false', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: 'A', path: cwd }] };
       if (method === 'GET' && url.startsWith('/api/decisions?')) {
         return {
           status: 200,

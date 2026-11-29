@@ -27,7 +27,7 @@ beforeEach(async () => {
       res.end(JSON.stringify(body));
     };
     const url = req.url ?? '';
-    if (url === '/api/workspaces') return json([WS]);
+    if (url.split('?')[0] === '/api/workspaces') return json([WS]);
     if (url.startsWith('/api/issues?')) return json([ISSUE]);
     if (url.includes('/statuses')) return json([]);
     if (url.startsWith('/api/issues/iss1')) return json(ISSUE);

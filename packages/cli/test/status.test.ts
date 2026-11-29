@@ -64,7 +64,7 @@ function makeIo() {
 
 /** 所有命令都先解析 workspace（GET /api/workspaces） */
 const withWorkspaces = (inner: Handler): Handler => (method, url, body) => (
-  method === 'GET' && url === '/api/workspaces' ? { status: 200, body: [WS] } : inner(method, url, body)
+  method === 'GET' && url.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : inner(method, url, body)
 );
 
 const run = async (args: string[]) => {

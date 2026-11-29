@@ -59,7 +59,7 @@ describe('CLI-UX：done --notes-stdin', () => {
 describe('CLI-UX：agent-v1 --full 字段', () => {
   it('带 --full 时在 TASKS 记录增加决策字段（不提示、不忽略）', async () => {
     handler = (m, u) => (m === 'GET' && u.startsWith('/api/workspaces/ws1/statuses') ? { status: 200, body: [] }
-      : m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [{ id: 'ws1', name: 'ws', path: 'D:/ws', created_at: 1 }] }
+      : m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [{ id: 'ws1', name: 'ws', path: 'D:/ws', created_at: 1 }] }
         : m === 'GET' && u.startsWith('/api/issues?workspace=ws1') ? { status: 200, body: [ISSUE] } : undefined);
     const result = await run(['list-tasks', '--workspace', 'ws1', '--full']);
     expect(result.code).toBe(0);
@@ -68,7 +68,7 @@ describe('CLI-UX：agent-v1 --full 字段', () => {
   });
 
   it('默认 TASKS 不带 --full → 省略决策字段', async () => {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [{ id: 'ws1', name: 'ws', path: 'D:/ws', created_at: 1 }] }
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [{ id: 'ws1', name: 'ws', path: 'D:/ws', created_at: 1 }] }
       : m === 'GET' && u.startsWith('/api/issues?workspace=ws1') ? { status: 200, body: [ISSUE] } : undefined);
     const result = await run(['list-tasks', '--workspace', 'ws1']);
     expect(result.code).toBe(0);

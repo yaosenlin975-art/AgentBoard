@@ -69,7 +69,7 @@ function makeIo() {
 }
 
 const baseHandler: Handler = (method, url) => {
-  if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+  if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
   if (method === 'GET' && url === '/api/workspaces/ws1/statuses') return { status: 200, body: STATUSES };
   if (method === 'GET' && url.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: ISSUES };
   return undefined;
@@ -86,7 +86,7 @@ describe('kb list-tasks status guard', () => {
     const cwdSpace = { ...WS, path: process.cwd() };
     const remoteSpace = { ...WS, id: 'ws2', name: '远端', path: 'Z:/remote/workspace' };
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [cwdSpace, remoteSpace] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [cwdSpace, remoteSpace] };
       if (method === 'GET' && url.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: [ISSUES[0]] };
       if (method === 'GET' && url.startsWith('/api/issues?workspace=ws2')) {
         return { status: 200, body: [{ ...ISSUES[1], workspace_id: 'ws2' }] };
@@ -119,7 +119,7 @@ describe('kb list-tasks status guard', () => {
       { id: 'b-custom', workspace_id: 'ws-b', name: '待复测', kind: 'review', sort_order: 50, is_builtin: 0 },
     ];
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [wsA, wsB] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [wsA, wsB] };
       if (method === 'GET' && url.startsWith('/api/statuses?workspace_ids=')) {
         return { status: 200, body: { items: [{ workspace_id: 'ws-a', statuses: dictA }, { workspace_id: 'ws-b', statuses: dictB }] } };
       }
@@ -191,7 +191,7 @@ describe('kb list-tasks status guard', () => {
 
   it('--json --full 不请求 fields=（正文窗口照旧）', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (method === 'GET' && url.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: ISSUES };
       return undefined;
     };
@@ -216,7 +216,7 @@ describe('kb list-tasks status guard', () => {
     const wsA = { ...WS, id: 'ws-a', name: 'A 区', path: 'D:/ws/a' };
     const wsB = { ...WS, id: 'ws-b', name: 'B 区', path: 'D:/ws/b' };
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [wsA, wsB] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [wsA, wsB] };
       if (method === 'GET' && url.startsWith('/api/issues?workspace=')) return { status: 200, body: [] };
       return undefined;
     };
@@ -262,7 +262,7 @@ describe('kb list-tasks status guard', () => {
 
   it('--tree 保留整树口径：不做缺省收敛、不提示', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (method === 'GET' && url.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: ISSUES };
       return undefined;
     };
@@ -276,7 +276,7 @@ describe('kb list-tasks status guard', () => {
 
   it('旧服务端/回滚开关（400）时静默回落全量，输出不变且进程内只回落一次', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (method === 'GET' && url.includes('fields=')) {
         return { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: '未知字段：fields' } } };
       }
@@ -298,7 +298,7 @@ describe('kb list-tasks status guard', () => {
 
   it('旧服务端不认 kind=blocked（400）时回落到改造前的收敛集合', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (method === 'GET' && url.includes('blocked')) {
         return { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: '未知 kind：blocked' } } };
       }
@@ -342,7 +342,7 @@ describe('kb list-tasks status guard', () => {
 
     /** 支持 status= 的新服务端：非分页按 status 过滤；单卡详情返回比列表多的列，验证补链剪裁 */
     const statusServer: Handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (method === 'GET' && url === '/api/workspaces/ws1/statuses') return { status: 200, body: STATUSES };
       if (method === 'GET' && url.startsWith('/api/issues?')) {
         const parsed = new URL(url, 'http://x');

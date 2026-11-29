@@ -67,7 +67,7 @@ beforeEach(async () => {
         } };
       } else if (req.method === 'GET' && url === `/api/issues/${ID}/comments`) {
         reply = { status: 200, body: comments };
-      } else if (req.method === 'GET' && url === '/api/workspaces') {
+      } else if (req.method === 'GET' && url.split('?')[0] === '/api/workspaces') {
         reply = { status: 200, body: [{ id: 'ws1', path: cwd }] };
       }
       if (!reply) {

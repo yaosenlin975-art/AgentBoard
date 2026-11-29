@@ -35,7 +35,7 @@ beforeEach(async () => {
       const url = req.url ?? '';
       const reply = req.method === 'POST' && /^\/api\/issues\/[^/]+\/fail$/.test(url)
         ? { status: 200, body: { ...ISSUE, status: '待规划', claimed_by: null } }
-        : req.method === 'GET' && url === '/api/workspaces'
+        : req.method === 'GET' && url.split('?')[0] === '/api/workspaces'
           ? { status: 200, body: [{ id: 'ws1', name: '空间', path: cwd, created_at: 1 }] }
           : url.startsWith('/api/issues/')
             ? { status: 200, body: ISSUE }

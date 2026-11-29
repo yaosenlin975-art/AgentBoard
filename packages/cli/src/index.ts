@@ -3,7 +3,7 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { Command, CommanderError, Option } from 'commander';
-import { normalizeBase, request, setCrossWorkspaceHeaderResolver } from './api.js';
+import { fetchWorkspaces, normalizeBase, setCrossWorkspaceHeaderResolver } from './api.js';
 import { formatAgentError, resolveOutputMode } from './agentOutput.js';
 import { toExit } from './errors.js';
 import { normalizeIssueRef } from './issueRef.js';
@@ -48,7 +48,6 @@ import {
 } from './commands/workspaceDb.js';
 import { registerDecisionCommands } from './commands/decision.js';
 import { findCurrentWorkspace } from './workspace.js';
-import type { Workspace } from '@agentboard/shared';
 import { parseCommentLimit } from './render.js';
 
 /** OPT-05：描述窗口参数解析；非法值报参数错误（exit 1） */
@@ -152,7 +151,7 @@ function cwdWorkspaceId(base: string): Promise<string | null> {
   if (cached === undefined) {
     cached = (async () => {
       try {
-        const spaces = await request<Workspace[]>(base, 'GET', '/api/workspaces');
+        const spaces = await fetchWorkspaces(base, true);
         return findCurrentWorkspace(spaces)?.id ?? null;
       } catch {
         return null;

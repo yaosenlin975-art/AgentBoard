@@ -70,7 +70,7 @@ function makeIo(stdin: string) {
 /** GET workspaces + POST issues + MOJI-GUARD 回读，回读按 POST 的 description 原样应答 */
 function withCreate(expectedDescription: string): void {
   handler = (method, url, body) => {
-    if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+    if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
     if (method === 'POST' && url === '/api/issues') {
       const description = (body as { description?: string }).description ?? '';
       return { status: 200, body: issue(description) };

@@ -64,7 +64,7 @@ function makeIo() {
 /** 让工作区解析成功，并让一次非 GET 的 /api/issues* 写成功（用 kb fail 避免额外工作区解析） */
 function withWritableIssue(spaces: { status: number; body?: unknown } = { status: 200, body: [WS] }): void {
   handler = (method, url) => {
-    if (method === 'GET' && url === '/api/workspaces') return spaces;
+    if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return spaces;
     if (method === 'GET' && url === '/api/issues/iss1') return { status: 200, body: ISSUE };
     if (method === 'POST' && url === '/api/issues/iss1/fail') return { status: 200, body: { ...ISSUE, status: '待规划' } };
     return undefined;

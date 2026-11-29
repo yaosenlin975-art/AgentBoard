@@ -32,7 +32,7 @@ describe('CLI task hierarchy', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       calls.push({ url, body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) });
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.includes('/statuses')) return Response.json([
         { id: 's1', workspace_id: workspace.id, name: '待规划', kind: 'open', sort_order: 0, is_builtin: 1 },
         { id: 's2', workspace_id: workspace.id, name: '进行中', kind: 'started', sort_order: 10, is_builtin: 1 },
@@ -57,7 +57,7 @@ describe('CLI task hierarchy', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       urls.push(url);
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.includes('/statuses')) return Response.json([
         { id: 's1', workspace_id: workspace.id, name: '待规划', kind: 'open', sort_order: 0, is_builtin: 1 },
         { id: 's2', workspace_id: workspace.id, name: '进行中', kind: 'started', sort_order: 10, is_builtin: 1 },
@@ -97,7 +97,7 @@ describe('CLI task hierarchy', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       urls.push(url);
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.includes('/statuses')) return Response.json(dictionary, { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.startsWith(`http://agentboard.test/api/issues?workspace=${workspace.id}`)) {
         return Response.json([root, done], { headers: { 'x-agentboard-version': '0.1.0' } });
@@ -120,7 +120,7 @@ describe('CLI task hierarchy', () => {
     const child = issue('child-1', 'Child', 'root-1');
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.includes(`/api/issues?workspace=${workspace.id}`)) {
         return Response.json([root, child], { headers: { 'x-agentboard-version': '0.1.0' } });
       }
@@ -145,7 +145,7 @@ describe('CLI task hierarchy', () => {
     const issues = titles.map((title, index) => issue(`tree-${index}`, title, null));
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.startsWith(`http://agentboard.test/api/issues?workspace=${workspace.id}`)) {
         return Response.json(issues, { headers: { 'x-agentboard-version': '0.1.0' } });
       }
@@ -184,7 +184,7 @@ describe('CLI task hierarchy', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       calls.push({ url, init });
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.includes('/statuses')) return Response.json([
         { id: 's1', workspace_id: workspace.id, name: '待规划', kind: 'open', sort_order: 0, is_builtin: 1 },
         { id: 's2', workspace_id: workspace.id, name: '进行中', kind: 'started', sort_order: 10, is_builtin: 1 },
@@ -247,7 +247,7 @@ describe('CHILD-PROGRESS：子卡进度展示', () => {
   it('list-tasks 文本父卡标题后追加 [N/M]，--json 原样带字段', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/api/workspaces')) return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
+      if (new URL(url).pathname === '/api/workspaces') return Response.json([workspace], { headers: { 'x-agentboard-version': '0.1.0' } });
       if (url.startsWith(`http://agentboard.test/api/issues?workspace=${workspace.id}`)) {
         return Response.json([root, closedChild, startedChild, { ...issue('leaf-1', '叶子', null), children_total: 0, children_closed: 0 }], { headers: { 'x-agentboard-version': '0.1.0' } });
       }

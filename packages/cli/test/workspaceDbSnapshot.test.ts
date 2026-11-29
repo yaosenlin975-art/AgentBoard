@@ -70,7 +70,7 @@ function makeIo() {
   return { io: { write: (s: string) => { out.push(s); }, writeErr: (s: string) => { err.push(s); }, readStdin: async () => '' }, out: () => out.join(''), err: () => err.join('') };
 }
 const withWorkspaces = (inner: Handler): Handler => (method, url, body) => (
-  method === 'GET' && url === '/api/workspaces' ? { status: 200, body: [WS] } : inner(method, url, body)
+  method === 'GET' && url.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : inner(method, url, body)
 );
 const run = async (args: string[]) => {
   const t = makeIo();
@@ -236,7 +236,7 @@ describe('STORE-5：kb workspace-db snapshot', () => {
     expect(exported.code).toBe(0);
     expect(exported.out).toContain('中心库快照已导出');
     expect(exported.out).toContain('脱敏为 ***');
-    expect(calls.some(call => call.url === '/api/workspaces')).toBe(false);
+    expect(calls.some(call => call.url.split('?')[0] === '/api/workspaces')).toBe(false);
 
     const validated = await run(['workspace-db', 'snapshot', 'center-validate']);
     expect(validated.code).toBe(0);

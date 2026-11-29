@@ -37,7 +37,7 @@ let handler: Handler = () => undefined;
 beforeEach(async () => {
   calls = [];
   handler = (method, url) => {
-    if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
+    if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
     if (method === 'GET' && url.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: ISSUES };
     return undefined;
   };

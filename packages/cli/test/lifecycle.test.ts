@@ -268,7 +268,7 @@ describe('ARCH-04：done 设计页 landed 回改门禁', () => {
     onRevise?: (next: string) => void,
     linkedIssue = PARENT_ID,
   ): Handler => (m, u, body) => {
-    if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: '测试工作区', path: 'D:\\ws1' }] };
+    if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', name: '测试工作区', path: 'D:\\ws1' }] };
     if (m === 'GET' && u === `/api/issues/${TASK_ID}`) return { status: 200, body: { ...TASK, status: '进行中' } };
     if (m === 'GET' && u === `/api/issues/${PARENT_ID}`) return { status: 200, body: PARENT };
     if (m === 'GET' && u.startsWith('/api/knowledge/pages?')) {

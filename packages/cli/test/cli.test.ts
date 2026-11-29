@@ -127,7 +127,7 @@ describe('版本', () => {
   beforeEach(() => resetVersionWarned());
 
   function spacesHandler(headers: Record<string, string> | undefined): void {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS], headers } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS], headers } : undefined);
   }
 
   function warnCount(err: string): number {
@@ -184,7 +184,7 @@ describe('版本', () => {
     const cwdWs = { ...WS, path: process.cwd() };
     const other = { ...WS, id: 'ws-other', name: '别处', path: 'Z:/not-here' };
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [cwdWs, other] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [cwdWs, other] };
       return undefined;
     };
     const t = makeIo();
@@ -198,7 +198,7 @@ describe('版本', () => {
 
   it('list-spaces --current 在无匹配时报可读错误（不静默空列表、不回退全量）', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ ...WS, path: 'Z:/nowhere' }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ ...WS, path: 'Z:/nowhere' }] };
       return undefined;
     };
     const t = makeIo();
@@ -272,7 +272,7 @@ describe('版本', () => {
 describe('list-spaces', () => {
   it('GET /api/workspaces，默认输出稳定的 SPACES 记录', async () => {
     const workspace = { ...WS, id: '11111111-1111-4111-8111-111111111111' };
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [workspace] } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [workspace] } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'list-spaces'], t.io);
     expect(code).toBe(0);
@@ -282,7 +282,7 @@ describe('list-spaces', () => {
 
   it('KB_OUTPUT=legacy 保留 list-spaces 表格输出', async () => {
     vi.stubEnv('KB_OUTPUT', 'legacy');
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'list-spaces'], t.io);
     expect(code).toBe(0);
@@ -291,7 +291,7 @@ describe('list-spaces', () => {
   });
 
   it('--json 输出原始 JSON 响应', async () => {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, '--json', 'list-spaces'], t.io);
     expect(code).toBe(0);
@@ -307,7 +307,7 @@ describe('list-tasks', () => {
 
   it('--workspace 按名称解析后查任务，输出 TASKS 的稳定字段', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: issues };
       return undefined;
     };
@@ -332,7 +332,7 @@ describe('list-tasks', () => {
 
   it('默认 TASKS 输出使用完整字段顺序与 - 空值', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: issues };
       return undefined;
     };
@@ -345,7 +345,7 @@ describe('list-tasks', () => {
 
   it('--full 在 TASKS 记录末尾增加决策标记', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: issues };
       return undefined;
     };
@@ -360,7 +360,7 @@ describe('list-tasks', () => {
 
   it('--workspace 传 id 同样可用', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: [] };
       return undefined;
     };
@@ -376,7 +376,7 @@ describe('list-tasks', () => {
     const workspace = { ...WS, id: workspaceId };
     const issue = { ...ISSUE, id: issueId, workspace_id: workspaceId, title: 'UUID task', priority: '中', labels: [], comment_count: 0 };
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [workspace] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [workspace] };
       if (m === 'GET' && u.startsWith(`/api/issues?workspace=${workspaceId}`)) return { status: 200, body: [issue] };
       return undefined;
     };
@@ -396,7 +396,7 @@ describe('list-tasks', () => {
   });
 
   it('未知工作空间名 → 退出码 1 + stderr', async () => {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', '不存在'], t.io);
     expect(code).toBe(1);
@@ -405,7 +405,7 @@ describe('list-tasks', () => {
 
   it('--status 客户端过滤（--json 下同样生效）', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       // CLI-LIST-GUARD：--status 先按工作区状态字典校验
       if (m === 'GET' && u === '/api/workspaces/ws1/statuses') return { status: 200, body: [
         { id: 's1', workspace_id: 'ws1', name: '待规划', kind: 'open', sort_order: 0, is_builtin: 1 },
@@ -427,7 +427,7 @@ describe('list-tasks', () => {
   it('--all 时显式聚合全部工作空间', async () => {
     const ws2 = { ...WS, id: 'ws2', name: '后端' };
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS, ws2] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS, ws2] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: [ISSUE] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws2'))
         return { status: 200, body: [{ ...ISSUE, id: 'iss9', workspace_id: 'ws2' }] };
@@ -564,7 +564,7 @@ describe('claim', () => {
     handler = (m, u) => {
       if (m === 'POST' && u === '/api/issues/iss1/claim') return { status: 200, body: claimed };
       if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       return undefined;
     };
     const t = makeIo();
@@ -581,7 +581,7 @@ describe('claim', () => {
     handler = (m, u) => {
       if (m === 'POST' && u === '/api/issues/iss1/claim') return { status: 200, body: claimed };
       if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       return undefined;
     };
     const t = makeIo();
@@ -660,7 +660,7 @@ describe('work / finish', () => {
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: claimed };
       if (m === 'GET' && u === '/api/issues/iss1/dependencies?workspace_id=ws1') return { status: 200, body: { blockers: [{ issue_id: 'iss0', title: '前置', status: '已关闭', resolved: true }], blocked: [] } };
       if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       return undefined;
     };
     const t = makeIo();
@@ -682,7 +682,7 @@ describe('work / finish', () => {
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: claimed };
       if (m === 'GET' && u === '/api/issues/iss1/dependencies?workspace_id=ws1') return { status: 200, body: { blockers: [{ issue_id: 'iss0', title: '前置', status: '已关闭', resolved: true }], blocked: [] } };
       if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       return undefined;
     };
     const t = makeIo();
@@ -699,7 +699,7 @@ describe('work / finish', () => {
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: claimed };
       if (m === 'GET' && u === '/api/issues/iss1/dependencies?workspace_id=ws1') return { status: 200, body: { blockers: [], blocked: [] } };
       if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: COMMENTS };
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       return undefined;
     };
     const t = makeIo();
@@ -1127,7 +1127,7 @@ describe('done / fail', () => {
 describe('create-space / create-issue', () => {
   it('create-space：POST 体 {name, path}，只输出短回执', async () => {
     handler = (m, u, body) =>
-      m === 'POST' && u === '/api/workspaces'
+      m === 'POST' && u.split('?')[0] === '/api/workspaces'
         ? {
             status: 200,
             body: {
@@ -1147,7 +1147,7 @@ describe('create-space / create-issue', () => {
 
   it('create-space --raw-json 输出原始 Workspace', async () => {
     const created = { id: 'ws2', name: '新空间', path: 'D:/ws/new', created_at: 9 };
-    handler = (m, u) => (m === 'POST' && u === '/api/workspaces' ? { status: 200, body: created } : undefined);
+    handler = (m, u) => (m === 'POST' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: created } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, '--raw-json', 'create-space', '新空间', 'D:/ws/new'], t.io);
     expect(code).toBe(0);
@@ -1156,7 +1156,7 @@ describe('create-space / create-issue', () => {
 
   it('create-issue 按名称解析（GET workspaces 命中）→ POST 体 workspace_id 为 id + 短回执', async () => {
     handler = (m, u, body) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues')
         return { status: 200, body: { ...ISSUE, title: (body as { title: string }).title } };
       // MOJI-GUARD 回读：落库文本按提交原文应答
@@ -1166,14 +1166,14 @@ describe('create-space / create-issue', () => {
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'create-issue', '前端', '实现导出', '-d', '正文与验收'], t.io);
     expect(code).toBe(0);
-    expect(calls[0]).toEqual({ method: 'GET', url: '/api/workspaces', body: undefined });
+    expect(calls[0]).toEqual({ method: 'GET', url: '/api/workspaces?include_archived=true', body: undefined });
     expect(calls[1]).toEqual({ method: 'POST', url: '/api/issues', body: { workspace_id: 'ws1', title: '实现导出', description: '正文与验收' } });
     expect(t.out()).toBe('OK create | id=iss1 | status=待规划 | replayed=false\n');
   });
 
   it('create-issue 传 id 同样可用；--raw-json 输出原始 Issue', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues') return { status: 200, body: ISSUE };
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: { ...ISSUE, title: '实现导出', description: '正文与验收' } };
       return undefined;
@@ -1188,8 +1188,8 @@ describe('create-space / create-issue', () => {
 
   it('create-space and create-issue legacy keep the previous human-readable output', async () => {
     handler = (m, u, body) => {
-      if (m === 'POST' && u === '/api/workspaces') return { status: 201, body: { id: 'ws2', name: (body as { name: string }).name, path: (body as { path: string }).path, created_at: 9 } };
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'POST' && u.split('?')[0] === '/api/workspaces') return { status: 201, body: { id: 'ws2', name: (body as { name: string }).name, path: (body as { path: string }).path, created_at: 9 } };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues') return { status: 201, body: { ...ISSUE, title: (body as { title: string }).title } };
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: { ...ISSUE, title: '实现导出', description: '正文与验收' } };
       return undefined;
@@ -1227,7 +1227,7 @@ describe('create-space / create-issue', () => {
   });
 
   it('create-issue 未命中 → 退出码 1 + stderr 工作空间不存在，不发 POST', async () => {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'create-issue', '不存在', '实现导出', '-d', '正文与验收'], t.io);
     expect(code).toBe(1);
@@ -1237,7 +1237,7 @@ describe('create-space / create-issue', () => {
 
   it('create-issue 选项透传：description / priority / labels 逗号拆分（去空格）', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues') return { status: 200, body: ISSUE };
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: { ...ISSUE, title: '实现导出', description: '含 空格描述' } };
       return undefined;
@@ -1259,7 +1259,7 @@ describe('create-space / create-issue', () => {
 
   // CARD-FACE：空描述硬拒（本地先挡，不发 POST）；--allow-empty 是唯一逃生口
   it('create-issue 空描述 / 纯空白描述被拒，不发 POST', async () => {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : undefined);
     for (const args of [[], ['-d', ''], ['-d', '   '], ['-d', '验收标准：']]) {
       const t = makeIo();
       const code = await main(['node', 'kb', '--server', base, 'create-issue', '前端', '实现导出', ...args], t.io);
@@ -1273,7 +1273,7 @@ describe('create-space / create-issue', () => {
   // CREATE-STATUS：--status 仅「待规划」「待验收」；待验收必须同时填验收标准
   it('create-issue --status 待验收 + -d 透传初始状态；缺失验收标准或非法状态本地拒绝且不发 POST', async () => {
     handler = (m, u, body) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues') return { status: 200, body: { ...ISSUE, status: (body as { status?: string }).status ?? ISSUE.status } };
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: { ...ISSUE, title: '记录型卡', description: '验收标准：可查' } };
       return undefined;
@@ -1293,7 +1293,7 @@ describe('create-space / create-issue', () => {
 
   it('create-issue --allow-empty 跳过空面校验并在回执提示', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues') return { status: 200, body: ISSUE };
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: { ...ISSUE, title: '纯父卡' } };
       return undefined;
@@ -1342,7 +1342,7 @@ describe('服务不可达', () => {
 
   it('其他非 2xx（500）→ 退出码 1 + code/message', async () => {
     handler = (m, u) =>
-      m === 'GET' && u === '/api/workspaces'
+      m === 'GET' && u.split('?')[0] === '/api/workspaces'
         ? { status: 500, body: { error: { code: 'INTERNAL', message: '内部错误' } } }
         : undefined;
     const t = makeIo();
@@ -1353,7 +1353,7 @@ describe('服务不可达', () => {
 
   it('401 + 非默认 base → 退出码 1 + stderr 附 DSH web server 提示', async () => {
     handler = (m, u) =>
-      m === 'GET' && u === '/api/workspaces'
+      m === 'GET' && u.split('?')[0] === '/api/workspaces'
         ? { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'unauthorized' } } }
         : undefined;
     const t = makeIo();
@@ -2191,7 +2191,7 @@ describe('delete-space', () => {
   const SPACES = [{ id: 'ws1', name: 'kb-docs-sandbox', path: 'D:\\tmp\\kb-docs-sandbox', created_at: 1, sort_order: 0 }];
 
   it('缺 --yes：回显名称/路径、退出码 1、不发 DELETE', async () => {
-    handler = (m, u) => (m === 'GET' && u === '/api/workspaces' ? { status: 200, body: SPACES } : undefined);
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces' ? { status: 200, body: SPACES } : undefined);
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'delete-space', 'ws1'], t.io);
     expect(code).toBe(1);
@@ -2202,7 +2202,7 @@ describe('delete-space', () => {
 
   it('--yes：按名称解析 id 后发 DELETE，退出码 0', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: SPACES };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: SPACES };
       if (m === 'DELETE' && u === '/api/workspaces/ws1') return { status: 204, body: undefined };
       return undefined;
     };
@@ -2215,7 +2215,7 @@ describe('delete-space', () => {
 
   it('delete-space raw-json and legacy keep their previous outputs', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: SPACES };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: SPACES };
       if (m === 'DELETE' && u === '/api/workspaces/ws1') return { status: 204 };
       return undefined;
     };
@@ -2231,7 +2231,7 @@ describe('delete-space', () => {
 
   it('被阻塞 409：服务端原因原样透传（非空可读），退出码 2', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: SPACES };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: SPACES };
       if (m === 'DELETE' && u === '/api/workspaces/ws1')
         return { status: 409, body: { error: { code: 'CONFLICT', message: '该空间仍有 1 个知识页及 1 条历史 revision，请先删除或迁移知识页后再移除' } } };
       return undefined;
@@ -2341,7 +2341,7 @@ describe('幂等键透传（CLI-IDEM）', () => {
     handler = (m, u) => {
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: ISSUE };
       if (m === 'GET' && u === '/api/issues/iss1/comments') return { status: 200, body: [] };
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'POST' && u === '/api/issues/iss1/claim') return { status: 200, body: { ...ISSUE, status: '进行中', claimed_by: 'kb-cli' } };
       if (m === 'POST' && u === '/api/issues/iss1/fail') return { status: 200, body: { ...ISSUE, status: '待规划' } };
       return undefined;
@@ -2487,7 +2487,7 @@ describe('CLI-RECEIPT：comment/update 回执回显卡标题 + id 写错给候�
   it('id 前缀写错一位：exit 1 并提示唯一候选', async () => {
     const near = { ...ISSUE, id: '02fa8b9d-0000-4000-8000-000000000000', title: '回执增强', status: '待规划' };
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: [near] };
       return undefined;
     };
@@ -2501,7 +2501,7 @@ describe('CLI-RECEIPT：comment/update 回执回显卡标题 + id 写错给候�
   it('完整 UUID 写错一位：编辑距离 ≤2 给出候选', async () => {
     const near = { ...ISSUE, id: '02fa8b9d-0000-4000-8000-000000000000', title: '回执增强', status: '待规划' };
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: [near] };
       return undefined;
     };
@@ -2516,7 +2516,7 @@ describe('CLI-RECEIPT：comment/update 回执回显卡标题 + id 写错给候�
 
   it('随机 id 无候选：保持原文案，不猜', async () => {
     handler = (m, u) => {
-      if (m === 'GET' && u === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
       if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: [ISSUE] };
       return undefined;
     };

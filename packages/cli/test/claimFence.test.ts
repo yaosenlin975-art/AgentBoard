@@ -75,7 +75,7 @@ describe('CLI fence 持久化', () => {
     handler = (method, url) => {
       if (method === 'POST' && url === '/api/issues/iss-fence/claim') return { status: 200, body: { ...ISSUE, claim_fence: 7 } };
       if (method === 'GET' && url === '/api/issues/iss-fence/comments') return { status: 200, body: [] };
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [] };
       if (method === 'POST' && url === '/api/issues/iss-fence/done') return { status: 200, body: { ...ISSUE, status: '待验收', claimed_by: null } };
       return undefined;
     };
@@ -135,7 +135,7 @@ describe('CLI fence 持久化', () => {
   it('子目录 claim、回根目录 done 仍读到同一 fence', async () => {
     handler = (method, url) => {
       if (method === 'GET' && url === '/api/issues/iss-fence') return { status: 200, body: ISSUE };
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', path: cwd }] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [{ id: 'ws1', path: cwd }] };
       if (method === 'POST' && url === '/api/issues/iss-fence/claim') return { status: 200, body: { ...ISSUE, claim_fence: 11 } };
       if (method === 'POST' && url === '/api/issues/iss-fence/done') return { status: 200, body: { ...ISSUE, status: '待验收', claimed_by: null } };
       return undefined;

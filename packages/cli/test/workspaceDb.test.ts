@@ -90,7 +90,7 @@ function makeIo() {
 
 /** 所有命令都先解析 workspace（GET /api/workspaces） */
 const withWorkspaces = (inner: Handler): Handler => (method, url, body) => (
-  method === 'GET' && url === '/api/workspaces' ? { status: 200, body: [WS] } : inner(method, url, body)
+  method === 'GET' && url.split('?')[0] === '/api/workspaces' ? { status: 200, body: [WS] } : inner(method, url, body)
 );
 
 const run = async (args: string[]) => {
@@ -376,7 +376,7 @@ describe('kb workspace-db enable', () => {
 
   it('工作空间不存在：退出码 1、中文文案', async () => {
     handler = (method, url) => (
-      method === 'GET' && url === '/api/workspaces' ? { status: 200, body: [] } : undefined
+      method === 'GET' && url.split('?')[0] === '/api/workspaces' ? { status: 200, body: [] } : undefined
     );
     const result = await run(['workspace-db', 'enable', '不存在的空间']);
     expect(result.code).toBe(1);
@@ -397,7 +397,7 @@ describe('kb workspace-db enable --resume', () => {
     });
     const result = await run(['workspace-db', 'enable', '下沉空间', '--resume']);
     expect(result.code).toBe(0);
-    expect(calls.map(call => `${call.method} ${call.url}`)).toEqual(['GET /api/workspaces', `GET ${DB_PATH}`, `POST ${LOCALIZE_PATH}`]);
+    expect(calls.map(call => `${call.method} ${call.url}`)).toEqual(['GET /api/workspaces?include_archived=true', `GET ${DB_PATH}`, `POST ${LOCALIZE_PATH}`]);
     expect(calls[2]!.body).toEqual({ resume: true });
     expect(result.out).toContain('从复制数据（copy）阶段继续');
     expect(result.out.indexOf('阶段继续')).toBeLessThan(result.out.indexOf('迁移完成'));
@@ -701,7 +701,7 @@ describe('kb workspace-db enable --all（存量批量 · P1-03）', () => {
 
   it('--all --dry-run：只挑 db_mode=center 的存量区，跳过其余；dry-run 请求体透传', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [centerWs, localizedWs, failedWs] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [centerWs, localizedWs, failedWs] };
       if (method === 'POST' && url === LOCALIZE_PATH) {
         return { status: 202, body: job({ dryRun: true, status: 'done', stage: null, result: 'dry_run', counts: COUNTS, finishedAt: 2 }) };
       }
@@ -720,7 +720,7 @@ describe('kb workspace-db enable --all（存量批量 · P1-03）', () => {
 
   it('--all 真实：单区失败汇总后整体退出 1', async () => {
     handler = (method, url) => {
-      if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [centerWs] };
+      if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [centerWs] };
       if (method === 'POST' && url === LOCALIZE_PATH) {
         return { status: 202, body: job({ status: 'failed', stage: 'preflight', lastError: '预检拒绝', errorCode: 'WORKSPACE_PATH_NOT_LOCAL', finishedAt: 2 }) };
       }
@@ -737,8 +737,8 @@ describe('create-space 自动 enable（下沉默认化 · P1-03）', () => {
   const newWs = { id: 'ws1', name: '新区', path: 'D:/ws/new', created_at: 1, sort_order: 0 };
 
   const createHandler = (localizeBody: WorkspaceLocalizeJobView): Handler => (method, url) => {
-    if (method === 'GET' && url === '/api/workspaces') return { status: 200, body: [WS] };
-    if (method === 'POST' && url === '/api/workspaces') return { status: 200, body: newWs };
+    if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
+    if (method === 'POST' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: newWs };
     if (method === 'POST' && url === LOCALIZE_PATH) return { status: 202, body: localizeBody };
     return undefined;
   };

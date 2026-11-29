@@ -42,7 +42,7 @@ function rejectsProjection(error: unknown): boolean {
 
 async function readNextIssues(ctx: Ctx, workspaceId: string): Promise<Issue[]> {
   const encodedWorkspace = encodeURIComponent(workspaceId);
-  const path = `/api/issues?workspace=${encodedWorkspace}`;
+  const path = `/api/issues?workspace=${encodedWorkspace}&dispatchable=true`;
   const projectedPath = `${path}&fields=${NEXT_FIELDS}`;
   try {
     const statuses = await request<Array<{ name: string; kind: string }>>(

@@ -29,7 +29,7 @@ beforeEach(async () => {
     req.on('end', () => {
       const url = req.url ?? '';
       let body: unknown;
-      if (url === '/api/workspaces') body = [WS];
+      if (url.split('?')[0] === '/api/workspaces') body = [WS];
       else if (url.startsWith('/api/issues?workspace=ws1')) body = ISSUES;
       else {
         const dep = /^\/api\/issues\/([^/]+)\/dependencies\?workspace_id=ws1$/.exec(url);
