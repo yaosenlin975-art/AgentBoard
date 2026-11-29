@@ -25,7 +25,7 @@ Docs/               设计、变更、待测文档
 
 - **SQLite 单库**（默认 `%APPDATA%\AgentBoard\agentboard.db`；`AGENTBOARD_PORT` / `AGENTBOARD_DB` 环境变量覆盖）：workspaces、issues（含 parent_issue_id、claimed_by/claimed_at/session_id）、sessions、messages、issue_comments。
 - **任务层级**：issue 以同 workspace 自引用 `parent_issue_id` 表示单父树，增量迁移设置 `ON DELETE RESTRICT`；服务事务校验父级与环，更新触发器保护同空间关系和防环。旧平铺列表不变，`GET /api/issues/tree` 按 parent/status 和 `(sort_order,created_at,id)` keyset 分页，返回祖先上下文、子项数及后代关闭进度。父任务有未关闭后代时任意状态更新路径均返回冲突；有子项的节点不能删除。workspace 整体删除在级联前清空其内部父引用。
-- **任务层级客户端**：CLI `create-issue --parent`、`move-issue --parent|--root`、`list-tasks --tree` 复用 REST 与 CAS/幂等键；MCP 复用既有 12 个任务工具，list 支持单层 tree cursor，create/update 传父字段；另有经批准的唯一破坏性工具 `agentboard_delete_task`（透传 `DELETE /api/issues/:id`，不可逆，占用中或含子任务被拒）。
+- **任务层级客户端**：CLI `create-issue --parent`、`move-issue --parent|--root`、`list-tasks --tree` 复用 REST 与 CAS/幂等键；MCP 复用既有 12 个任务工具，list 支持单层 tree cursor，create/update 传父字段；另有经批准的唯一破坏性工具 `delete_task`（透传 `DELETE /api/issues/:id`，不可逆，占用中或含子任务被拒）。
 - **任务树界面**：任务看板保持默认并可切换任务树。根与展开节点分别按游标读取直接子项；查询键区分根作用域与父任务 ID。状态/文本筛选从工作空间任务索引计算命中项及祖先，只展开必要路径并续读到全部目标节点；每节点独立显示状态、占用与后代关闭进度。创建子任务使用父节点，移动父级使用 `expected_updated_at` CAS；单个活动移动编辑状态保存在树视图级，冻结表单打开时版本并在行跨父级重挂载后保留目标；409 展示打开版本、当前版本及重开提示，不覆盖服务端最新树数据。关闭未完成后代的父项会禁用“已关闭”，有子项的详情删除操作会说明阻塞原因并禁用删除。窄屏以两列显示展开控件和完整标题/进度，状态与操作移至下一行；宽屏恢复横向排列。
 - **退回筛选**：进行中列退回任务后，客户端将返回卡写回当前任务缓存，并复位为显示全部任务；结果条保留“仅看本次退回（N）”入口，由用户主动切换。
 - **模型字段**：新建会话与修改模型共用 `ModelField`。模型请求期间显示加载状态；失败可重试，成功空列表保留手输；旧缓存值不在当前清单时仍显示并标明状态。清单加载后可返回下拉列表选择，也可切换手输；只读 CLI 保持禁用编辑并说明模型由 profile 决定。
@@ -109,7 +109,7 @@ kb autostart / kb shortcut 零 npm 依赖，全部经 winrun.ts 封装 spawn（s
 - **Issue 三个计数字段**（可选，非落库列）：`blocked_by_count`、`blocked_by_open_count` 由 `issue_dependency` 单次预聚合，`resolved` 由 `isBlockerResolved` 推出；无前置时 0/0/true。`GET /api/issues` 与树/分页接口统一追加，既有字段不变。
 - **CLI**（`packages/cli`，`kb dep ls|add|rm`）：`ls <issue-id>` 列前置与被阻塞者（状态 + 解除标记）；`add <issue-id> <blocker-id>` 建边；`rm <issue-id> <blocker-id>` 删边。`kb dep` **没有** `--workspace` 选项（传了 `unknown option`，退出码 1）；写通道由 CLI 先 `GET /api/issues/:id` 取卡所属 `workspace_id` 再上送——即「按卡所属工作区判定」，卡不属于当前工作区即越界。退出码由子命令自带映射、不改全局 `toExit`：0 成功；2 `DEPENDENCY_CYCLE` / `DEPENDENCY_EXISTS` / `ISSUE_CLAIMED`；3 `CROSS_WORKSPACE_DEPENDENCY` / `DEPENDENCY_SELF` / `VALIDATION_ERROR`；4 `NOT_FOUND` / `TASK_NOT_FOUND`；每码一句中文文案。
 - **CASCADE 解锁评论**（`unlockCommentsForDeletedBlocker`）：blocker 卡被删除时边随 `ON DELETE CASCADE` 消失，同事务给每个被阻塞卡插 `author=system` 评论「前置 <title>(<short id>) 已删除，依赖自动解除」，并广播 `comment.added`，避免依赖静默消失。
-- **MCP**（`apps/mcp/src/tools/dependencies.ts`）：`agentboard_list_dependencies` / `agentboard_add_dependency` / `agentboard_remove_dependency` 与 REST 同构，错误码经 `structuredContent.error.code` 原样透传，`message` 用本地安全文案。
+- **MCP**（`apps/mcp/src/tools/dependencies.ts`）：`list_dependencies` / `add_dependency` / `remove_dependency` 与 REST 同构，错误码经 `structuredContent.error.code` 原样透传，`message` 用本地安全文案。
 - **UI**（`apps/web`）：看板卡片角标「等 N 项」（未解除数 > 0）与淡色「依赖已清」；详情面板依赖编辑器（添加/移除前置）；树视图锁标与父卡汇总；claim 前前端先拦并展示 blocker 清单，服务端 409 兜底（前端拦截不是唯一防线）。
 
 ## 8. 知识星图 PIXI 渲染层

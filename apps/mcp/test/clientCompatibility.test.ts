@@ -102,7 +102,7 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
     const { harness, init, list } = await handshake(CLIENT_PROFILES[0]);
     try {
       expect(init.error).toBeUndefined();
-      expect(init.result).toMatchObject({ serverInfo: { name: 'agentboard' } });
+      expect(init.result).toMatchObject({ serverInfo: { name: 'agentboard', version: '1.0.0' } });
       expect(typeof init.result?.protocolVersion).toBe('string');
 
       const tools = (list.result?.tools ?? []) as ListedTool[];
@@ -200,7 +200,7 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
   it('workbuddyClientReadsStructuredContent：同一 stdio 命令在 WorkBuddy profile 下结果一致', async () => {
     const { harness, init, list, call } = await handshake(CLIENT_PROFILES[2]);
     try {
-      expect(init.result).toMatchObject({ serverInfo: { name: 'agentboard' } });
+      expect(init.result).toMatchObject({ serverInfo: { name: 'agentboard', version: '1.0.0' } });
       expect(((list.result?.tools ?? []) as ListedTool[]).length).toBeGreaterThan(0);
 
       const task = (await call('get_task', {
