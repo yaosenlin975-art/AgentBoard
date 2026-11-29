@@ -96,23 +96,37 @@ function expiredSkipReason(
   return now - anchor >= CLAIM_LEASE_MS ? null : 'UNDETERMINED';
 }
 
-export function releaseRunning(
+const ORPHAN_QUIET_MS = 30 * 60_000;
+
+type ReleaseMode = NonNullable<ReleaseRunningInput['mode']> | 'orphan';
+
+export function releaseRunning(db: Db, workspaceId: string, input: ReleaseRunningInput = {}): ReleaseRunningResult {
+  return requeueRunning(db, workspaceId, input.mode ?? 'expired', Date.now(), input);
+}
+
+export function releaseOrphanRunning(db: Db, workspaceId: string, now: number): Issue[] {
+  return requeueRunning(db, workspaceId, 'orphan', now).released;
+}
+
+function requeueRunning(
   db: Db,
   workspaceId: string,
-  input: ReleaseRunningInput = {},
+  mode: ReleaseMode,
+  now: number,
+  input: Omit<ReleaseRunningInput, 'mode'> = {},
 ): ReleaseRunningResult {
-  const mode = input.mode ?? 'expired';
   const dryRun = input.dry_run === true;
-  const now = Date.now();
   const leaseColumn = hasColumn(db, 'issue', 'claim_lease_until');
   const heartbeatColumn = hasColumn(db, 'issue', 'last_heartbeat_at');
+  const orphanFilter = mode === 'orphan' ? 'AND claimed_by IS NULL AND updated_at <= ?' : '';
   const selectSql = `SELECT id, claimed_by, claimed_at, claim_lease_until, last_heartbeat_at, claim_fence,
       (SELECT d.state FROM issue_decision d WHERE d.issue_id=issue.id AND d.state IN ('grace','open')
         ORDER BY d.created_at DESC, d.id DESC LIMIT 1) AS decision_state
-    FROM issue WHERE workspace_id=? AND status='进行中' ORDER BY created_at, id`;
+    FROM issue WHERE workspace_id=? AND status='进行中' ${orphanFilter} ORDER BY created_at, id`;
 
   return db.transaction((): ReleaseRunningResult => {
-    const running = db.prepare(selectSql).all(workspaceId) as RunningRow[];
+    const params = mode === 'orphan' ? [workspaceId, now - ORPHAN_QUIET_MS] : [workspaceId];
+    const running = db.prepare(selectSql).all(...params) as RunningRow[];
     const runningIds = new Set(running.map((row) => row.id));
     const skipped: Array<{ id: string; reason: ReleaseSkipReason }> = [];
 
@@ -150,14 +164,17 @@ export function releaseRunning(
         const setLease = leaseColumn ? 'claim_lease_until=NULL, ' : '';
         const setHeartbeat = heartbeatColumn ? 'last_heartbeat_at=NULL, ' : '';
         const fenceSet = hasColumn(db, 'issue', 'claim_fence') ? 'claim_fence=COALESCE(claim_fence,0)+1, ' : '';
-        // 条件 UPDATE 带 status/claimed_by/租约值：并发续租或已被别人释放时 changes=0 → 整批回滚
+        // 选卡与写回持有同一 IMMEDIATE 事务；更新不到选中的卡时整批回滚。
         const changed = db.prepare(
           `UPDATE issue SET status='待规划', claimed_by=NULL, claimed_at=NULL, ${setLease}${setHeartbeat}
              session_id=NULL, last_seen_comment_id=NULL, ${fenceSet}updated_at=MAX(?,updated_at+1)
            WHERE id=? AND workspace_id=? AND status='进行中'`,
         ).run(now, row.id, workspaceId);
         if (changed.changes !== 1) throw new ConflictError(`批量退回冲突：任务 ${row.id} 状态已变化，整批回滚`);
-        addComment(db, { issue_id: row.id, author: 'system', content: auditLine(row, mode, now) });
+        const content = mode === 'orphan'
+          ? '定时清理：无主进行中任务静默满 30 分钟，自动退回待规划'
+          : auditLine(row, mode, now);
+        addComment(db, { issue_id: row.id, author: 'system', content });
         dropIssueGitBaseline(db, row.id);
       }
       released.push(getIssue(db, row.id)!);

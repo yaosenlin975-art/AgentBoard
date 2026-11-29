@@ -21,9 +21,11 @@ import { FakeAdapter } from './fakeAdapter.js';
 import { createApp } from '../src/index.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createIssue } from '../src/db/repos/issue.js';
-import { listCommentsByIssue } from '../src/db/repos/comment.js';
+import { addComment, listCommentsByIssue } from '../src/db/repos/comment.js';
+import { addDependency, listDependencies } from '../src/services/dependency.js';
 import { claimIssue } from '../src/services/claim.js';
-import { releaseRunning } from '../src/services/releaseRunning.js';
+import { createPendingDecision } from '../src/services/decision.js';
+import { releaseOrphanRunning, releaseRunning } from '../src/services/releaseRunning.js';
 
 let t: TestDb;
 let app: Express;
@@ -236,5 +238,68 @@ describe('POST /release-running', () => {
     expect(row(good.id).status).toBe('进行中');
     expect(row(boom.id).status).toBe('进行中');
     expect(listCommentsByIssue(t.db, good.id).filter((c) => c.author === 'system')).toHaveLength(0);
+  });
+});
+
+describe('定时退回无主任务', () => {
+  const cutoff = Date.now() + 60_000;
+  const now = cutoff + 30 * 60_000;
+
+  it('原子退回满 30 分钟的无主卡，保留内容、评论和依赖，旧 fence 失效', async () => {
+    const eligible = seed('到达截止');
+    const fence = claimIssue(t.db, eligible.id, 'agent-a', null).claim_fence;
+    const oldOrphan = t.db.prepare('UPDATE issue SET updated_at=?, claimed_by=NULL WHERE id=?');
+    oldOrphan.run(cutoff, eligible.id);
+    const recent = seedRunningOrphan('还差 1 ms');
+    oldOrphan.run(cutoff + 1, recent.id);
+    const blocker = seed('前置任务');
+    const dependency = addDependency(t.db, { workspace_id: wsA, blocked_issue_id: eligible.id, blocker_issue_id: blocker.id });
+    addComment(t.db, { issue_id: eligible.id, author: 'user', content: '保留原评论' });
+
+    expect(releaseOrphanRunning(t.db, wsA, now)).toEqual([
+      expect.objectContaining({ id: eligible.id, title: '到达截止', status: '待规划' }),
+    ]);
+    expect(row(recent.id)).toMatchObject({ status: '进行中', updated_at: cutoff + 1 });
+    expect(row(eligible.id)).toMatchObject({
+      status: '待规划', claimed_by: null, claimed_at: null, claim_lease_until: null,
+      last_heartbeat_at: null, session_id: null, claim_fence: fence + 1,
+    });
+    expect(listDependencies(t.db, eligible.id)).toEqual(dependency);
+    expect(releaseOrphanRunning(t.db, wsA, now)).toEqual([]);
+    expect(listCommentsByIssue(t.db, eligible.id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ author: 'user', content: '保留原评论' }),
+      expect.objectContaining({ author: 'system', content: expect.stringContaining('定时清理') }),
+    ]));
+    expect(listCommentsByIssue(t.db, eligible.id).filter((c) => c.author === 'system')).toHaveLength(1);
+
+    const done = await request(app).post(`/api/issues/${eligible.id}/done`)
+      .send({ agent_id: 'agent-a', workspace_id: wsA, fence });
+    expect(done.status).toBe(409);
+    expect(done.body.error?.code).toBe('STALE_FENCE');
+  });
+
+  it('不触碰被领取的卡、在途决策、其他状态和其他工作区', () => {
+    const active = seedRunningOrphan('已被重新领取');
+    claimIssue(t.db, active.id, 'agent-b', null);
+    const expired = seed('过期但有主');
+    claimExpired(expired);
+    const decisions = [180, 0].map((grace_seconds) => {
+      const issue = seed('待决策');
+      claimIssue(t.db, issue.id, 'agent-c', null);
+      createPendingDecision(t.db, {
+        workspace_id: wsA, issue_id: issue.id, created_by: 'agent-c', question: '继续还是停止？',
+        options: [{ label: '继续', consequence: '继续' }, { label: '停止', consequence: '停止' }], grace_seconds,
+      });
+      t.db.prepare('UPDATE issue SET claimed_by=NULL WHERE id=?').run(issue.id);
+      return issue;
+    });
+    const foreign = seed('其他工作区', wsB);
+    t.db.prepare("UPDATE issue SET status='进行中' WHERE id=?").run(foreign.id);
+    const untouched = [active, expired, ...decisions, foreign, seed('待规划')];
+    for (const item of untouched) t.db.prepare('UPDATE issue SET updated_at=? WHERE id=?').run(cutoff, item.id);
+    const before = untouched.map(({ id }) => ({ row: row(id), comments: listCommentsByIssue(t.db, id) }));
+
+    expect(releaseOrphanRunning(t.db, wsA, now)).toEqual([]);
+    expect(untouched.map(({ id }) => ({ row: row(id), comments: listCommentsByIssue(t.db, id) }))).toEqual(before);
   });
 });

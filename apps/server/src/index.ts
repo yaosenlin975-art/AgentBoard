@@ -33,6 +33,7 @@ import type { DocsDirOverrides } from './knowledge/paths.js';
 import { createWsHub, type WsHub } from './ws/hub.js';
 import { startDecisionReminderTicker } from './services/decisionReminder.js';
 import { startDecisionGraceTicker } from './services/decisionGrace.js';
+import { startOrphanCleanup } from './services/orphanCleanup.js';
 import { SERVER_VERSION } from './version.js';
 import {
   AttachmentStore,
@@ -309,6 +310,7 @@ export async function main(): Promise<StartedServer> {
 
   // （SERVER-SINGLETON 单例锁已提前到 openDb 之前；退出钩子与信号处理也随之上移）
 
+  let stopOrphanCleanup: (() => void) | undefined;
   const { app, hub, attachments } = await createApp({
     db,
     workspaceRouting,
@@ -333,6 +335,7 @@ export async function main(): Promise<StartedServer> {
         takeoverFrom: [takeoverFromPid],
       }).ok,
       closeServer: () => new Promise<void>(resolve => {
+        stopOrphanCleanup?.();
         server.closeAllConnections();
         server.close(() => resolve());
       }),
@@ -366,6 +369,17 @@ export async function main(): Promise<StartedServer> {
   });
 
   const server = createServer(app);
+  if (config.orphanCleanupWorkspaceIds.length > 0) {
+    server.on('listening', () => {
+      stopOrphanCleanup = startOrphanCleanup({
+        workspaceIds: config.orphanCleanupWorkspaceIds,
+        getWritableDb: workspaceRouting.getWritableDbForWorkspace,
+        broadcast: event => hub.broadcast(event),
+        log: appendServerLog,
+      });
+    });
+    server.on('close', () => stopOrphanCleanup?.());
+  }
   // VOICE-2：语音会话 WS 必须先于 hub 注册（hub 会 destroy 非 /ws 的 upgrade）
   attachVoiceWebSocket(server, db);
   hub.attach(server);

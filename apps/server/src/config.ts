@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { z } from 'zod';
 import {
   DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
   DEFAULT_ATTACHMENT_QUOTA_BYTES,
@@ -32,7 +33,11 @@ export interface AgentBoardRuntimeConfig extends AgentBoardConfig {
   /** dbPath 来源：env（只读 AGENTBOARD_DB）/ default（configDir()/agentboard.db）；'settings' 仅为迁移端点兼容保留，loadConfig 不再产生 */
   dbPathSource: DbPathSource;
   host: string;
+  orphanCleanupWorkspaceIds: string[];
 }
+
+type PersistedConfig = Partial<AgentBoardConfig> & { orphanCleanupWorkspaceIds?: unknown };
+const orphanCleanupWorkspaceIdsSchema = z.array(z.uuid());
 
 export const DEFAULT_PORT = 8787;
 /** 只监听回环：保持既有安全口径，容器里才通过 env 显式放宽到 0.0.0.0 */
@@ -94,7 +99,7 @@ function defaultConfig(): AgentBoardConfig {
 }
 
 /** 读 config.json 原始对象；缺失/损坏返回空。CR-8：损坏时带 corrupted 标记（原文件不覆盖，由 loadConfig 显式提示） */
-function readPersistedFile(): { source: Partial<AgentBoardConfig>; corrupted: boolean } {
+function readPersistedFile(): { source: PersistedConfig; corrupted: boolean } {
   const path = configFilePath();
   if (!existsSync(path)) return { source: {}, corrupted: false };
   try {
@@ -197,7 +202,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentBoardRunt
     }
     host = parsed;
   }
-  return { ...config, host, dbPathSource };
+  const cleanupIds = orphanCleanupWorkspaceIdsSchema.safeParse(fileConfig.orphanCleanupWorkspaceIds ?? []);
+  if (!cleanupIds.success) console.warn('[agentboard] orphanCleanupWorkspaceIds 无效：已停用定时清理');
+  const orphanCleanupWorkspaceIds = cleanupIds.success ? [...new Set(cleanupIds.data.map(id => id.toLowerCase()))] : [];
+  return { ...config, host, dbPathSource, orphanCleanupWorkspaceIds };
 }
 
 /**
@@ -220,11 +228,13 @@ export function configuredModelFor(cli: string): string | null {
 }
 
 export function writeSettings(patch: Partial<AgentBoardSettings>): AgentBoardSettings {
-  const merged = mergeValidFields(readSettings(), patch);
+  const { source } = readPersistedFile();
+  const merged = mergeValidFields(mergeValidFields(defaultConfig(), source), patch);
   const target = configFilePath();
   const tmpPath = `${target}.tmp`;
   mkdirSync(configDir(), { recursive: true });
-  writeFileSync(tmpPath, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+  const persisted = { ...merged, orphanCleanupWorkspaceIds: source.orphanCleanupWorkspaceIds };
+  writeFileSync(tmpPath, `${JSON.stringify(persisted, null, 2)}\n`, 'utf8');
   try {
     renameSync(tmpPath, target);
   } catch (err) {

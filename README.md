@@ -166,6 +166,7 @@ node apps/server/dist/index.js
 - **工作区初始化默认在 `<工作区>/.agentboard/agentboard.db` 建库**：`kb create-space` 登记后自动启用本地库，任务与评论落工作区；自动启用失败时保留工作区登记并降级为中心库模式，用 `kb workspace-db enable` 补做。中心库仍保存工作区注册表和跨区资源；默认路径是 `%APPDATA%\AgentBoard\agentboard.db`，只受只读环境变量 `AGENTBOARD_DB` 覆盖。启动日志打印实际中心库路径与 `db_source=<env|default>`，附件目录跟随所在库目录的 `attachments/`。
 - 环境变量覆盖：`AGENTBOARD_PORT`、`AGENTBOARD_DB`、`AGENTBOARD_HOST`（监听地址，缺省 `127.0.0.1`；容器里设 `0.0.0.0`，非法值启动即报错）。
 - 附件目录无需单独配置：恒为实际使用库文件所在目录下的 `attachments/`。
+- **无主任务定时退回（默认关闭）**：用 `kb list-spaces` 获取工作区 UUID，在 `%APPDATA%\AgentBoard\config.json`（无 `APPDATA` 时为 `~/.config/AgentBoard/config.json`）中将 `orphanCleanupWorkspaceIds` 设为要启用的 UUID 数组，再重启服务。服务启动后扫一轮，之后每 5 分钟扫描一次；无主且连续 30 分钟未更新的「进行中」任务退回「待规划」并留下系统评论。有占用者或等待决策的任务不处理。设置为 `[]` 并重启可停用。
 
 ### 快照进 git 与 clone 后恢复（STORE-5/6）
 

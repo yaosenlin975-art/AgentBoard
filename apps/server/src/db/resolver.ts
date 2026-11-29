@@ -342,7 +342,11 @@ export interface WorkspaceResolution {
  * 否则返回中心库。**本阶段不写工作区库**（`meta` 镜像与数据搬迁属 STORE-2）。
  * `opts.openReason`：记录进 `db_scope.localized_open[]`（缺省 read；写闸门传 first-write）。
  */
-export function getDbForWorkspace(deps: ResolverDeps, workspace: WorkspaceLike, opts: { openReason?: WorkspaceDbOpenReason } = {}): WorkspaceResolution {
+export function getDbForWorkspace(
+  deps: ResolverDeps,
+  workspace: WorkspaceLike,
+  opts: { openReason?: WorkspaceDbOpenReason; requireRegisteredTarget?: boolean } = {},
+): WorkspaceResolution {
   const decision = decideWorkspaceDb({
     workspaceId: workspace.id,
     workspacePath: workspace.path,
@@ -363,6 +367,10 @@ export function getDbForWorkspace(deps: ResolverDeps, workspace: WorkspaceLike, 
       }
     }
     throw error;
+  }
+  if (opts.requireRegisteredTarget === true && decision.error === null) {
+    const registeredTarget = workspace.dbMode === 'localized' ? 'workspace' : 'center';
+    if (decision.target !== registeredTarget) throw new Error('工作区数据库与登记模式不一致');
   }
   if (decision.target === 'center') return { db: deps.centerDb, decision };
   // M1：判定为「已下沉」也不切库（数据未搬），返回中心库并把判定带出去
@@ -389,9 +397,13 @@ export function getDbForWorkspace(deps: ResolverDeps, workspace: WorkspaceLike, 
  * 返回判定（调用方需要 `target` 时用），失败即抛。
  */
 export function assertWorkspaceDbWritable(deps: ResolverDeps, workspace: WorkspaceLike): WorkspaceDbDecision {
-  const { decision } = getDbForWorkspace(deps, workspace, { openReason: 'first-write' });
-  if (decision.error !== null) throw workspaceDbError(decision.error);
-  return decision;
+  return resolveWritableWorkspaceDb(deps, workspace).decision;
+}
+
+function resolveWritableWorkspaceDb(deps: ResolverDeps, workspace: WorkspaceLike, requireRegisteredTarget = false): WorkspaceResolution {
+  const resolved = getDbForWorkspace(deps, workspace, { openReason: 'first-write', requireRegisteredTarget });
+  if (resolved.decision.error !== null) throw workspaceDbError(resolved.decision.error);
+  return resolved;
 }
 
 export interface EntityLocation<T> {
@@ -577,7 +589,9 @@ export interface WorkspaceDbRoutingOptions {
 }
 
 /** STORE-4d：按中心库自建路由出口（index.ts 装配用；routes.ts 的请求路径装配维持原状） */
-export function createWorkspaceDbRouting(centerDb: Db, options: WorkspaceDbRoutingOptions): WorkspaceDbRouting {
+export function createWorkspaceDbRouting(centerDb: Db, options: WorkspaceDbRoutingOptions): WorkspaceDbRouting & {
+  getWritableDbForWorkspace: (workspaceId: string) => Db;
+} {
   const deps: ResolverDeps = {
     centerDb,
     openWorkspaceDbs: true,
@@ -601,6 +615,13 @@ export function createWorkspaceDbRouting(centerDb: Db, options: WorkspaceDbRouti
       const row = getWorkspace(centerDb, workspaceId);
       if (row === null) throw new NotFoundError('工作空间不存在');
       return getDbForWorkspace(deps, { id: row.id, path: row.path, dbMode: rowMode(workspaceId) }).db;
+    },
+    getWritableDbForWorkspace: (workspaceId: string): Db => {
+      const row = getWorkspace(centerDb, workspaceId);
+      if (row === null) throw new NotFoundError('工作空间不存在');
+      const dbMode = row.db_mode as WorkspaceDbMode;
+      if (!WORKSPACE_DB_MODES.includes(dbMode)) throw new Error('工作区数据库模式未知');
+      return resolveWritableWorkspaceDb(deps, { id: row.id, path: row.path, dbMode }, true).db;
     },
     listWorkspaceDbs: (): Db[] => {
       try {
