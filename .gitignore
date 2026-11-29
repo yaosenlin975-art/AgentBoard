@@ -46,6 +46,9 @@ desktop/src-tauri/bundle-stage/
 .tmp/
 # 临时解包/探针（NSIS 解包树、PE 时间戳探针等，前缀式命名不进历史）
 .tmp-*
+# 验证实验脚手架（fixture + SQLite 库，可随时再生；AUTO-5/AUTO-6 试验残留）
+.trial-r3/
+.trial-r4/
 
 # CLI claim fence 本地记录（按工作区根落盘，含 agent 身份；不入库）
 # 文件级规则：目录级规则会让服务端收尾 git add -A -- .agentboard/claims 报 paths are ignored

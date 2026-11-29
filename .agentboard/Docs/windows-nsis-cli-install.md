@@ -2,7 +2,7 @@
 id: 30504ca7-a505-4ed1-ad90-2138508937cb
 slug: windows-nsis-cli-install
 title: "Windows NSIS 安装 kb CLI"
-revision: 9
+revision: 12
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -76,13 +76,28 @@ sources:
   - source_id: "file:scripts/desktop/test-installed-cli.mjs"
     source_type: file
     locator: scripts/desktop/test-installed-cli.mjs
-    captured_at: 1795704949332
-    content_hash: 919cf45d2cb561e069e20a25dd044fbe389458118525479dc392194275ed7ed3
+    captured_at: 1795742545848
+    content_hash: e9f46bc193ee6dd995995c972ab95181bb7c6f337ba4e943f05747a8d7d7cc0a
   - source_id: "file:Docs/desktop-build-pitfalls.md"
     source_type: file
     locator: Docs/desktop-build-pitfalls.md
-    captured_at: 1795704949332
-    content_hash: 942ccfc00fb94daba86c7ffe7618e21de133d07483b7cd7b14ed5bc585aa5096
+    captured_at: 1795742545848
+    content_hash: 3c6d19d59d948b263f49293e1f2a1e27ea3b7873a9b915e2c09cec32e90894e8
+  - source_id: "file:desktop/src-tauri/windows/installer-hooks.nsh"
+    source_type: file
+    locator: desktop/src-tauri/windows/installer-hooks.nsh
+    captured_at: 1795742545848
+    content_hash: 85827af7f15e308e94bad46e790fce6e1ca6c4764cde0d94f9954692b0ee9115
+  - source_id: "file:scripts/desktop/nsis-path.test.mjs"
+    source_type: file
+    locator: scripts/desktop/nsis-path.test.mjs
+    captured_at: 1795742545848
+    content_hash: 7a1fa400e8b5e3c042e7888ee0f860009c0bd3cae59af5d82be9ac73913d357e
+  - source_id: "file:scripts/desktop/nsis-path-test.nsi"
+    source_type: file
+    locator: scripts/desktop/nsis-path-test.nsi
+    captured_at: 1795765001657
+    content_hash: 1269e1857d9b58aa2f5a651ca792b1de4320e11d91055907bbdae4dbd7c9837d
 evidence:
   - source_id: "file:desktop/src-tauri/tauri.conf.json"
     locator: "desktop/src-tauri/tauri.conf.json:15-31"
@@ -111,13 +126,25 @@ evidence:
   - source_id: "file:scripts/desktop/test-installed-cli.mjs"
     locator: "scripts/desktop/test-installed-cli.mjs:1-289"
   - source_id: "file:Docs/desktop-build-pitfalls.md"
-    locator: "Docs/desktop-build-pitfalls.md:387-428"
-content_hash: a344119ac23d58abb9e2433bb111ad05dac08bd1e0eea0983626c8b4fc8e2a8a
+    locator: "Docs/desktop-build-pitfalls.md:389-445"
+  - source_id: "file:desktop/src-tauri/windows/installer-hooks.nsh"
+    locator: "desktop/src-tauri/windows/installer-hooks.nsh:20-87"
+  - source_id: "file:scripts/desktop/nsis-path.test.mjs"
+    locator: "scripts/desktop/nsis-path.test.mjs:46-139"
+  - source_id: "file:scripts/desktop/test-installed-cli.mjs"
+    locator: "cmd:node scripts/desktop/test-installed-cli.mjs --run --sha256 E9514A1643A528C103ED3F5AD8C2750929A75EB439EBB100224E65B09D57BEC3 -> 26/26 PASS (AUTO-5, 2026-11-27)"
+  - source_id: "file:scripts/desktop/nsis-path.test.mjs"
+    locator: "cmd:node --test scripts/desktop/nsis-path.test.mjs -> 7 passed 0 failed (AUTO-5, 2026-11-27)"
+  - source_id: "file:desktop/src-tauri/windows/installer-hooks.nsh"
+    locator: "desktop/src-tauri/windows/installer-hooks.nsh:5-34"
+  - source_id: "file:scripts/desktop/nsis-path.test.mjs"
+    locator: "cmd:node --test scripts/desktop/nsis-path.test.mjs -> 9 passed; HKCU/HKLM subkey mapping probe used isolated keys under .logs"
+content_hash: b8aeeade5398b4d6e06defdf6f806a8fe9b05de13be8bad175c5194c46b6f6c4
 expires_at: null
 created_at: 1795680797413
-updated_at: 1795705075030
+updated_at: 1795765328714
 created_by: kb-cli
-updated_by: nsis-cli-w1
+updated_by: codex-resume-w1
 change_note: ""
 ---
 
@@ -207,7 +234,7 @@ Tauri 配置增加：
 
 ## 6. PATH 数据与算法
 
-PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持 `REG_EXPAND_SZ`。
+PATH 根据安装 hive 映射：当前用户安装写入 `HKCU\Environment\Path`，所有用户安装写入 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment\Path`，保持 `REG_EXPAND_SZ`。读写由钩子生成的 PowerShell 脚本用 .NET Registry API 完成（`GetValue(..., DoNotExpandEnvironmentNames)` + `SetValue(..., RegistryValueKind::ExpandString)`），不再使用 `ReadRegStr`/`WriteRegExpandStr`：makensis 编译期 `NSIS_MAX_STRLEN=1024`，`ReadRegStr` 读更长的值返回空串，会把超长 PATH 整段抹掉（AUTO-5）。NSIS 只生成脚本与 UTF-8 参数文件，完整 PATH 不经过 NSIS 变量。
 
 规则：
 
@@ -218,6 +245,7 @@ PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持
 - 使用边界完整的 token 比较，不使用子串替换。
 - 写入后广播 `WM_SETTINGCHANGE`，超时 5 秒。
 - 卸载使用同一 token 算法，只移除 AgentBoard 路径。
+- `SHCTX` 在 PowerShell 内无对应物：钩子向 `SHCTX\${MANUPRODUCTKEY}` 写哨兵值再从 HKLM 回读判定真实 hive；HKCU 使用 `Environment`，HKLM 使用 `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`；写不进 HKLM 时按 HKCU 处理，只碰当前用户 PATH。
 
 ## 7. 关键流程
 
@@ -232,12 +260,12 @@ PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持
 
 1. PREINSTALL 记录旧安装目录（若存在）。
 2. Tauri 按用户选择设置 `SHCTX` 与 `$INSTDIR`，复制新资源。
-3. POSTINSTALL 读取对应 PATH，移除旧安装目录的 CLI 路径（若变化），前置新 `$INSTDIR\cli`。
+3. POSTINSTALL 由 PowerShell 读取对应 PATH，移除旧安装目录的 CLI 路径（若变化）与当前 `$INSTDIR\cli`，前置新 `$INSTDIR\cli`。
 4. 重复安装幂等；不产生重复 PATH 项。
 
 ### 卸载
 
-1. PREUNINSTALL 在非更新模式下移除 `$INSTDIR\cli`。
+1. PREUNINSTALL 在非更新模式下由 PowerShell 移除 `$INSTDIR\cli`，其余项原文本原顺序保留。
 2. `/UPDATE` 流程保留 PATH，避免升级失败时丢失入口。
 3. POSTUNINSTALL 广播环境变量变化。
 
@@ -284,10 +312,30 @@ PATH 位于 `SHCTX\Environment\PATH`，写入使用 `WriteRegExpandStr`，保持
 失败（安装包源码缺陷，本卡按边界只记录根因、不先改后补）：
 
 - tauri 自带 makensis 编译期 `NSIS_MAX_STRLEN=1024`。本机 HKCU PATH 长 1272，`ReadRegStr` 读超过上限的值返回空串（探针实测：1023 字符自造值可完整读出，1272 字符真实 PATH 读出 len=0）。POSTINSTALL 钩子因此把 PATH 写成只剩 cli 目录，原 31 项整段丢失；卸载删掉该 token 后 PATH 变成空字符串。「静默卸载后 PATH 恢复到快照」验收项未过。
-- 修复方向（另建卡）：makensis 带 `/DNSIS_MAX_STRLEN=8192`；或钩子分段读取拼接；或安装前导出 PATH 备份并在失败时回滚。
+- 修复（AUTO-5，提交 9ee648c6）：`/DNSIS_MAX_STRLEN=8192` 实测无效——该宏是 makensis 自身编译期常量，脚本层 `${NSIS_MAX_STRLEN}` 取不到值，`/D` 注入不改变已编译 makensis 的行为，且 Tauri 不暴露 makensis 参数入口；钩子内改用 `reg.exe query` 解析同样不可行（输出无损，但结果仍要进 NSIS 变量，照样撞上限）。落地为 PATH 读-改-写整体交给 PowerShell，见 §6。
 
-与 §6/§7 的差异：token 算法与 `WriteRegExpandStr` 口径符合设计，但整套逻辑隐含「`ReadRegStr` 能读到完整 PATH」前提，该前提仅对长度 ≤1024 成立。
+与 §6/§7 的差异：token 算法符合设计，但原实现隐含「`ReadRegStr` 能读到完整 PATH」前提，该前提仅对长度 ≤1024 成立；AUTO-5 已按 §6 改为 PowerShell 读写，前提消除。
 
 实测补充：`RestorePreviousInstallLocation` 用 `HKCU\Software\agentboard\AgentBoard` 默认值覆盖命令行 `/D=`，验收脚本先把该默认值预置为临时目录以钉死 INSTDIR；`/S` 静默模式跳过 `Page custom`，`PageReinstall` 不会 ExecWait 旧卸载器，生产安装不被卸载，但 Section 仍覆盖卸载键、快捷方式与 HKCU Run，测试必须快照回灌。
 
-遗留：所有用户模式仅静态确认（`tauri.conf.json` `installMode=both` + hooks 全程用 `SHCTX`，随选择映射 HKCU/HKLM），未真实写 HKLM PATH；PATH 超长缺陷未修。
+遗留：所有用户模式仅静态确认（`tauri.conf.json` `installMode=both` + hooks 全程用 `SHCTX`，哨兵回读映射 HKCU/HKLM），未真实写 HKLM PATH。PATH 超长缺陷已由 AUTO-5 修复并验收。
+
+## 12. AUTO-5 修复验收结果（2026-11-27）
+
+验收对象 `AgentBoard_0.1.0_x64-setup.exe`（SHA256 E9514A1643A528C103ED3F5AD8C2750929A75EB439EBB100224E65B09D57BEC3，34.44 MB），提交 9ee648c6。
+
+`node scripts/desktop/test-installed-cli.mjs --run --sha256 <上>`：26/26 PASS（NSIS-CLI-4 的 3 项 FAIL 全部转绿）。本机 HKCU PATH 长 1272，正是超长回归场景。
+
+- 安装后 PATH = `<临时目录>\cli` + 原 31 项，类型 `REG_EXPAND_SZ` 保持；新进程可见 cli 目录。
+- 重复安装幂等：两次安装 PATH 长度均为 1331（> 1024），无重复 token。
+- 卸载后 PATH 精确等于安装前快照（len 1272）；HKLM PATH 与 `D:\Program Files\AgentBoard` 未被触碰。
+
+`node --test scripts/desktop/nsis-path.test.mjs`：7 passed（既有 6 项 + 新增「PATH longer than NSIS_MAX_STRLEN survives install and uninstall intact」）。新增用例在修复前精确复现缺陷：安装后 PATH 只剩 cli token，原 44 项全丢。
+
+makensis 3.13 实施坑（探针实测，详见 Docs/desktop-build-pitfalls.md 坑 6）：
+
+- `FileOpen "$PLUGINSDIR\x.ps1"` 写出的文件在 nsExec 子进程里不可见（`Test-Path`=False、`-File` 报不存在、CopyFiles 拷出空）；改写 `$TEMP` 绝对路径后正常。
+- `FileWrite` 字符串里 `$` 须写成 `$$`、不可用 `$_`（NSIS 按变量解析），`$"` 转义不可靠 → 生成脚本正文纯 ASCII 且只用单引号；动态值走 UTF-8 参数文件（实测 FileWrite 按 UTF-8 写出，CJK 无损）。
+- 本机 `[Microsoft.Win32.Registry]` 只有 GetValue/SetValue 静态方法（无 OpenBaseKey）→ 用静态属性 `::CurrentUser`/`::LocalMachine`。
+
+

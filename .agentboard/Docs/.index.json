@@ -1,0 +1,2267 @@
+{
+ "version": 1,
+ "generated_at": "2026-11-29T06:53:41.045Z",
+ "files": {
+  "agent-skill-context-budget.md": {
+   "mtimeMs": 1795056798401.0742,
+   "size": 2085
+  },
+  "agent-token-efficient-workflow.md": {
+   "mtimeMs": 1795056798401.0742,
+   "size": 15662
+  },
+  "agentboard-cli-input-safety-and-build-gate.md": {
+   "mtimeMs": 1795056798401.0742,
+   "size": 5415
+  },
+  "agentboard-cli-work-finish.md": {
+   "mtimeMs": 1795056798401.0742,
+   "size": 1842
+  },
+  "agentboard-graph-render-perf.md": {
+   "mtimeMs": 1795056798402.3767,
+   "size": 6267
+  },
+  "agentboard-graph-semantic-colors.md": {
+   "mtimeMs": 1795056798402.3767,
+   "size": 3113
+  },
+  "agentboard-guide-two-column-scroll.md": {
+   "mtimeMs": 1795056798402.8848,
+   "size": 3287
+  },
+  "agentboard-onboarding-tour.md": {
+   "mtimeMs": 1795056798402.8848,
+   "size": 5398
+  },
+  "agentboard-web-error-boundary.md": {
+   "mtimeMs": 1795056798402.8848,
+   "size": 5584
+  },
+  "agentboard-web-error-reporting.md": {
+   "mtimeMs": 1795056798402.8848,
+   "size": 6289
+  },
+  "agentboard-workspace-db-git-sync.md": {
+   "mtimeMs": 1795056798402.8848,
+   "size": 6782
+  },
+  "blind-test-second-pass-verification.md": {
+   "mtimeMs": 1795056798403.893,
+   "size": 8692
+  },
+  "cli-ref-resolution-and-epipe.md": {
+   "mtimeMs": 1795056798403.893,
+   "size": 5499
+  },
+  "desktop-autostart-notify-jump.md": {
+   "mtimeMs": 1795754478462.1062,
+   "size": 13180
+  },
+  "error-text-proxy-for-code-version.md": {
+   "mtimeMs": 1795056798403.893,
+   "size": 2942
+  },
+  "kb-cli-agent-output-protocol.md": {
+   "mtimeMs": 1795669532100.2222,
+   "size": 8730
+  },
+  "kb-cli-agent-usability-fixes.md": {
+   "mtimeMs": 1795879897901.313,
+   "size": 24283
+  },
+  "master-panel-claimed-task-widget.md": {
+   "mtimeMs": 1795854235003.4778,
+   "size": 5893
+  },
+  "mcp-compact-workflow.md": {
+   "mtimeMs": 1795056798403.893,
+   "size": 2725
+  },
+  "opencode-v2-sse.md": {
+   "mtimeMs": 1795575492720.9153,
+   "size": 4166
+  },
+  "orphan-running-task-cleanup.md": {
+   "mtimeMs": 1795935221040.886,
+   "size": 4946
+  },
+  "parallel-full-suite-not-a-gate.md": {
+   "mtimeMs": 1795056798403.893,
+   "size": 3105
+  },
+  "retire-chat-experts-accounts.md": {
+   "mtimeMs": 1795832866236.167,
+   "size": 2712
+  },
+  "skill-watch-design.md": {
+   "mtimeMs": 1795402997951.623,
+   "size": 15113
+  },
+  "task-fetch-convergence.md": {
+   "mtimeMs": 1795573114099.9912,
+   "size": 13507
+  },
+  "windows-nsis-cli-install.md": {
+   "mtimeMs": 1795765328717.0146,
+   "size": 20280
+  }
+ },
+ "docs": [
+  {
+   "fileName": "agent-skill-context-budget.md",
+   "meta": {
+    "id": "2939e0f9-21cf-447c-a029-5fed2dacc4f0",
+    "slug": "agent-skill-context-budget",
+    "title": "AgentBoard 技能入口与上下文预算门禁",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "knowledge",
+    "category": "solved",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:scripts/check-agent-context.mjs",
+      "source_type": "file",
+      "locator": "scripts/check-agent-context.mjs",
+      "captured_at": 1794972324622,
+      "content_hash": "7dbdd00c9b4c013cfe6959cfe7c1ac503400388fccf9a3f337be0ee5a3b984a2"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:scripts/check-agent-context.mjs",
+      "locator": "scripts/check-agent-context.mjs"
+     }
+    ],
+    "content_hash": "9e28712ad090ba304976fd39cb23156179759e8a7e2cacaf24fc3391aef5b5e1",
+    "expires_at": null,
+    "created_at": 1794972324775,
+    "updated_at": 1794972324775,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# AgentBoard 技能入口与上下文预算门禁\n\n## 结论\n\n技能启动成本按入口文件控制。高频 gates 和最小命令留在 `SKILL.md`，完整参数、Git、知识页与故障细节放同目录 `references/`，入口只给一跳路由。\n\n## 已落地口径\n\n- 8 个技能入口都必须 <= 12,000 chars，任一 reference <= 20,000 chars。\n- `using-agentboard` 相对 37,409 chars 基线下降 >= 60%；`using-agentboard + executing-task` 合计下降 >= 50%。\n- `scripts/check-agent-context.mjs` 启动真实 MCP stdio，读取 tools/list，并检查 JSON <= 140,000 bytes。\n- 跨技能参考用 `../<skill>/references/<file>.md`；校验器以 SKILL.md 所在目录解析相对路径。\n- `--self-test` 同时覆盖超限入口识别和跨技能引用解析。\n- `scripts/portable/verify-rules.mjs` 复制后再次校验 SKILL.md 中引用的 references 是否存在。\n\n## 当前结果\n\n- 8 个入口合计 47,434 chars，原基线 105,328 chars。\n- `using-agentboard` 4,015 chars。\n- `using-agentboard + executing-task` 6,394 chars，原基线 49,483 chars。\n- MCP tools/list 119,781 bytes，未进入本卡压缩。\n\n复算：`node scripts/check-agent-context.mjs`\n"
+  },
+  {
+   "fileName": "agent-token-efficient-workflow.md",
+   "meta": {
+    "id": "3c231eec-27ba-4286-917f-656fe7255dbb",
+    "slug": "agent-token-efficient-workflow",
+    "title": "Agent 使用流程与上下文成本优化设计",
+    "revision": 4,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:Docs/design-2026-11-18-agent-token-efficient-workflow.md",
+      "source_type": "file",
+      "locator": "Docs/design-2026-11-18-agent-token-efficient-workflow.md",
+      "captured_at": 1794971422385,
+      "content_hash": "3eea0cd581e1d89330fed1ed2712a2f178143398ae2814f07a2a6081e0f3f947"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:Docs/design-2026-11-18-agent-token-efficient-workflow.md",
+      "locator": "Docs/design-2026-11-18-agent-token-efficient-workflow.md"
+     }
+    ],
+    "content_hash": "341da82f1819b3e0c6ba8be2d334cde71038dc9785930d0ecd0efbfc244eec05",
+    "expires_at": null,
+    "created_at": 1794971311712,
+    "updated_at": 1794975830136,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# Agent 使用流程与上下文成本优化设计\n- status: approved\n- date: 2026-11-18\n- card: -\n- supersedes: -\n\n## 1. 需求与目标\n\n用户目标：降低 AgentBoard 使用过程中的上下文消耗，同时减少 agent 完成任务所需的命令往返。\n\n目标：\n\n- 技能启动只加载高频流程、硬门禁和最小命令，详细口径按需读取。\n- CLI / MCP 的默认结果适合 agent 决策，完整机器数据显式获取。\n- 用两个窄聚合入口减少「读卡、领卡、准备收尾、写记录、done」的往返。\n- 建立可复现的 token / 字节预算检查，防止后续文档和 schema 反弹。\n- 保留现有 REST 契约、claim fence、幂等、变更日志门禁、设计页门禁和 Git 提交口径。\n\n非目标：\n\n- 不移除 `agentboard_*` 旧别名；其去留归既有卡 `f78d7465`。\n- 不新增服务端业务事务、数据表、迁移或第二套状态机。\n- 不增加远程 MCP transport、常驻压缩代理或第三方运行时依赖。\n- 不改变 REST 直调兼容性；精简默认仅作用于 CLI / MCP agent 出口。\n\n反目标：\n\n- 为省 token 隐藏领卡失败、未提交、门禁拒绝或未验证状态。\n- 把业务路径、完整正文或整段历史默认塞进 JSON。\n- 让技能拆分后硬门禁只存在于难以发现的参考文件。\n- 用新聚合命令绕过 `kb done --scope` 提交或 `--manual git commit`。\n\n## 2. 实测基线\n\n环境：`D:\\Workspaces\\AgentBoard`，2026-11-18；MCP 走真实 stdio `initialize + tools/list`，token 用 `tiktoken cl100k_base`。\n\n| 对象 | 实测 |\n|---|---|\n| MCP `tools/list` | 84 条；主名 42、旧别名 42 |\n| MCP 原始 JSON | 119,783 bytes |\n| MCP 工具元数据 token | 3,869 |\n| MCP 主名 token | 1,892 |\n| MCP 旧别名额 token | 1,978 |\n| 8 份 `SKILL.md` | 61,844 chars；48,844 tokens |\n| `using-agentboard` | 37,409 chars；24,111 tokens |\n| `executing-task` | 12,074 chars；7,111 tokens |\n| `brainstorming` | 16,942 chars；5,417 tokens |\n| `swing-dev` | 11,471 chars；8,321 tokens |\n\n基线复算：\n\n```powershell\nnode apps/mcp/scripts/list-tools.mjs --json\npython -c \"import json,tiktoken; d=json.load(open('.logs/mcp-tools-list.json',encoding='utf-8')); e=tiktoken.get_encoding('cl100k_base'); print(len(e.encode(json.dumps(d['tools'],ensure_ascii=False))))\"\n```\n\n## 3. 方案比较与选型\n\n| 方案 | 做法 | 取舍 | 结论 |\n|---|---|---|---|\n| A. 只压缩输出和 schema | 保留技能结构，缩短描述与默认返回 | 改动小；技能启动成本基本不变 | 不单独采用 |\n| B. 渐进披露 + 精简默认 + 体积门禁 | 技能入口短化，细则按需读取；CLI/MCP 默认精简；CI 防反弹 | 收益最大；需维护路由与兼容测试 | **采用** |\n| C. B + 工作流聚合入口 | 增加 `kb work` / `kb finish`，MCP 对应 `start_task` / `finish_task` | 再减往返；增加少量接口面 | **采用** |\n| D. 通用 MCP 压缩代理 | 由代理重写 schema 或动态发现工具 | 可减小元数据，但增加常驻进程、协议兼容与故障面 | 否决 |\n\n### 开源选型\n\n`github-commercial-scout` 当前未安装，本轮用 GitHub API 和项目 README 核验。\n\n| 候选 | 版本 / 许可证 | 匹配与成本 | 结论 |\n|---|---|---|---|\n| `yashdhingra0/mcp-token-lint` | v0.2.0；MIT；Python 3.10+ | 可测量 `tools/list` token 并设预算；新增 Python 工具链 | 只作测量参考，不移植 |\n| `fernforge/mcp-tokenlint` | v0.1.1；MIT；TypeScript | 可离线打分和建议；无稳定 npm 发布 | 只作设计参考，不依赖 |\n| `Nithinfgs/mcpweigh` | 无版本标签；MIT；Node 18+ | 零依赖、可 CI；成熟度和发布状态较弱 | 不采用 |\n| `freehul/progressive-skill` | v3.2.1；MIT；Python | 渐进披露与预算控制思路可借鉴；绑定 Hermes 且已停止维护 | 不移植 |\n\n结论：使用仓库内 Node 脚本做确定性字符 / 字节预算，不引入第三方依赖。本轮不复制候选仓库代码或资源，因此不涉及保留其 LICENSE / NOTICE。\n\n## 4. 技能渐进披露\n\n### 4.1 入口文件\n\n每个 `SKILL.md` 只保留：\n\n- 何时使用 / 不使用；\n- 启动绑定、停止条件和硬门禁；\n- 高频命令的最小可执行形态；\n- 参考文件路由表；\n- 失败时该停、该重试或该转哪个技能。\n\n以下内容移出入口：\n\n- 完整命令参数表、历史实测、源码锚点、重复故障分支；\n- 长篇故障解释、平台细节、提交原因码全表；\n- 知识页字段样例、变更日志参数大全、交接产物完整模板。\n\n### 4.2 参考文件\n\n按技能目录增加 `references/`，保持一个主题一个文件：\n\n```text\nskills/using-agentboard/\n  SKILL.md\n  references/commands.md\n  references/workspace-and-git.md\n  references/knowledge-and-changelog.md\n  references/troubleshooting.md\n\nskills/executing-task/\n  SKILL.md\n  references/parallel-dispatch.md\n  references/finish-checklist.md\n\nskills/brainstorming/\n  SKILL.md\n  references/design-and-git.md\n\nskills/handoff/\n  SKILL.md\n  references/handoff-records.md\n\nskills/swing-dev/\n  SKILL.md\n  references/worker-loop.md\n```\n\n参考文件只在对应分支明确出现时读取。入口路由必须写清触发条件与路径；不得要求 agent 每次把整个目录读完。\n\n### 4.3 单一事实源\n\n- 工作区边界、claim/done 硬门禁、Git 提交口径只保留一个权威位置；其他技能引用，不复制全文。\n- 相同命令示例只在命令参考中出现一次；入口只给高频形态。\n- `AGENTS.md` 的硬规矩继续保留；技能引用它，不回贴完整规则。\n- 设计、知识卡、变更日志、交接各自只保留一份内容口径。\n\n### 4.4 目标\n\n首版目标不是固定 token 数，而是可验证的下降：\n\n- `using-agentboard/SKILL.md` 相对基线下降 ≥ 60%；\n- 高频组合 `using-agentboard + executing-task` 下降 ≥ 50%；\n- 每份入口 `SKILL.md` 不超过 12,000 chars；\n- 任一参考文件不超过 20,000 chars；\n- 入口中不出现完整的身份前缀规则、全量退出码表、全部命令参数或历史实测段落。\n\n## 5. CLI 精简输出\n\n### 5.1 默认与完整模式\n\n| 命令 | 默认 agent 输出 | 完整输出 |\n|---|---|---|\n| `kb show` | 卡面核心字段、最近评论摘要、描述窗口 | `--full` 或 `--json` 保持兼容数据 |\n| `kb claim` | 领取结果 + fence + 工作区 + 有界卡面 | `--full` 保留现有详情与知识片段 |\n| `kb done` | 状态、释放结果、提交状态、失败原因 | `--json` 保持现有对象 |\n| `kb list-tasks` | 现有短字段继续裁剪正文 | `--full` 不变 |\n\n`--json` 是脚本契约：已有字段不退化为文本摘要。若精简 JSON，必须新增显式 `--brief`；不得让既有脚本默认少字段。\n\n### 5.2 文本输出\n\n- 单条命令尽量只打结论、状态和下一步。\n- 重复工作区 id、help、复算命令只在排障或用户请求时输出。\n- `KB_METRICS=1` 继续记录 stdout 字节与行数，作为回归指标。\n- 输出顺序稳定，成功与错误均保留退出码语义。\n\n## 6. MCP 精简\n\n### 6.1 工具描述\n\n- 每个工具描述以「何时使用 + 返回什么」为主，不复制参数说明。\n- 参数必填、范围、默认值放字段 description，避免工具级与字段级重复。\n- 共享 `request_id`、`workspace_id`、`fence` 文案收敛为常量，只解释一次。\n- 删除不会改变调用的历史背景和长句；错误恢复说明只保留会导致错误操作的必要条件。\n\n### 6.2 默认返回\n\n新增 `compact` 策略用于 agent 高频读：\n\n- 任务列表只返回 id、标题、状态、优先级、占用、父卡、阻塞数。\n- 任务详情默认返回核心字段和有界描述；评论与依赖按需调用。\n- 写操作回执只返回 id、status、claimed_by、fence、commit 状态、门禁结果。\n- 所有截断都返回可续读字段，不静默丢正文。\n\n兼容规则：\n\n- 旧工具名和旧输入字段保留。\n- 默认 structuredContent 可减少可选字段，但必须保留既有必选语义字段。\n- 完整数据走 `detail=true` 或现有专用读取工具。\n\n## 7. 聚合工作流\n\n### 7.1 `kb work <issue-id>`\n\n一次完成：\n\n1. 解析任务与工作区；\n2. 检查状态、占用、决策锁和依赖的只读前置；\n3. 调用现有原子 claim；\n4. 保存 claim fence；\n5. 返回紧凑工作包。\n\n参数：\n\n```text\nkb work <issue-id> [--workspace <id|名>] [--comments <n|all>] [--no-knowledge] [--request-id <uuid>] [--full]\n```\n\n默认工作包：\n\n```json\n{\n  \"issue\": {\n    \"id\": \"<uuid>\",\n    \"title\": \"...\",\n    \"status\": \"进行中\",\n    \"priority\": \"高\",\n    \"labels\": [],\n    \"parent_issue_id\": null\n  },\n  \"workspace\": { \"id\": \"<uuid>\", \"name\": \"...\", \"path\": \"...\" },\n  \"description\": \"...\",\n  \"description_truncated\": false,\n  \"next_description_offset_chars\": null,\n  \"blockers\": [],\n  \"claim_fence\": 12,\n  \"comments\": [],\n  \"knowledge\": []\n}\n```\n\n约束：\n\n- 只有 claim 成功才返回 `status=进行中`。\n- claim 冲突、依赖、决策锁继续按原错误码与退出码返回。\n- 工作包不自动执行命令、不读取业务文件、不改任务描述。\n- `--full` 回退为现有 `claim` 详情语义。\n\n### 7.2 `kb finish <issue-id>`\n\n`finish` 是现有 `done --close-record` 的短入口，不新增业务能力：\n\n```text\nkb finish <issue-id> --notes-file <path> --title <changelog-title> --type 新增|修复|调整\n  [--knowledge-page <id>] [--scope <path>]... [--close] [--no-changelog] [--board-only]\n  [--request-id <uuid>]\n```\n\n行为：\n\n- 默认等价 `done --close-record`；\n- `--no-changelog` 时等价普通 `done --no-changelog`；\n- 参数校验、知识页存在性、changelog 创建、done、自动提交和门禁全部复用现有实现；\n- 子步骤失败仍不执行 done；\n- 输出只给结果、提交状态、记录 id 与下一步。\n\n不增加：\n\n- 自动创建知识页；\n- 自动生成变更日志标题或正文；\n- 自动选择提交范围；\n- 批量 finish。\n\n### 7.3 MCP 工具\n\n新增两个工具：\n\n| 工具 | 作用 |\n|---|---|\n| `start_task` | 调用 `kb work` 同一组合路径，返回紧凑工作包 |\n| `finish_task` | 调用 `kb finish` 同一路径，完成 changelog + done |\n\n旧 `claim_task`、`complete_task`、`create_changelog` 保留。新工具不成为唯一入口，不复制服务端逻辑。\n\n## 8. 接口与实现边界\n\n- CLI 聚合在 `packages/cli/src/commands/` 新增窄编排模块，复用现有 API client 与 claim fence 存储。\n- MCP 聚合调用同一 REST 序列；不直连数据库。\n- 不为聚合新增 REST 事务。若未来需要原子 changelog+done，单独做服务端设计。\n- `start_task` 的 claim 仍是唯一原子写；其他读取失败不能伪装成 claim 成功。\n- `finish_task` 的幂等键沿用 done 的 `request_id`；changelog 派生键沿用现有规则。\n\n## 9. 预算门禁\n\n新增 `scripts/check-agent-context.mjs`：\n\n- 通过 stdio 读取真实 `tools/list`；\n- 统计原始 JSON bytes、主名工具数、完整工具 token / char 代理值；\n- 统计 8 个 `SKILL.md` 与参考文件字符数；\n- 校验入口和参考文件上限；\n- 输出稳定 JSON，失败退出 1；\n- 默认不引入 tokenizer 依赖；以 UTF-8 bytes 与 chars 作为确定性代理，另允许测试环境中用已有 `tiktoken` 做人工复核。\n\n建议门禁：\n\n```text\nSKILL entry <= 12,000 chars\nreference <= 20,000 chars\nusing-agentboard entry reduction >= 60%\nusing + executing reduction >= 50%\nMCP tools/list JSON <= 140,000 bytes\n```\n\n基线用 checked-in 数据文件记录；门禁比较当前值与基线，不依赖机器 tokenizer。\n\n## 10. 打包与兼容\n\n- 便携包继续携带 8 个技能目录，并复制其 `references/`。\n- `REQUIRED_SKILLS` 数量和名称不变。\n- manifest 自动覆盖新增参考文件。\n- 自检除 `SKILL.md` 外，校验入口路由引用的参考文件存在。\n- `AGENTS.md`、`scripts/package-portable.mjs`、`scripts/portable/verify-rules.mjs`、`scripts/portable/README.txt` 只在技能数量或打包约束变化时同步修改；新增参考文件不改变 8 技能清单。\n\n## 11. 验收\n\n1. 技能：\n   - 8 个入口均可读，路由引用文件全部存在；\n   - `using-agentboard` 入口下降 ≥60%，高频组合下降 ≥50%；\n   - 抽查「领卡、done、决策、交接、知识页」每个流程的硬门禁仍能在入口或一跳参考中找到。\n2. CLI：\n   - `kb work` 成功领取并输出 fence；冲突、依赖、决策锁的退出码与原 `claim` 一致；\n   - `kb finish` 默认写 changelog 后 done；`--no-changelog` 不写日志；\n   - 失败时 done 不执行，自动提交与 fence 语义不变；\n   - `--json` 与 `KB_METRICS=1` 可复算。\n3. MCP：\n   - `start_task` / `finish_task` 出现在真实 `tools/list`；\n   - 成功、冲突、门禁拒绝、截断续读均有结构化结果；\n   - 旧工具名继续可调用。\n4. 预算：\n   - `node scripts/check-agent-context.mjs` 通过；\n   - 人为超限时退出 1 并报告具体文件 / 指标。\n5. 打包：\n   - `pnpm package:portable --no-zip` 通过；\n   - 包内参考文件齐全，manifest 与自检通过。\n\n## 12. 风险与回滚\n\n- 技能拆分可能让低频规则难发现：入口保留明确触发词与一跳路由，并用 grep 验收交叉引用。\n- 默认精简可能破坏依赖可选字段的脚本：`--json` 默认保持兼容，精简文本与新增 `--brief` 分离。\n- 聚合入口可能被误当成自动完成实现：名称与帮助限定为 claim 工作包 / changelog + done，不执行代码。\n- 新增两个 MCP 工具会略增 schema：仅新增窄 schema，同时压缩现有重复描述；预算门禁比较总成本。\n- 回滚 CLI / MCP 聚合只需移除新命令与工具注册，不影响现有 claim/done。\n- 回滚技能结构需恢复原入口文件；参考文件可作为独立文档保留，不参与加载。\n\n## 13. 留给实现者的决定\n\n- `--brief` 的具体字段白名单，以现有调用点和测试为准确认。\n- `kb work` 评论摘要条数与描述默认窗口；默认沿用现有 5 条、12,000 chars。\n- 参考文件是否按技能拆 2–4 个主题文件；不得合并成新的单篇大文档。\n- 预算基线的精确字段与阈值微调，但不能取消下降目标。\n\n"
+  },
+  {
+   "fileName": "agentboard-cli-input-safety-and-build-gate.md",
+   "meta": {
+    "id": "544d510b-af17-4990-98dd-4a13b5c8656b",
+    "slug": "agentboard-cli-input-safety-and-build-gate",
+    "title": "CLI 输入安全与构建门禁",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "infra",
+    "category": "solved",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:packages/cli/src/commands/createIssue.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/createIssue.ts",
+      "captured_at": 1794903140881,
+      "content_hash": "d425c7b4b298563dddbb6d19afbc081941fd7107f5a2616baa168df594a8411c"
+     },
+     {
+      "source_id": "file:packages/cli/src/render.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/render.ts",
+      "captured_at": 1794903140881,
+      "content_hash": "e190372bfdde6d7de327f833e355bb43efc9ba50c3e3d3e5edd86e1d57a1f23e"
+     },
+     {
+      "source_id": "file:scripts/verify/dist-syntax.mjs",
+      "source_type": "file",
+      "locator": "scripts/verify/dist-syntax.mjs",
+      "captured_at": 1794903140881,
+      "content_hash": "959b80ef4d3764a8f749d222cf28ec242546a54266d7c9d0971642ef326e77b7"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:packages/cli/src/commands/createIssue.ts",
+      "locator": "packages/cli/src/commands/createIssue.ts:104-119"
+     },
+     {
+      "source_id": "file:packages/cli/src/render.ts",
+      "locator": "packages/cli/src/render.ts:10-27"
+     },
+     {
+      "source_id": "file:scripts/verify/dist-syntax.mjs",
+      "locator": "scripts/verify/dist-syntax.mjs:90-116"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/createIssue.ts",
+      "locator": "cmd:kb create-issue AgentBoard 'a \"q\" title' -d x"
+     }
+    ],
+    "content_hash": "0b9dbbc52fd9f7b229ed17555739a681864d88c2a647bd9f3b06893f2a82f874",
+    "expires_at": null,
+    "created_at": 1794903157645,
+    "updated_at": 1794903157645,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# CLI 输入安全与构建门禁\n\n## 通道决定防护：引号检查只对 argv 有效\n\n`kb create-issue` 有两个标题通道，防护强度必须不同：\n\n| 通道 | 是否经 PowerShell 分词 | 引号检查 |\n| --- | --- | --- |\n| `<title>` 位置参数 | 是（`\"` `&` `|` `\\` 会吞掉后续参数并静默 exit 0，CLI-01） | 保留：拒绝 `\" ' “ ” ‘ ’` 与 `-` 开头 |\n| `--title-stdin` | 否（管道进 stdin，字节原样到达） | 不检查，只留 200 字上限 |\n\n判据是**「这个风险通道存在吗」**，不是「这个字符危险吗」。对 stdin 通道复用它，等于把报错文案指定的逃生口一起堵死：`assertIssueTitle(title)` 在 P3 之前不分通道，两条路径都拒引号，用户被指向一个同样失败的分支。\n\n实现形状：`assertIssueTitle(title, channel: 'argv' | 'stdin')`，长度检查在两通道共有，引号与选项样式检查在 `channel === 'argv'` 之后提前 return。`create-issue` 调用处按 `args.titleStdin === true` 选通道。\n\n`update --title` 走 argv 但历史上从未加引号检查（服务端 `schemas.ts` 只 trim + 1..200），现为「能写引号」的既定行为；改它属于另一张卡的取舍，不要因为读到这里就顺手统一。\n\n## 正则字面量的语义 tsc 不校验\n\n`/[\\\"'“”‘’]/u` 编译通过（TS 不校验正则语义），Node 加载模块时抛 `SyntaxError: Invalid regular expression: ... Invalid escape`——带 `u` 标志时字符类里的 `\\'` 是非法转义（`\\\"` 合法）。CLI 入口 import 全部 command 模块，任一模块语法失败 = `kb` 全命令不可用，`kb --version` 也崩。\n\n字符类里的 `'` 不需要转义，正确写法是 `/[\"'“”‘’]/u`。\n\n2026-11-17 全仓阻断就是这么来的：src 改完、dist 编译通过、三个 agent 的 `kb` 同时失效。\n\n## 构建门禁：node --check 才抓得住这类错误\n\n`tsc` 放行、`node` 崩，中间缺一道 V8 解析。两道门禁（`scripts/verify/`）：\n\n- `dist-syntax.mjs [目录…]`：逐文件 `node --check`，零依赖；`--all-dist` 扫全部 `packages/*/dist` 与 `apps/*/dist`。逐文件收集**所有**失败再统一退出，不只在第一个失败处停。\n- `cli-modules-smoke.mjs`：真实 `import()` 每个编译产物，抓 `node --check` 抓不到的 import 期失败（ESM 解析、循环依赖、顶层副作用）。\n\n判定：往 dist 塞一个含 `/[\\\"'“”‘’]/u` 的探针文件，`node --check` 直接 exit 1 并打印文件与源码行；`tsc` 对同一文件放行。这就是「只有门禁抓得到」的证据。\n\n## 表格单元格必须单行化\n\n标题可含换行（`--title-stdin` 管道喂多行），控制字符进表格会把一行切成两行、列宽算错。`render.ts` 的 `singleLine()` 把 `\\u0000-\\u001f\\u007f` 折叠成一个空格，`table()` 与 `issueLines()`、`show`、`create-issue` 回执共用。\n\n`table()` 是全部表格唯一出口（list-tasks / dep ls / list-spaces / next / status / accounts），改这里即全覆盖；不要在各命令里另做转义。\n\n## 验证套路\n\n- 通道行为：`'a \"q\" title' | kb create-issue <ws> --title-stdin -d '…'` 必须 exit 0，且 `kb show <id> --json` 的 `title` 含原样引号；`kb create-issue <ws> 'a \"q\" title' -d '…'` 必须 exit 1 且文案里的命令可照抄成功。\n- 表格完整性：换行标题建卡后 `kb list-tasks --all-status` 命中该卡的行数必须为 1（不是 2）。\n- 产物可加载性：`pnpm --filter @agentboard/cli build` 后跑 `scripts/verify/dist-syntax.mjs` 与 `cli-modules-smoke.mjs`，两者 exit 0 才算编译产物可用。\n\n"
+  },
+  {
+   "fileName": "agentboard-cli-work-finish.md",
+   "meta": {
+    "id": "1030adae-b45d-4ed2-b5e3-75b4badafc18",
+    "slug": "agentboard-cli-work-finish",
+    "title": "CLI 聚合工作包与短收尾入口",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "board",
+    "category": "solved",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:packages/cli/src/commands/work.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/work.ts",
+      "captured_at": 1794972961063,
+      "content_hash": "3c383021a7d319203740ca98a3901b2172445a80be98fd9f064f5f6cd7564e0c"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:packages/cli/src/commands/work.ts",
+      "locator": "packages/cli/src/commands/work.ts"
+     }
+    ],
+    "content_hash": "6540b2260effc9f9e8f60358c497a844e754815781124aa0831f4b504b71b7d0",
+    "expires_at": null,
+    "created_at": 1794972961227,
+    "updated_at": 1794972961227,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# CLI 聚合工作包与短收尾入口\n\n## 结论\n\n`kb work` 复用原子 `claim`，再读取卡面与依赖，返回适合执行的工作包；`kb finish` 直接复用 `done` 的 close-record 路径，不建立第二套收尾逻辑。\n\n## 契约\n\n- `work` 只在 claim 成功后输出 `进行中`，claim 冲突、依赖、决策锁沿用原退出码。\n- `work --json` 输出单个 JSON 文档，包含 issue、description、blockers、blocked。\n- `finish` 默认等价 `done --close-record`。\n- `finish --no-changelog` 等价 `done --no-changelog`。\n- `--json` 的既有 `claim/show/done` 字段保持兼容。\n- 不新增 REST、状态机或数据库迁移。\n\n## 验证\n\n- `pnpm --filter @agentboard/cli test`：41 个测试文件，552 条用例通过。\n- `pnpm --filter @agentboard/cli build`：通过。\n- `kb work --help`、`kb finish --help`：可执行。\n\n复算：`pnpm --config.verify-deps-before-run=false --filter @agentboard/cli test`\n"
+  },
+  {
+   "fileName": "agentboard-graph-render-perf.md",
+   "meta": {
+    "id": "68561b50-f7e0-4f80-9f70-083284182105",
+    "slug": "agentboard-graph-render-perf",
+    "title": "图谱渲染链的 memo 击穿与边去重优化",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/components/knowledge/KnowledgeGraph.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/knowledge/KnowledgeGraph.tsx",
+      "captured_at": 1794907484765,
+      "content_hash": "4e6cc0a823888a955f115f1d86a3cc2fc324cc6a15a4452e15ff2b16095dbddf"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/graphVisualFormulas.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/graphVisualFormulas.ts",
+      "captured_at": 1794907484765,
+      "content_hash": "f154858364a7f095f341f013ace048dc37464ebdecac36024b4f74b01b297257"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/errorReporting.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/errorReporting.ts",
+      "captured_at": 1794907484765,
+      "content_hash": "37e0ad5e675fc1ab3ed14a81af9b37a69f14e4728af846cb77980805539563b2"
+     },
+     {
+      "source_id": "file:apps/web/src/test/graphLayoutCalls.test.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/test/graphLayoutCalls.test.tsx",
+      "captured_at": 1794907484765,
+      "content_hash": "036f3217d0312d8db906bce802ddae089925d20c83bc33e85d1d8d67eb421725"
+     },
+     {
+      "source_id": "file:apps/web/src/test/graphVisualFormulas.test.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/test/graphVisualFormulas.test.ts",
+      "captured_at": 1794907484765,
+      "content_hash": "60f6041dfca2515100833f48b0299f8e8458cd1a7d60ada27a2c5b57f9be7a06"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/components/knowledge/KnowledgeGraph.tsx",
+      "locator": "apps/web/src/components/knowledge/KnowledgeGraph.tsx"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/graphVisualFormulas.ts",
+      "locator": "apps/web/src/lib/graphVisualFormulas.ts"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/errorReporting.ts",
+      "locator": "apps/web/src/lib/errorReporting.ts"
+     },
+     {
+      "source_id": "file:apps/web/src/test/graphLayoutCalls.test.tsx",
+      "locator": "apps/web/src/test/graphLayoutCalls.test.tsx"
+     }
+    ],
+    "content_hash": "df78880c560cac6eda894ea67fa12a2547bc3111f42ffd1c2e23b5089fb682f3",
+    "expires_at": null,
+    "created_at": 1794907485062,
+    "updated_at": 1794907485062,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 图谱渲染链的 memo 击穿与边去重\n\n## 渲染链（KnowledgeGraph.tsx）\n\n```\nremote.data ──normalizeGraph──▶ raw ──memo──▶ fullGraph ──applyEdgeKinds──▶ graph\n  ──searchMatches──▶ matches ──filterGraphForView──▶ viewFilter ──▶ shown\n  ──useEffect([shown])──▶ buildAdjacency + layoutGraph(120 tick) + layoutClient.apply\n```\n\n`normalizeGraph` 每次调用都返回**新对象 + 新数组 + 新 Map**（`lib/knowledgeGraph.ts` 里有 `new Map()`、`[...nodes.values()].map()`、`edges.sort()`）。写在渲染体里时 `raw` 每渲染换引用，级联击穿后面全部 memo，最后 `useEffect([shown])` 无结构守卫 → **每渲染一次跑一次 120 tick 布局**。触发点：搜索框每敲一个字、缩放动画每帧（1→1.25 共 19 帧）、勾选任一 checkbox。\n\n## 修法与实测\n\n| 项 | 改法 | 数字 |\n| --- | --- | --- |\n| B1 memo 击穿 | `raw` 用 `useMemo(..., [usingFallback, fallback.data, remote.data])` | 搜索框连打 8 字符：`layoutGraph` **9 次 → 1 次** |\n| B2 边去重 O(E²) | 先建 `source\\0target` 的 Set 索引，反向边 O(1) 查 | 900 边 **3.7ms → 0.40ms**（9.2×）；500 边 1.25→0.26ms；结果集合完全一致 |\n| B1+B2 合并 | — | 缩放 19 帧主线程计算 **365ms → 23ms** |\n| B9 空定时器 | 删 `sizeWaitTimer` 与 520ms 空 setTimeout | 源码零命中 |\n| B10 clipboard 未捕获 | `writeText(...).catch(() => undefined)` | 复制失败不再进 `unhandledrejection` → 不进诊断缓冲 |\n| B6 unloading 不复位 | `pagehide`/`beforeunload` 置真，`pageshow` 复位 | bfcache 返回后恢复走 fetch（beacon 64KB 配额，20KB stack 约第 3 条起静默丢弃） |\n| B4 指纹集合 | 上限 100 + FIFO 淘汰；**先拿 instance_id 再记指纹** | 拿不到 instance_id 时不再永久标记为「已报」 |\n| B5 instance 缓存 | 空串/异常时清缓存，下次重试 | — |\n| B11 readSemanticColors | **不修** | 实测省 0.1ms，远低于一帧 16.7ms |\n\n## 关键判断：B2 不要用 `<` 替换 `localeCompare`\n\n审查员建议用 `edge.source < edge.target` 替代 `localeCompare`（快 29.8×），但**本项目 id 含非 ASCII**：合成节点 id 是 `tag:${tag_norm}`，tag 可以是中文（`normalizeLinkTarget` 只做 NFKC + 小写，不转 ASCII）。`<` 按 UTF-16 码元比较，`localeCompare` 按 locale collation，对非 ASCII 可能给出相反结论。\n\n所以只优化 `find` 部分（Set 索引），排序仍用 `localeCompare`。9.2× 的收益已足够。\n\n## 验证方法（坑）\n\n- **`vi.spyOn` 覆盖不了组件内具名导入**：`KnowledgeGraph` 从 `lib/knowledgeGraph` 具名 import `layoutGraph`，ESM live binding 下 spy 不生效。要用 `vi.mock('../lib/knowledgeGraph', ...)` + `vi.importActual` 保留其它导出。\n- **`for (...; k < edges.length; k++)` 里边 `push` 会无限增长**：我在一致性测试里「给后 40% 加反向边」时写成用 `edges.length` 当上界，边遍历边 push → 无限循环 → `JavaScript heap out of memory`（4GB 堆耗尽，`Channel closed` 的误导性报错）。先固定 `const forward = edges.length`。\n- **O(E²) 参照实现不能放大到 900 边进单测**：它是 O(E²)，jsdom 里跑会拖垮 worker。真值一致性用 200 边验语义，性能数字在 Node 独立基准里测。\n- **B9 的「无 520ms 定时器」用两条证据**：源码 `not.toContain('sizeWaitTimer')` + 运行时 `vi.spyOn(window, 'setTimeout')` 收集 delay 断言不含 520。\n- **B10 在 jsdom 里验不了 unhandledrejection 派发**：jsdom 不派发该事件（与浏览器不同）。改为断言「裸 void 的 promise 无人消费」+ 源码 `toMatch(/writeText\\([^)]*\\)\\.catch\\(/)`。\n- **B11 的收益必须在真实浏览器测**：jsdom 无布局，`getComputedStyle` 恒返回默认值，测出的差值是假的。\n\n"
+  },
+  {
+   "fileName": "agentboard-graph-semantic-colors.md",
+   "meta": {
+    "id": "ff242c3c-5195-4fbe-af9b-b288e054533b",
+    "slug": "agentboard-graph-semantic-colors",
+    "title": "星图语义色键集与测试耦合",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "ui",
+    "category": "solved",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/test/graphVisualFormulas.test.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/test/graphVisualFormulas.test.ts",
+      "captured_at": 1794908304088,
+      "content_hash": "2579a163585e1f474dfd4ccc7f97e27a1cad59be13b3ffe5af4bcc98076712ba"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/graphVisualFormulas.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/graphVisualFormulas.ts",
+      "captured_at": 1794908304088,
+      "content_hash": "99791c9ba3d0a3fbd676a0dd5ba01ebd3b2042f3cfc92fe0dfe3f867e92a53ff"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/test/graphVisualFormulas.test.ts",
+      "locator": "apps/web/src/test/graphVisualFormulas.test.ts"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/graphVisualFormulas.ts",
+      "locator": "apps/web/src/lib/graphVisualFormulas.ts:176-197"
+     }
+    ],
+    "content_hash": "fa0207b161335e3cb20a2af0544470565bb7285641c93d5e4cefc2c54fe15c7c",
+    "expires_at": null,
+    "created_at": 1794908304274,
+    "updated_at": 1794908304274,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 语义色键集与测试的耦合\n\n## 事实\n\n`GRAPH_SEMANTIC_CLASSES`（`apps/web/src/lib/graphVisualFormulas.ts`）是星图语义色的唯一键集，当前 **12 个**：\n`fill / fillFocused / fillTag / fillUnresolved / fillAttachment / arrow / circle / line / lineEmbed / text / fillHighlight / lineHighlight`。\n\nP2-03 加第 12 个 `lineEmbed`（`color-line-embed`）时只改了实现，测试与三处注释仍写 11 → 存量失败 `expected 12 to be 11`。\n\n## CSS 侧已核实（S2 的前提）\n\n- `.graph-view.color-line-embed { color: var(--kb-graph-line-embed); }` 在 `apps/web/src/index.css:427`\n- 变量亮色 `--kb-graph-line-embed: #d97706`（:368）、暗色 `#fbbf24`（:387）\n- 12 个 `.graph-view.color-*` 规则齐全\n\n**结论：加第 12 个色是对的，问题在测试与注释。**\n\n## 修法（防再次脱节）\n\n测试不再写死数字，改为从常量派生：\n\n```ts\nexpect(Object.keys(colors).sort()).toEqual([...Object.keys(GRAPH_SEMANTIC_CLASSES)].sort());\nexpect(expectedKeys.length).toBeGreaterThanOrEqual(12);   // 只保留下限，防误删\n```\n\n另加一条守卫测试直接读 `index.css` 源码：断言**每个 class 名都有对应 CSS 规则**、且 `--kb-graph-line-embed` 至少出现两次（亮/暗两套）。这样「实现加了颜色但 CSS 没定义」会立即红，而不是等到跑浏览器才发现取色为空。\n\n## 教训\n\n**键集用手写的数字断言，必然与实现脱节。** 数量断言只在「防止误删」时才有价值，用 `>=` 下限；覆盖性断言用集合相等（从常量派生），不要写 `toBe(11)`。\n\n同理，注释里写死数量（「读 11 个语义色」）会在每次扩展时变成谎言——改成分情况说明来源（「键集见 GRAPH_SEMANTIC_CLASSES」）。\n"
+  },
+  {
+   "fileName": "agentboard-guide-two-column-scroll.md",
+   "meta": {
+    "id": "07c22c8e-19bf-4f4a-8aee-e6a80cd236cd",
+    "slug": "agentboard-guide-two-column-scroll",
+    "title": "教程页两栏独立滚动布局（左栏固定目录）",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/components/guide/GuideView.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/guide/GuideView.tsx",
+      "captured_at": 1794889582425,
+      "content_hash": "5905fad7da16d81b35e5e3cfd4954451a70966b01991aba86dc442607e781815"
+     },
+     {
+      "source_id": "file:apps/web/src/test/GuideView.test.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/test/GuideView.test.tsx",
+      "captured_at": 1794889582425,
+      "content_hash": "04d40afbdaeb4c9201273004ffca38b7c53b6dc98ffe0a66c79398e8679c5990"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/components/guide/GuideView.tsx",
+      "locator": "apps/web/src/components/guide/GuideView.tsx:112-148"
+     },
+     {
+      "source_id": "file:apps/web/src/test/GuideView.test.tsx",
+      "locator": "apps/web/src/test/GuideView.test.tsx:55-81"
+     }
+    ],
+    "content_hash": "a75e3432ead80520d1e17f020ba02bbe6959d9c12007e547460a3ff5ab08d65b",
+    "expires_at": null,
+    "created_at": 1794889590309,
+    "updated_at": 1794889590309,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "教程页（`apps/web/src/components/guide/GuideView.tsx`）两栏独立滚动的布局契约。\n\n## 结构\n\n- 根：`flex h-full min-h-0 flex-col lg:flex-row`，不带 `mx-auto` / `max-w-[1100px]`（两栏固定后居中会在宽屏两侧留白）\n- 左栏 `<nav aria-label=\"教程目录\">`：`shrink-0 px-4 py-3 lg:w-[240px] lg:overflow-y-auto lg:border-r lg:border-hairline lg:px-5 lg:py-6`\n- 右栏正文：`min-w-0 flex-1 space-y-8 overflow-y-auto px-4 py-3 lg:max-w-[72ch] lg:px-8 lg:py-6`\n- 窄屏（<1024px）目录保持 `flex overflow-x-auto` 横向 chip，`lg:flex-col` 才竖排\n- 章节 `scroll-mt-4` 在有自身滚动的正文容器内依然生效（`scrollIntoView({block:'start'})` 会滚最近的滚动祖ancestor，点目录跳章后章节距容器顶 16px）\n\n## 为什么这样能固定（关键前提）\n\n`App.tsx` 的 `<main className=\"min-w-0 flex-1 overflow-auto\">` 在 `flex min-h-0 flex-1` 的行内父容器里，高度由 flex 决定，因此子元素的 `h-full`（height:100%）有确定参照。若 `main` 改成高度 auto 或移除 flex 约束，`h-full` 会塌成内容高度，两栏就又回到同一个滚动容器。\n\n`min-h-0` 不能省：flex 子项默认 `min-height:auto`，内容超长时会把容器撑开，`overflow-y-auto` 就不生效。\n\n## 验证方法（坑）\n\n- 「目录不跟随滚动」必须采样 `nav.getBoundingClientRect().top`：滚动正文多次（滚动过程中 + 滚动后间隔采样）全部等于同一值才算过。只截一张图不算证据。\n- 900px 高视口下 12 项目录不足以产生左栏自身滚动，`nav.scrollHeight === clientHeight` 属正常；要验证左栏自滚需把视口压到 ~420px 高。\n- 窄屏横向溢出的判据是 `documentElement.scrollWidth - clientWidth === 0`，不是目测。\n- jsdom 没有布局引擎（所有 rect 为 0），这类断言只能进真实浏览器（CDP + `Emulation.setDeviceMetricsOverride` 切 1440×900 / 800×900）。\n\n"
+  },
+  {
+   "fileName": "agentboard-onboarding-tour.md",
+   "meta": {
+    "id": "83d95dbe-79de-4c58-8c76-bea01d4ce8f5",
+    "slug": "agentboard-onboarding-tour",
+    "title": "新手引导：遮罩挖洞与分步气泡（零依赖）",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/components/onboarding/OnboardingTour.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/onboarding/OnboardingTour.tsx",
+      "captured_at": 1794890933439,
+      "content_hash": "a2052af0efd0b4c587f9e4913f7f0f842aef1afc1794ca4496be6aa654be98cf"
+     },
+     {
+      "source_id": "file:apps/web/src/components/onboarding/steps.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/components/onboarding/steps.ts",
+      "captured_at": 1794890933439,
+      "content_hash": "2aedd7641ce318900fa4d956a0fe648d15375f1729a9f3e4d6c783bfa40c9481"
+     },
+     {
+      "source_id": "file:apps/web/src/components/onboarding/useOnboarding.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/components/onboarding/useOnboarding.ts",
+      "captured_at": 1794890933439,
+      "content_hash": "a86551d8362b4403c6c89b87e28d6f9a9574b226e8f3ba1f076c003dcb5addb1"
+     },
+     {
+      "source_id": "file:apps/web/src/state/onboardingStore.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/state/onboardingStore.ts",
+      "captured_at": 1794890933439,
+      "content_hash": "cbaac14f842687306c45f2508ccb397aaec5c51e104902ad9cb89a33ef67ccb8"
+     },
+     {
+      "source_id": "file:apps/web/src/test/onboarding.test.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/test/onboarding.test.tsx",
+      "captured_at": 1794890933439,
+      "content_hash": "cea0a1d5866d637a09fbd8333eb2a36eb031b580c31322de7b819fc8195dd9d3"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/components/onboarding/OnboardingTour.tsx",
+      "locator": "apps/web/src/components/onboarding/OnboardingTour.tsx"
+     },
+     {
+      "source_id": "file:apps/web/src/components/onboarding/steps.ts",
+      "locator": "apps/web/src/components/onboarding/steps.ts"
+     },
+     {
+      "source_id": "file:apps/web/src/state/onboardingStore.ts",
+      "locator": "apps/web/src/state/onboardingStore.ts"
+     },
+     {
+      "source_id": "file:apps/web/src/test/onboarding.test.tsx",
+      "locator": "apps/web/src/test/onboarding.test.tsx"
+     }
+    ],
+    "content_hash": "633a19142346e5881fbc2e54c5a74861255aad946ee6612792497980cf83b525",
+    "expires_at": null,
+    "created_at": 1794890941991,
+    "updated_at": 1794890941991,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 新手引导（G2）\n\n## 结构\n\n`apps/web/src/components/onboarding/`：`steps.ts`（5 步定义 + `stepTarget`）、`useOnboarding.ts`（自动启动与步骤过滤）、`OnboardingTour.tsx`（遮罩/气泡/几何）、`index.ts`（出口）。\n状态在 `apps/web/src/state/onboardingStore.ts`（zustand，不持久化 store 本身）。挂载点在 `App.tsx`（`<VoiceInputProvider>` 之后）。\n\n## 关键实现选择\n\n- **遮罩与挖洞是同一个元素**：高亮框自身 `box-shadow: 0 0 0 9999px rgba(0,0,0,.55)`，元素本身 `pointer-events: none`，外层 `fixed inset-0 z-[100]` 容器用 `pointer-events: auto` 吞点击。拼四块遮罩会在接缝处漏色，且四块要各自跟随目标，成本更高。\n- **定位只用 `getBoundingClientRect()` + `position: fixed`**：不引入 Popper/floating-ui。气泡优先落在目标下方，放不下翻到上方，水平夹在视口内。\n- **重复播放用「过滤后的下标」**：`stepIndex` 指向 `resolveVisibleSteps()` 的结果，不是 `ONBOARDING_STEPS` 的下标。第 3 步 `column-create-待规划` 只在看板视图存在，缺失时被过滤 → 计数器自然显示 `1 / 4`。\n- **启动延迟 800ms** 用 `setTimeout` + cleanup 清定时器；StrictMode 双跑 effect 也只留一个定时器，且定时器触发前再查一次 `active`，避免用户已手动重播却被重置到第 1 步。\n- **`ab.onboarding.v1` 只写 `'done'`**；读不到/读抛错（隐私模式）一律当已完成，宁可不打扰。\n\n## 验证方法（坑）\n\n- **遮罩挡点击只能用真实 `Input.dispatchMouseEvent` 验**：`element.dispatchEvent(new MouseEvent('click'))` 直接落到目标元素上，绕过命中测试，会得到「卡片被点开了」的假失败。正确做法是先 `document.elementFromPoint(x, y)` 断言命中的是遮罩容器，再发真实点击。\n- **几何断言只能进真实浏览器**：jsdom 无布局引擎，`getBoundingClientRect()` 全为 0。用 CDP `Emulation.setDeviceMetricsOverride` 切视口 + `Page.captureScreenshot` 取帧。\n- **高亮框外扩 4px**（`HIGHLIGHT_PAD`），比较时要把高亮框内缩回 4px 再与目标 rect 比，别直接比原始值。\n- **捕获阶段 scroll 必须显式验证**：`window.addEventListener('scroll', fn, true)`，第三个参数为 `true` 或缺省 `capture: true` 才算捕获。内层滚动容器（正文、侧栏）的 scroll 不冒泡到 window，冒泡阶段监听收不到。React 侧重算走 `useLayoutEffect` + `tick` 计数，不是直接在事件里 `setState` 矩形。\n- **滚动跟随的可验证条件**：先同步改 `scrollTop` 让目标元素位移，隔 ≥400ms 再量 delta，才能区分「快照没更新」与「跟随正确」。仅同步读一次会得到 0 delta 但那是没更新的假象。\n- **dev 页冷启动会拖长挂载时间**：不要用固定 sleep 断言 800ms 延迟，改为轮询遮罩出现并记录 `performance.now()`；vite dev 首次编译可能让整体挂载晚于 800ms 之外。\n\n"
+  },
+  {
+   "fileName": "agentboard-web-error-boundary.md",
+   "meta": {
+    "id": "29e799b5-7183-4c1a-8594-126dbc44f2bb",
+    "slug": "agentboard-web-error-boundary",
+    "title": "白屏止血：ErrorBoundary 分层与客户端错误缓冲",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/components/shell/AppErrorBoundary.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/shell/AppErrorBoundary.tsx",
+      "captured_at": 1794897136923,
+      "content_hash": "8c68133605b3e3a663f3372de3332d265f681b66d7cbbe7394d004c6322afe79"
+     },
+     {
+      "source_id": "file:apps/web/src/components/shell/ViewErrorBoundary.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/shell/ViewErrorBoundary.tsx",
+      "captured_at": 1794897136923,
+      "content_hash": "1d974be89d35725a311a2203d77ed908c5f8e5396c30e318b3e8b4fa7d1c7c77"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/errorBuffer.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/errorBuffer.ts",
+      "captured_at": 1794897136923,
+      "content_hash": "a67e1f5e3d72ceb5a94f9897b3aaf6917d8f4372751412b787ab456e8f23f73e"
+     },
+     {
+      "source_id": "file:apps/web/src/main.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/main.tsx",
+      "captured_at": 1794897136923,
+      "content_hash": "9bb656a1cb10d3c0e81e1799672b244626cae0d31a5822ea30d619a059eb6d85"
+     },
+     {
+      "source_id": "file:apps/web/src/test/errorBoundary.test.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/test/errorBoundary.test.tsx",
+      "captured_at": 1794897136923,
+      "content_hash": "588c9e2bbb1c2f2e4727f36f066bfab806fd6636d06faec8c1f61c163da628e0"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/components/shell/AppErrorBoundary.tsx",
+      "locator": "apps/web/src/components/shell/AppErrorBoundary.tsx"
+     },
+     {
+      "source_id": "file:apps/web/src/components/shell/ViewErrorBoundary.tsx",
+      "locator": "apps/web/src/components/shell/ViewErrorBoundary.tsx"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/errorBuffer.ts",
+      "locator": "apps/web/src/lib/errorBuffer.ts"
+     },
+     {
+      "source_id": "file:apps/web/src/main.tsx",
+      "locator": "apps/web/src/main.tsx"
+     },
+     {
+      "source_id": "file:apps/web/src/test/errorBoundary.test.tsx",
+      "locator": "apps/web/src/test/errorBoundary.test.tsx"
+     }
+    ],
+    "content_hash": "781453fb1fc8dddbdd40e9c87a912ecdb4a0417e9828a7a81dd442ca7931b610",
+    "expires_at": null,
+    "created_at": 1794897137226,
+    "updated_at": 1794897137226,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 白屏止血：ErrorBoundary 分层与客户端错误缓冲\n\n## 分层\n\n| 层 | 位置 | 职责 |\n| --- | --- | --- |\n| 全局钩子 | `lib/errorBuffer.ts:installClientErrorHooks()`，`main.tsx` 调用 | `window.error` / `unhandledrejection` → 环形缓冲（20 条）。**不联网** |\n| 顶层边界 | `main.tsx`：`StrictMode > AppErrorBoundary > QueryClientProvider` | render 期未捕获异常 → 整页兜底 UI |\n| 视图边界 | `App.tsx` 各分支外包 `ViewErrorBoundary view=\"board\\|decisions\\|log\\|knowledge\\|chat\\|guide\\|experts\"` | 单视图抛错只坏这一块，左栏与其它入口照常 |\n\n`AppErrorBoundary`（`components/shell/AppErrorBoundary.tsx`）是唯一的 class 边界，接受 `fallback?: (error, reset) => ReactNode`；顶层不传 fallback（用内置白屏 UI），视图级传 `ViewErrorFallback`。这样两处只有一份边界逻辑。\n\n## 关键约束（改这里必须保持）\n\n- **必须包在 `QueryClientProvider` 外层**：provider 自身抛错（key 冲突、client 初始化异常）也要兜住。\n- **必须包在 `StrictMode` 内层**：开发期 StrictMode 会双跑渲染，`componentDidCatch` 可能被调用两次 → 用实例字段 `reported` 去重，否则同一错误记两条、G5 的「指纹去重」失去意义。\n- **兜底 UI 不能依赖业务组件/hook**：只用 `useState`/`useRef` 与项目 token 类名。白屏时 React-query、store、路由都可能已处于坏状态。\n- **`reset` 必须清 `reported`**：「重试」后若同一错误再抛，需要再记一次（否则第二次异常静默丢失）。\n\n## 验证方法（坑）\n\n- **视图级隔离的正确验法**：把临时 throw 放在视图分支内、`ViewErrorBoundary` 之内，然后断言「`view-error-board` 出现 + `app-error-boundary` 不出现 + 左栏 8 个 `sidebar-entry-*` 仍在」。只截一张图不足以证明隔离。\n- **顶层兜底的验法**：把临时 throw 移到 `ViewErrorBoundary` **之外**（例如 `VoiceInputProvider` 之前）。此时 `app-error-boundary` 出现、`sidebar` 与 `main-content` 都查不到 —— 若 left nav 还在，说明 throw 位置仍在视图边界内，验的是视图级而非顶层。\n- React 开发期会把「被 boundary 捕获」的错误照常打到 `console.error`，测试输出里出现 `The above error occurred in the <X> component` 属正常，不是失败。\n- **jsdom 里没法验证 `componentDidCatch` 的去重**：单测直接断言 `getClientErrors()` 里同一条错误只有一条（`kind==='react'`、`source==='react-boundary'`），不依赖 StrictMode 行为。\n- **`import.meta.glob` / 动态 import 在 CDP 里会拿到另一个模块实例**：用 `await import('/src/lib/errorBuffer.ts')` 读缓冲得到 0 条，是 vite 的 URL 归一化造成的双实例，不代表钩子没挂。验「钩子挂了」用 `DOMDebugger.getEventListeners(window)` 看 `error` / `unhandledrejection` 是否在监听列表里。\n\n## 与 G4/G5 的接缝\n\n缓冲条目形状 `{ ts, kind: 'error'|'rejection'|'react', message, stack, source?, url }` 是上报的输入契约。G5 应消费 `getClientErrors()`，不要另建一份缓冲。\n\n"
+  },
+  {
+   "fileName": "agentboard-web-error-reporting.md",
+   "meta": {
+    "id": "adb91d02-8509-47a3-81bd-2c766658d186",
+    "slug": "agentboard-web-error-reporting",
+    "title": "客户端错误上报接线：指纹去重与 sendBeacon 降级",
+    "revision": 3,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/lib/errorReporting.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/errorReporting.ts",
+      "captured_at": 1794898216181,
+      "content_hash": "2f9aac6b277308384840513bad6b106eed11c2f8f92660132ff4635f3128a724"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/errorBuffer.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/errorBuffer.ts",
+      "captured_at": 1794898216181,
+      "content_hash": "6f8b6a0a1db59631f5a63b55dfb539e627c41f3ebf9c7be34d20137dfb7f5645"
+     },
+     {
+      "source_id": "file:apps/web/src/main.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/main.tsx",
+      "captured_at": 1794898216181,
+      "content_hash": "f97b3b306a75cc49564e41d9f9ddf70995c7b6721712224806e5e79ae3f10223"
+     },
+     {
+      "source_id": "file:apps/web/src/components/shell/AppErrorBoundary.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/shell/AppErrorBoundary.tsx",
+      "captured_at": 1794898216181,
+      "content_hash": "46df274413728a603d0e57910dd94a841750e90be216a16b9244e2998e60715b"
+     },
+     {
+      "source_id": "file:apps/web/src/test/errorReporting.test.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/test/errorReporting.test.tsx",
+      "captured_at": 1794898216181,
+      "content_hash": "f00db9b05a38df41dde0d1914cb7258e66a21da767d5b5f631b1a44c52f13450"
+     },
+     {
+      "source_id": "file:apps/server/src/api/routes/clientDiagnosticsRoutes.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/api/routes/clientDiagnosticsRoutes.ts",
+      "captured_at": 1794898216181,
+      "content_hash": "1bf7f3f56f3b6788e75518b66a4bc761092440271c5d2f43fe455576f0732ad7"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/lib/errorReporting.ts",
+      "locator": "apps/web/src/lib/errorReporting.ts"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/errorBuffer.ts",
+      "locator": "apps/web/src/lib/errorBuffer.ts"
+     },
+     {
+      "source_id": "file:apps/server/src/api/routes/clientDiagnosticsRoutes.ts",
+      "locator": "apps/server/src/api/routes/clientDiagnosticsRoutes.ts:59-73"
+     },
+     {
+      "source_id": "file:apps/web/src/test/errorReporting.test.tsx",
+      "locator": "apps/web/src/test/errorReporting.test.tsx"
+     }
+    ],
+    "content_hash": "9f8fbb5398c7c6e87d2397954420611d8eabfa0f21e8876d21aae16b33f5ac50",
+    "expires_at": null,
+    "created_at": 1794898216554,
+    "updated_at": 1794900743994,
+    "created_by": "kb-cli",
+    "updated_by": "tester",
+    "change_note": "rename tester-rename-probe → agentboard-web-error-reporting"
+   },
+   "body_md": "# 客户端错误上报接线（G5）\n\n## 链路\n\n```\npushClientError()  ──sink──▶  reporter.handle(entry)      写环形缓冲 + 通知上报器（G3）\n                                  │\n                                  ├─ queueMicrotask ──▶ flush()   不在异常路径里发请求\n                                  │        ├─ 指纹去重 message\\0stack\n                                  │        ├─ 上限 10 条/批，超出写一条「未上报」（silently）\n                                  │        └─ send(payload)：卸载态 sendBeacon，其余 fetch keepalive\n                                  └─ 失败静默（不重试 / 不抛 / 不回流缓冲）\n                ──▶ POST /api/client-diagnostics  ──▶ <configDir>/logs/client-error.log（G4）\n```\n\n入口 `main.tsx`：`installClientErrorHooks()`（G3 记录）→ `installErrorReporting({ resolveInstanceId: fetchInstanceId, appVersion: WEB_VERSION })`（G5 上报）。\n\n## 契约对齐（G4 `.strict()`）\n\n- `instance_id` 来自 `GET /api/version` 的 `instance_id`，模块内缓存一次 Promise；拿不到就整批不发（否则服务端必然 400）。\n- `stack` **有值才带**：`entry.stack === ''` 时 payload 里没有这个键，绝不传空串（`.strict()` 下多余字段与空串都会被拒/降级）。\n- `source` / `url` / `user_agent` / `app_version` 同理，空值不带。\n- 字段长度按 zod 契约预截断：message 2000 / stack 20000 / source 500 / url 2000 / ua 500 / instance_id 200。\n- 不额外加 `context`、不发明契约外字段。\n\n## 三个容易做错的点\n\n- **指纹是 `message + '\\0' + stack`**：白屏往往同一处代码反复抛同一个错。只用 message 会把「同文案不同栈」的错误合并掉（丢信息）；只用 stack 则同一错误在不同渲染路径下栈不同（重复上报）。\n- **上报器状态必须是 per-reporter**：`reportedFingerprints` / `pending` / `scheduled` 早期写成模块级单例，导致两个 reporter 共用去重集合——单测里「连抛 3 次只报 1 次」直接失败（第二次 reporter 的 2 条被吃）。改成 `createErrorReporter` 闭包内实例变量。\n- **「丢弃 N 条」这条本地记录不能再触发上报**：否则上报器自己产生的内容又进队列，形成自激。用 `pushClientErrorSilently`（写缓冲、不调 sink），不要临时摘 sink 再还原（那种写法依赖一个 module-level `activeSink`，重入就乱）。\n\n## 验证方法（坑）\n\n- **`sendBeacon` 路径不能在正常态验**：`defaultSend` 只在 `unloading` 为真时走 beacon，正常态走 `fetch`。要验 beacon 必须先 `window.dispatchEvent(new Event('pagehide'))`。jsdom 里 `navigator.sendBeacon` 不存在，需 `Object.defineProperty` 补。\n- **「恰好 1 次请求」必须用严格单次加载**：CDP 脚本若先导航一次写 localStorage、再导航一次测量，两次加载各上报一次，日志里就是两行。正确做法是 `Page.addScriptToEvaluateOnNewDocument` 预置 localStorage，只导航一次。\n- **8787 是旧进程（PID 47444），没有 G4 端点**（实测 POST 返回 404）。端到端验证走：`AGENTBOARD_WEB_API_TARGET=http://127.0.0.1:18998` + 临时端口 5175（`node scripts/dev-page.mjs --port 5175`），再用临时 `APPDATA` + 独立 db 起新 dist（`node apps/server/dist/index.js`），日志落 `<tempAppData>/AgentBoard/logs/client-error.log`。**不要 kill 8787。**\n- `kb changelog create --issue` 的归属校验、`kb done` 的 changelog 门禁都要求日志带本卡 UUID，别只写 `--workspace`。\n\n"
+  },
+  {
+   "fileName": "agentboard-workspace-db-git-sync.md",
+   "meta": {
+    "id": "3607297c-8b64-4fa2-9ce3-a79cb054e7a5",
+    "slug": "agentboard-workspace-db-git-sync",
+    "title": "工作区数据库与 Git 同步",
+    "revision": 2,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "partial",
+    "sources": [
+     {
+      "source_id": "file:apps/server/src/services/workspaceSnapshot.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/services/workspaceSnapshot.ts",
+      "captured_at": 1794974400000,
+      "content_hash": "5f95877819bb2072b3c4946d4afbed250dd0af63e5cc85c29f87cc6639cf9ff0"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/createSpace.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/createSpace.ts",
+      "captured_at": 1794974400000,
+      "content_hash": "05bad1960af27d1d3d086ab7ac63aef641cca2e6f149c527ad0afedea8de576f"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/server/src/services/workspaceSnapshot.ts",
+      "locator": "apps/server/src/services/workspaceSnapshot.ts:47-135"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/createSpace.ts",
+      "locator": "packages/cli/src/commands/createSpace.ts:14-53"
+     }
+    ],
+    "content_hash": "cfa0e9286e84ba7dc0748272ac1d6359bab6cab13acc9316585707b9928416a1",
+    "expires_at": null,
+    "created_at": 1794964756337,
+    "updated_at": 1794966629501,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 工作区数据库与 Git 同步设计\n\n## 1. 需求\n\n- 每个工作区拥有独立运行库 `<工作区>/.agentboard/agentboard.db`。\n- 新建工作区登记成功后默认启用工作区库。\n- Git 同步任务看板、任务评论、依赖和变更日志。\n- 不同步附件本体和会话正文。\n- 合并或拉取后，以本地 `agentboard.db` 为准。\n\n## 2. 非目标\n\n- 不把 SQLite 文件提交到 Git。\n- 不采用 Git LFS。\n- 不把附件或会话正文纳入默认同步范围。\n- 不在后台持续提交 Git。\n- 多人快照冲突不做自动合并。\n\n## 3. 约束\n\n- 根 `.gitignore` 排除 `*.db`、`*.db-wal`、`*.db-shm`。\n- SQLite 是工作区运行事实源；`.agentboard/snapshot/*.jsonl` 是可读派生快照。\n- 知识页已是文件事实源，位于 `<工作区>/.agentboard/Docs/`。\n- `kb done --scope` 按声明路径提交；未声明路径不提交。\n- 100MB 运行库不得进入 GitHub 历史。\n\n## 4. 方案\n\n采用“工作区运行库 + Git 文本快照 + 本地库优先恢复”。\n\n| 方案 | 取舍 | 结论 |\n| --- | --- | --- |\n| 运行库进 Git / Git LFS | SQLite 写入产生大对象，历史与合并成本高 | 不采用 |\n| 全量改为文件事实源 | 需重建事务、并发占用和查询能力 | 不采用 |\n| 工作区 SQLite + JSONL 快照 | 复用现有快照、校验、导入能力 | 采用 |\n\n## 5. 目录与数据结构\n\n| 路径 | 内容 | 是否进 Git |\n| --- | --- | --- |\n| `.agentboard/agentboard.db` | 工作区运行库 | 否 |\n| `.agentboard/agentboard.db-wal` / `-shm` | SQLite 运行文件 | 否 |\n| `.agentboard/attachments/` | 附件本体 | 否 |\n| `.agentboard/snapshot/manifest.json` | 快照版本、表清单、哈希、行数 | 是 |\n| `.agentboard/snapshot/issues.jsonl` | 任务 | 是 |\n| `.agentboard/snapshot/issue_comments.jsonl` | 评论 | 是 |\n| `.agentboard/snapshot/issue_dependencies.jsonl` | 依赖 | 是 |\n| `.agentboard/snapshot/workspace_change_log.jsonl` | 变更日志 | 是 |\n| `.agentboard/snapshot/sessions.jsonl` | 会话元数据 | 是 |\n| `.agentboard/snapshot/messages.jsonl` | 会话正文 | 否，默认不导出 |\n| `.agentboard/snapshot/attachments.jsonl` | 附件清单 | 否，默认不导出 |\n| `.agentboard/Docs/*.md` | 工作区知识页 | 是 |\n\n快照继续使用 `agentboard.workspace-snapshot/1`、`schema_version=1`、固定主键顺序、ISO 时间字符串、逐文件 sha256 与行数。\n\n## 6. 接口\n\n### 新建工作区\n\n`POST /api/workspaces` 成功登记后由 CLI 调用现有 `autoEnableWorkspaceDb`：\n\n1. 建工作区库并写入 `meta.workspace_id`。\n2. 设置 `db_mode=localized`。\n3. 导出默认快照。\n4. 自动启用失败时保留工作区登记，降级为中心库模式并提示补做。\n\n### 收尾\n\n`kb done` 增加工作区快照同步步骤：\n\n1. 完成知识页与变更日志收尾记录。\n2. 从当前工作区库导出默认快照；不导出附件与会话正文。\n3. 将 `.agentboard/snapshot` 纳入本次提交路径。\n4. 保留调用方 `--scope` 声明的代码和知识页路径。\n5. 快照导出或校验失败时不声称已提交；按现有 `git_commit` 结果报告。\n\n`--board-only` 不再跳过工作区快照；它只表示没有业务代码改动。\n\n### 手动工具\n\n保留：\n\n- `kb workspace-db snapshot export`\n- `kb workspace-db snapshot validate`\n- `kb workspace-db snapshot import`\n\n默认导出范围收敛为看板同步所需表。附件与会话正文仍仅通过显式参数导出。\n\n## 7. 关键流程\n\n### 首次创建\n\n```text\ncreate-space\n  -> 中心库登记工作区\n  -> 创建 .agentboard/agentboard.db\n  -> 写入 meta.workspace_id\n  -> db_mode=localized\n  -> 导出 snapshot\n```\n\n### 任务变更\n\n```text\n任务/评论/依赖/变更日志写入本地库\n  -> kb done 收尾\n  -> 导出 snapshot\n  -> git add 声明路径 + .agentboard/snapshot\n  -> git commit\n```\n\n### 拉取与恢复\n\n```text\ngit pull\n  -> 本地库已存在：以本地库为准\n  -> 比较快照与本地库：只提示落后，不自动覆盖\n  -> 本地库缺失：validate snapshot 后 import\n```\n\n### 冲突\n\n- Git 合并冲突留在 `.agentboard/snapshot` 文本文件。\n- 不以快照自动覆盖本地库。\n- 冲突处理完成后重新导出快照。\n\n## 8. 错误与状态\n\n| 条件 | 行为 |\n| --- | --- |\n| 新建工作区自动启用失败 | 登记保留，返回中心库模式与补做命令 |\n| 快照导出失败 | `done` 不声称快照已提交，返回失败原因 |\n| 快照校验失败 | 拒绝导入 |\n| 本地库存在且快照落后 | 使用本地库，展示落后提示 |\n| 本地库缺失且快照有效 | 允许导入 |\n| 快照与 `workspace_id` 不一致 | 拒绝导入 |\n| Git 非仓库 / 未安装 / 不可用 | 沿用现有 `git_commit` 原因码 |\n\n## 9. 验收\n\n- 新建工作区后磁盘存在 `.agentboard/agentboard.db`，状态为 `localized`。\n- 快照包含任务、评论、依赖、变更日志、状态与会话元数据。\n- 快照不包含附件本体、会话正文和 SQLite 文件。\n- 完成一张含评论与依赖的卡后，快照变化随 `kb done` 提交。\n- 纯看板任务也会提交快照。\n- 快照超过 100MB 时，运行库不进入 Git 历史。\n- 本地库存在时，快照落后不会覆盖本地库。\n- 新克隆仓库可校验并导入快照恢复看板。\n\n\n"
+  },
+  {
+   "fileName": "blind-test-second-pass-verification.md",
+   "meta": {
+    "id": "1dea0420-4d17-4ac3-b30e-a526a09d1464",
+    "slug": "blind-test-second-pass-verification",
+    "title": "盲测报告的二次核验：前提、消费方、设计意图",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "knowledge",
+    "category": "solved",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "s1",
+      "source_type": "file",
+      "locator": "skills/using-agentboard/SKILL.md",
+      "captured_at": 1794911549152,
+      "content_hash": "07cb78f1e7004b8eb717bfccd4ce7cc32caea08625f33e02a59f573185d41cf9"
+     },
+     {
+      "source_id": "s2",
+      "source_type": "file",
+      "locator": "skills/swing-dev/SKILL.md",
+      "captured_at": 1794911549152,
+      "content_hash": "cff10287240d8f455061e7b112d1ca779e250efa5e15a9ecbfbec8b1ec668414"
+     },
+     {
+      "source_id": "s3",
+      "source_type": "file",
+      "locator": "skills/brainstorming/SKILL.md",
+      "captured_at": 1794911549152,
+      "content_hash": "c8b9963caff313d573e6c808fb7718eccd049ad963962150a810fe7be41d6d84"
+     },
+     {
+      "source_id": "s4",
+      "source_type": "file",
+      "locator": "Docs/api.md",
+      "captured_at": 1794911549152,
+      "content_hash": "e147456d8eb1238ecd772d65a1491edc32fb21dd50fc6e80caad6ca1421b411c"
+     },
+     {
+      "source_id": "s5",
+      "source_type": "file",
+      "locator": "packages/cli/src/issueRef.ts",
+      "captured_at": 1794911549152,
+      "content_hash": "bb483055e5ab34bbf5a7a93f627261c0ba174eb7f8e3671500c4d3bccd305fd0"
+     },
+     {
+      "source_id": "s6",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/listSpaces.ts",
+      "captured_at": 1794911549152,
+      "content_hash": "63b4b96be44cba189975564fc0cbbb2b309ddc9fe650a58a6a0fd1cc97794c03"
+     },
+     {
+      "source_id": "s7",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/decision.ts",
+      "captured_at": 1794911549152,
+      "content_hash": "46580fd0c37ae97a061e63ee175035ea2fb6bfe53acbd9fa038c9ae26f1e57f5"
+     },
+     {
+      "source_id": "s8",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/listTasks.ts",
+      "captured_at": 1794911549152,
+      "content_hash": "4a5558312a3045b19625aebea76cf947902046b4f3b620ce38bd40424df08fa8"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "s1",
+      "locator": "skills/using-agentboard/SKILL.md:14"
+     },
+     {
+      "source_id": "s1",
+      "locator": "skills/using-agentboard/SKILL.md:113"
+     },
+     {
+      "source_id": "s2",
+      "locator": "skills/swing-dev/SKILL.md:87"
+     },
+     {
+      "source_id": "s3",
+      "locator": "skills/brainstorming/SKILL.md:226"
+     },
+     {
+      "source_id": "s4",
+      "locator": "Docs/api.md:656-659"
+     },
+     {
+      "source_id": "s5",
+      "locator": "packages/cli/src/issueRef.ts:143-159"
+     },
+     {
+      "source_id": "s6",
+      "locator": "packages/cli/src/commands/listSpaces.ts:16"
+     },
+     {
+      "source_id": "s7",
+      "locator": "packages/cli/src/commands/decision.ts:351-362"
+     },
+     {
+      "source_id": "s8",
+      "locator": "packages/cli/src/commands/listTasks.ts:292-298"
+     }
+    ],
+    "content_hash": "70b72ce05e8215ce32e95c157f8fcd9993357c9dc3b8c8e42f9dab760cd15487",
+    "expires_at": null,
+    "created_at": 1794911586548,
+    "updated_at": 1794911586548,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 盲测报告的二次核验：前提、消费方、设计意图\n\n## 为什么需要二次核验\n\n盲测（不知道项目背景的 agent 照文档实操）产出的条目**默认不可直接采信，也不可直接判为真缺陷**。P6 实测 11 条的效果分布：\n\n| 判定 | 条数 | 含义 |\n| --- | --- | --- |\n| 文档错，改文档 | 6 | 报告对了，改文档即可 |\n| 文档漏字段/口径 | 3 | 报告方向对，但描述不精确（需实测确认漏的是什么） |\n| **报告前提不成立** | 1 | 报的\"不对等\"实测不存在，是设计 |\n| **代码错、文档对** | 1 | 报的现象真实，但归属判反了 |\n| **收益为零，不该改** | 1 | 现象真实，但改动对目标无增益 |\n\n约 **1/3 需要二次核验才能定性**（前提不成立 / 归属判反 / 收益为零）。直接照报告改，会引入两类错误：把正确的实现改成错的，或把文档改成与代码不符。\n\n## 三类核验动作（按顺序，命中即停）\n\n### 1. 核「前提」：报告说的现象真的存在吗\n\n盲测的激励结构偏向\"提交观察\"，不核对自己读到的文档是否指向同一段代码。典型：报告说\"`show` 与 `claim` 文案不对等\"，实测两者走同一解析器、输出逐字相同。\n\n核验方式：**造最小对照矩阵**，把报告的每个断言当作一行实测。\n\n```powershell\n# P6 第 10 条：把 id 形态作为变量，同一组输入跑两个命令\nforeach ($r in @('8e2f4c9','abc','zzzz','00000000-0000-4000-8000-000000000000')) {\n  kb show  $r 2>&1 | Out-String   # 与\n  kb claim $r 2>&1 | Out-String   # 逐行对比\n}\n```\n\n判据：**两个命令在同一输入上输出不同**才算\"不对等\"。都报\"任务不存在\"不是不对等。\n\n### 2. 核「消费方」：改之前先扫谁在用\n\n报告建议\"改成 X\"时，先扫现有形状的依赖方。**关键不是\"有没有依赖\"，而是\"依赖的是不是可替换的东西\"**。\n\n```powershell\n# 扫全仓消费方\nGet-ChildItem packages,apps,scripts -Recurse -Include '*.ts','*.js','*.mjs' |\n  Select-String -Pattern '\\.decisions\\b|\\.items\\b'\n```\n\nP6 第 5 条的实际发现分三层，价值递增：\n\n1. `packages/cli/src/commands/decision.ts:351-362` 透传并对每条覆写 `capabilities` — 表层依赖\n2. `apps/server/src/**/decisionApi.test.ts:262-331` 断言 `body.decisions[0]` — 测试依赖\n3. **`counts` 是跨区逐区之和的核心载荷，`{items,next_offset}` 里没有它的位置** — 依赖的是不可替换的东西\n\n第 3 层才是否决改动的理由。只看到第 1 层会说\"有依赖，要同步改\"（改动可行但成本高）；看到第 3 层才能说\"改形状收益为零\"。\n\n### 3. 核「设计意图」：这是 bug 还是契约\n\n报告把\"我不理解的行为\"记成缺陷。核验方式：**读实现，找那条分支的注释与命名**。\n\nP6 第 10 条的根因：\n\n```typescript\n// packages/cli/src/issueRef.ts\nconst HEX_REF = /^[0-9a-f]{1,35}$/i;\nexport function isShortIssueRef(ref: string): boolean {\n  return HEX_REF.test(ref.trim());\n}\n```\n\n非十六进制串（`zzzz`）**不进前缀解析分支**，直接当完整 id 请求服务端 → 落\"任务不存在\"。1–7 位十六进制串才走\"前缀至少 8 位\"文案。这是\"两种 id 形态\"的设计，不是文案不一致。\n\n判据：**能不能找到一条分支/常量/注释解释这个行为**。能找到 = 设计；找不到 = 缺陷。\n\n## 归属判定表\n\n报的现象为真时，还要判它该改文档还是改代码。P6 第 9 条是反例：报告说\"`--all` 打错提示\"，实测 `api.md:458` 已明确写\"`--all` 跨区盘点同样适用缺省收敛\"——**文档对，代码错**（`listTasks.ts:298` 无条件打印单区文案）。照着报告改文档会把正确内容改错。\n\n| 实测现象 | 文档说 | 结论 |\n| --- | --- | --- |\n| 行为与文档不符 | 无相关描述 | 文档缺，补文档 |\n| 行为与文档不符 | 有且正确 | **代码错**，报给该模块 owner |\n| 行为与文档不符 | 有但过期 | 文档过期，改文档 |\n| 行为与文档相符 | 有 | 不是问题，报告误判 |\n\n## 「不改」的合格理由\n\n拒绝修改时必须给**对目标零收益**的理由，不是\"问题小\"。\n\n- ✗ 「这是小问题，不值得改」\n- ✓ 「顶层 description 已含子命令摘要；`changelog` 有 6 个子命令，塞进顶栏只会拉长 help；对『照文档实操』零收益」\n\n## 验证成本本身要计入证据\n\n跑测试时若工作树有他人未提交的改动，测试结果不可信——**\"跑了但结论不可用\"不等于\"验证过\"**。同理，`kb done --scope` 必须只提交自己改的路径，否则会把他人在飞改动卷进本次提交。\n\n诚实记录为\"未验证\"或\"不可验证\"，比跑一个掺入无关变量的测试更有价值。\n\n## 证据\n\n- `skills/using-agentboard/SKILL.md:14` — id 合法形态只有两种（P6 第 10 条补入）\n- `skills/using-agentboard/SKILL.md:113` — `kb stats [--workspace <id>]` 可选（P6 第 8 条）\n- `skills/swing-dev/SKILL.md:87` — close/done/fail 接受 ≥8 位前缀（P6 第 1 条）\n- `skills/brainstorming/SKILL.md:226` — `--category` 缺省落 `open`（P6 第 2 条）\n- `Docs/api.md:656-659` — 列表类信封 + `decisions` 特例单列（P6 第 5、6 条）\n- `packages/cli/src/issueRef.ts:143-159` — `HEX_REF` 与非前缀透传分支（第 10 条根因）\n- `packages/cli/src/commands/listSpaces.ts:16` — `--current` 只过滤后走统一信封（第 4 条）\n- `packages/cli/src/commands/decision.ts:351-362` — `{decisions,counts,capabilities}` 的 shaping（第 5 条否决依据）\n- `packages/cli/src/commands/listTasks.ts:292-298` — 无条件打印单区收敛提示（第 9 条，代码错）\n\n"
+  },
+  {
+   "fileName": "cli-ref-resolution-and-epipe.md",
+   "meta": {
+    "id": "9cb6a157-b9b9-488a-8a04-a5688a3617a1",
+    "slug": "cli-ref-resolution-and-epipe",
+    "title": "CLI 引用解析与输出健壮性口径",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:packages/cli/src/io.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/io.ts",
+      "captured_at": 1794913024912,
+      "content_hash": "d508e7f380ef10de561f778fd914d3cc0ae24752bb3bf2dcc07978cff9c206b7"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/knowledge.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/knowledge.ts",
+      "captured_at": 1794913024912,
+      "content_hash": "3de3c6ce2afa7bc148c36ff196297ceac5efc8d6fb26fd01127a8379863ab7d6"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/changelog.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/changelog.ts",
+      "captured_at": 1794913024912,
+      "content_hash": "670aed38eba81b757ae9f6f5d448e6deaa9d5b82b2432c15ddc183c2eb5252ee"
+     },
+     {
+      "source_id": "file:packages/cli/src/workspace.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/workspace.ts",
+      "captured_at": 1794913024912,
+      "content_hash": "5dbcc68a1a5ec1ed0162412b385878d919e9628cea2558393b00442f489f66d5"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:packages/cli/src/commands/knowledge.ts",
+      "locator": "packages/cli/src/commands/knowledge.ts:455-500"
+     },
+     {
+      "source_id": "file:packages/cli/src/io.ts",
+      "locator": "packages/cli/src/io.ts:72-130"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/changelog.ts",
+      "locator": "cmd:kb changelog delete 2ae38cc3 --expected-revision 1"
+     },
+     {
+      "source_id": "file:packages/cli/src/workspace.ts",
+      "locator": "cmd:cmd /c kb list-spaces pipe node exit0"
+     }
+    ],
+    "content_hash": "e8a611c0c37b67100e2e20b476ade2ab098f500321d18f53bbbd5f105c228c5f",
+    "expires_at": null,
+    "created_at": 1794913025097,
+    "updated_at": 1794913025097,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# CLI 引用解析与输出健壮性口径\n\n## 为什么统一成一套\n\nP5 之前 `kb knowledge` 一族对「id 前缀」有三套行为：`show` / `resolve` 认，`action` 认（文档没写），`revise` / `rename` 不认（直接 404「知识页不存在」）。同一个字符串在不同子命令下结论不同，用户只能靠背。`changelog` 一族更彻底：只认完整 36 位 UUID。加上 `show` 在**显式给 `--scope`** 时同样不认前缀（这一点原报告也没发现），共四处口径分裂。\n\n## 解析口径（唯一）\n\n引用（`<page-id>` / `<changelog-id>`）合法形态三种：完整 UUID、≥8 位纯十六进制前缀、slug（仅知识页）。\n\n- **前缀**：先解析成完整 id 再发请求。解析失败分两种文案，不能混：\n  - 位数不足 → 「请给 ≥8 位（当前 N 位）唯一前缀或完整 UUID」\n  - 位数够但零命中 → 「该前缀没有任何命中（页可能已改名/删除，用 kb knowledge list 核对）」\n  - 多命中 → **exit 2** 并列候选，不发任何写请求\n- **slug 未命中**：保留「知识页不存在」原文案——那句是准确的，改成「无法解析」反而更模糊。\n- **完整 UUID + 显式 `--scope`**：不发 resolve（省一次往返），保持旧路径。\n- `--scope` 省略时一律走 `/api/knowledge/resolve`（`scope=both`），显式给出时只有「看起来像前缀」的引用才 resolve。\n\n`changelog` 没有服务端 resolve 端点，用 `GET /changelog?limit=100` 拉一页本地前缀过滤；这是有意的取舍——变更日志是低频对象，不为它加端点。前缀 ≥8 位是硬门槛（`MIN_CHANGELOG_PREFIX = 8`，与 `MIN_ISSUE_PREFIX` / `KNOWLEDGE_SHORT_ID_LEN` 对齐）。\n\n## 输出健壮性：EPIPE 就是正常结束\n\n`kb … | head -3`、`kb … | node -e \"process.exit(0)\"`：下游整体退出后，上游任何写 stdout 都会拿 EPIPE。这是**异步 `'error'` 事件**，不是 `write()` 的同步 throw，所以两件事都要做：在 `process.stdout/stderr` 上挂一次性 `'error'` 监听（只吞 EPIPE，其它写错误照抛），写入再包 try/catch 兜同步抛出。捕获后标记 broken，之后所有写入变 no-op，进程以 0 退出。\n\n修前实测 `kb list-spaces | node -e \"process.exit(0)\"` 会打 EPIPE 栈 + `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`，看起来像 CLI 崩了。修后同样的管道：exit 0、零输出、零栈。\n\n推论要写进使用纪律：**这类被截断的管道，退出码不承载业务结果**。要判成败就落盘再读，或改用 `--json` 自己截。\n\n## 两条校验的可预测性\n\n`--status 待验收`：判定是「有 `-d` 且描述非空」，**不查关键词**，`--allow-empty` 不豁免。行为本轮没变（校验本来就在 `skipFaceCheck` 之前跑），变的是文案——旧文案说「必须同时填写验收标准」，让人以为在查「验收」二字，于是写了别的正文却被拒、或写了「验收标准：」空骨架却通过。\n\n`create-issue` 位置参数：第 1 个位置参数命中工作区时建到那个工作区（OPT-02 既定行为，不改）。缺陷是**匹配时完全静默**、不匹配时反而有提示，用户看不出发生了什么。现在命中时也打一行 stderr，报事实（解析成哪个工作区 + 怎么把它当标题）。要在当前工作区建「标题等于某工作区名」的卡，用 `--workspace <当前工作区>` 显式指定，标题就落回第 1 个位置参数。\n"
+  },
+  {
+   "fileName": "desktop-autostart-notify-jump.md",
+   "meta": {
+    "id": "54c78741-1559-4bad-be50-d50f77182ff8",
+    "slug": "desktop-autostart-notify-jump",
+    "title": "桌面端开机自启（安装页勾选）与待验收通知点击跳转设计",
+    "revision": 4,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:desktop/src-tauri/src/autostart.rs",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/src/autostart.rs",
+      "captured_at": 1795703686489,
+      "content_hash": "75ac7b43634a332d568c87350181f8c30f3438078db1c4e4ad4792eaed5475c9"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/main.rs",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/src/main.rs",
+      "captured_at": 1795703686489,
+      "content_hash": "e8d0132204f150a1638c7cbcc953f58f2ffd1a862e3a66d56c6d9e6051c41458"
+     },
+     {
+      "source_id": "file:apps/web/src/components/settings/autostart.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/components/settings/autostart.ts",
+      "captured_at": 1795703686489,
+      "content_hash": "bb499c84f649baef7c63a802574de0ec1b65cf435ed5a9b48a4058455d2e6c38"
+     },
+     {
+      "source_id": "file:apps/web/src/components/settings/AutostartSection.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/settings/AutostartSection.tsx",
+      "captured_at": 1795703686489,
+      "content_hash": "4f8b3f89967fdab09e53becc834ea744f359cd2a38d92914631a19bdf3217183"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/windows/installer-hooks.nsh",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/windows/installer-hooks.nsh",
+      "captured_at": 1795703686489,
+      "content_hash": "a07ccbc86abbf429b4cebd41152bdf95c4b6c8bd68efd8101fd30606786660e7"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/tauri.conf.json",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/tauri.conf.json",
+      "captured_at": 1795703686489,
+      "content_hash": "802a216e3e85fb7912c9e2ac912de19c0ea3563220742461867e30a3c55c2f9e"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/autostart.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/autostart.ts",
+      "captured_at": 1795703686489,
+      "content_hash": "c9c0094de693c3d4814090127aecfbb122d828ff53d62fceebd3241f93ebb576"
+     },
+     {
+      "source_id": "url:tauri-notification-platform",
+      "source_type": "url",
+      "locator": "https://v2.tauri.app/plugin/notification/",
+      "captured_at": 1795703686489,
+      "content_hash": "e27feaca625345e5d820b3a194a30dbcdfbb3f078285f4a936c1f6cee6e1523a",
+      "snapshot": "Windows: a click is only reported while the toast is on screen, not once it moved to the Action Center."
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:desktop/src-tauri/src/autostart.rs",
+      "locator": "desktop/src-tauri/src/autostart.rs:305-320"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/autostart.rs",
+      "locator": "desktop/src-tauri/src/autostart.rs:283-302"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/autostart.rs",
+      "locator": "desktop/src-tauri/src/autostart.rs:210-249"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/main.rs",
+      "locator": "desktop/src-tauri/src/main.rs:390-419"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/main.rs",
+      "locator": "desktop/src-tauri/src/main.rs:452-461"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/main.rs",
+      "locator": "desktop/src-tauri/src/main.rs:88-89"
+     },
+     {
+      "source_id": "file:apps/web/src/components/settings/AutostartSection.tsx",
+      "locator": "apps/web/src/components/settings/AutostartSection.tsx:60-72"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/windows/installer-hooks.nsh",
+      "locator": "desktop/src-tauri/windows/installer-hooks.nsh:1-102"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/tauri.conf.json",
+      "locator": "desktop/src-tauri/tauri.conf.json:10-33"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/autostart.ts",
+      "locator": "packages/cli/src/commands/autostart.ts:34-37"
+     },
+     {
+      "source_id": "url:tauri-notification-platform",
+      "locator": "https://v2.tauri.app/plugin/notification/",
+      "snapshot": "Windows 平台限制：toast 离开屏幕后点击不再上报（Bug3 已知边界依据）。"
+     }
+    ],
+    "content_hash": "40a59bcfce12cb29e8efe747a74501782e084f13213c5f375719b2a9415643cc",
+    "expires_at": null,
+    "created_at": 1795703745398,
+    "updated_at": 1795754478460,
+    "created_by": "kb-cli",
+    "updated_by": "nsis-cli-w1",
+    "change_note": ""
+   },
+   "body_md": "# 桌面端开机自启（安装页勾选）与待验收通知点击跳转\n\n## 意图与为何现在做\n\n现网安装后桌面端不自启，设置页开关显示「已启用」但实际启动项是 CLI 的 vbs，用户拨开关无反应；「卡进入待验收」系统通知点击后无任何动作。三处都是用户可见缺陷，需在 NSIS 携带 CLI 主线（NSIS-CLI-1..4）收口后一并修复。\n\n## 目标\n\n- G1 安装页新增「开机自启」勾选框，默认勾选；勾选则安装时写入指向桌面端 exe 的自启项，卸载时删除。\n- G2 设置页「开机自启」开关只反映桌面端是否为自启目标；owner=cli 时开关显示关闭且可点，点击即接管并启用桌面自启。\n- G3 「卡进入待验收」通知点击后唤醒主窗口并打开对应卡（完整跳转链）。\n\n## 非目标\n\n- 不改 CLI `kb autostart install` 的命令语义与它写入的 vbs 入口（保持「谁显式调用谁写」）。\n- 不改服务端/MCP/数据库/依赖/版本号。\n- 不改便携包行为。\n\n## 反目标\n\n- 不在系统里制造两个自启启动项：桌面与 CLI 继续共用同一 Run 值名 `AgentBoard`，同一时刻只有一个 owner。\n- 不让安装器在卸载后遗留指向已删除 exe 的死启动项。\n\n## 约束与既有系统事实\n\n- Windows 自启入口：`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` 值名 `AgentBoard`（`autostart.rs` WIN_RUN_KEY/WIN_VALUE_NAME）。桌面写入格式 `\"<exe>\" --autostart`；CLI 写入 `wscript.exe \"<repo>\\scripts\\agentboard.vbs\" autostart`。\n- owner 判定：值含 `agentboard.vbs` → cli；含 `--autostart` 且 exe 名匹配 → desktop；否则 other（`classify_windows_value`）。\n- `--autostart` 启动参数已被壳解析：驻留托盘不显示窗口（`main.rs` apply_boot / state.autostart）。\n- Bug1 事实：`read_windows` 里 `status.enabled = owner==\"desktop\" || owner==\"cli\"`，UI `enabled=status.enabled` 驱动开关，`toggle()` 在 owner==cli 时直接 return，导致「开关亮但点不动、实际是 CLI」。\n- Bug2 事实：生成的 `installer.nsi` 全文无 Run 键写入；`tauri.conf.json` 的 bundle.windows 只有 installMode=both + installerHooks。\n- Bug3 事实：`send_desktop_notification(..., None)` 对「卡进入待验收」不传 target；`on_action` 取不到 `DECISION_TARGET_EXTRA` 直接 return；Web 侧仅监听 `agentboard:open-decision`，无 issue 跳转事件。\n- NSIS 模板 hook 注入点：`NSIS_HOOK_PREINSTALL`(677) / `NSIS_HOOK_POSTINSTALL`(3395) / `NSIS_HOOK_PREUNINSTALL`(3440) / `NSIS_HOOK_POSTUNINSTALL`(6181)；`installer-hooks.nsh` 在 line 32 被 include，早于所有页面宏声明；nsDialogs 可用（模板重装页已用 `${NSD_CreateRadioButton}`）。\n- MultiUser：`MULTIUSER_EXECUTIONLEVEL Highest`、`installMode=both`，SHCTX 在安装/卸载上下文解析为 HKCU（当前用户）或 HKLM（所有用户，提权）。\n- tauri-plugin-notification Windows 平台限制（官方文档）：点击仅在 toast 仍在屏幕时上报，移入操作中心后不再上报 `tap`。\n\n## 方案与取舍\n\n### 方案 X（选定）：安装页自定义 nsDialogs 页 + 复用 owner 契约 + 通知带 IssueTarget\n\n- G1：在 `installer-hooks.nsh` 定义 `NSIS_HOOK` 之外的自定义页宏，通过 `MUI_PAGE_CUSTOMFUNCTION` 机制在目录页后插入「开机自启选项」nsDialogs 复选框页（默认勾选）。POSTINSTALL 依勾选写 Run 值：当前用户模式写 HKCU；所有用户模式写 HKLM Run（提权有权限），值指向 `$INSTDIR\\agentboard-desktop.exe --autostart`。PREUNINSTALL（非 /UPDATE）删除对应 Run 值；升级（/UPDATE）保留。\n  - 取舍：不改 Tauri 模板、不引入外部插件，与 CLI-2 PATH 钩子同文件同模式，风险集中在 nsDialogs 页顺序。\n- G2：`read_windows` 的 `enabled` 语义改为「owner==desktop 才为 true」；`AutostartSection` 的 `toggle()` 去掉 `owner==='cli'` 禁用，owner=cli 时开关显示 OFF，点击走 `apply(true, true)` 触发接管确认（复用 `AUTOSTART_TAKEOVER_CONFIRM`）。owner=other 仍保持不可改（不覆盖他人启动项）。\n  - 取舍：owner=cli 时 `enabled` 不再等于「有 AgentBoard 自启」，与旧契约文案不同；需在 `autostart.rs` 单测与 `autostart.ts` 文案同步。\n- G3：新增 `IssueTarget { workspace_id, issue_id }` 与 extra key `agentboardIssueTarget`；「卡进入待验收」通知改为携带第一条 review 的 target（多条时打开第一条，其余仍在窗口看板列可见）；`on_action` 增加对 IssueTarget 的分支，唤醒主窗口后 dispatch `agentboard:open-issue` 事件；Web 侧新增 `open-issue` 监听：切到 board 视图、设当前 workspace、滚动/高亮定位 issue。\n  - 取舍：a 方案（打开具体卡）改动最大，跨 Rust + Web + 单测；受 tauri-plugin-notification Windows「toast 离开屏幕后点击不上报」限制，点击跳转只在 toast 仍显示时有效，移入操作中心后点击不触发——此为上游限制，记录为已知边界，不自行换插件。\n\n### 方案 Y（否）：安装即静默自启、不加勾选框\n少一个页面，但用户无法当场拒绝，且与「尊重用户选择」相悖。\n\n### 方案 Z（否）：让 CLI `kb autostart install` 检测到桌面端时改写为桌面 exe\n彻底统一入口，但改 CLI 命令语义，违反 NSIS-CLI 主线「不改 CLI 命令语义」约束，成本与回归面更大。\n\n## 接口与数据结构\n\n- Run 值（桌面写入）：`\"<$INSTDIR>\\agentboard-desktop.exe\" --autostart`（REG_SZ）。\n- 自启注册位置随安装模式：CurrentUser→HKCU Run；AllUsers→HKLM Run。owner 判定读取 HKCU 与 HKLM，HKCU 优先；桌面设置写入仍限定 HKCU。\n- `AutoStartStatus`：`enabled` 新语义 = owner==\"desktop\"。\n- 通知 extra：`agentboardDecisionTarget`（保留）+ 新增 `agentboardIssueTarget`。\n- Web 事件：新增 CustomEvent `agentboard:open-issue`，detail = `{workspaceId, issueId}`；pending 变量 `__AGENTBOARD_PENDING_ISSUE__`。\n\n## 关键流程\n\n1. 安装：Welcome→License→(重装页)→Directory→**AutostartOptIn(新)**→StartMenu→InstFiles→Finish。POSTINSTALL 读勾选变量写 Run 值 + 现有 PATH 钩子。\n2. 设置页开启（owner=cli）：点开关→confirm 接管→`autostart_set(enabled:true, takeOver:true)`→写桌面 Run 值→回读 owner=desktop、enabled=true、开关 ON。\n3. 通知点击：轮询发现新 review→发通知带 IssueTarget(首条)→用户点 toast→on_action 取 IssueTarget→wake_main_window→dispatch open-issue→Web 切看板定位该卡。\n\n## 验收方式\n\n- 静默安装 `/S /CurrentUser /D=<临时>`：HKCU Run 出现指向临时 exe 的 `--autostart`；`/S /AllUsers` 需提权，验证写 HKLM（若测试环境无法提权则记未验证）。\n- 卸载 `/S`：对应 Run 值被删除；`/UPDATE` 保留。\n- 设置页：owner=cli 时开关显示 OFF 且可点，接管后 owner=desktop 且 enabled=true；owner=other 不可改。\n- `autostart.rs` 单测：新 `enabled` 语义、HKLM 识别；`autostart.ts`/`AutostartSection` 测试更新。\n- 通知：新增 Rust 单测（IssueTarget 序列化、decision_target_for_action 分支）；Web `open-issue` 事件处理测试（仿 decisionNotify.test.tsx）。\n- 真实点击跳转受 Windows toast 存活期限制，记为手动验收项，标注上游限制。\n\n## 风险与回滚\n\n- 风险1：nsDialogs 自定义页插入顺序与 MUI_PAGE 宏交互可能编译失败或页序错乱。缓解：先 makensis 编译探针，失败回退为「安装即默认自启（不加页）」并回报。\n- 风险2：AllUsers 安装通过 `SHCTX` 写 HKLM Run，并依赖安装器提权；本机未在隔离提权环境验证该分支。设置页可读取 HKLM owner，但自启切换只写 HKCU。\n- 状态3：已解决。`read_windows` 读取 HKCU 与 HKLM，HKCU 优先；AllUsers 桌面 owner 可被设置页识别。\n- 风险4：tauri-plugin-notification 上游限制导致「操作中心点击不跳转」，非本设计可解，验收区分 toast 内点击（应生效）与操作中心点击（不保证）。\n- 回滚：G1 钩子页与 Run 写入集中在 installer-hooks.nsh，可整体撤；G2/G3 为独立代码提交，逐卡 revert。\n\n## 实现落地\n\n- G1：安装器在目录页后插入默认勾选的 nsDialogs 自启页；静默安装采用默认勾选。安装使用 `SHCTX` 写 `Run\\AgentBoard`，目标为桌面 exe 加 `--autostart`；卸载只移除与当前安装目录完全匹配的值，升级不改写。\n- G2：owner 读取 HKCU 与 HKLM，HKCU 优先；`enabled` 只在 owner 为 desktop 时为 true。桌面设置写 HKCU；owner 为 CLI 时通过确认接管同名 Run 值。\n- G3：通知 extra 使用 `agentboardIssueTarget`，内容序列化为 `{workspaceId, issueId}`。仅 `tap` 动作接受目标；壳唤醒主窗口并派发 `agentboard:open-issue`，Web 侧切换 workspace、聚焦 issue 并打开详情。\n- Windows 通知的点击回调只在 toast 横幅仍显示时送达；进入操作中心后点击不保证触发。\n"
+  },
+  {
+   "fileName": "error-text-proxy-for-code-version.md",
+   "meta": {
+    "id": "955992f1-316f-4d40-b41f-f41acca85eb7",
+    "slug": "error-text-proxy-for-code-version",
+    "title": "用错误文案反推代码版本：判别打到旧服务的技巧",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:Docs/api.md",
+      "source_type": "file",
+      "locator": "Docs/api.md",
+      "captured_at": 1794910888808,
+      "content_hash": "35dda8b06e3b613bc74a872b3056a53492fd7aa6f91f5cf14cb3c03b9dd3af74"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:Docs/api.md",
+      "locator": "Docs/api.md"
+     }
+    ],
+    "content_hash": "a5bf0e9ebcc4b984f379c03e80a2f6ca95cd365ed742a63645cafc2197298f7d",
+    "expires_at": null,
+    "created_at": 1794910912334,
+    "updated_at": 1794910912334,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "## 结论\n\n用**错误文案反推代码版本**：不同时段的实现报不同措辞，看到旧措辞即可判定请求打到了旧服务进程，而不是自己引入了回归。比记环境变量名更可靠。\n\n## 判例：export-legacy 的两个文案\n\n| 文案 | 代码版本 | 含义 |\n|---|---|---|\n| `回读校验失败：<path> 正文与旧库行不一致（零丢失红线）` | **R1 之前** | 逐页「写盘 → 回读 → 校验」；CRLF 页必炸且已落盘 |\n| `导出前校验失败：<file> 正文与旧库行不一致（零丢失红线）；未写入任何文件` | **R1 之后** | 两阶段：先全量内存校验，全过后才写盘 |\n\n实测经过：S4 验证 CLI 时看到 `回读校验失败…正文与旧库行不一致`，第一反应是 R1 严重回归。实际是 CLI 默认打 `http://127.0.0.1:8787`（旧 dist 的看板进程），而我猜的环境变量 `AGENTBOARD_URL` 根本不生效——CLI 用的是 `--server <url>` 参数。\n\n## 为什么这条比「记环境变量名」有用\n\n- 环境变量名会随实现变化，且每个命令可能不同；文案是**代码自身的一部分**，改名必须同步改代码\n- 文案差异同时告诉你**行为差异**（旧版是写盘后失败 = 半迁移；新版是未写任何文件），不只是版本号\n- 排查时你手上只有报错文本这一个信息，从它反推比去翻配置更快\n\n## 适用条件\n\n只在「文案随修复一起改过」时成立。因此修复 bug 时**主动改写错误文案**是给未来埋线索：\n\n- 不要保留容易与旧版混淆的措辞\n- 在新文案里加进**只有新版才有的信息**（如上例的「导出前」与「未写入任何文件」）\n- 阶段前缀（`导出前` / `回读`）比句子更长但更容易一眼分辨\n\n## 验证 CLI 与新 dist 配合的正确做法\n\n```\nnode packages/cli/dist/index.js knowledge export-legacy --server http://127.0.0.1:<临时端口> --to <临时目录>\n```\n\n必须显式 `--server`，不能假设环境变量。默认 `DEFAULT_BASE = 'http://127.0.0.1:8787'`（`packages/cli/src/api.ts:4`）。\n\n"
+  },
+  {
+   "fileName": "kb-cli-agent-output-protocol.md",
+   "meta": {
+    "id": "4f230d6f-409e-446e-abd7-dcea84edf5e2",
+    "slug": "kb-cli-agent-output-protocol",
+    "title": "kb CLI agent-v1 文本输出协议",
+    "revision": 8,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/index.ts",
+      "captured_at": 1795620707374,
+      "content_hash": "d0151d48803c1f9b64e4f6aa5c5ace77b8770504ecccea6428304a0621c0acf4"
+     },
+     {
+      "source_id": "file:packages/cli/src/json.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/json.ts",
+      "captured_at": 1795620707374,
+      "content_hash": "465a675a652c102fdcab904c66b142092af372b5110e1fa9dede137a1d19c4a9"
+     },
+     {
+      "source_id": "file:packages/cli/src/render.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/render.ts",
+      "captured_at": 1795620707374,
+      "content_hash": "e190372bfdde6d7de327f833e355bb43efc9ba50c3e3d3e5edd86e1d57a1f23e"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/listTasks.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/listTasks.ts",
+      "captured_at": 1795620707374,
+      "content_hash": "687f646282fb58d019bd1f6a677e0c21604a6d82e07c587873a4ee46e444d077"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/next.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/next.ts",
+      "captured_at": 1795620707374,
+      "content_hash": "d7e7f585e49b3e5e47babfb2a4e239c425d91ac189efff21db6630282961483f"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/show.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/show.ts",
+      "captured_at": 1795620707374,
+      "content_hash": "13b147982627b3e8d8059fc0762b4b8d4b410a72b9fe7bad2c8dc8ec9ac06a40"
+     },
+     {
+      "source_id": "file:skills/swing-dev/SKILL.md",
+      "source_type": "file",
+      "locator": "skills/swing-dev/SKILL.md",
+      "captured_at": 1795620707374,
+      "content_hash": "ddfa052957c7924b1fe69f3d5c3583a684927abe8b99c3495b48611b64b534cb"
+     },
+     {
+      "source_id": "agent:kb-cli-output-measure-2026-11-25",
+      "source_type": "agent",
+      "locator": "kb-cli-output-measure-2026-11-25",
+      "captured_at": 1795620707374,
+      "content_hash": "9626e9f2532b5186cf9b9bc0a68ae9308adb9bedb938eb56a47c0691e4662ad2",
+      "snapshot": "2026-11-25 kb CLI output bytes: list-tasks json=22537, text=3812; next json=3165, text=1113; stats json=293, text=425; show json=7016, text=5056; knowledge list json=7320, text=532; knowledge show json=14756; changelog list limit1 json=1957, text=176. Candidate agent-v1 samples: list-tasks tsv~3180; next text~236; knowledge list text~277; changelog list text~77; show text~4406."
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "locator": "packages/cli/src/index.ts:167-169"
+     },
+     {
+      "source_id": "file:packages/cli/src/json.ts",
+      "locator": "packages/cli/src/json.ts:21-28"
+     },
+     {
+      "source_id": "file:packages/cli/src/render.ts",
+      "locator": "packages/cli/src/render.ts:60-125"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/listTasks.ts",
+      "locator": "packages/cli/src/commands/listTasks.ts:301-310"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/next.ts",
+      "locator": "packages/cli/src/commands/next.ts:32-95"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/show.ts",
+      "locator": "packages/cli/src/commands/show.ts:126-156"
+     },
+     {
+      "source_id": "file:skills/swing-dev/SKILL.md",
+      "locator": "skills/swing-dev/SKILL.md:41-109"
+     },
+     {
+      "source_id": "agent:kb-cli-output-measure-2026-11-25",
+      "locator": "cmd:KB_METRICS=1 node packages/cli/dist/index.js <read-only commands>"
+     }
+    ],
+    "content_hash": "1303b28af1073c3fe46ae4bccb58790c0385adee4a3f994733d24cf7c30e41b7",
+    "expires_at": null,
+    "created_at": 1795620732439,
+    "updated_at": 1795669532099,
+    "created_by": "kb-cli",
+    "updated_by": "swing-w1",
+    "change_note": ""
+   },
+   "body_md": "# kb CLI agent-v1 文本输出协议\n\n## 1. 目标与决策\n\n减少 agent 消费 kb CLI 输出的字节数，并让可缓存字段保持固定顺序。\n\n- 默认输出为 `agent-v1`，允许默认文本格式 breaking change。\n- 使用命令专用文本协议；不使用紧凑 JSONL 或有状态增量协议。\n- `--raw-json` 输出完整 JSON；隐藏兼容别名 `--json` 与 `--raw-json` 输出逐字节一致。\n- `KB_OUTPUT=legacy` 恢复旧文本输出。\n- 服务端 REST、MCP、Web API 不属于 CLI 文本协议。\n\n## 2. 输出模式\n\n优先级：\n\n1. `--raw-json` 或 `--json` → `raw-json`。\n2. 未请求 JSON 且 `KB_OUTPUT=legacy` → `legacy`。\n3. 其他情况 → `agent-v1`。\n\n命令上下文携带 `outputMode`；兼容字段 `json` 仅在 raw-json 模式为 true。\n\n## 3. 编码器与错误\n\n`packages/cli/src/agentOutput.ts` 提供：\n\n- `escapeAgentField`：空值编码为 `-`；反斜杠、竖线、TAB、CR、LF 转义。\n- `formatAgentRecord` / `writeAgentRecord`：字段以 ` | ` 分隔，行尾为 LF。\n- `formatAgentList` / `writeAgentList`：首行为 `<KIND> <count>`，随后为记录行；有下一页时追加 `NEXT <offset>`。\n- `formatAgentBlock` / `writeAgentBlock`：首行为 `<SECTION> <unicode_chars>`，随后原样输出正文和 LF；长度按 Unicode code point 计数。\n- `formatAgentError`：输出单行 `ERROR <code> <message>`；TAB、CR、LF 转义，空消息为 `-`。\n\nagent-v1 使用 UTF-8 与 LF，不含 ANSI 颜色或对齐填充。JSON 使用两空格缩进和末尾 LF；列表为 `{ items, next_offset }`，单对象直出。agent-v1 错误写入 stderr，raw-json 错误 envelope 写入 stdout；0/1/2/3/4 退出码语义保持。进度、警告和 metrics 写入 stderr。\n\n## 4. 命令输出合同\n\n- `list-spaces` → `SPACES`；`status ls` → `STATUSES`；`list-tasks` → `TASKS`；`next` → `NEXT`。\n- `stats` → 单行 `STATS workspace=...` 和五状态、无主、被阻塞、总数；默认不输出 `generated_at`。\n- `show` → 固定 `ISSUE`、`TITLE`、`META`、`DESC`、`STATE` 前缀；`STATE` 承载可变的 status、owner、comment_count、updated_at。评论以 `COMMENT <id> <author> <ts> new=<bool> <unicode_chars>` 表示，正文紧随其后。附件追加 `ATTACHMENT` 记录，保留评论 id、文件名、MIME、字节数、URL 和未验证交付状态。\n- `dep ls` → `BLOCKERS` / `BLOCKER` 与 `BLOCKED` 记录。\n- knowledge list/show/resolve → `PAGES` / `PAGE`、`TITLE`、`SLUG`、`META`、`LINK`、`BODY`、`SOURCES`、`EVIDENCE`；resolve 回执保留 scope 与 link。\n- changelog list/show → `LOGS` / `LOG`、`TITLE`、`META`、`BODY`。\n- decisions list → `DECISIONS`；accounts list → `ACCOUNTS`；grep → `MATCHES` 摘要及 path/line/column 命中行。\n- 成功写操作输出 `OK` 或命令专用单行回执；workspace database、自启、快捷方式分别使用 `DB`、`AUTOSTART`、`SHORTCUT`。\n- 其余跨命令 golden 由 `packages/cli/test/agentOutputContract.test.ts` 与命令定向测试固定，覆盖 `SPACES/STATUSES/TASKS/NEXT/STATS/ISSUE/BLOCKERS/PAGES/LOGS/DECISIONS/ACCOUNTS/MATCHES/OK/ERROR`。\n\nshow 的 ISSUE/TITLE/META/DESC 前缀不受 status、owner、comment_count、updated_at 变化影响；变化写入 STATE 行。\n\n## 5. 兼容与运行时指标\n\n- `--raw-json` 是完整数据出口；旧 `--json` 隐藏别名逐字节兼容。\n- `KB_OUTPUT=legacy` 恢复旧文本与旧文本错误。\n- `KB_METRICS=1` 在 stderr 追加 `[kb] cmd=<cmd> out=<bytes>B lines=<count>`；stdout 不变。\n- skills 文档中 JSON 解析示例必须显式使用 `--raw-json`。\n\n## 6. 验收结果\n\n`node scripts/verify-agent-output.mjs` 使用构建后的 CLI 和本机确定性 HTTP fixture，复算 agent-v1 / raw-json 字节数及比例，检查 raw-json 与 `--json` 字节一致性（stats 比较时归一化动态 `generated_at`）、legacy 回滚、错误退出码、stats 时间字段和 skills 示例。实测：\n\n| 命令 | agent-v1 | raw-json | 比例 | 门槛 |\n| --- | ---: | ---: | ---: | ---: |\n| list-tasks --all-status | 1,226 B | 14,701 B | 8.3% | ≤30% |\n| next --limit 4 | 226 B | 1,615 B | 14.0% | ≤20% |\n| knowledge list | 512 B | 10,107 B | 5.1% | ≤20% |\n| changelog list --limit 1 | 54 B | 651 B | 8.3% | ≤20% |\n| show --comments all | 611 B | 1,528 B | 40.0% | ≤75% |\n\n- CLI 全套测试：45 个文件、634 项通过。\n- CLI build：通过。\n- 本卡全部修改的 TypeScript/JavaScript 文件 ESLint：通过。\n- BOM 扫描：1,455 个已跟踪文本文件，新增 BOM 0；本卡新文件另做无 BOM 检查。\n- `skills_default_json_parse_examples=0`；发现的 2 个 JSON 解析示例均显式使用 `--raw-json`。\n- 体量读数来自固定本地 fixture；真实工作区数据分布未测量。\n- 全仓 lint 发现 12 条未纳入 baseline 的违规，位于本卡文件之外的 apps/mcp、apps/server、apps/web、packages/shared；本卡修改文件单独 ESLint 通过。\n- Docs refs / taxonomy 检查报告仓库现有悬空引用及知识页索引错误；本卡以外的知识页与文档不在本卡范围。\n"
+  },
+  {
+   "fileName": "kb-cli-agent-usability-fixes.md",
+   "meta": {
+    "id": "3ee6961b-5d99-47b8-8189-075947adca4d",
+    "slug": "kb-cli-agent-usability-fixes",
+    "title": "kb CLI 与技能族 agent 可用性修复",
+    "revision": 5,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "board",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/index.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "5b4905212305cdb3d2e128cefb5d90f7a9b966e4a70f5f0b1972b354f0015653"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/work.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/work.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "46ba5ee4249b30d28b9189a75b931291659980cb62b85f67687009a3505f263b"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/show.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/show.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "c87629901a9bd91135237e72367264b2b520dccbe45ed9e847832d2fd975ef61"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/done.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/done.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "6d3e52488add15d762fa6cd674f5af1b7a974ac5632cf243fd20e523654359d1"
+     },
+     {
+      "source_id": "file:packages/cli/src/claimStore.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/claimStore.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "a036b48c519306b8c92cf78eea42b1039e4b9ee2675fa8ad186c53000152d854"
+     },
+     {
+      "source_id": "file:apps/server/src/services/claim.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/services/claim.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "dd086db12ce0a62c891acbac6f7356e2bfcff8471c196e6d50adf3c408a9a760"
+     },
+     {
+      "source_id": "file:apps/server/src/services/gitBaseline.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/services/gitBaseline.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "b87bfe251c248546326bb289d012fc16796d72b06b2dd7dc0d3c471d5cfa355c"
+     },
+     {
+      "source_id": "file:apps/server/src/api/schemas.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/api/schemas.ts",
+      "captured_at": 1795697216508,
+      "content_hash": "b8848a6765e16a26bea4e5dde5cb5988f6071bf9f110ae87d11cc3dd8c5fe90c"
+     },
+     {
+      "source_id": "file:skills/writing-task/SKILL.md",
+      "source_type": "file",
+      "locator": "skills/writing-task/SKILL.md",
+      "captured_at": 1795697216508,
+      "content_hash": "93aec8ba9f5cc3e9c5b68db460ae7b9534dc3034735744ee4838bcf9a1f54cb4"
+     },
+     {
+      "source_id": "file:skills/swing-dev/SKILL.md",
+      "source_type": "file",
+      "locator": "skills/swing-dev/SKILL.md",
+      "captured_at": 1795697216508,
+      "content_hash": "e508a2ab892e97bcedd55a4dad0be1b85253ad714ad2ba35b82617b099effa93"
+     },
+     {
+      "source_id": "file:skills/handoff/SKILL.md",
+      "source_type": "file",
+      "locator": "skills/handoff/SKILL.md",
+      "captured_at": 1795697216508,
+      "content_hash": "63ca0526040d3f2ccf01461a9ae6cb84ae3ccbcf0e88915055522dfa85dacdc0"
+     },
+     {
+      "source_id": "file:scripts/check-agent-context.mjs",
+      "source_type": "file",
+      "locator": "scripts/check-agent-context.mjs",
+      "captured_at": 1795697216508,
+      "content_hash": "add9377a2bbd9b40afd6c20f96dbc44fb214a7110837626e5820bd9b72254b09"
+     },
+     {
+      "source_id": "agent:kbfix-review-2026-11-26",
+      "source_type": "agent",
+      "locator": "kb-cli",
+      "captured_at": 1795697647722,
+      "content_hash": "d36aac2105196a3c4401f38e5e32e0f5686ff81a9d937404833e59de83cbfbfa",
+      "snapshot": "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "locator": "packages/cli/src/index.ts:144"
+     },
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "locator": "packages/cli/src/index.ts:219"
+     },
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "locator": "packages/cli/src/index.ts:230-237"
+     },
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "locator": "packages/cli/src/index.ts:451-452"
+     },
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "locator": "packages/cli/src/index.ts:632"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/work.ts",
+      "locator": "packages/cli/src/commands/work.ts:65"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/show.ts",
+      "locator": "packages/cli/src/commands/show.ts:141"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/show.ts",
+      "locator": "packages/cli/src/commands/show.ts:157"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/done.ts",
+      "locator": "packages/cli/src/commands/done.ts:20"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/done.ts",
+      "locator": "packages/cli/src/commands/done.ts:303-310"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/done.ts",
+      "locator": "packages/cli/src/commands/done.ts:399-401"
+     },
+     {
+      "source_id": "file:packages/cli/src/claimStore.ts",
+      "locator": "packages/cli/src/claimStore.ts:18"
+     },
+     {
+      "source_id": "file:apps/server/src/services/claim.ts",
+      "locator": "apps/server/src/services/claim.ts:23"
+     },
+     {
+      "source_id": "file:apps/server/src/services/claim.ts",
+      "locator": "apps/server/src/services/claim.ts:66"
+     },
+     {
+      "source_id": "file:apps/server/src/services/claim.ts",
+      "locator": "apps/server/src/services/claim.ts:401-411"
+     },
+     {
+      "source_id": "file:apps/server/src/services/gitBaseline.ts",
+      "locator": "apps/server/src/services/gitBaseline.ts:387"
+     },
+     {
+      "source_id": "file:apps/server/src/services/gitBaseline.ts",
+      "locator": "apps/server/src/services/gitBaseline.ts:442-449"
+     },
+     {
+      "source_id": "file:apps/server/src/api/schemas.ts",
+      "locator": "apps/server/src/api/schemas.ts:209-226"
+     },
+     {
+      "source_id": "file:skills/writing-task/SKILL.md",
+      "locator": "skills/writing-task/SKILL.md:45"
+     },
+     {
+      "source_id": "file:skills/swing-dev/SKILL.md",
+      "locator": "skills/swing-dev/SKILL.md:58"
+     },
+     {
+      "source_id": "file:skills/swing-dev/SKILL.md",
+      "locator": "skills/swing-dev/SKILL.md:71"
+     },
+     {
+      "source_id": "file:skills/swing-dev/SKILL.md",
+      "locator": "skills/swing-dev/SKILL.md:95"
+     },
+     {
+      "source_id": "file:skills/swing-dev/SKILL.md",
+      "locator": "skills/swing-dev/SKILL.md:114"
+     },
+     {
+      "source_id": "file:skills/handoff/SKILL.md",
+      "locator": "skills/handoff/SKILL.md:53"
+     },
+     {
+      "source_id": "file:skills/handoff/SKILL.md",
+      "locator": "skills/handoff/SKILL.md:81"
+     },
+     {
+      "source_id": "file:scripts/check-agent-context.mjs",
+      "locator": "scripts/check-agent-context.mjs:81-85"
+     },
+     {
+      "source_id": "agent:kbfix-review-2026-11-26",
+      "locator": "issue:1043ac20-077f-4438-a523-4f7238bf7d81",
+      "snapshot": "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
+     }
+    ],
+    "content_hash": "82677af2164879c6ad722af4fdf620a1c21300591a339ec3e6c846e624d1b42a",
+    "expires_at": null,
+    "created_at": 1795697235913,
+    "updated_at": 1795879897900,
+    "created_by": "kb-cli",
+    "updated_by": "hungerg-ddd46a82",
+    "change_note": ""
+   },
+   "body_md": "# kb CLI 与技能族 agent 可用性修复\n\n- status: landed\n- date: 2026-11-26\n- 依据：2026-11-26 评审实测（工作区 e41eb0fb-c367-43cf-a99d-6dc5239a5694，HEAD 6a07ce0，kb 0.1.0）；token 数按 o200k_base 估算\n- 延续：[[agent-token-efficient-workflow]]（landed）与 [[task-fetch-convergence]]（partial）；不改 agent-v1 语法，只补缺口\n- 开源选型：只改既有命令与既有 REST 参数的使用方式，不引入第三方库、不加依赖，故不做库对比\n\n## 1. 问题\n\n| 级别 | 现象 | 证据 |\n| --- | --- | --- |\n| P0 | 身份与 fence 软：`KB_AGENT` 缺省 `kb-cli`，所有 agent 同名；fence 文件按进程 cwd 落盘，换目录即丢，服务端缺席放行 | `packages/cli/src/index.ts:144`、`packages/cli/src/claimStore.ts:18`、`apps/server/src/services/claim.ts:23`；80 个 claim 文件（`blank-agent`、测试端口 18984）已被提交进 git |\n| P0 | `kb work` 是空壳：agent-v1 只回 4 个字段；`kb claim` 丢弃知识提示；技能流程不用它，热路径 claim→show→dep ls 共 6 次往返 | `packages/cli/src/commands/work.ts:65`、`packages/cli/src/commands/claim.ts:48` |\n| P0 | 评论预览 500 码位截断后，续读提示给的是裸 REST，CLI 无对应命令；全文只能 `--comments all`（4769 token） | `packages/cli/src/commands/show.ts:141`；服务端单条端点已存在 `apps/server/src/api/routes/issueRoutes.ts:572` |\n| P0 | 引用断裂：两份技能指向不存在的「开工前必读（项目上下文）」；swing-dev 三处指向不存在的「worker 完成后的滚动续派」；`SUBAGENT-STOP`、`CLOSE-RECORD` 无定义 | `skills/writing-task/SKILL.md:45`、`skills/handoff/SKILL.md:53`、`skills/swing-dev/SKILL.md:58,71,95,101,114`；实际标题是 `skills/executing-task/references/parallel-dispatch.md:16` |\n| P0 | help 漂移：`stats` 称五行+生成时间（实际一行无时间）；`next` 称含前置/后继/同标签（实际 5 列）；`done` 称未声明 scope 只提交快照（实际按 ZERO_HIT 全不提交并退出 1）；`dep` 报错无 `ERROR <code>` 前缀 | `packages/cli/src/index.ts:219,230-237,451-452`、`packages/cli/src/commands/dep.ts:75,152,214` |\n| P0 | `done` 退出码 1 二义（参数错误与「done 已生效但没提交」同码）；`--close-record` 先写日志，done 被拒不回滚；claim 前脏文件被强制提交但回执不可见 | `packages/cli/src/commands/done.ts:20,303-310,399-401`、`apps/server/src/services/gitBaseline.ts:387,442-449` |\n| P0 | `kb next` 表头 `NEXT n` 与分页游标 `NEXT n` 同名，且没有 `--offset` 消费游标 | `packages/cli/src/commands/next.ts:100`、`packages/cli/src/agentOutput.ts:31` |\n| P1 | swing-dev 12 处强制 `--raw-json`；无增量读；列表全量 UUID（`next` 250→143、`list-tasks` 1926→1415 token）；changelog 缺省 50 条且无日期；时间是 epoch 毫秒 | `skills/swing-dev/SKILL.md`、`packages/cli/src/commands/{next,listTasks,changelog,show}.ts` |\n| P1 | 规则只在散文：`fail` 只回待规划（被 `next` 再次捞出）、`update --status` 绕过 claim/done 门禁、跨区写无拦截、占用中的卡任何人可改描述 | `apps/server/src/services/claim.ts:66,401-411`、`apps/server/src/api/schemas.ts:209-226` |\n| P1 | `create-issue` 无 `--description-stdin`；`knowledge create` 的 `captured_at`/`content_hash` 全靠手填；CLI help、技能、README 带内部变更码 | `packages/cli/src/index.ts:632`、`packages/cli/src/commands/knowledge.ts:204-208` |\n\n评审体量：`show` 单卡 644–2398 token、`next` 250、`list-tasks` 1926、`changelog list` 3315、`kb --help` 1756；技能族合计 33,274；`Docs/api.md` 61,775。\n\n## 2. 决策\n\n| 做 | 不做（理由） |\n| --- | --- |\n| `kb work` 做实为热路径唯一入口，`kb claim` 回知识提示与 fence | MCP alias 删除（卡 f78d7465-2644-41f0-b13a-8f729fca3035 锁定 ≥1.0.0） |\n| fence 文件落工作区根、`--fence` 显式传参、唯一 `KB_AGENT` | 结构化文件 ownership（`--files`，需单独设计） |\n| `kb show --comment/--since`、可读时间 | `--comments new`（`--mark-read` 已覆盖未读标记） |\n| `kb next` 改 `READY`+`--offset`+`BLOCKED` 段；列表 8 位 id；changelog 缺省 10 条带日期 | 服务端 fence 硬校验（丢失本地文件的占用者将无法收尾，只能人工强制释放） |\n| 退出码 5、close-record 回滚、`COMMIT_NOTE`、`fail --to` | `nextCandidates` 按 kind 取卡（共享逻辑，牵动 MCP） |\n| 跨工作区写闸门、占用中卡内容守卫 | 单工作区回退（读命令便利；写命令由闸门覆盖） |\n| `create-issue --description-stdin`、`knowledge create` 自动 hash/时间 | 前缀解析端点（实测前缀仅比完整 UUID 慢约 90 ms） |\n| help 漂移修正、`dep` 错误前缀、CLI help/技能/README 去变更码、预算门禁加章节引用检查 | `Docs/api.md` 既有标题里的变更码锚点（卡与知识页在引用） |\n\n## 3. 接口设计\n\n### 3.1 `kb work` 与 `kb claim`\n\n`kb work <id> [--no-knowledge] [--knowledge-query <q>] [--comments <n|all>] [--request-id <uuid>]`\n\n- 未占用 → claim；已被本 `KB_AGENT` 占用且状态为进行中 → 不重复 claim，直接出包（`resumed=1`）；被他人占用 → 409，退出 2（不变）。\n- agent-v1 输出（字段顺序固定，段标题后跟码点数）：\n\n```text\nOK work id=<完整UUID> | resumed=<0|1>\nTITLE <标题>\nMETA priority=<低|中|高> | labels=<a,b|-> | parent=<完整UUID|-> | due=<日期 时间|->\nDESC <码点数>\n<描述窗口，上限 12000 码点>\nDESC_NEXT <offset>            仅窗口截断时出现\nSTATE status=<状态> | owner=<agent|-> | fence=<n|-> | workspace=<工作区id> | path=<工作区路径> | comments=<总数> | updated_at=<YYYY-MM-DD HH:mm> | updated_ms=<epoch ms>\nDEPS blockers=<8位id:状态 空格分隔|-> | blocked=<同上|->\nKNOWLEDGE <n>                 仅 n>0\n<完整页id> [workspace|common] v<rev> <标题>\nCOMMENTS <shown>/<total>      仅 total>0\nCOMMENT <id> <author> <ts> new=false\n<正文预览，窗口 500 码点>\nNEXT <续读命令>               仅当有隐藏评论或截断预览\n```\n\n- `--raw-json`：`{ issue, fence, blockers, blocked, comments }`（原字段不变，新增 `fence`、`comments`）。\n- `kb claim` agent-v1 在原记录行追加 `fence=<n>`、`workspace=<id>`、`path=<路径>`，并追加 `KNOWLEDGE` 段（只出页 id 与标题，不出 snippet）与 `NEXT kb work <完整UUID>`。\n- `KB_AGENT` 未设置时，`claim`/`work` 在 stderr 各出一行警告。\n\n### 3.2 fence 持久化\n\n- 路径 `<工作区根>/.agentboard/claims/<issueId>.json`；工作区根取 `GET /api/workspaces` 中 `issue.workspace_id` 的 `path`，解析失败回落进程 cwd（同旧行为）。\n- 文件内 `agent_id` ≠ 当前 `KB_AGENT` → 视为无记录。\n- `kb done|finish|fail|release` 新增 `--fence <n>`，显式值优先于本地文件。\n- `.gitignore` 增 `.agentboard/claims/`；已跟踪的 claim 文件 `git rm --cached`；服务端快照模板同步加 `claims/`。\n\n### 3.3 `kb show`\n\n- `--comment <comment-id> [--offset <n>] [--max-chars <n>]`：单条评论续读，走既有 `GET /api/issues/:id/comments/:commentId`；输出 `COMMENT <id> <author> <ts>`、`CONTENT <码点数>` 块，截断时 `NEXT_OFFSET <n>`；与多 id 同用为参数错误（退出 1）。\n- 评论预览的截断提示改为 `kb show <完整UUID> --comment <id> --offset 500`。\n- `--since <epoch-ms>`：`issue.updated_at <= since` 时只输出 `UNCHANGED <完整UUID> updated_at=<YYYY-MM-DD HH:mm> updated_ms=<epoch ms>`，不取评论，退出 0。\n- `STATE` 行的 `updated_at` 改 `YYYY-MM-DD HH:mm`（本地时区），并追加 `updated_ms=<epoch ms>`。\n\n### 3.4 `kb next` / `list-tasks` / `stats` / `changelog list`\n\n- `kb next [--offset <n>] [--limit <n>]` agent-v1：头部 `READY <shown>`；行 `<8位id> | <标题> | <状态> | <优先级> | <父卡8位id|-> | <labels|->`；还有更多时 `NEXT <next_offset>`；存在前置未解除的无主候选时追加 `BLOCKED <n>` 段，行 `<8位id> | <标题> | <状态> | <前置 \"8位id:状态\" 空格分隔>`。legacy 文本不变。\n- `kb list-tasks` agent-v1 行 id 改 8 位前缀；`--raw-json` 仍完整。\n- `kb stats` agent-v1 行追加 `at=YYYY-MM-DD HH:mm`。\n- `kb changelog list` 缺省 `--limit 10`；agent-v1 行 `<8位id> | <类型> | <YYYY-MM-DD HH:mm> | <issue 8位id|-> | <标题>`。\n- 8 位 id 可直接用于所有按 id 取卡的命令；写卡面、依赖边、提交信息仍用 `kb show`/`kb work` 输出的完整 UUID。\n\n### 3.5 `kb done` / `finish` / `fail`\n\n- 退出码 5：done 已生效（待验收）但自动提交未完成（NO_BASELINE / COMMIT_FAILED / ZERO_HIT / NO_SCOPE / PARALLEL_UNDECLARED）；`--close` 遇此跳过 close，同为 5。\n- `git_commit.note` 非空时回执输出 `COMMIT_NOTE`（agent-v1 为长度块），强制提交清单在其中可见；记录行追加 `pending=<n>`。\n- `--close-record`：日志已建而 done 被服务端明确拒绝（收到 4xx）→ 自动删除该日志（CAS revision 取创建返回值）并回显「已回滚」；无响应类失败不删，回显「日志保留，确认卡状态后处理」。\n- `kb fail <id> --reason <text> [--to <状态>]`：目标状态须在本工作区状态字典且 kind ∈ {open, blocked}，否则 400 并列出可用状态；释放占用；reason 落评论。\n- 强制提交（claim 前已脏且在声明范围内）默认行为不变，靠 `COMMIT_NOTE` 可见。\n- `kb update --status` 放行不变，stderr 提示一行：直接改状态不经 claim/done 门禁（不提交、不写变更日志、不校验 fence 与设计页）。\n\n### 3.6 写闸门\n\n- 跨工作区：CLI 对 `/api/issues*` 的非 GET 请求带 `X-AgentBoard-CWD-Workspace: <cwd 所在工作区 id>`（cwd 不属于任何工作区或 `/api/workspaces` 取不到则不带）；服务端对 `/api/issues/:id*` 的非 GET 请求比较卡所属工作区，不同且未带 `X-AgentBoard-Allow-Cross-Workspace: 1` → 409 `CROSS_WORKSPACE_WRITE`（CLI 退出 2）。全局选项 `--allow-cross-workspace` 置该头，只在当轮有用户授权时使用。显式带 workspace 参数的命令（create-issue、knowledge、changelog、status）不在闸门内。\n- 占用中卡内容：`PATCH /api/issues/:id` 新增可选 `agent_id`；卡被占用且 `agent_id` 存在、≠ `user`、≠ `claimed_by`、patch 含内容字段（title / description / priority / labels / sort_order / parent_issue_id / due_date / due_time）→ 409 `NOT_TASK_OWNER`。状态字段仍按原规则拒绝；web 端不带 `agent_id`，不受影响。\n\n### 3.7 建卡与知识页\n\n- `kb create-issue … [--description-stdin]`：与 `-d` 二选一；UTF-8、剥 BOM、CRLF→LF；空描述校验不变。\n- `kb knowledge create`：`source_type=file` 的来源缺 `captured_at` → 取当前时间；缺 `content_hash` 且 `locator` 指向 cwd 下存在的文件 → 自动算 sha256；显式给出的值不覆盖；`--hash-from-file` 保留。\n\n### 3.8 help 与错误\n\n- 全局 OpenCode 规则、`using-agentboard` 入口与 `references/commands.md` 统一为参考优先；help 仅在缺项、语义不明或用法错误时查询，同一会话复用已读结果。\n- `stats`/`next`/`done` 的 help 与实际输出对齐；`EXIT_CODE_HELP` 增 5。\n- `kb dep` 的 agent-v1 错误统一 `ERROR <code> <message>`，退出码 3/4 不变。\n- CLI help/description、技能、README 去掉内部变更码（OPT-xx、CLI-xx、BORROW-x、ARCH-xx、SK-05、GIT-ON-DONE 等）。\n- `scripts/check-agent-context.mjs` 新增「章节引用可解析」：``<技能> 的「<标题>」`` 与 ``<技能> 的 `<CODE>` `` 必须能在目标技能的 .md 里找到对应标题或字面量。\n\n### 3.9 技能族\n\n- `using-agentboard`：新增「开工前必读（项目上下文）」节（工作区知识、公共知识、最近变更日志，及 `category=open`、`landed=proposed|partial` 不得当作已实现事实的判据）；绑定步骤要求唯一 `KB_AGENT`；热路径改 `kb work`；补 `--since`、`--comment`、`--fence`、`--to`、`--allow-cross-workspace`、退出码 5。\n- `references/commands.md` 增加高频命令签名；help 改为按需兜底，禁止预先或重复查询。\n- `writing-task`、`handoff`、`swing-dev`、`executing-task`：修悬空引用；swing-dev 的 `--raw-json` 改 agent-v1 文本读法。\n\n## 4. 关键流程\n\n```text\nkb work <id>\n  → 解析卡（前缀或完整 id）\n  → claimed_by == KB_AGENT 且 进行中 ？ 是：resumed=1，fence 取本地文件\n                                      否：POST /claim → fence\n  → GET /dependencies\n  → 输出工作包（1 次命令代替 claim + show + dep ls + knowledge）\n\nkb done（退出码）\n  → 待验收 且 commit ∈ {committed, nothing, unavailable, skipped} → 0\n  → 待验收 且 commit=not-committed（阻断类原因）→ 5（回执带 COMMIT_NOTE 与补救命令）\n  → done 未生效 → 1/2（不变）\n\n跨工作区写\n  → CLI 带 X-AgentBoard-CWD-Workspace\n  → 服务端中间件（/api/issues/:id* 非 GET）比较卡所属工作区\n  → 不同且无放行头 → 409，零写入\n```\n\n## 5. 数据结构\n\n无表结构变更、无迁移。REST 只做增量：`POST /issues/:id/fail` 增 `to_status`；`PATCH /issues/:id` 增 `agent_id`；请求头 `X-AgentBoard-CWD-Workspace`、`X-AgentBoard-Allow-Cross-Workspace`。\n\n## 6. 文件所有权与拆卡\n\n| 卡 | 独占文件 |\n| --- | --- |\n| CLI-1 work/claim/fence | `commands/{work,claim}.ts`、`claimStore.ts`、`render.ts`、`index.ts`（work/claim 段）、`packages/cli/test/claimFence.test.ts` |\n| CLI-2 show | `commands/show.ts`、`index.ts`（show 段） |\n| CLI-3 next/list/stats/changelog | `commands/{next,listTasks,stats,changelog}.ts`、`agentOutput.ts`、`index.ts`（对应段） |\n| CLI-4 done/finish/fail | `commands/{done,fail,finish,release}.ts`、`index.ts`（对应段） |\n| CLI-5 闸门与易用性 | `api.ts`、`io.ts`、`issueRef.ts`、`commands/{createIssue,dep,lifecycle}.ts`、`index.ts`（其余段与 help） |\n| CLI-6 收口 | `commands/knowledge.ts`、`Docs/api.md`、`skills/using-agentboard/references/*.md`、`README.md` |\n| SERVER-1 | `apps/server/src/api/schemas.ts`、`services/claim.ts`、`api/routes/issueRoutes.ts`（fail/PATCH 段）及其测试 |\n| SERVER-2 | `api/routes.ts` 或 `issueRoutes.ts`（闸门中间件）、`services/workspaceSnapshot.ts` 及其测试 |\n| SKILLS | `skills/**/*.md`（`using-agentboard/references/*` 除外）、`scripts/check-agent-context.mjs` |\n\n`packages/cli/src/index.ts` 是注册中枢，CLI-1 至 CLI-5 串行（`blocks` 边），同一个执行会话按序领取。\n\n## 7. 验收与证伪\n\n- 体量：`kb list-tasks` 输出 ≤ 2700 字符（改前 3339）；`kb changelog list` ≤ 1500 字符（改前 5366）；`kb next` 行 id 为 8 位。复算：`(kb list-tasks \\| Out-String).Length`。\n- 一致性：`--raw-json` 形状除新增字段外不变；legacy 输出不变。\n- 变异：去掉退出码 5 分支、去掉跨区中间件、去掉占用内容守卫，各自用例必须红。\n- 真实触达：CLI 新选项用构建后的 `node packages/cli/dist/index.js` 对隔离 app（`createApp` + 独立端口 + 独立 APPDATA）跑通；服务端新行为用真实 app 断言状态码与零写入。\n- 回归：`packages/cli` 与 `apps/server` 全量 vitest 通过；`node scripts/check-agent-context.mjs` 与 `node scripts/check-bom.mjs` 通过。\n\n## 8. 待用户确认（跨工作区文件，不擅改）\n\n`C:\\Users\\31633\\.codex\\AGENTS.md` 三处与仓库现状矛盾：\n\n1. 设计落库命令缺 `--domain`，而服务端必填（`apps/server/src/db/repos/knowledge.ts:37`）。\n2. 交接页 slug 写 `handoff-<issue-uuid>`，而 `skills/handoff/SKILL.md:81` 明确不使用该命名。\n3. 禁止 `Docs/` 物理设计文件，而 `.agentboard/Docs/` 现存 3 份未跟踪设计稿。\n\n\n## 9. 落地状态与出入点（2026-11-28，KB-FIX 线收口）\n\n10 张子卡全部实施并关闭（CLI-1~6、SRV-1~2、SKILLS、TEST-1；提交 99d4f26 / 5daebde / 4990c6e / d1ea09c / 71c00e4 / a51f24a / f8d4a6e / 43addc4 / 4b8ca79 / 34643c7）。与设计页的出入点：\n\n- **CLI-3 体量基线未达**：设计页 §3.4 以 list-tasks ≤2700 字符为验收基线（改前 3339/26 行）。实测 4401 字符，因无主卡在实施期间由 26 张增至 45 张（数据增长），行格式压缩本身达标（行内 0 个完整 UUID、8 位 id 生效）；本卡边界不允许进一步裁剪字段。\n- **Docs/api.md 既有变更码锚保留**：ARCH-04 / GIT-OBSERVABLE / SK-05 等历史标题锚点按父卡范围约定不删，仅本轮新增段落不带内部变更码；README 与 references 的变更码已清零。\n- **cliE2E 旧断言最小放宽**（TEST-1）：卡面约束「其余断言不动」与「定向全绿」冲突——claim/done 用例断言的是 legacy 文本（「领取成功」「状态: 进行中」），CLI-1 后 agent-v1 为默认口径。编排拍板：断言改 agent-v1 字段（`OK claim` / `status=进行中` / `status=待验收` / `owner=-`），不用 KB_OUTPUT=legacy 固化旧文本。\n- **服务端生效待重启**：SRV-1/SRV-2 与 CLI-5 闸门对运行中的 8787 实例需重启才生效（约束不重启，验收一律 createApp 真实 app + 隔离端口）。\n- **README 不逐条列 `--fence`**：首小时高频表定位；完整选项仅在需要时按需查 help。\n- **§8 待用户确认项未动**：全局 `C:\\Users\\31633\\.codex\\AGENTS.md` 三处矛盾、MCP alias 删除等「不做」清单维持原状。\n\n"
+  },
+  {
+   "fileName": "master-panel-claimed-task-widget.md",
+   "meta": {
+    "id": "b069cd40-3e07-4f5c-99e3-daf1b774f383",
+    "slug": "master-panel-claimed-task-widget",
+    "title": "AgentBoard 置顶任务浮窗",
+    "revision": 6,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "partial",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/main.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/main.tsx",
+      "captured_at": 1795854217401,
+      "content_hash": "4a529e7d0720e6f16fc3d5f9a3ed76ed334034d464d52abfe8280e50929eaccf"
+     },
+     {
+      "source_id": "file:apps/web/src/components/taskWidget/TaskWidgetWindow.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/taskWidget/TaskWidgetWindow.tsx",
+      "captured_at": 1795854217401,
+      "content_hash": "166b20e7d3c57b3a10fa8d21b996f262d9fb68023bd1ec114ed6aa735b66ff18"
+     },
+     {
+      "source_id": "file:apps/web/src/theme.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/theme.ts",
+      "captured_at": 1795854217401,
+      "content_hash": "c20c92191460a29c96d362e806f2d0f71ad84d022d9f1086a6a0d9de6a553bbb"
+     },
+     {
+      "source_id": "file:apps/web/src/api/endpoints.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/api/endpoints.ts",
+      "captured_at": 1795854217401,
+      "content_hash": "a8fcab09611f23b1d3d5456a4d58a210ecee88979c66d9722b888700098667f8"
+     },
+     {
+      "source_id": "file:apps/web/src/api/useWsEvents.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/api/useWsEvents.ts",
+      "captured_at": 1795854217401,
+      "content_hash": "67b7ba9409d17ec0a9867d080512816d6085370fcd259e3511856d38ce4e3f4b"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/workspaceStatuses.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/workspaceStatuses.ts",
+      "captured_at": 1795854217401,
+      "content_hash": "5968676fbdd586a9c6335b67ca099816cb9faf14a9fe95868d97e86eb818fc52"
+     },
+     {
+      "source_id": "file:apps/web/src/test/taskWidget.test.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/test/taskWidget.test.tsx",
+      "captured_at": 1795854217401,
+      "content_hash": "b25c03d3fa362dcd0a96db5b6c8337905031ae41387eba43e79135ffbc5564d9"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/main.rs",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/src/main.rs",
+      "captured_at": 1795854217401,
+      "content_hash": "03090783d569ffe321dae07f13bd2215bdffb86228c288a5e4188c5a74e6af54"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/components/taskWidget/TaskWidgetWindow.tsx",
+      "locator": "apps/web/src/components/taskWidget/TaskWidgetWindow.tsx:37-70"
+     },
+     {
+      "source_id": "file:apps/web/src/components/taskWidget/TaskWidgetWindow.tsx",
+      "locator": "apps/web/src/components/taskWidget/TaskWidgetWindow.tsx:78-90"
+     },
+     {
+      "source_id": "file:apps/web/src/components/taskWidget/TaskWidgetWindow.tsx",
+      "locator": "apps/web/src/components/taskWidget/TaskWidgetWindow.tsx:102-178"
+     },
+     {
+      "source_id": "file:apps/web/src/main.tsx",
+      "locator": "apps/web/src/main.tsx:32-61"
+     },
+     {
+      "source_id": "file:apps/web/src/theme.ts",
+      "locator": "apps/web/src/theme.ts:52-79"
+     },
+     {
+      "source_id": "file:apps/web/src/api/endpoints.ts",
+      "locator": "apps/web/src/api/endpoints.ts:33"
+     },
+     {
+      "source_id": "file:apps/web/src/api/useWsEvents.ts",
+      "locator": "apps/web/src/api/useWsEvents.ts:8-14"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/workspaceStatuses.ts",
+      "locator": "apps/web/src/lib/workspaceStatuses.ts:21-28"
+     },
+     {
+      "source_id": "file:apps/web/src/test/taskWidget.test.tsx",
+      "locator": "apps/web/src/test/taskWidget.test.tsx"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/src/main.rs",
+      "locator": "desktop/src-tauri/src/main.rs:1349"
+     }
+    ],
+    "content_hash": "71b169be906fdda3b9f412c0cce11f5912e295bb115788fd6acdd602c51792c8",
+    "expires_at": null,
+    "created_at": 1795784976776,
+    "updated_at": 1795854234999,
+    "created_by": "codex-ded23b28",
+    "updated_by": "trae-widget-1128",
+    "change_note": ""
+   },
+   "body_md": "# AgentBoard 置顶任务浮窗\n\n## Web 浮窗实现\n\n- `/task-widget` 由独立路由渲染，不挂载主应用导航。WebView 的 html、body 与 root 填满视口；页面背景透明。\n- 工作区列表驱动并发查询。每个工作区复用 `listIssues(workspaceId)`、`statusesKey(workspaceId)` 和现有 `useWsEvents`；展示状态字典中 `kind=started` 且 `claimed_by` 非空的任务，并按工作区分组。\n- 任务点击向原生端发送 `open_widget_issue({ workspaceId, issueId })`。紧凑/展开切换保存 `agentboard.task-widget.mode`，并发送 `set_widget_compact({ compact })`。\n- 主题继续使用 `agentboard.theme`。`storage` 事件使同 origin 的 WebView 同步亮色、暗色和系统偏好。\n- 展开态填充可见窗口；标题栏保持固定，任务列表使用弹性高度和 `overflow:auto`。紧凑态显示同批任务计数，支持键盘激活，焦点轮廓置于状态条内部。\n- 原生窗口创建时按保存状态注入 `window.__AB_TASK_WIDGET_COMPACT__`；Web 端优先采用该原生模式值、缺失时回退 localStorage，紧凑态根元素铺满窗口边界。\n\n## Windows 原生窗口契约\n\n- 独立 `/task-widget` WebviewWindow，置顶、透明、无装饰并可拖动缩放；关闭时隐藏。\n- 托盘控制浮窗显隐。保存可见性、展开/紧凑模式和窗口几何到应用配置目录；恢复时按当前 DPI 缩放并将位置限制在可用显示器内。\n- `--autostart` 启动时主窗口隐藏。仅上次浮窗可见时恢复浮窗与模式；没有历史状态时保持隐藏。\n- `open_widget_issue` 复用主窗口唤醒和 issue target 投递链，按 workspace 与 issue 定位原卡。`set_widget_compact` 调整原生窗口尺寸。\n\n## 范围\n\n- 当前只实现桌面任务浮窗；跨工作区总控首页延期。\n- 任务来源仍为工作区和 issue 查询；筛选口径由 `WorkspaceStatus.kind` 与 `claimed_by` 决定。\n- Web 视图与主题同步、Windows 原生窗口、托盘、状态恢复与原卡跳转均已接线落地：隔离探针实测置顶、屏内/DPI 落点、紧凑缩放、拖动、托盘显隐、`--autostart` 主窗隐藏与状态恢复、workspace_id/issue_id 跳转均通过。真实 Windows 用户登录自启场景未实机验收，保留为人工复验项。\n\n"
+  },
+  {
+   "fileName": "mcp-compact-workflow.md",
+   "meta": {
+    "id": "f6bc096a-9014-40ab-bdd5-92b64815345b",
+    "slug": "mcp-compact-workflow",
+    "title": "MCP 聚合工作包与紧凑回执",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "board",
+    "category": "solved",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/mcp/src/tools/tasks.ts",
+      "source_type": "file",
+      "locator": "apps/mcp/src/tools/tasks.ts",
+      "captured_at": 1794975161239,
+      "content_hash": "8c55c1c3859a8fb0700c3e45416b97a90e190952e60106e93d5531fda97d6a1c"
+     },
+     {
+      "source_id": "file:apps/mcp/test/tasks.test.ts",
+      "source_type": "file",
+      "locator": "apps/mcp/test/tasks.test.ts",
+      "captured_at": 1794975161239,
+      "content_hash": "1af2626c67fbcb34fb41b505f0edaa7256d1cbb3dc4dba9267649d46e6e9754d"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/mcp/src/tools/tasks.ts",
+      "locator": "apps/mcp/src/tools/tasks.ts:387-540"
+     },
+     {
+      "source_id": "file:apps/mcp/test/tasks.test.ts",
+      "locator": "apps/mcp/test/tasks.test.ts:400-622"
+     }
+    ],
+    "content_hash": "a5b9ec8bf3664dab40550597ccc969d1e7dc0b3198991ad4e82548861ed67927",
+    "expires_at": null,
+    "created_at": 1794975161469,
+    "updated_at": 1794975161469,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# MCP 聚合工作包与紧凑回执\n\n## 结论\n\nMCP 高频入口用 `start_task` / `finish_task` 减少读卡与收尾往返；底层仍复用 claim、changelog、done 的既有 REST 契约，不增加服务端事务。\n\n## 已落地契约\n\n- `start_task` 先原子 claim。冲突、依赖、决策锁沿用原 REST 安全码并以 `isError` 返回；claim 成功后的读取失败不回滚占用。\n- 工作包含紧凑任务字段、12,000 字描述窗口、依赖视图、claim fence 与有限条数最近评论。\n- `finish_task` 默认先写带本卡 `issue_id` 的 changelog，再调用 done；changelog 幂等键由 done 的 `request_id` 稳定派生。\n- changelog 正文取 `changelog_body`，缺省取 `notes`；两者 trim 后为空时写“本轮无用户可见变更”，避免服务端 `body_md` 非空校验失败。\n- `no_changelog=true` 跳过日志并映射 `changelog_ack=true`；`board_only` 与 `scope` 互斥。\n- 任务列表返回紧凑投影并省略正文；任务树额外保留 `child_count`、`descendant_count`、`descendants_closed_count`。\n- 写回执只保留下一步所需字段；非任务实体回执（删除、验收）保留自身结果形状。评论正文窗口保持 12,000 字和续读偏移。\n\n## 约束\n\n- 旧 `claim_task`、`complete_task`、`create_changelog` 与 `agentboard_*` 别名保留。\n- 使用 `finish_task` 时不要再先写 changelog；使用 `complete_task` 才需要单独创建日志。\n- MCP 元数据预算由 `node scripts/check-agent-context.mjs` 检查。\n"
+  },
+  {
+   "fileName": "opencode-v2-sse.md",
+   "meta": {
+    "id": "90e6e7be-04fa-4477-bca4-dbb46fe060d4",
+    "slug": "opencode-v2-sse",
+    "title": "OpenCode v2 SSE 流式接入",
+    "revision": 2,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "chat",
+    "category": "design",
+    "landed": "partial",
+    "sources": [
+     {
+      "source_id": "file:opencode-adapter",
+      "source_type": "file",
+      "locator": "packages/adapters/src/opencode.ts",
+      "captured_at": 1795572750154,
+      "content_hash": "29b504eccf2bdd38d7fcfe7353aa98dcb545a71788420d58e6ba82183d086064"
+     },
+     {
+      "source_id": "agent:opencode-sse-probe",
+      "source_type": "agent",
+      "locator": "kb-cli",
+      "captured_at": 1795572750154,
+      "content_hash": "413adbdceb57632e72c9a6469963c69d49c7d400c9468847cdeaf5e5d8f589f9",
+      "snapshot": "OpenCode 2.4.1 本机 loopback 探针：鉴权 SSE 200；创建会话与提交 prompt 均 200；同一会话 5 条 delta、189 字符、执行成功；隔离前台服务退出。"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:opencode-adapter",
+      "locator": "packages/adapters/src/opencode.ts:117-180"
+     },
+     {
+      "source_id": "agent:opencode-sse-probe",
+      "locator": "issue:23c4d31e-a8d0-4650-96ee-252444d9f624",
+      "snapshot": "OpenCode 2.4.1 本机 loopback 探针：鉴权 SSE 200；创建会话与提交 prompt 均 200；同一会话 5 条 delta、189 字符、执行成功；隔离前台服务退出。"
+     }
+    ],
+    "content_hash": "afdec4f483796a24cdab19b73e6130395b05f07e055e5d3f9f7c80d338a9862f",
+    "expires_at": null,
+    "created_at": 1795572750494,
+    "updated_at": 1795575492717,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# OpenCode v2 SSE 接入\n\n## 目标\n让 AgentBoard 的 OpenCode 文本按实际增量显示。保留模型选择、续聊、工具事件、取消和现有旧版 CLI 路径。文本流使用现有 UnifiedEvent。\n\n## 方案与选择\n- 建议以已安装的 OpenCode 2.4.1 为首个验证版本，复用 AgentBoard 当前的子进程、Node fetch 和 TurnRunner。OpenCode 前台 serve 只监听 loopback，由适配器管理。原 run JSON 用于未启用或能力验证不通过的会话。\n- @opencode/client 2.4.1（MIT）提供 HTTP 客户端，可替代鉴权、会话和事件请求。还需自行管理 OpenCode 进程、取消与 TurnRunner，项目内导入兼容性未实测。\n- @opencode/sdk 2.4.1（MIT）在进程内托管 OpenCode，可发起会话和接收事件。需要验证 Node 与依赖适配，并重新处理工作目录、启动与清理。未实测。\n- 原 run JSON 路径无需新增进程和 HTTP，但本机 2.4.1 只发完整文本事件。\n\n## 接口与数据\n- 使用 OpenCode 官方 Basic auth。适配器为自己的 loopback 子进程生成运行时密码，不持久化，不返回给前端。\n- 启动使用聊天工作目录。先探测 API 与事件类型，再为已知适配器会话 ID 续聊，或创建新会话。按会话 ID 过滤事件，用 assistantMessageID 和 ordinal 校验文本顺序。\n- session.text.delta 转换为 UnifiedEvent 文本增量。成功、失败、取消使用 TurnRunner 单次终止，清理 HTTP 订阅和本轮启动的进程。\n- 只有提交 prompt 前允许回退 run JSON。提交以后遇到断流，报告本轮状态，禁止重复投递。图片及未验证的能力继续用旧路径；UI 的粒度按本轮实际路径声明。\n\n## 验收\n- 同一真实生成至少观察到两条非空增量，拼接后与完整回复相同。CLI 旧版本和图片行为以既有测试为回归基线。\n- 验证同一 ID 续聊、模型选择、工具事件、取消和断流无重复提交，检查错误收尾及进程退出。\n- 真实桌面或浏览器聊天页面中首段文本早于轮次终止，回退路径继续显示相应粒度说明。\n\n## 上游接口\n- https://opencode.ai/docs/cli/web\n- https://opencode.ai/docs/api\n- https://opencode.ai/docs/build/sdk\n\n## 运行时接线\n\n- Windows 的 npm 原生可执行文件垫片解析为直接启动，不经包装进程。服务绑定 127.0.0.1 的系统分配端口。\n- SSE 由连接确认开始，提交状态在发出 POST 前登记。会话按执行成功、失败或中断结束，取消时请求会话中断后关闭本轮服务。\n- 文本按消息 ID 和分段序号归并，校验最终文本。工具名称与调用输入按调用 ID 配对。\n"
+  },
+  {
+   "fileName": "orphan-running-task-cleanup.md",
+   "meta": {
+    "id": "fcf82408-bd8b-4aa7-8b2a-6a3ed6e8283a",
+    "slug": "orphan-running-task-cleanup",
+    "title": "无主进行中任务定时退回",
+    "revision": 2,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "board",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "lease",
+      "source_type": "file",
+      "locator": "apps/server/src/services/claim.ts",
+      "captured_at": 1795869870321,
+      "content_hash": "9e994bff878e597f593df3831ff9ff34455797985e1a92e5cf77d84cd53bb1a6"
+     },
+     {
+      "source_id": "release",
+      "source_type": "file",
+      "locator": "apps/server/src/services/releaseRunning.ts",
+      "captured_at": 1795869870322,
+      "content_hash": "b52535425731f4cfccf42d30779903377acecd6de05c6df6b5d96c31410f7561"
+     },
+     {
+      "source_id": "routing",
+      "source_type": "file",
+      "locator": "apps/server/src/api/routes/workspaceRoutes.ts",
+      "captured_at": 1795869870322,
+      "content_hash": "31993e750532829a4e67f2543b94d06a54f518f56ca9fd0353bb33c84c2de700"
+     },
+     {
+      "source_id": "runtime",
+      "source_type": "file",
+      "locator": "apps/server/src/index.ts",
+      "captured_at": 1795869870322,
+      "content_hash": "f452cf9c8aadfcdb8ae5344df1000f962be74e58f3951e991899b8738f9ae8df"
+     },
+     {
+      "source_id": "config",
+      "source_type": "file",
+      "locator": "apps/server/src/config.ts",
+      "captured_at": 1795869870322,
+      "content_hash": "afdfa55c737f78009952f0e3e98c4ee27492de8a91cbc141746851050bea4144"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "lease",
+      "locator": "apps/server/src/services/claim.ts:46-78"
+     },
+     {
+      "source_id": "lease",
+      "locator": "apps/server/src/services/claim.ts:260-299"
+     },
+     {
+      "source_id": "release",
+      "locator": "apps/server/src/services/releaseRunning.ts:99-167"
+     },
+     {
+      "source_id": "routing",
+      "locator": "apps/server/src/api/routes/workspaceRoutes.ts:250-262"
+     },
+     {
+      "source_id": "runtime",
+      "locator": "apps/server/src/index.ts:360-404"
+     },
+     {
+      "source_id": "config",
+      "locator": "apps/server/src/config.ts:156"
+     }
+    ],
+    "content_hash": "01cac706aeb2b16c05ed9fe8c47b049d3f51dbca01dde99db23fa306ad85327f",
+    "expires_at": null,
+    "created_at": 1795869870328,
+    "updated_at": 1795935221037,
+    "created_by": "claude-82c71d9e",
+    "updated_by": "hungerg-ddd46a82",
+    "change_note": ""
+   },
+   "body_md": "## 目标与边界\n\n自动把长期无主的「进行中」任务退回「待规划」，保留用户内容、历史评论和依赖。用户已确认保留 30 分钟续做窗口。保留手动批量退回、启动清租、决策宽限和重新领取的现有语义。不删除任务，不改 REST/CLI/Web 接口或数据库结构。\n\n## 调度与配置\n\n- 复用现有服务端 `setInterval` 模式与进程生命周期。候选 node-cron 4.6.0（ISC、Node ≥20）、Croner 11.0.1（MIT、Node ≥18）均支持周期调度，未集成验证；不引入依赖。不使用操作系统或外部计划任务。\n- 在服务端现有 `config.json` 增加 `orphanCleanupWorkspaceIds: string[]` 工作区 UUID 白名单，默认 `[]`。有效列表非空且服务监听就绪后启动，先扫一轮，再每 5 分钟扫描；配置变更重启生效。清空列表并重启停用。未登记 ID 跳过并记录诊断；配置无效时不启动清扫。首轮启用仅允许明确配置的工作区，不在开发验收中写生产配置。\n\n## 数据与关键流程\n\n- 按白名单逐区走既有写入守卫和工作区数据库路由。迁移中、锁定或不可访问的区跳过并记录；其他可写区继续。不得回退写入错误的数据文件。\n- 每轮以同一 `now` 计算截止时间。在同一 SQLite `IMMEDIATE` 事务中筛选并退回：`status='进行中' AND claimed_by IS NULL AND updated_at <= now - 30分钟`，且无 `grace` 或 `open` 决策。`updated_at` 是保守的静默判断，解除租约、状态或任务更新后重计。仍有占用者的任务即使租约已到期也不纳入，此功能不扩大现有租约清理。\n- 复用手动退回的状态更新、旧代次失效与基线清理逻辑；自动筛选不走宽于本规则的 `expired` 模式。成功写回 `待规划` 并清理残余执行上下文、递增 `claim_fence`、移除旧基线、写入注明「定时清理」的 system 评论。提交后使用现有 `issue.changed` 通知看板。并发领取、更新、创建在途决策与清理按事务结果串行；再次扫描不重复写入。退回后原代次不能继续收尾，任务仍可重新领取。\n\n## 验收依据\n\n- 定向服务测试：29:59.999 仍可续做、30:00.000 纳入；活动/已过期但仍有主、grace/open、非进行中、名单外和写冻结区零变更；已重新领取的任务不被旧筛选退回。\n- 事务断言：任务和依赖保留，退回、系统评论和旧 fence 失效同时生效；下一轮不重复。手动退回和启动清租的既有定向用例保持通过。\n- 调度与真实接线：通过可控计时验证 5 分钟节拍及停用，启动隔离服务，以 HTTP/WS 观察名单内任务退回和通知，验证中心库、已本地化工作区、默认停用及隔离边界。使用 `node node_modules/vitest/vitest.mjs run` 在 `apps/server` 下执行相关测试；构建与 BOM 检查按项目命令执行。\n"
+  },
+  {
+   "fileName": "parallel-full-suite-not-a-gate.md",
+   "meta": {
+    "id": "bcdb3a62-fd3e-4195-b52d-0d0093979273",
+    "slug": "parallel-full-suite-not-a-gate",
+    "title": "并行全量测试不可作门禁：隔离复跑区分真失败与负载敏感",
+    "revision": 10,
+    "scope": "workspace",
+    "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/server/test/graphPerf.test.ts",
+      "source_type": "file",
+      "locator": "apps/server/test/graphPerf.test.ts",
+      "captured_at": 1794910931604,
+      "content_hash": "437c6d49ab6b6ba34d4ebaf6d1a2ad8aa49d773de60f6aa335d5ba6fbd626043"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/server/test/graphPerf.test.ts",
+      "locator": "apps/server/test/graphPerf.test.ts"
+     }
+    ],
+    "content_hash": "9bc1bf894dcfc83120763a671a733a618ecb67ca88389479e277fd2884ad13b8",
+    "expires_at": null,
+    "created_at": 1794910931741,
+    "updated_at": 1794912796797,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": "rename cli-consistency-probe → parallel-full-suite-not-a-gate"
+   },
+   "body_md": "## 结论\n\n`vitest run` 全量并行跑出的红绿**不可作为门禁判据**。必须对每个失败文件做**隔离复跑**，才能区分「真失败」与「并行负载敏感」。\n\n## 实测数据（apps/server，197 个测试文件）\n\n| 跑法 | 失败 |\n|---|---|\n| 全量并行 | `37 failed / 160 passed`，`65 failed / 1823 passed`（用例级） |\n| 逐个隔离复跑 | **真实失败 5 个**，其余 32 个文件全绿 |\n\n同一份代码、同一台机器，两个数字差 13 倍。原因不是代码坏了，是并行时机器负载改变了计时与调度。\n\n## 哪些用例在并行下必红\n\n两类：\n\n**1. 计时断言（性能预算守卫）**\n```\ngraphPerf: 24 页 <200ms、200 页 <800ms\n```\n并行时 CPU 被其它 worker 抢占，断言必然超时。**隔离复跑连跑 3 次全绿。**\n\n**2. 时间戳/排序断言**\n```\nworkspaceOrder: getWorkspacesOrdersBySortOrderThenCreatedAt\n```\n依赖 `created_at` 的相对顺序，并行时同一毫秒内创建多个对象 → 排序不稳定。**3 次复跑中 1 次红。**\n\n## 正确的失败归因流程\n\n1. 全量跑，收集 `FAIL` 行提取文件清单\n2. 对每个文件**单独** `vitest run test/<file>.test.ts`\n3. 隔离仍红 → 真失败，继续查根因\n4. 隔离转绿 → 负载敏感，记录但不修\n\n样本量提醒：`workspaceOrder` 这类抖动型要**复跑 3 次**才能定性，单次绿不能证明稳定。\n\n## 对 CI 的启示\n\n若要拿测试当门禁：\n\n- 性能预算类断言应在**串行/独占**环境跑，或放宽阈值到并行下的可信区间\n- 时间戳排序断言应改成不依赖真实时钟（注入固定 `now`）\n- 「全量绿」这个目标本身可能不现实——先测出清单，再决定哪些是可信门禁\n\n## 相关判例\n\n同一轮里 `knowledgePerfC2C3` 全量时 4 failed，隔离 6 passed。若当时按全量结果去「修」，就会给没问题的代码打补丁。这与「卡面假设可能错，证伪比照做有价值」是同一类问题：**测量方式本身有偏差时，照偏差结果修只会制造新缺陷。**\n\n"
+  },
+  {
+   "fileName": "retire-chat-experts-accounts.md",
+   "meta": {
+    "id": "c9eec547-af32-4001-90ad-74c002f663ee",
+    "slug": "retire-chat-experts-accounts",
+    "title": "看板聊天、专家组与账号管理下线边界",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "board",
+    "category": "design",
+    "landed": "proposed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/App.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/App.tsx",
+      "captured_at": 1795832865299,
+      "content_hash": "6890f2506e32b4cecd2769fb4e2cbeba0b347bce0cd9f3be89f06c3b60f798fc"
+     },
+     {
+      "source_id": "file:apps/server/src/api/routes.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/api/routes.ts",
+      "captured_at": 1795832865299,
+      "content_hash": "7da40d04c010222cb61ad2eea1bfba5d5bdb7d119c41fcacf0d0cedf87ddac95"
+     },
+     {
+      "source_id": "file:apps/server/src/index.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/index.ts",
+      "captured_at": 1795832865299,
+      "content_hash": "d06a301311a188b46483f773c787eb72dd5666f9f8644630f5040a0cd1bf962a"
+     },
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/index.ts",
+      "captured_at": 1795832865299,
+      "content_hash": "5b4905212305cdb3d2e128cefb5d90f7a9b966e4a70f5f0b1972b354f0015653"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/App.tsx",
+      "locator": "apps/web/src/App.tsx"
+     },
+     {
+      "source_id": "file:apps/server/src/api/routes.ts",
+      "locator": "apps/server/src/api/routes.ts"
+     },
+     {
+      "source_id": "file:apps/server/src/index.ts",
+      "locator": "apps/server/src/index.ts"
+     },
+     {
+      "source_id": "file:packages/cli/src/index.ts",
+      "locator": "packages/cli/src/index.ts"
+     }
+    ],
+    "content_hash": "69dd75fc78a4068282af983aed128099dd5bbb1369fd8d323f48f2fe8255414a",
+    "expires_at": null,
+    "created_at": 1795832866226,
+    "updated_at": 1795832866226,
+    "created_by": "codex-ses_ded23b28",
+    "updated_by": "codex-ses_ded23b28",
+    "change_note": ""
+   },
+   "body_md": "## 功能边界\n\n从看板删除聊天、专家组、账号管理及任务执行派发。看板任务评论继续保存并显示，移除由站内会话触发的评论唤醒。保留外部代理的任务状态、认领、待决策、通知和任务草稿生成。\n\n## 接口和执行\n\n移除只服务于上述功能的 UI、导航和引导章节，以及专属 REST 路由、WebSocket 投递、恢复和定时操作。移除账号查询、切换、签到、账号额度及 kb accounts。附件限额继续由附件服务处理。智能建卡和外部代理所需的适配器、工作区操作及任务接口继续运行。\n\n## 数据\n\n保留旧数据、凭据文件和仍服务于旧库兼容的结构。升级时不清理用户数据，不启动已下线功能的后台操作。\n\n## 验收\n\n检查实际界面、下线路由和命令，运行保留能力的回归验证，并确认旧结构可打开。验证在隔离构建和数据下执行。\n"
+  },
+  {
+   "fileName": "skill-watch-design.md",
+   "meta": {
+    "id": "5444945b-4af9-40d8-b66b-54bf84682204",
+    "slug": "skill-watch-design",
+    "title": "技能观察周报（Skill Watch）设计",
+    "revision": 4,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "partial",
+    "sources": [
+     {
+      "source_id": "file:AGENTS.md",
+      "source_type": "file",
+      "locator": "AGENTS.md",
+      "captured_at": 1795402931088,
+      "content_hash": "c5cc6ac8fc415a9f19720cac610e47951baf55ad9311dfbc8a087e1b9d93c4e8"
+     },
+     {
+      "source_id": "file:skills/using-agentboard/SKILL.md",
+      "source_type": "file",
+      "locator": "skills/using-agentboard/SKILL.md",
+      "captured_at": 1795402931088,
+      "content_hash": "fa2e262e1e17cb8d5b92f9194230d206b74f2e46608b72e2399ee464df8c33e4"
+     },
+     {
+      "source_id": "file:scripts/check-bom.mjs",
+      "source_type": "file",
+      "locator": "scripts/check-bom.mjs",
+      "captured_at": 1795402931088,
+      "content_hash": "24e3d1efb9b5307f59d3d0bcaa788cfc405d7e036d1698aba7ea6e2667185dde"
+     },
+     {
+      "source_id": "agent:codex-sessions-scan",
+      "source_type": "agent",
+      "locator": "agent:codex-sessions-scan",
+      "captured_at": 1795402931088,
+      "content_hash": "c91afa3113ef9b6179364dd065d9e48bc5d75288f4e641d19f429e15e3cfda1e"
+     },
+     {
+      "source_id": "file:skill_watch.py",
+      "source_type": "file",
+      "locator": "C:/Users/31633/.codex/skill-watch/skill_watch.py",
+      "captured_at": 1795402966158,
+      "content_hash": "c91afa3113ef9b6179364dd065d9e48bc5d75288f4e641d19f429e15e3cfda1e"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:skill_watch.py",
+      "locator": "C:/Users/31633/.codex/skill-watch/skill_watch.py:8-33"
+     },
+     {
+      "source_id": "file:skill_watch.py",
+      "locator": "C:/Users/31633/.codex/skill-watch/skill_watch.py:244-262"
+     },
+     {
+      "source_id": "agent:codex-sessions-scan",
+      "locator": "cmd:python -X utf8 work/probe21.py",
+      "snapshot": "B2 假阳性根因回读：首班唯一 B2 归给 anatomy-research，但该技能全文未提 weasyprint，真实失败来自会话内临时 python -c import weasyprint。收紧归因（runtime_defects 先按 decl=Counter(所有技能 skill_cmds) 剔除被 >3 技能声明的通用 token）后，同一 7 天窗口 B2 由 1 变 0。附带结论：窗口内 66 条报错中 54 条无 exit_code，故 exit_code 不可作修复门槛。"
+     },
+     {
+      "source_id": "agent:codex-sessions-scan",
+      "locator": "cmd:python -X utf8 C:/Users/31633/.codex/skill-watch/skill_watch.py self-test && verify && report",
+      "snapshot": "self-test 8 组全绿（第 7 组锁死通用 token 不归因 + 技能独有 git 仍归因）；verify 111 技能 findings 0；账本重置为 runs=1、changed 3、queue 0 的干净基线。fix_list(findings, verify) 取代 tier(runs)：B1 无条件入列，B2 需 >=2 个不同 thread_id（B2_EVIDENCE=2），A 线/B4/B5 不入列，截断 FIX_QUOTA=8。"
+     }
+    ],
+    "content_hash": "86f7267f4d0488e3f7a8c78c4cd378da5644661b29e1f2cc2c024cf6b5a4ef24",
+    "expires_at": null,
+    "created_at": 1795396403659,
+    "updated_at": 1795402997949,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 技能观察周报（Skill Watch）设计\n\n工作区：任务看板（e41eb0fb-c367-43cf-a99d-6dc5239a5694）D:\\WorkSpaces\\任务看板\n\n状态：已落地（landed=partial）。跨周账本一致性尚未被第二次真实运行触达；B2 自动修复路径尚无用例，其余按实现回写。\n\n## 目标与边界\n\n每周一次回顾近 7 天全部 Codex 本地会话，产出两类结论：\n\n- A 线：跨会话重复的人工流程 → 新技能候选，仅提案。\n- B 线：现有技能使用中的缺陷 → 按分级授权修订 SKILL.md。\n\n不做：不改 AGENTS.md 与全局规则；不改看板服务端数据；不删除技能（只进退役候选清单）；不纳入 ChatGPT 云端对话（本地无原文，仅摘要）；不新建技能文件（新建会触发任务看板 AGENTS.md 四处同源清单，只出提案卡）。\n\n## 数据源\n\n| 源 | 路径 | 用途 |\n| --- | --- | --- |\n| 会话原文 | `%USERPROFILE%\\.codex\\sessions\\YYYY\\MM\\DD\\rollout-*.jsonl` | 唯一证据源 |\n| 技能清单 | `C:\\Users\\31633\\.agents\\skills`；`D:\\WorkSpaces\\skills\\<分类>`；`D:\\WorkSpaces\\任务看板\\skills` | 三处递归 SKILL.md，运行时动态发现，不硬编码 |\n| 账本 | `C:\\Users\\31633\\.codex\\skill-watch\\state.json` | 跨周状态 |\n\n`.jsonl` 为近 7 天未压缩形态，`.jsonl.zst` 为归档；7 天窗口内归档数为 0，只读 `.jsonl`，归档数计入 `archived_skipped` 上报。\n\n技能清单实测口径（2026-11-23）：三根 raw 38 / 79 / 8，按 realpath 去重后 **111 个唯一 SKILL.md**，14 个 junction 别名；`.system` 下 6 个平台自带技能排除在诊断之外。原设计写的 119 未去重，作废。\n\n## 记录解析契约\n\n- `session_meta` 的 `type` 在**记录顶层**，不在 `payload.type`；取 `cwd`、`parent_thread_id`（非空即子代理）、`id`。\n- `payload.type == \"message\" && role == \"user\"` → 人工指令原文。\n- `payload.type in (\"function_call\",\"custom_tool_call\")` → `name` 与 `arguments`/`input`。\n- `payload.type in (\"function_call_output\",\"custom_tool_call_output\")` → 错误信号与 `exit_code`。\n- `event_msg/task_started` → turn 边界。\n\n技能读取判定（实现差异，关键）：只取 tool-call 参数与 user 消息中的 SKILL.md 提及，且**绝对路径必须真实存在**才计一次读取。裸 grep 全会话会把系统提示里的技能表（`r0/pdf/SKILL.md` 一类别名）与脚本自身源码里的路径字面量算成读取，实测造成 `pdf` 虚高到 165；收紧后同一窗口 `pdf` 由 2 归零。\n\n## A 线信号\n\n| 编号 | 信号 | 实现判定 |\n| --- | --- | --- |\n| A1 | 人工指令模板重复 | `clean_user` 剥 harness 注入块（标签对、AGENTS.md 头、Files mentioned、codex-clipboard、Image attachment）→ `norm_text`（Windows/POSIX 路径→`<P>`、UUID→`<U>`、日期→`<D>`、时间→`<T>`、长十六进制→`<H>`、数字→`<N>`）→ difflib 相似度 ≥0.8，命中 ≥2 且跨 ≥2 顶层会话；标记 `skill_invoked`（模板内已含技能调用即视为现成覆盖） |\n| A2 | 动作序列重复 | 每 turn **命令头 2-gram**，命中 ≥3 且跨 ≥2 顶层会话；排除样板技能（出现在 ≥35% turn 的技能，实测 `executing-task`、`using-agentboard`） |\n| A3 | 一次性脚本重复落盘 | 写入命令与 `*** Add File:` 提取的文件名（数字→`<N>`）跨 ≥2 会话重复 |\n| A4 | 分类库缺技能 | 读了 `*-router` 且同轮及其后无任何非-router 技能读取 |\n\n实现差异：A2 原设计用「工具名 3-gram」，实测无信息量（`exec` 与 `wait_agent` 占绝对多数），改为命令头 2-gram；命令头经 `is_cmd_head` 过滤（PATH 可解析 / PowerShell 动词 / 路径存在），否则 `}` `>` `@` 一类碎片会成串命中。\n\n排除项：AgentBoard 每轮加载 `using-agentboard` 属合规流程不计重复；子代理会话内重复属派发扇出，A1/A2/A3 只统计顶层会话（A4 与 B 线读全部会话）。\n\n评分 `score = 独立顶层会话数 × 覆盖工作区数`；≥3 独立顶层会话且无现成技能覆盖才提案。\n\n## B 线信号\n\n| 编号 | 信号 | 判定 | 授权 |\n| --- | --- | --- | --- |\n| B1 | 引用失效 | 只查 `citation_spans`（代码块 + 反引号）内带目录前缀（`scripts/`、`references/`、`sub-skills/`、`assets/`、`templates/`、`bin/`、`skills/`、`../`）的文件引用是否存在，候选基准为技能目录 4 层祖先 + `--repo`；`kb` 子命令对 `kb --help` 权威校验；示例句与假设句（`for example`/`e.g.`/`would be`/`could be`/`示例`/`例如`）不算缺陷 | 直接改 |\n| B2 | 加载后报错 | 同时满足：错误正则命中（行首锚定）+ 5 turn 窗口内**唯一** owner 技能且其 `skill_cmds(doc)` 与失败命令首 token 相交；owner 判定前先剔除被 >3 个技能声明的通用命令 token | 需 ≥2 条不同 `thread_id` 才修 |\n\nB2 归因收紧（2026-11-23）：`python`/`node`/`git`/`kb` 一类命令被大量技能代码块声明，按原判定等于「谁都能背锅」。首班唯一一条 B2（`anatomy-research`）经回读证实是假阳性——真实失败来自 agent 临时写的 `python -c 'import weasyprint, markdown'`，该技能全文未提 weasyprint。剔除通用 token 后同一窗口 B2 由 1 归 0，`self-test` 第 7 组锁死该行为（通用 token 不归因、技能独有命令仍归因）。`exit_code` 不再作门槛：7 天窗口 66 条报错中 54 条拿不到退出码，硬要求会砍掉八成真实信号。\n| B3 | 触发漏检 | user 消息命中技能触发词但全会话无该技能读取记录 | 提案 |\n| B4 | 纠正性语言 | 读取后 user 消息含「又/还是/上次/之前说过/不是让你/错了」 | 提案 |\n| B5 | 重复澄清 | 读取后紧跟 ask-user 调用 | 提案 |\n| B6 | 规则冲突 | 两份 SKILL.md 指令互斥 | 只报告 |\n\n实现状态：B1、B2、B4、B5 已实现；**B3、B6 未实现**（B3 依赖非结构化触发词解析，覆盖率未知；B6 需跨文件语义比对）。评分 `score = 严重度(B1/B2=3, B3/B4=2, B5=1) × 复现次数 × min(被读次数,5)`，≥4 进入本周修复队列；首班未按评分裁剪，全量进队列。\n\n## 流水线\n\n1. L0 抽取（Python，无 LLM）：`skill_watch.py extract --days 7` → `findings.json`，每条信号带 `thread_id` 与字节 offset。\n2. L1 判定（LLM）：只读 `findings.json` 与 `verify.json`，聚类、A/B 归类、打分排序，不重扫会话库。\n3. L2 复核（LLM）：按 offset 回读原始 turn 片段确认，不重扫全库。\n4. L3 落地：B1/B2 改 SKILL.md（先 grep 全部调用点，改后复验）；A 线与 B3–B6 建看板卡提案；写周报与账本。\n\n## 修复授权与配额（发现即修）\n\n- 无冷启动观察期：`report` 直接输出「立即修复清单」，当班修完。\n- B1 静态可复证缺陷（`verify` 报出的 wiring-missing / kb-cmd-missing / kb-subcmd-missing）无条件入清单。\n- B2 运行时缺陷须 ≥2 条不同 `thread_id`（`B2_EVIDENCE=2`）才入清单，不足则留在队列并标注。\n- A 线与 B4/B5 不入清单，只提案。\n- 单班上限 8 个文件（`FIX_QUOTA=8`），超出保留在 `state.json.queue` 顺延下周。\n- 改前 `backup --file <绝对路径>`（可重复）备份到 `C:\\Users\\31633\\.codex\\skill-watch\\back\\<ISO周>\\<技能名>__SKILL.md`；改后复跑 `verify` + `self-test`，该条未消失或总条数上升即回滚。\n- 修完用 `record --change \"类别 · 技能 · 改动\"` 回填当周账本并重渲染周报「本周改动」。\n- 措辞、触发词、流程、偏好类一律只提案。\n\n实现差异：脚本本身不写 SKILL.md，只算清单与校验；修订由自动化会话按清单执行。修复手法三选一：资源在别处真实存在（含平台自带副本）→ 连 license 一起补进技能目录，正文不动；资源从未存在且正文已有等价内容 → 引用改指文内真标题（代码块外）；资源确该有 → 按正文承诺补最小实现。禁止无据只删引用。\n\n## 生命周期账本\n\n`state.json` 字段：`runs`、`weeks[]`（week、runs_after、window、sessions、counts、verify、changed）、`skills{}`（`reads`、`zero_read_weeks`、`last_changed`）、`queue[]`（kind、skill、value、file、first_seen_week、hits、threads）、`retire_candidates[]`。\n\n`zero_read_weeks >= 4` → 进 `retire_candidates`，只报告不删。队列按 `(kind, skill, value)` 去重，重复命中只累加 `hits`。同周重跑默认直接返回「本周已跑过」，需 `--force` 才累加；`--dry-run` 渲染 `weeks/<周>.dryrun.md` 且不写账本。\n\n## 修复授权判定\n\n`fix_list(findings, verify)` 取代原 `tier(runs)`：B1 全量入列，B2 按证据数入列，A 线永不入列，截断到 `FIX_QUOTA`。`runs` 只作运行计数，不再决定写权限。\n\n## 定时任务参数\n\ncron 型自动化 `skill-watch`：`FREQ=WEEKLY;BYDAY=SU;BYHOUR=21;BYMINUTE=0;BYSECOND=0`（每周日 21:00 本地），执行环境 local，项目挂任务看板（`ddc258c6-dd75-4a3c-94e9-27471ee45e95`），model `gpt-6.2-astra` / reasoning high，notification `failed_runs_only`。\n\n踩坑：`BYDAY` 必须两字母码 `SU`，写 `SUN` 会被判「no future runs」；`mode=create` 禁止带 `DTSTART`（会把本地挂钟时间转 UTC），需要锚定时刻用 `BYHOUR/BYMINUTE`。\n\n## 文件契约\n\n- `C:\\Users\\31633\\.codex\\skill-watch\\skill_watch.py`：L0 抽取 + B1 静态校验 + 账本 + 周报，子命令 `inventory` / `extract` / `verify` / `report` / `record` / `backup` / `self-test`。\n- `C:\\Users\\31633\\.codex\\skill-watch\\findings.json`、`verify.json`：本周信号。\n- `C:\\Users\\31633\\.codex\\skill-watch\\state.json`：账本。\n- `C:\\Users\\31633\\.codex\\skill-watch\\weeks\\<YYYY-Www>.md`：周报。\n\n脚本与账本放 `~\\.codex\\skill-watch\\` 而非仓库内，也不得放进 `~\\.codex\\skills\\`：后者是指向 `C:\\Users\\31633\\.agents\\skills` 的 junction，备份副本会被技能清单扫描命中并污染 inventory。仓库内不放是因为运行期 cwd 不固定，且避免把个人工具纳入产品 lint 与便携包清单。\n\n## 验收标准\n\n| 项 | 状态（2026-11-23） |\n| --- | --- |\n| `inventory` 列出三根去重后 111 个唯一 SKILL.md，含 `iso-explode-film` | 通过（111 + 14 别名，三个 probe 全 OK） |\n| `extract` 的 `skill_reads` 中 `pdf` 计数为 0（裸 grep 污染回归探针） | 通过（修正前为 2） |\n| `extract` 分列顶层与子代理会话数，子代理不参与 A1/A2/A3 | 通过（63 = 11 顶层 + 52 子代理） |\n| `verify` 对不存在引用能报条目、对现存引用零误报 | 通过（6 条全部人工核对为真缺陷） |\n| 首班发现的 6 条 B1 全部修掉，复跑 `verify` → findings 0 | 通过（2026-11-23 当班完成） |\n| `report` 输出立即修复清单；`record` 回填当周改动并重渲染周报 | 通过 |\n| `self-test` 断言全绿 | 通过（8 组，含 B2 通用 token 不归因回归） |\n| 跨周账本一致性 | 未验证（需第二次真实运行） |\n| B2 证据门槛分支（≥2 thread_id 才入清单） | 仅 `self-test` 覆盖，无真实用例 |\n\n首班实测：窗口 2026-11-17→2026-11-23，A1=1、A2=9、A3=0、A4=0、B1=6、B2=1、B4=0、B5=0。6 条 B1 当班修完（`skill-creator` 补齐平台副本的 3 个脚本 + `references/openai_yaml.md` + `license.txt`；`shipping-and-launch`、`security-and-hardening` 的 See Also 改指文内真标题），复跑 `verify` → 0 条，`inventory` 仍 111 唯一（补文件未污染清单）。队列剩 1 条（B2 `anatomy-research`，单会话证据不足，未修）。\n\n## 未验证项\n\n- A1 相似度阈值 0.8 与 A2 的 2-gram 长度仅按首班样本观察，未做假阳性率标定；A2 命中的 9 条目前全为 `kb`/`git`/`ConvertFrom-Json` 组合，倾向噪声而非新技能候选。\n- B3 触发漏检、B6 规则冲突未实现。\n- 定时自动触发（每周日 21:00）未经过一次真实运行，首次为 2026-11-29；当班修复闭环在 2026-11-23 由手动等价运行验证。\n- B2 自动修复路径无真实用例（收紧归因后首班窗口 B2=0），`fix_list` 的 B2 分支只由 `self-test` 覆盖。\n\n"
+  },
+  {
+   "fileName": "task-fetch-convergence.md",
+   "meta": {
+    "id": "c7b93496-c1fb-4329-bbe3-1a5b79b1c24e",
+    "slug": "task-fetch-convergence",
+    "title": "任务取数收敛：agent 默认不再拉整区全量",
+    "revision": 6,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "board",
+    "category": "design",
+    "landed": "partial",
+    "sources": [
+     {
+      "source_id": "file:packages/cli/src/commands/listTasks.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/listTasks.ts",
+      "captured_at": 1795530960444,
+      "content_hash": "bbedb4ee430895478459033ba60434858f25ebc962b7b52a90098a0cad8f375b"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/next.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/commands/next.ts",
+      "captured_at": 1795530960444,
+      "content_hash": "24484b247fd1f93f105edb6999fc6573fe07050b32ee87544e2337f9067c9228"
+     },
+     {
+      "source_id": "file:apps/mcp/src/tools/tasks.ts",
+      "source_type": "file",
+      "locator": "apps/mcp/src/tools/tasks.ts",
+      "captured_at": 1795530960444,
+      "content_hash": "8c55c1c3859a8fb0700c3e45416b97a90e190952e60106e93d5531fda97d6a1c"
+     },
+     {
+      "source_id": "file:apps/server/src/api/routes/issueRoutes.ts",
+      "source_type": "file",
+      "locator": "apps/server/src/api/routes/issueRoutes.ts",
+      "captured_at": 1795530960444,
+      "content_hash": "a088c709400e8419cf9f0f05efb2789560d151c3e7f172c3fadb7d925dacfc47"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:packages/cli/src/commands/listTasks.ts",
+      "locator": "packages/cli/src/commands/listTasks.ts:285-393"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/listTasks.ts",
+      "locator": "packages/cli/src/commands/listTasks.ts:137-178"
+     },
+     {
+      "source_id": "file:apps/mcp/src/tools/tasks.ts",
+      "locator": "apps/mcp/src/tools/tasks.ts:223-262"
+     },
+     {
+      "source_id": "file:apps/server/src/api/routes/issueRoutes.ts",
+      "locator": "apps/server/src/api/routes/issueRoutes.ts:141-160"
+     },
+     {
+      "source_id": "file:apps/server/src/api/routes/issueRoutes.ts",
+      "locator": "apps/server/src/api/routes/issueRoutes.ts:374-390"
+     },
+     {
+      "source_id": "file:packages/cli/src/commands/next.ts",
+      "locator": "packages/cli/src/commands/next.ts:48-60"
+     }
+    ],
+    "content_hash": "ffbe119c23796bd6f734d003ac5d3e9c2825fc7a3f963ff53e784df79f01b7cf",
+    "expires_at": null,
+    "created_at": 1795531083354,
+    "updated_at": 1795573114099,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 任务取数收敛：agent 默认不再拉整区全量\n\n- status: proposed\n- date: 2026-11-24\n- card: 0973c3b0-2d51-4b57-9dee-c633575dae7d（父卡）｜子卡 520c5ac9 / 9990c1e1 / 7f06a288 / 4e33a9ba / b8630a2c / fab43112\n- supersedes: 无（延续 `agent-token-efficient-workflow` 的「精简默认」路线，不重复其结论）\n\n## 1. 问题与需求\n\n现象：agent 调用看板取任务时习惯「把当前工作区所有任务一次拉出来」，而不是只取未完成。\n\n实测定性（工作区 `e41eb0fb-c367-43cf-a99d-6dc5239a5694`，966 张卡：待规划 3 / 进行中 0 / 待验收 77 / 已关闭 874 / 已废弃 12）：\n\n| 入口 | 向服务端取数 | 交付给 agent |\n| --- | --- | --- |\n| `kb list-tasks` | 80 行 / 17.1 KB | 12.9 KB |\n| `kb list-tasks --status 待规划` | 966 行 / 646 KB | 3 行 / 409 B |\n| `kb list-tasks --tree` | 966 行 / 646 KB | 183 KB |\n| `kb list-tasks --all-status --full --json` | 966 行 / 950 KB | 2.62 MB |\n| `kb next` | 966 行 / 2.36 MB | 3 张卡 |\n| `kb stats` | 966 行 / 64.7 KB | 425 B |\n| `kb show <父卡>` | 966 行 / 2.36 MB | 1 张卡 |\n| MCP `list_tasks` 缺省（每页 50） | 50 行 / 35 KB × 20 页 | 首页 44 已关闭 + 6 待验收，待规划出现在第 16 行 |\n| MCP `next_tasks` | 966 行 / 2.36 MB + N 次依赖请求 | 同 `kb next` |\n\n对照：服务端 `GET /api/issues?status=待规划&fields=…` 实测 3 行 / 605 B / 4 ms，比 CLI 现路径小 1068 倍。\n\n根因（七条，均有代码位置）：\n\n1. `packages/cli/src/commands/listTasks.ts:292` 收敛条件为 `allStatus !== true && status === undefined && tree !== true`；给 `--status` 即 `filterQuery` 变空（:348），拉整区再本地 `.filter()`（:352）。服务端 `status=` 能力从未被调用。\n2. `--tree` 无条件全量（:138 `readWorkspaceTree` 调 `readWorkspaceIssues` 不传 filterQuery，:168 本地筛）。\n3. `--help`（`packages/cli/src/index.ts:187`）与 skill 速查只讲工作区不收敛；收敛提示只写 stderr 且只在真正收敛分支打印。\n4. `skills/swing-dev/SKILL.md:76` 明确教 `--all-status --full --json` 找在飞卡，单次 2.62 MB。\n5. MCP `list_tasks`（`apps/mcp/src/tools/tasks.ts:223-237`）无 `kinds` / `unclaimed` / `unfinished`，分页走 `ORDER BY i.id ASC`（`apps/server/src/db/repos/issue.ts:394`），首页 0 张待规划。\n6. 窄命令取数同样全量：`packages/cli/src/commands/next.ts:51`、`apps/mcp/src/tools/boardViews.ts:50`（无 kinds / 无 fields）、`packages/cli/src/commands/show.ts:80`（父卡子卡统计拉整区）、`packages/cli/src/commands/stats.ts:29`（整区 3 列投影 64.7 KB）。\n7. 缺省收敛集合含 `review`，本区 80 行里 77 行是待验收——对「我该干什么」无用，正确入口是 `kb next`；两个命令的分工没有写在任何入口。\n\n需求：\n\n- agent 侧默认取数只覆盖「当前要决策的行」，精确查询的代价必须随命中数下降，而不是随整区规模上升。\n- 不改变任何命令的**输出格式**与退出码；改动只发生在取数路径。\n- 保留可自证的体量证据，防止后续反弹。\n\n## 2. 方案比较\n\n| 方案 | 做法 | 取舍 | 结论 |\n| --- | --- | --- | --- |\n| A 只改文档 | 在 skill 里要求「别拉全量」 | 零代码；命令本身仍教全量，agent 照做仍付 646 KB～2.36 MB | 否决（不解决根因） |\n| B 服务端过滤 + 窄命令投影 | `--status` 走 `status=`；`next` / `stats` / `show` 加 `kinds` + `fields`；MCP `list_tasks` 补收敛参数 | 改动集中在取数层，输出逐字不变；复用既有 query 参数（`status` / `kinds` / `unclaimed` / `fields`），无新端点、无新依赖、无迁移 | **采用** |\n| C 全局改分页排序为 `sort_order,created_at,id` | 让 MCP 首页更「有用」 | 破坏既有契约（`Docs/api.md` 写「分页模式 id 升序」，`apps/server/test/pagination.test.ts` 断言 id 序，web 分页消费方按 id 序去重） | 否决（收益可由 B 的 `kinds` + `unclaimed` 拿到：收敛后首页 50 行内含待规划，实测第 16 行；真正的「找活」入口是 `next_tasks`） |\n| D 新增 `children_by_status` 投影替换 `show` 的整区请求 | 服务端少一次整区读 | 需要改 `GET /api/issues/:id` 响应契约与 CLI/MCP/web 三处消费 | 暂缓（B 的 `kinds` + `fields` 已把 2.36 MB 降到 8.2 KB，够用；等有第二个消费方再议） |\n\n开源选型：本改动只调整既有 REST 查询参数的使用方，不引入第三方库、不新增依赖，故不做库对比。\n\n## 3. 接口设计（只新增调用方式，不改契约）\n\n已存在的服务端参数，本轮第一次被 CLI / MCP 使用：\n\n| 参数 | 语义（既有） | 本轮使用方 |\n| --- | --- | --- |\n| `status=<状态名>` | 该工作区已定义任意状态名；分页与非分页都生效（`apps/server/src/api/routes/issueRoutes.ts:374,390`） | `kb list-tasks --status`（平铺 + 树） |\n| `kinds=open,started,review,blocked` | kind 白名单，比对状态字典（`issueRoutes.ts:141-152`） | `kb next`、`kb stats`、`kb show` 父卡、MCP `next_tasks` / `workspace_stats` / `list_tasks` |\n| `unclaimed=1` | `claimed_by IS NULL`（`issueRoutes.ts:155-160`） | MCP `list_tasks` 缺省 |\n| `fields=<白名单>` | 字段投影，未请求 `description` 时响应不含正文（`issueRoutes.ts:376-381`） | 上述全部 |\n\nCLI 侧口径（新增，写进 `--help`）：\n\n- `kb list-tasks`：缺省 = 当前工作区 · 未完成无主（不变）。\n- `kb list-tasks --status X`：服务端过滤 `status=X`，**不叠加** `unclaimed` / `kinds`（显式状态必须给出该状态全貌，含他人占用）。\n- `kb list-tasks --tree --status X`：两段式——① `status=X` 取命中行；② 对命中行缺的祖先 id 逐个 `GET /api/issues/:id?workspace_id=` 补链；任一步失败回落一次整区全量（输出与改前逐行一致）。\n- `kb list-tasks --all-status` / `--tree` / `--all`：保留全量路径，但 stderr 增一行成本提示（实测行数），提示精确查询的下一步。\n\nMCP 侧（新增可选参数，缺省即收敛）：\n\n- `list_tasks`：新增 `unfinished`（默认 `true`）、`kinds`、`unclaimed`、`all_status`（`true` 恢复旧全量）。缺省请求 = `kinds=open,started,review,blocked&unclaimed=1`。\n- `next_tasks` / `workspace_stats`：取数改带 `kinds` + `fields`，返回结构不变。\n\n## 4. 关键流程\n\n平铺 `--status`：\n```\nkb list-tasks --status 待规划\n  → GET /api/issues?workspace=<id>&status=待规划&fields=<LIST_TASK_FIELDS>\n  → 3 行 / 605 B → 渲染\n  （旧服务端 400/404 → 回落整区 + 本地 .filter()，输出不变）\n```\n\n树 `--status` 两段式：\n```\n① GET /api/issues?workspace=<id>&status=待规划&fields=<LIST_TASK_FIELDS>   → 命中集\n② 对命中集缺失的祖先 id → GET /api/issues/<id>?workspace_id=<id>          → 补链\n③ 仍缺祖先（脏数据/跨库）→ 整区回落一次，行为同改前\n```\n\nstats：\n```\nGET /api/issues/counts?workspace_ids=<id>                       → 五状态计数 + total（150 B）\nGET /api/issues?workspace=<id>&kinds=open,started,review,blocked\n    &fields=status,claimed_by,blocked_by_open_count             → unclaimed_open / blocked_open（5.4 KB）\n（counts 端点 404 → 回落单次整区 3 列投影，与改前口径一致）\n```\n\n## 5. 数据结构\n\n不改任何表、任何响应结构、任何 CLI JSON 字段。改动只影响「发起哪条查询、带哪些 query 参数」。\n\n## 6. 验收与证伪\n\n- 体量：`--status 待规划` 服务端回包 ≤ 2 KB；`kb next` ≤ 60 KB；`kb stats` ≤ 10 KB；`kb show <父卡>` ≤ 12 KB；MCP `list_tasks` 缺省首页含待规划且首屏 ≤ 40 KB。\n- 一致性：上述命令的输出在改前改后逐字相同（除 stderr 新增成本提示行）。\n- 变异：去掉 C1 的 `status=` 参数 → 对应体量用例必须红。\n- 旧服务端兼容：`fields` / `kinds` / `counts` 返回 400/404 时回落一次，输出不变。\n\n## 6.1 kb next 选取口径变更（FETCHC-6，用户 2026-11-24 指定）\n\nkb next / MCP \next_tasks 从「待规划 · 无主 · 前置全解除」扩为「**待规划 或 进行中(无主)** · 前置全解除」：\n\n- 进行中且 claimed_by 为空 = worker 掉线遗留卡，skills/swing-dev/SKILL.md:65 已把它定性为可续做卡；此前 \next 看不到，只能靠 --all-status 全量扫描发现。\n- 排序：进行中在前、待规划在后（续做的上下文切换成本低于新开）；组内保持服务端顺序，不 sort。\n- 不改 NextItem 结构、不改 --json 信封；摘要行改为给分组计数（续做 x / 新开 y）。\n- 服务端 claim 已允许「进行中 + 无人占用」（\u0007pps/server/src/services/claim.ts:194），无需改服务端。\n- 待验收不纳入（等人验收不是可派活）。\n\n\n## 6.2 实际接口口径\n\n- 按决策 abe9b253 保留 kb next 原有同标签结果。只排除内置「已关闭」，已废弃及自定义终态仍参与。\n- CLI 读取状态字典。只有内置「已关闭」属于 done 时，按其余 kind 读取七字段投影。存在自定义 done、状态字典不可用或筛选参数被拒时回退整区投影。旧服务端拒绝投影参数时回退原请求。\n- CLI 待规划列表体量门槛仍待达成。FETCHC-5 待真实数据验收，父卡在子卡关闭并复算后验收。\n\n## 7. 文件所有权（避免同文件双 owner）\n\n- `packages/cli/src/commands/listTasks.ts`：C1（取数）+ C3（导出 `LIST_TASK_FIELDS`、stderr 成本提示）；C4 不碰此文件。\n- `apps/mcp/src/**`：仅 C2。\n- `packages/cli/src/commands/{stats,show}.ts`：仅 C3。`next.ts` 的请求 URL 一行归 C3，其余（选取口径、摘要文案）归 C6，两卡串行。\n- `packages/cli/src/index.ts`、`README.md`、`Docs/api.md`、`skills/**`：仅 C4。\n- 新增测试文件：C5。\n\n## 8. 坑与约束\n\n- `--status` 不能叠加 `unclaimed`：否则 `--status 进行中` 恒空（卡都被占着），agent 会误判「没人干活」。\n- 树模式过滤必须补祖先，否则层级路径断裂；`readWorkspaceTree` 的 `visibleIds` 依赖完整 `issueById`，补链缺失会静默丢行。\n- `show` 父卡三态计数只统计未完成三态，用 `kinds` 过滤不会丢被统计的行；但 `children_total` / `children_closed` 仍以详情投影为准，不得由过滤结果反推。\n- `stats` 的已关闭 / 已废弃计数不能由 `kinds=open,…` 集合推出，必须走 counts 端点或保留整区读。\n- pnpm 在本机 `--filter … exec` 会触发 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`；直接跑 `packages/cli/node_modules/.bin/vitest run`。\n## 6.3 待规划列表紧凑响应\n\n决策 d0cb0dbe rev1 采用可选紧凑响应。非分页 GET /api/issues 同时指定 status、fields、format=compact 时返回 {\"fields\":[列名],\"rows\":[[列值]]}。列名顺序沿用字段投影，空列表仍返回字段。普通数组、分页信封与回滚开关维持原行为。CLI 先请求紧凑格式，识别旧服务的数组响应；服务不接受时重试原投影并沿用已有 status 回退。状态过滤、树祖先、字段顺序和 CLI 输出保持。真实待规划数据按未压缩的 HTTP 响应体测量 2000 B 门槛。\n"
+  },
+  {
+   "fileName": "windows-nsis-cli-install.md",
+   "meta": {
+    "id": "30504ca7-a505-4ed1-ad90-2138508937cb",
+    "slug": "windows-nsis-cli-install",
+    "title": "Windows NSIS 安装 kb CLI",
+    "revision": 12,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:desktop/src-tauri/tauri.conf.json",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/tauri.conf.json",
+      "captured_at": 1795683354619,
+      "content_hash": "802a216e3e85fb7912c9e2ac912de19c0ea3563220742461867e30a3c55c2f9e"
+     },
+     {
+      "source_id": "file:desktop/package.json",
+      "source_type": "file",
+      "locator": "desktop/package.json",
+      "captured_at": 1795683354619,
+      "content_hash": "f3d966553551c7aa2afa21aaaf783f78119babbb2930029bbb1c6dbd98e8a035"
+     },
+     {
+      "source_id": "file:scripts/desktop/build-windows.mjs",
+      "source_type": "file",
+      "locator": "scripts/desktop/build-windows.mjs",
+      "captured_at": 1795683354619,
+      "content_hash": "ca0b31757b95ad552b71be284f89b87ae3129983fa81c4a915a3048f723aaed3"
+     },
+     {
+      "source_id": "file:scripts/assemble-payload.mjs",
+      "source_type": "file",
+      "locator": "scripts/assemble-payload.mjs",
+      "captured_at": 1795683354619,
+      "content_hash": "16130268584c512a24eb17ce83f9b9c6cca1bea22ee552a5639af0c9ab19ad8a"
+     },
+     {
+      "source_id": "file:scripts/portable/kb.cmd",
+      "source_type": "file",
+      "locator": "scripts/portable/kb.cmd",
+      "captured_at": 1795683354619,
+      "content_hash": "1b40fe4f7994a6aaae0bf45544281f5e7732c95b1bb2bc87a90e122fdd41a6ee"
+     },
+     {
+      "source_id": "file:scripts/desktop/build-all.mjs",
+      "source_type": "file",
+      "locator": "scripts/desktop/build-all.mjs",
+      "captured_at": 1795683354620,
+      "content_hash": "236c913d41b27ac9fbdf6b0d7f53e7dbc6bfc405747179792d9a697a29480924"
+     },
+     {
+      "source_id": "url:tauri-windows-installer",
+      "source_type": "url",
+      "locator": "https://v2.tauri.app/distribute/windows-installer/",
+      "captured_at": 1795680791854,
+      "content_hash": "7013f26989f8618b5fad2505091f7698f35635488102f83e5ffd8e73ff99db80",
+      "snapshot": "Tauri v2 Windows Installer: NSIS installerHooks and installMode both/currentUser/perMachine; POSTINSTALL and PREUNINSTALL hooks; perMachine requires admin."
+     },
+     {
+      "source_id": "url:tauri-nsis-installer-source",
+      "source_type": "url",
+      "locator": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi",
+      "captured_at": 1795680791854,
+      "content_hash": "13396182dc1d8050cdeb7b513f24be685d730f39209d04f8003ee52e5a02f20b",
+      "snapshot": "Tauri NSIS template includes hooks before constants, runs POSTINSTALL after resource copy, and uses SHCTX with MultiUser install mode."
+     },
+     {
+      "source_id": "url:nsis-environment-variables",
+      "source_type": "url",
+      "locator": "https://nsis.sourceforge.io/Environmental_Variables:_append,_prepend,_and_remove_entries",
+      "captured_at": 1795680791854,
+      "content_hash": "2209c91f74028f2eaadd7d0c02575dbb8c8047c82656112a5a8cb61430d0d234",
+      "snapshot": "NSIS environment variable append/prepend/remove guidance; registry PATH updates and uninstall cleanup."
+     },
+     {
+      "source_id": "file:packages/cli/src/version.ts",
+      "source_type": "file",
+      "locator": "packages/cli/src/version.ts",
+      "captured_at": 1795683354621,
+      "content_hash": "2625c1ae8e259320117435dab20b037ea4c8a0a3e6ec1bf942ea5765a209af3d"
+     },
+     {
+      "source_id": "file:packages/cli/package.json",
+      "source_type": "file",
+      "locator": "packages/cli/package.json",
+      "captured_at": 1795683354621,
+      "content_hash": "2a5a88c732684bf9f5c9e5bf6efba32bcd66a1342a3dda5c12f2a97382a65cf0"
+     },
+     {
+      "source_id": "file:scripts/desktop/cli-payload.test.mjs",
+      "source_type": "file",
+      "locator": "scripts/desktop/cli-payload.test.mjs",
+      "captured_at": 1795683354621,
+      "content_hash": "dc008a47d045ab363e917193d3960bf59737cb8a7d8856a983ea782e18a33ce3"
+     },
+     {
+      "source_id": "file:scripts/desktop/test-installed-cli.mjs",
+      "source_type": "file",
+      "locator": "scripts/desktop/test-installed-cli.mjs",
+      "captured_at": 1795742545848,
+      "content_hash": "e9f46bc193ee6dd995995c972ab95181bb7c6f337ba4e943f05747a8d7d7cc0a"
+     },
+     {
+      "source_id": "file:Docs/desktop-build-pitfalls.md",
+      "source_type": "file",
+      "locator": "Docs/desktop-build-pitfalls.md",
+      "captured_at": 1795742545848,
+      "content_hash": "3c6d19d59d948b263f49293e1f2a1e27ea3b7873a9b915e2c09cec32e90894e8"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/windows/installer-hooks.nsh",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/windows/installer-hooks.nsh",
+      "captured_at": 1795742545848,
+      "content_hash": "85827af7f15e308e94bad46e790fce6e1ca6c4764cde0d94f9954692b0ee9115"
+     },
+     {
+      "source_id": "file:scripts/desktop/nsis-path.test.mjs",
+      "source_type": "file",
+      "locator": "scripts/desktop/nsis-path.test.mjs",
+      "captured_at": 1795742545848,
+      "content_hash": "7a1fa400e8b5e3c042e7888ee0f860009c0bd3cae59af5d82be9ac73913d357e"
+     },
+     {
+      "source_id": "file:scripts/desktop/nsis-path-test.nsi",
+      "source_type": "file",
+      "locator": "scripts/desktop/nsis-path-test.nsi",
+      "captured_at": 1795765001657,
+      "content_hash": "1269e1857d9b58aa2f5a651ca792b1de4320e11d91055907bbdae4dbd7c9837d"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:desktop/src-tauri/tauri.conf.json",
+      "locator": "desktop/src-tauri/tauri.conf.json:15-31"
+     },
+     {
+      "source_id": "file:desktop/package.json",
+      "locator": "desktop/package.json:10-13"
+     },
+     {
+      "source_id": "file:scripts/desktop/build-windows.mjs",
+      "locator": "scripts/desktop/build-windows.mjs:305-350"
+     },
+     {
+      "source_id": "file:scripts/assemble-payload.mjs",
+      "locator": "scripts/assemble-payload.mjs:183-232"
+     },
+     {
+      "source_id": "file:scripts/portable/kb.cmd",
+      "locator": "scripts/portable/kb.cmd:1-2"
+     },
+     {
+      "source_id": "file:scripts/desktop/build-all.mjs",
+      "locator": "scripts/desktop/build-all.mjs:630-676,938-1027"
+     },
+     {
+      "source_id": "url:tauri-windows-installer",
+      "locator": "cmd:webfetch https://v2.tauri.app/distribute/windows-installer/"
+     },
+     {
+      "source_id": "url:tauri-nsis-installer-source",
+      "locator": "cmd:webfetch https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi"
+     },
+     {
+      "source_id": "url:nsis-environment-variables",
+      "locator": "cmd:webfetch https://nsis.sourceforge.io/Environmental_Variables:_append,_prepend,_and_remove_entries"
+     },
+     {
+      "source_id": "file:packages/cli/src/version.ts",
+      "locator": "packages/cli/src/version.ts:1-7"
+     },
+     {
+      "source_id": "file:packages/cli/package.json",
+      "locator": "packages/cli/package.json:1-8"
+     },
+     {
+      "source_id": "file:scripts/desktop/cli-payload.test.mjs",
+      "locator": "scripts/desktop/cli-payload.test.mjs:1-60"
+     },
+     {
+      "source_id": "file:scripts/desktop/test-installed-cli.mjs",
+      "locator": "scripts/desktop/test-installed-cli.mjs:1-289"
+     },
+     {
+      "source_id": "file:Docs/desktop-build-pitfalls.md",
+      "locator": "Docs/desktop-build-pitfalls.md:389-445"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/windows/installer-hooks.nsh",
+      "locator": "desktop/src-tauri/windows/installer-hooks.nsh:20-87"
+     },
+     {
+      "source_id": "file:scripts/desktop/nsis-path.test.mjs",
+      "locator": "scripts/desktop/nsis-path.test.mjs:46-139"
+     },
+     {
+      "source_id": "file:scripts/desktop/test-installed-cli.mjs",
+      "locator": "cmd:node scripts/desktop/test-installed-cli.mjs --run --sha256 E9514A1643A528C103ED3F5AD8C2750929A75EB439EBB100224E65B09D57BEC3 -> 26/26 PASS (AUTO-5, 2026-11-27)"
+     },
+     {
+      "source_id": "file:scripts/desktop/nsis-path.test.mjs",
+      "locator": "cmd:node --test scripts/desktop/nsis-path.test.mjs -> 7 passed 0 failed (AUTO-5, 2026-11-27)"
+     },
+     {
+      "source_id": "file:desktop/src-tauri/windows/installer-hooks.nsh",
+      "locator": "desktop/src-tauri/windows/installer-hooks.nsh:5-34"
+     },
+     {
+      "source_id": "file:scripts/desktop/nsis-path.test.mjs",
+      "locator": "cmd:node --test scripts/desktop/nsis-path.test.mjs -> 9 passed; HKCU/HKLM subkey mapping probe used isolated keys under .logs"
+     }
+    ],
+    "content_hash": "b8aeeade5398b4d6e06defdf6f806a8fe9b05de13be8bad175c5194c46b6f6c4",
+    "expires_at": null,
+    "created_at": 1795680797413,
+    "updated_at": 1795765328714,
+    "created_by": "kb-cli",
+    "updated_by": "codex-resume-w1",
+    "change_note": ""
+   },
+   "body_md": "# Windows NSIS 安装 kb CLI\n\n## 1. 意图与批准\n\n让 Windows NSIS 安装包在安装或升级时携带并更新 `kb` CLI，安装时由用户选择“当前用户”或“所有用户”。用户已批准方案 A，并允许在临时目录执行可回滚的真实安装/卸载测试。\n\n## 2. 目标与非目标\n\n目标：\n\n- NSIS 安装包含 `kb` CLI，不依赖系统 Node 或 npm。\n- 安装页提供当前用户 / 所有用户选择。\n- 对应 PATH 精确去重并前置 `$INSTDIR\\cli`。\n- 升级覆盖 CLI；安装目录变化时清理旧路径。\n- 卸载只删除完全匹配的 AgentBoard 路径，保留其它 PATH 项。\n- 便携包行为不变。\n\n非目标：\n\n- 不修改 CLI 命令语义、agent-v1 输出协议或服务端 API。\n- 不修改数据库、依赖版本或产品版本号。\n- 不为 macOS 增加等价安装器。\n- 不删除或改写用户已有的全局 npm CLI；安装版通过 PATH 优先级生效。\n\n## 3. 现状与约束\n\n- `tauri.conf.json` 当前只映射 server、web、node，NSIS 安装目录没有 CLI。\n- 便携包 CLI 位于 `app/cli`，包装器调用 `../../runtime/node.exe`；NSIS 将 `cli` 与 `runtime` 放在 `$INSTDIR` 下作为兄弟目录，安装版包装器调用 `../runtime/node.exe`。\n- CLI bundle 的 `version.ts` 通过 `require('../package.json')` 读取版本；NSIS 需在 `$INSTDIR\\package.json` 放入 CLI 的 name/version metadata。\n- `scripts/assemble-payload.mjs` 已用 esbuild 将 CLI 打成单文件，目标 `node20`。\n- `scripts/desktop/build-windows.mjs` 在出 NSIS 前预置 `bundle-stage`，由 `bundle.resources` 收集。\n- Tauri CLI 实际版本为 `2.12.4`，官方支持 `bundle.windows.nsis.installerHooks` 与 `installMode: both`。\n- PATH 必须保持 `REG_EXPAND_SZ`；不能使用会把类型改成 `REG_SZ` 的写入方式。\n- 安装器钩子可以使用运行时 `SHCTX`，它随当前用户 / 所有用户选择映射到 HKCU / HKLM。\n\n## 4. 方案选择\n\n采用方案 A：Tauri 双模式安装 + NSIS 钩子管理 PATH。\n\n备选方案：\n\n- 始终只配置 HKCU：与“所有用户”选择不一致，否决。\n- 只安装文件不改 PATH：用户不能直接运行 `kb`，否决。\n\n依赖调研：\n\n- `@tauri-apps/cli 2.12.4`：内置 NSIS 安装钩子，MIT / Apache-2.0；官方文档和源码已验证，直接复用，无移植成本。\n- NSIS 注册表与字符串函数：使用现有构建工具，不新增运行依赖。\n- 外部 `EnvVarUpdate`：版本和许可证不明确，且检索到 PATH 损坏案例，不采用。\n\n## 5. 安装包布局与接口\n\n安装后新增：\n\n```text\n$INSTDIR\\cli\\index.js\n$INSTDIR\\cli\\kb.cmd\n$INSTDIR\\runtime\\node.exe   # 已存在\n$INSTDIR\\package.json       # CLI name/version metadata\n```\n\nNSIS `kb.cmd` 使用与 `$INSTDIR\\cli` 布局匹配的相对路径：\n\n```bat\n@echo off\n\"%~dp0..\\runtime\\node.exe\" \"%~dp0index.js\" %*\n```\n\n便携包继续使用 `scripts/portable/kb.cmd`，其 CLI 位于额外的 `app` 子目录。\n\nTauri 配置增加：\n\n- `bundle.resources` 映射 `bundle-stage/cli` → `cli`、`bundle-stage/package.json` → `package.json`。\n- `bundle.windows.nsis.installMode` → `both`。\n- `bundle.windows.nsis.installerHooks` → `./windows/installer-hooks.nsh`。\n\n构建脚本增加 CLI 暂存与清单信息：\n\n- `bundle-stage/cli/index.js`：由共享 CLI bundling helper 生成。\n- `bundle-stage/cli/kb.cmd`：生成调用兄弟目录 `runtime/node.exe` 的包装器。\n- `bundle-stage/package.json`：从 CLI package metadata 生成根级版本文件。\n- `runtime-manifest.json` 记录 CLI 入口、包装器和 package metadata 的路径、字节数与 SHA256。\n- 构建记录增加 NSIS CLI 产物校验结果。\n\n## 6. PATH 数据与算法\n\nPATH 根据安装 hive 映射：当前用户安装写入 `HKCU\\Environment\\Path`，所有用户安装写入 `HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment\\Path`，保持 `REG_EXPAND_SZ`。读写由钩子生成的 PowerShell 脚本用 .NET Registry API 完成（`GetValue(..., DoNotExpandEnvironmentNames)` + `SetValue(..., RegistryValueKind::ExpandString)`），不再使用 `ReadRegStr`/`WriteRegExpandStr`：makensis 编译期 `NSIS_MAX_STRLEN=1024`，`ReadRegStr` 读更长的值返回空串，会把超长 PATH 整段抹掉（AUTO-5）。NSIS 只生成脚本与 UTF-8 参数文件，完整 PATH 不经过 NSIS 变量。\n\n规则：\n\n- 以 `;` 拆分 PATH，逐项比较；比较不区分大小写。\n- 忽略空项；其它项保持原顺序和原文本。\n- 删除所有与 `$INSTDIR\\cli` 完全相同的项。\n- 将 `$INSTDIR\\cli` 放到结果最前，不产生重复项。\n- 使用边界完整的 token 比较，不使用子串替换。\n- 写入后广播 `WM_SETTINGCHANGE`，超时 5 秒。\n- 卸载使用同一 token 算法，只移除 AgentBoard 路径。\n- `SHCTX` 在 PowerShell 内无对应物：钩子向 `SHCTX\\${MANUPRODUCTKEY}` 写哨兵值再从 HKLM 回读判定真实 hive；HKCU 使用 `Environment`，HKLM 使用 `SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment`；写不进 HKLM 时按 HKCU 处理，只碰当前用户 PATH。\n\n## 7. 关键流程\n\n### 构建\n\n1. `pnpm -r build` 生成当前 CLI dist。\n2. `build-windows.mjs` 用共享 bundler 生成 CLI，准备安装版包装器与根级 package metadata。\n3. Tauri 将 `bundle-stage/cli` 与 `bundle-stage/package.json` 作为资源收集进 NSIS。\n4. `build-all.mjs` 校验暂存与 NSIS 内嵌 CLI 入口、包装器和 package metadata 的哈希。\n\n### 安装与升级\n\n1. PREINSTALL 记录旧安装目录（若存在）。\n2. Tauri 按用户选择设置 `SHCTX` 与 `$INSTDIR`，复制新资源。\n3. POSTINSTALL 由 PowerShell 读取对应 PATH，移除旧安装目录的 CLI 路径（若变化）与当前 `$INSTDIR\\cli`，前置新 `$INSTDIR\\cli`。\n4. 重复安装幂等；不产生重复 PATH 项。\n\n### 卸载\n\n1. PREUNINSTALL 在非更新模式下由 PowerShell 移除 `$INSTDIR\\cli`，其余项原文本原顺序保留。\n2. `/UPDATE` 流程保留 PATH，避免升级失败时丢失入口。\n3. POSTUNINSTALL 广播环境变量变化。\n\n## 8. 验收\n\n- `node scripts/desktop/build-all.mjs` 退出 0，NSIS 内含 `cli/index.js`、`cli/kb.cmd` 与根级 `package.json`。\n- `node scripts/desktop/build-all.mjs --verify-only` 退出 0，校验暂存与内嵌 CLI 运行文件哈希。\n- 包内规则自检退出 0。\n- 临时目录静默安装当前用户模式：新进程 `where.exe kb` 指向 `$INSTDIR\\cli\\kb.cmd`；`kb list-spaces --current` 为 agent-v1；`--raw-json` 可解析。\n- 静默卸载后 HKCU PATH 恢复到安装前快照。\n- PATH token 单元测试覆盖：空 PATH、末尾分号、大小写不同、重复项、相似前缀、含空格路径、`%SystemRoot%` 展开项保留。\n- `git diff --check`、BOM、相关 ESLint 与构建脚本测试通过。\n\n测试前保存 HKCU/HKLM PATH 快照；测试失败立即恢复对应快照。测试安装目录位于工作区 `.logs` 下，不触碰现有 `D:\\Program Files\\AgentBoard` 安装。\n\n## 9. 风险与回滚\n\n- PATH 写入错误会影响用户命令解析：使用完整 token 算法、`REG_EXPAND_SZ` 与快照回滚。\n- 升级切换安装目录可能留下旧路径：PREINSTALL 记录旧目录并在 POSTINSTALL 清理。\n- 旧版安装器没有 PATH 钩子：新版首次安装时只清理当前目录；已有旧路径若与当前目录不同，由 PREINSTALL 捕获的旧目录处理。\n- 安装器模式从 currentUser 改为 both：所有用户模式需要管理员权限，安装页明确提示。\n- 回滚代码后重新构建安装包即可；PATH 清理仍由已安装的卸载器执行。\n\n## 10. 实现边界\n\n预计改动集中在：\n\n- `desktop/src-tauri/tauri.conf.json`\n- `desktop/src-tauri/windows/installer-hooks.nsh`（新增）\n- `scripts/assemble-payload.mjs`\n- `scripts/desktop/build-windows.mjs`\n- `scripts/desktop/build-all.mjs`\n- `scripts/verify-agent-output.mjs`（仅在需要复用 CLI 探针时）\n- 对应构建/NSIS 测试与 README/Docs 安装说明\n\n不改 `packages/cli/src/**`、服务端、MCP、Web、数据库 schema、依赖版本或产品版本号。\n\n## 11. 实际验收结果（NSIS-CLI-4，2026-11-26）\n\n验收对象 `AgentBoard_0.1.0_x64-setup.exe`（SHA256 8FA2D0544328EAFB8A347F10ECE8B879A6E7601A9CE262BD4C575BEC66F17DB0），脚本 `scripts/desktop/test-installed-cli.mjs`，安装到 `.logs\\nsis-cli-4-install\\AgentBoard`，26 项检查 23 PASS / 3 FAIL。\n\n通过：静默安装退出码 0（`installMode=both` + `MULTIUSER_EXECUTIONLEVEL Highest` → `RequestExecutionLevel highest`，必须 ShellExecute 提权，非提升进程 CreateProcess 直接起报 EACCES）；文件落进临时目录；`cli\\kb.cmd` 与 `runtime\\node.exe` 就位；PATH 保持 `REG_EXPAND_SZ`、cli 目录唯一且最前、新进程可见；重复安装 PATH 幂等；`where kb` 指向临时目录 `cli\\kb.cmd`；`kb list-spaces --current` 输出 agent-v1（首行 `SPACES 1`）；`--raw-json` 可 JSON.parse（items=1）；静默卸载退出码 0、cli 目录移除；HKLM PATH 与 `D:\\Program Files\\AgentBoard` 未被触碰；快照回灌全部有效。\n\n失败（安装包源码缺陷，本卡按边界只记录根因、不先改后补）：\n\n- tauri 自带 makensis 编译期 `NSIS_MAX_STRLEN=1024`。本机 HKCU PATH 长 1272，`ReadRegStr` 读超过上限的值返回空串（探针实测：1023 字符自造值可完整读出，1272 字符真实 PATH 读出 len=0）。POSTINSTALL 钩子因此把 PATH 写成只剩 cli 目录，原 31 项整段丢失；卸载删掉该 token 后 PATH 变成空字符串。「静默卸载后 PATH 恢复到快照」验收项未过。\n- 修复（AUTO-5，提交 9ee648c6）：`/DNSIS_MAX_STRLEN=8192` 实测无效——该宏是 makensis 自身编译期常量，脚本层 `${NSIS_MAX_STRLEN}` 取不到值，`/D` 注入不改变已编译 makensis 的行为，且 Tauri 不暴露 makensis 参数入口；钩子内改用 `reg.exe query` 解析同样不可行（输出无损，但结果仍要进 NSIS 变量，照样撞上限）。落地为 PATH 读-改-写整体交给 PowerShell，见 §6。\n\n与 §6/§7 的差异：token 算法符合设计，但原实现隐含「`ReadRegStr` 能读到完整 PATH」前提，该前提仅对长度 ≤1024 成立；AUTO-5 已按 §6 改为 PowerShell 读写，前提消除。\n\n实测补充：`RestorePreviousInstallLocation` 用 `HKCU\\Software\\agentboard\\AgentBoard` 默认值覆盖命令行 `/D=`，验收脚本先把该默认值预置为临时目录以钉死 INSTDIR；`/S` 静默模式跳过 `Page custom`，`PageReinstall` 不会 ExecWait 旧卸载器，生产安装不被卸载，但 Section 仍覆盖卸载键、快捷方式与 HKCU Run，测试必须快照回灌。\n\n遗留：所有用户模式仅静态确认（`tauri.conf.json` `installMode=both` + hooks 全程用 `SHCTX`，哨兵回读映射 HKCU/HKLM），未真实写 HKLM PATH。PATH 超长缺陷已由 AUTO-5 修复并验收。\n\n## 12. AUTO-5 修复验收结果（2026-11-27）\n\n验收对象 `AgentBoard_0.1.0_x64-setup.exe`（SHA256 E9514A1643A528C103ED3F5AD8C2750929A75EB439EBB100224E65B09D57BEC3，34.44 MB），提交 9ee648c6。\n\n`node scripts/desktop/test-installed-cli.mjs --run --sha256 <上>`：26/26 PASS（NSIS-CLI-4 的 3 项 FAIL 全部转绿）。本机 HKCU PATH 长 1272，正是超长回归场景。\n\n- 安装后 PATH = `<临时目录>\\cli` + 原 31 项，类型 `REG_EXPAND_SZ` 保持；新进程可见 cli 目录。\n- 重复安装幂等：两次安装 PATH 长度均为 1331（> 1024），无重复 token。\n- 卸载后 PATH 精确等于安装前快照（len 1272）；HKLM PATH 与 `D:\\Program Files\\AgentBoard` 未被触碰。\n\n`node --test scripts/desktop/nsis-path.test.mjs`：7 passed（既有 6 项 + 新增「PATH longer than NSIS_MAX_STRLEN survives install and uninstall intact」）。新增用例在修复前精确复现缺陷：安装后 PATH 只剩 cli token，原 44 项全丢。\n\nmakensis 3.13 实施坑（探针实测，详见 Docs/desktop-build-pitfalls.md 坑 6）：\n\n- `FileOpen \"$PLUGINSDIR\\x.ps1\"` 写出的文件在 nsExec 子进程里不可见（`Test-Path`=False、`-File` 报不存在、CopyFiles 拷出空）；改写 `$TEMP` 绝对路径后正常。\n- `FileWrite` 字符串里 `$` 须写成 `$$`、不可用 `$_`（NSIS 按变量解析），`$\"` 转义不可靠 → 生成脚本正文纯 ASCII 且只用单引号；动态值走 UTF-8 参数文件（实测 FileWrite 按 UTF-8 写出，CJK 无损）。\n- 本机 `[Microsoft.Win32.Registry]` 只有 GetValue/SetValue 静态方法（无 OpenBaseKey）→ 用静态属性 `::CurrentUser`/`::LocalMachine`。\n\n\n"
+  }
+ ]
+}
