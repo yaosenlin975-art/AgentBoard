@@ -1,6 +1,6 @@
 /**
  * STATUS-2：MCP 状态字典工具（设计 §3.2 / D3）——
- * `list_statuses` / `add_status` / `remove_status`（旧名 agentboard_* 保留为 alias）。
+ * `list_statuses` / `add_status` / `remove_status`。
  * 参数与 REST 同构；按 `tools/tasks.ts` 既有模式强制 `resolveWorkspaceId`（绑定的工作区优先，越界 `WORKSPACE_BOUND`）；
  * 错误码由 `apiClient` 透传（`WORKSPACE_STATUS_EXISTS` / `WORKSPACE_STATUS_BUILTIN` / `MIGRATION_TARGET_REQUIRED` / `MIGRATION_TARGET_INVALID`）。
  */

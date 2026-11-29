@@ -108,34 +108,38 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
       const tools = (list.result?.tools ?? []) as ListedTool[];
       const names = tools.map((t) => t.name).sort();
       expect(names.length).toBeGreaterThan(0);
-      // MCP-NAMING：主名不带 agentboard_ 前缀；旧名作为 alias 同时注册（下个大版本移除）
-      const primary = names.filter((n) => !n.startsWith('agentboard_'));
-      const aliases = names.filter((n) => n.startsWith('agentboard_'));
-      expect(primary.length).toBeGreaterThan(0);
-      expect(aliases.length).toBe(primary.length);
-      // 只读面必备三项（新名）
-      expect(primary).toEqual(
+      expect(names.every((name) => !name.startsWith('agentboard_'))).toBe(true);
+      // 只读面必备三项（1.0.0 起只保留主名）
+      expect(names).toEqual(
         expect.arrayContaining([
           'list_workspaces',
           'get_task',
           'search_knowledge',
         ]),
       );
-      // 旧名 alias 与主名一一对应
-      expect(aliases).toEqual(
-        expect.arrayContaining(['agentboard_list_workspaces', 'agentboard_get_task', 'agentboard_search_knowledge']),
-      );
       // 不得出现会话/终端/账号一类越界工具；破坏性工具只允许逐个批准的精确名字
       // （任务删除来自 CLI-DELETE 卡，依赖删边来自 DEP-2 卡，状态删除来自 STATUS-2 卡），其余含 delete/remove 的工具一体禁止。
       const approvedDestructive = new Set(['delete_task', 'remove_dependency', 'remove_status']);
       for (const forbidden of ['session', 'shell', 'exec', 'account', 'credential', 'remove', 'delete']) {
-        expect(primary.filter((n) => n.includes(forbidden) && !approvedDestructive.has(n))).toEqual([]);
+        expect(names.filter((n) => n.includes(forbidden) && !approvedDestructive.has(n))).toEqual([]);
       }
-      expect(primary.filter((n) => n.includes('delete'))).toEqual(['delete_task']);
-      expect(primary.filter((n) => n.includes('remove'))).toEqual(['remove_dependency', 'remove_status']);
+      expect(names.filter((n) => n.includes('delete'))).toEqual(['delete_task']);
+      expect(names.filter((n) => n.includes('remove'))).toEqual(['remove_dependency', 'remove_status']);
       // 只读工具带 readOnlyHint（客户端据此决定是否默认放行）
       const listWorkspaces = tools.find((t) => t.name === 'list_workspaces');
       expect(listWorkspaces?.annotations).toMatchObject({ readOnlyHint: true });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('1.0.0 旧 alias 返回 unknown tool 协议错误，不产生业务 result', async () => {
+    const { harness } = await handshake(CLIENT_PROFILES[0]);
+    try {
+      const response = await harness.request('tools/call', { name: 'agentboard_list_workspaces', arguments: {} });
+      expect(response.result).toBeUndefined();
+      expect(response.error).toMatchObject({ code: -32602 });
+      expect(response.error?.message).toBe('Tool agentboard_list_workspaces not found');
     } finally {
       await harness.close();
     }
@@ -251,7 +255,7 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
     }
   });
 
-  it('每个工具的每个字段都有非空 description（含 agentboard_ 别名）', async () => {
+  it('每个主名工具的每个字段都有非空 description', async () => {
     const { harness, list } = await handshake(CLIENT_PROFILES[0]);
     try {
       const tools = (list.result?.tools ?? []) as ListedTool[];

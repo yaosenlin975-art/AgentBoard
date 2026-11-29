@@ -22,12 +22,12 @@ describe('AgentBoard task MCP server', () => {
     const initialized = await harness.start();
     expect(initialized.result?.protocolVersion).toBe('2025-11-25');
     const response = await harness.request('tools/list');
-    // MCP-NAMING：主名不带 agentboard_ 前缀；旧名作为 alias 另注册（下个大版本移除），此处只断言主名集合
-    const primaryNames = (response.result?.tools ?? [])
+    // MCP-NAMING：1.0.0 起只注册主名，不再注册 agentboard_* alias。
+    const names = (response.result?.tools ?? [])
       .map((tool: { name: string }) => tool.name)
-      .filter((name: string) => !name.startsWith('agentboard_'))
       .sort();
-    expect(primaryNames).toEqual([
+    expect(names.every((name) => !name.startsWith('agentboard_'))).toBe(true);
+    expect(names).toEqual([
       'accept_task',
       'add_dependency',
       'add_status',

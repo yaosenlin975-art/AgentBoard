@@ -245,20 +245,20 @@ describe('MCP 待决策工具', () => {
     }
   });
 
-  it('alias 与主名一一对应且可调用', async () => {
+  it('1.0.0 只注册决策主名且可调用', async () => {
     const calls: Call[] = [];
     const { harness, call } = await harnessWith(calls);
     try {
       const listed = (await harness.request('tools/list', {})).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }> };
       const names = listed.tools.map((tool) => tool.name);
+      expect(names.every((name) => !name.startsWith('agentboard_'))).toBe(true);
       for (const name of ['list_decisions', 'get_decision', 'stop_check', 'ask_decision']) {
         expect(names).toContain(name);
-        expect(names).toContain(`agentboard_${name}`);
       }
       expect(listed.tools.find((tool) => tool.name === 'list_decisions')?.annotations).toMatchObject({ readOnlyHint: true });
       expect(listed.tools.find((tool) => tool.name === 'ask_decision')?.annotations).toMatchObject({ readOnlyHint: false });
 
-      const result = (await call('agentboard_stop_check', { task_id: TASK_ID })).result as ToolResult;
+      const result = (await call('stop_check', { task_id: TASK_ID })).result as ToolResult;
       expect(result.isError).toBeFalsy();
     } finally {
       await harness.close();

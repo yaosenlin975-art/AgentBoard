@@ -54,7 +54,6 @@ export function registerChangelogTools(server: McpServer, config: McpConfig, api
     };
     const meta = { description, inputSchema, annotations: { readOnlyHint: readOnly } };
     server.registerTool(name, meta, handler);
-    server.registerTool(`agentboard_${name}`, meta, handler);
   };
 
   register(

@@ -415,7 +415,7 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 
 错误走 `structuredContent.error.code`：依赖码原样透传（`DEPENDENCY_CYCLE` / `DEPENDENCY_EXISTS` / `ISSUE_CLAIMED` / `CROSS_WORKSPACE_DEPENDENCY` / `DEPENDENCY_SELF`），404 `NOT_FOUND` 按 `apiClient` 既有约定落成 `TASK_NOT_FOUND`；`message` 用本地安全文案，不回传服务端原文。
 
-> **命名与兼容（MCP-NAMING）**：MCP server 名已是 `agentboard`，工具名不再带 `agentboard_` 前缀（客户端显示为 `mcp__agentboard__list_tasks` 这类形式）。旧名 `agentboard_<name>` 作为 alias 同时注册、指向同一 handler，**下个大版本移除**；已有客户端配置与 prompt 无需立即改。
+> **命名与兼容（MCP-NAMING）**：MCP server 名为 `agentboard`，工具名不带 `agentboard_` 前缀（客户端显示为 `mcp__agentboard__list_tasks` 这类形式）。`@agentboard/mcp` 1.0.0 已移除全部 `agentboard_<name>` alias；旧客户端 prompt 或配置必须把 `agentboard_<name>` 改为 `<name>`，旧名调用返回 `-32602 Tool <name> not found` 协议错误。
 
 **MCP（MCP-C2，`apps/mcp/src/tools/changelog.ts`）**：`list_changelog`（`workspace_id?`、`limit` 1–100、`offset`、`change_type?`、`q?`；正文只回 300 字摘要）、`get_changelog`（`changelog_id`、`body_offset`、`body_max_chars` 默认 12000，截断回 `next_offset_chars`）、`create_changelog`（`title`、`body_md`、`change_type` 新增/修复/调整、`occurred_at?`、`issue_id?`（归属任务 UUID，done 门禁据此识别本卡日志）、`request_id` 作 `Idempotency-Key`，`actor` 取 `AGENTBOARD_AGENT_ID`）。三者复用 `GET/POST /api/workspaces/:workspaceId/changelog`（POST 另接受可选 `issue_id`，写入 `workspace_change_log.issue_id`；服务端校验它必须是本工作区的真实任务，不存在或跨区返回 400 `VALIDATION_ERROR`，不落库；列表/详情响应均回显 `issue_id`，无归属为 `null`），404 落 `CHANGELOG_NOT_FOUND` / `WORKSPACE_NOT_FOUND`，不新增路由。CLI `kb changelog list/show` 文本模式以 `归属:<id|->` 展示该字段。
 

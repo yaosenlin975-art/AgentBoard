@@ -1,5 +1,5 @@
 /**
- * DEP-2：MCP 依赖工具（设计 §10）——`list_dependencies` / `add_dependency` / `remove_dependency`（旧名 agentboard_* 保留为 alias）。
+ * DEP-2：MCP 依赖工具（设计 §10）——`list_dependencies` / `add_dependency` / `remove_dependency`。
  * 参数与 REST 同构；按 `tools/tasks.ts` 既有模式强制 `resolveWorkspaceId`（绑定的工作区优先，拒绝越界）；
  * 错误码由 `apiClient` 透传（`DEPENDENCY_*` / `CROSS_WORKSPACE_DEPENDENCY` / `ISSUE_CLAIMED`），不吞错。
  */

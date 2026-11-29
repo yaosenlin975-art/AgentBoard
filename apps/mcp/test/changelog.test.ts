@@ -156,13 +156,18 @@ describe('MCP 变更日志工具', () => {
     }
   });
 
-  it('agentboard_ 别名与主名行为一致', async () => {
+  it('1.0.0 主名可调用，旧 alias 返回 unknown tool', async () => {
     const calls: Call[] = [];
     const { harness, call } = harnessWith(calls);
     harnesses.push(harness);
     await harness.start();
-    const result = (await call('agentboard_list_changelog', { limit: 1 })).result as ToolResult;
+    const result = (await call('list_changelog', { limit: 1 })).result as ToolResult;
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchObject({ ok: true });
+
+    const unknown = await harness.request('tools/call', { name: 'agentboard_list_changelog', arguments: { limit: 1 } });
+    expect(unknown.result).toBeUndefined();
+    expect(unknown.error).toMatchObject({ code: -32602 });
+    expect(unknown.error?.message).toBe('Tool agentboard_list_changelog not found');
   });
 });

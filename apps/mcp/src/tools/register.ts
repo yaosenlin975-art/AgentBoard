@@ -13,8 +13,7 @@ export interface BoardToolSpec<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
 }
 
 /**
- * CR2-8 注册收敛：handler try/catch、成功包装与 `agentboard_<name>` alias 注册六域共用一份；
- * alias 去留归既有卡 f78d7465，此处保持现状。
+ * CR2-8 注册收敛：handler try/catch 与成功包装六域共用一份。
  */
 export function registerBoardTool<Schema extends z.ZodTypeAny>(
   server: McpServer,
@@ -32,6 +31,4 @@ export function registerBoardTool<Schema extends z.ZodTypeAny>(
   };
   const meta = { description, inputSchema: inputSchema as z.ZodTypeAny, annotations: { readOnlyHint: readOnly } };
   server.registerTool(name, meta, handler);
-  // 向后兼容：旧名 agentboard_<name> 保留为 alias，下个大版本移除
-  server.registerTool(`agentboard_${name}`, meta, handler);
 }

@@ -1,5 +1,11 @@
 # CHANGELOG.md
 
+## [2026-11-29] MCP 1.0.0 移除 `agentboard_*` alias
+
+- **Breaking change**：`@agentboard/mcp` 升级到 `1.0.0`，只保留 `tools/list` 返回的主名工具，不再注册 `agentboard_<name>` alias。
+- 客户端 prompt、脚本或配置中的 `agentboard_<name>` 必须改为 `<name>`；旧名调用返回 `-32602 Tool <name> not found` 协议错误。
+- 主工具数量与业务行为不变；README、API 文档和兼容性测试同步更新。
+
 ## [2026-11-18] Windows 桌面端待决策系统通知
 
 - Windows 桌面壳启用系统通知轮询：新进入宽限的待决策会在窗口失焦或最小化时发送 Windows 通知。

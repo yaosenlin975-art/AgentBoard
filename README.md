@@ -410,7 +410,7 @@ corepack pnpm --config.verify-deps-before-run=false --filter @agentboard/mcp lis
 
 **`--config.verify-deps-before-run=false` 不能省**：pnpm 11 在跑任何 script 前会做 deps-status 检查，非 TTY 环境下直接报 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` 并 exit 1。**不要按 pnpm 的提示设 `CI=true`**——它会让 pnpm 真的执行 `pnpm install --production`，把 typescript / esbuild / prettier / eslint / vite / vitest 等 devDependencies 全部删掉（实测 `Packages: -333`，恢复需重跑 `corepack pnpm install --frozen-lockfile`）。显式传 `--config.verify-deps-before-run=false` 只跳过该检查，不动 node_modules。
 
-工具总数以 `list-tools` 的实时输出为准，本文不写死数量：它输出当前主名清单，并额外标注每个主名对应的 `agentboard_*` 兼容 alias（`tools/list` 条目数因此约为主名的两倍）。alias 用于兼容旧客户端，计划在下个大版本移除（卡 `f78d7465`），届时应同步跑一次 `list-tools` 核对。
+`@agentboard/mcp` 1.0.0 起只注册主名，不再提供 `agentboard_*` alias。工具总数以 `list-tools` 的实时输出为准，本文不写死数量。旧客户端 prompt 或配置中的 `agentboard_<name>` 必须改为 `<name>`；旧名调用返回 `-32602 Tool <name> not found` 协议错误。
 
 环境变量：
 
@@ -438,7 +438,7 @@ corepack pnpm --config.verify-deps-before-run=false --filter @agentboard/mcp lis
 }
 ```
 
-工具面按域分组，只列主名并标注读/写；完整清单（含 alias 与 read-only 标记）以 `list-tools` 输出为准，新增工具会先出现在输出里。实测口径（2026-11-10 修订）：
+工具面按域分组，只列主名并标注读/写；完整清单与 read-only 标记以 `list-tools` 输出为准，新增工具会先出现在输出里。1.0.0 起清单不含 `agentboard_*` alias。实测口径（2026-11-10 修订）：
 
 - **`request_id`**：写工具（如 `create_task`）必传 uuid 幂等键，缺失直接校验失败；**例外**是 `delete_task`、`remove_dependency`——它们是 DELETE 语义、没有幂等键，传了反而报错，不要给这两个工具补 `request_id`。
 - **返回结构**：业务数据在 `structuredContent.data`（`content` 只有一句状态文案，从 text 抽不到 id）。
