@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Workspace } from '@agentboard/shared';
 import type { Db } from '../connection.js';
-import { ApiError, NotFoundError } from '../../errors.js';
+import { ApiError, NotFoundError, ValidationError } from '../../errors.js';
 import type { PageResult } from '@agentboard/shared';
 import { pageResult, validatePage } from '../pagination.js';
 import { seedWorkspaceStatus } from '../migrations/workspaceStatus.js';
@@ -58,37 +58,59 @@ function insertWorkspace(db: Db, id: string, created_at: number, input: CreateWo
     seedWorkspaceStatus(db, id, created_at);
     // PERM-1：新工作区同步写 owner（与迁移回填共用同一个 repo 函数）
     ensureOwner(db, id, DEFAULT_OWNER_ACTOR, created_at);
-    return { id, name: input.name, path: input.path, created_at, sort_order: next };
+    return { id, name: input.name, path: input.path, created_at, sort_order: next, archived_at: null };
   }).immediate();
 }
 
-/** 全部工作区 id（reorder 的集合校验用） */
-export function listWorkspaceIds(db: Db): string[] {
-  return (db.prepare('SELECT id FROM workspace').all() as Array<{ id: string }>).map(row => row.id);
+export function updateWorkspace(db: Db, id: string, change: { name: string } | { archived: boolean }): Workspace {
+  const updated = 'name' in change
+    ? db.prepare('UPDATE workspace SET name = ? WHERE id = ? RETURNING *').get(change.name, id)
+    : db.prepare('UPDATE workspace SET archived_at = CASE WHEN ? THEN COALESCE(archived_at, ?) END WHERE id = ? RETURNING *')
+      .get(Number(change.archived), Date.now(), id);
+  if (!updated) throw new NotFoundError('工作空间不存在');
+  return updated as Workspace;
 }
 
 /**
- * 批量重排（WS-REORDER）：单事务按 `orderedIds` 序号 0..n-1 全表重写。
- * 顺序冲突语义为 **LWW（后写覆盖）**：两人同时拖拽时最后提交的顺序生效，不做逐行 CAS；
- * 集合与当前库不一致由调用方（路由）先拒绝，避免按部分集合静默重排。
+ * 批量重排活跃工作区，归档项保留排序位置。同一活跃集合以后写顺序为准。
  */
 export function reorderWorkspaces(db: Db, orderedIds: string[]): Workspace[] {
   return db.transaction(() => {
+    const all = listWorkspaces(db, true);
+    const registered = new Set(all.map(row => row.id));
+    const unknown = orderedIds.filter(id => !registered.has(id));
+    if (unknown.length > 0) throw new ValidationError(`工作空间不存在: ${unknown.join(', ')}`);
+    const active = all.filter(row => row.archived_at == null);
+    const current = new Set(active.map(row => row.id));
+    const supplied = new Set(orderedIds);
+    const missing = active.filter(row => !supplied.has(row.id)).map(row => row.id);
+    const extra = orderedIds.filter(id => !current.has(id));
+    if (missing.length > 0 || extra.length > 0) {
+      throw new ApiError(409, 'WORKSPACE_SET_CHANGED', '工作区集合已变化，请刷新后重试', { missing, extra });
+    }
+    const archivedPositions = new Set(all.filter(row => row.archived_at != null).map(row => row.sort_order));
     const update = db.prepare('UPDATE workspace SET sort_order = ? WHERE id = ?');
-    orderedIds.forEach((id, index) => {
-      if (update.run(index, id).changes !== 1) throw new NotFoundError(`工作空间不存在: ${id}`);
-    });
+    let position = 0;
+    for (const id of orderedIds) {
+      while (archivedPositions.has(position)) position++;
+      update.run(position++, id);
+    }
     return listWorkspaces(db);
   }).immediate();
 }
 
 /** 展示顺序：sort_order → created_at → id（与 `listWorkspacesPage` 必须一致，MCP 分页与 web 全量同序） */
-export function listWorkspaces(db: Db): Workspace[] {
-  return db.prepare('SELECT * FROM workspace ORDER BY sort_order, created_at, id').all() as Workspace[];
+function workspaceListing(includeArchived: boolean): string {
+  return `SELECT * FROM workspace ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY sort_order, created_at, id`;
 }
-export function listWorkspacesPage(db: Db, limit: number, offset: number): PageResult<Workspace> {
+
+export function listWorkspaces(db: Db, includeArchived = false): Workspace[] {
+  return db.prepare(workspaceListing(includeArchived)).all() as Workspace[];
+}
+
+export function listWorkspacesPage(db: Db, limit: number, offset: number, includeArchived = false): PageResult<Workspace> {
   validatePage(limit, offset);
-  return pageResult(db.prepare('SELECT * FROM workspace ORDER BY sort_order, created_at, id LIMIT ? OFFSET ?').all(limit + 1, offset) as Workspace[], limit, offset);
+  return pageResult(db.prepare(`${workspaceListing(includeArchived)} LIMIT ? OFFSET ?`).all(limit + 1, offset) as Workspace[], limit, offset);
 }
 
 export function getWorkspace(db: Db, id: string): Workspace | null {

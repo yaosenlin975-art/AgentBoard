@@ -18,8 +18,8 @@ import {
   getWorkspaceDeleteBlockers,
   listWorkspaces,
   listWorkspacesPage,
-  listWorkspaceIds,
   reorderWorkspaces,
+  updateWorkspace,
 } from '../../db/repos/workspace.js';
 import { getWorkspaceKnowledgeOccupancy } from '../../db/repos/knowledge.js';
 import { listActiveApprovalRules, revokeApprovalRule } from '../../db/repos/approvalRule.js';
@@ -57,6 +57,8 @@ import { appendServerLog } from '../../services/serverLog.js';
 import { httpMutation } from '../../services/idempotency.js';
 import {
   createWorkspaceSchema,
+  updateWorkspaceSchema,
+  workspaceListQuerySchema,
   reorderWorkspacesSchema,
   releaseRunningSchema,
   workspaceLocalizeSchema,
@@ -143,11 +145,12 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
     return { ...row, db_mode: centerDbMode, db_path: decision.dbPath, db_target: decision.target, db_reason: decision.reason, snapshot_lag: snapshotLag };
   };
   router.get('/workspaces', (req, res) => {
+    const includeArchived = parseBody(workspaceListQuerySchema, req.query).include_archived === 'true';
     if (req.query.limit !== undefined || req.query.offset !== undefined) {
       const page = parseBody(pageQuerySchema, req.query);
-      const result = listWorkspacesPage(db, page.limit, page.offset);
+      const result = listWorkspacesPage(db, page.limit, page.offset, includeArchived);
       res.json({ ...result, items: result.items.map(withWorkspaceDb) });
-    } else res.json(listWorkspaces(db).map(withWorkspaceDb));
+    } else res.json(listWorkspaces(db, includeArchived).map(withWorkspaceDb));
   });
 
   /**
@@ -159,14 +162,6 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
   router.post('/workspaces/reorder', (req, res) => {
     if (!req.get('Idempotency-Key')) throw new ValidationError('该接口要求 Idempotency-Key（UUID）');
     const body = parseBody(reorderWorkspacesSchema, req.body);
-    const current = listWorkspaceIds(db);
-    const unknown = body.ordered_ids.filter(id => !current.includes(id));
-    if (unknown.length > 0) throw new ValidationError(`工作空间不存在: ${unknown.join(', ')}`);
-    const missing = current.filter(id => !body.ordered_ids.includes(id));
-    const extra = body.ordered_ids.filter(id => !current.includes(id));
-    if (missing.length > 0 || extra.length > 0) {
-      throw new ApiError(409, 'WORKSPACE_SET_CHANGED', '工作区集合已变化，请刷新后重试', { missing, extra });
-    }
     const result = httpMutation(db, req, () => ({ workspaces: reorderWorkspaces(db, body.ordered_ids), reordered_at: Date.now() }));
     res.json(result.result);
   });
@@ -183,6 +178,11 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
     // name 留空 → 从 path basename 兜底（路径存在性校验已在前，空路径不会到这里）
     const name = body.name !== '' ? body.name : workspaceNameFromPath(body.path);
     res.json(createWorkspace(db, { name, path: body.path }));
+  });
+
+  router.patch('/workspaces/:id', (req, res) => {
+    const change = parseBody(updateWorkspaceSchema, req.body);
+    res.json(withWorkspaceDb(updateWorkspace(db, req.params.id!, change)));
   });
 
   router.delete('/workspaces/:id', async (req, res) => {

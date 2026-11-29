@@ -12,6 +12,7 @@ import { migrateCheckin } from './migrations/checkin.js';
 // TRAVEL-REC：WorkBuddy 猫猫旅行轮次表（纯追加；排在签到表之后，不依赖任何后续重建）
 import { migrateTravelRecovery } from './migrations/travelRecovery.js';
 import { migrateWorkspaceOrder } from './migrations/workspaceOrder.js';
+import { ensureColumn } from './migrations/column.js';
 import { migrateIssueGitBaseline, pruneIssueGitBaselines } from './migrations/issueGitBaseline.js';
 import { migrateAccountPlatforms } from './migrations/accountPlatforms.js';
 import { migrateCheckinPlatforms } from './migrations/checkinPlatforms.js';
@@ -113,6 +114,7 @@ export function initSchema(db: Db): void {
   db.exec(DDL);
   migrateIssueColumns(db);
   migrateWorkspaceOrder(db);
+  ensureColumn(db, 'workspace', 'archived_at', 'archived_at INTEGER');
   migrateIssueGitBaseline(db);
   pruneIssueGitBaselines(db);
   migrateTaskHierarchy(db);

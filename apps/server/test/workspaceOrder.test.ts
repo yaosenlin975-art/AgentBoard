@@ -192,6 +192,34 @@ describe('workspace order', () => {
     expect(after.body.map((ws: { id: string }) => ws.id)).toEqual([ids[2], ids[0], ids[1]]);
   });
 
+  it('renames, filters archived workspaces before pagination and restores their position', async () => {
+    const [first, middle, last] = seed(['a', 'b', 'c']);
+    const route = `/api/workspaces/${middle}`;
+    await request(app).patch(route).send({ name: '  ' }).expect(400);
+    const renamed = await request(app).patch(route).send({ name: ' 新名字 ' }).expect(200);
+    expect(renamed.body).toMatchObject({ id: middle, name: '新名字', path: join(spaceDir, 'b'), sort_order: 1 });
+    const archived = await request(app).patch(route).send({ archived: true }).expect(200);
+    const repeated = await request(app).patch(route).send({ archived: true }).expect(200);
+    expect(archived.body.archived_at).toEqual(expect.any(Number));
+    expect(repeated.body.archived_at).toBe(archived.body.archived_at);
+
+    const activePage = await request(app).get('/api/workspaces?limit=1&offset=1').expect(200);
+    expect(activePage.body.items.map((row: { id: string }) => row.id)).toEqual([last]);
+    const allPage = await request(app).get('/api/workspaces?limit=1&offset=1&include_archived=true').expect(200);
+    expect(allPage.body.items).toMatchObject([{ id: middle, archived_at: archived.body.archived_at }]);
+    await request(app).get('/api/workspaces?include_archived=maybe').expect(400);
+
+    const staleOrder = await request(app).post('/api/workspaces/reorder').set('Idempotency-Key', randomUUID())
+      .send({ ordered_ids: [first, middle, last] }).expect(409);
+    expect(staleOrder.body.error.code).toBe('WORKSPACE_SET_CHANGED');
+    await request(app).post('/api/workspaces/reorder').set('Idempotency-Key', randomUUID())
+      .send({ ordered_ids: [last, first] }).expect(200);
+    await request(app).patch(route).send({ archived: false }).expect(200);
+    const restored = await request(app).get('/api/workspaces').expect(200);
+    expect(restored.body.map((row: { id: string }) => row.id)).toEqual([last, middle, first]);
+    expect(restored.body[1]).toMatchObject({ name: '新名字', path: join(spaceDir, 'b'), archived_at: null, sort_order: 1 });
+  });
+
   it('reorderSurvivesDbReopen', async () => {
     const ids = seed(['a', 'b', 'c']);
     await request(app).post('/api/workspaces/reorder').set('Idempotency-Key', randomUUID()).send({ ordered_ids: [ids[1], ids[2], ids[0]] });

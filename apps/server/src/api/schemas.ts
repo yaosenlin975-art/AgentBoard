@@ -130,6 +130,11 @@ export const createWorkspaceSchema = z.object({
   name: z.string().trim(),
   path: z.string().trim().min(1, 'path 不能为空'),
 });
+export const updateWorkspaceSchema = z.union([
+  z.object({ name: z.string().trim().min(1, '名称不能为空') }).strict(),
+  z.object({ archived: z.boolean() }).strict(),
+]);
+export const workspaceListQuerySchema = z.object({ include_archived: z.enum(['true', 'false']).optional() });
 
 /** WS-REORDER：批量重排，ordered_ids 必须是当前全部工作区 id 的一个排列（重复/未知 id 由路由拒绝） */
 export const reorderWorkspacesSchema = z.object({

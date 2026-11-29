@@ -137,6 +137,7 @@ export interface CheckinBatch {
  */
 export interface Workspace {
   id: string; name: string; path: string; created_at: number; sort_order?: number;
+  archived_at?: number | null;
   /** STORE-7：服务端只读回显（客户端不能据此决定走哪个库） */
   db_mode?: 'center' | 'localizing' | 'localized' | 'failed' | string;
   /** 解析层判定后实际生效的库路径 */
