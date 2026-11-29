@@ -114,6 +114,50 @@ describe('STORE-4a 读路径切库 + 知识路由按请求取库', () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   });
 
+  it.each(['center', 'localized'])('归档 %s 工作区暂停派工，保留现有任务和收尾', async (mode) => {
+    const owned = await mkIssue(ws, '待收尾');
+    const unclaimed = await mkIssue(ws, '待派卡');
+    if (mode === 'localized') await localize();
+    const ownedRoute = `/api/issues/${owned}`;
+    const workPayload = { workspace_id: ws, agent_id: 'archive-test' };
+    const claim = await request(app).post(`${ownedRoute}/claim`).send(workPayload).expect(200);
+    await request(app).patch(`/api/workspaces/${ws}`).send({ archived: true }).expect(200);
+
+    const create = await request(app).post('/api/issues').send(issuePayload(ws, { title: '归档后新建' })).expect(409);
+    expect(create.body.error.code).toBe('WORKSPACE_ARCHIVED');
+    const blockedClaim = await request(app).post(`/api/issues/${unclaimed}/claim`).send({ agent_id: 'another-agent' }).expect(409);
+    expect(blockedClaim.body.error.code).toBe('WORKSPACE_ARCHIVED');
+    const transfer = await request(app).post(`${ownedRoute}/transfer`)
+      .send({ workspace_id: ws, from_agent: 'archive-test', to_agent: 'another-agent' }).expect(409);
+    expect(transfer.body.error.code).toBe('WORKSPACE_ARCHIVED');
+    const dispatch = await request(app).get('/api/issues').query({ workspace: ws, limit: 1, dispatchable: true }).expect(200);
+    expect(dispatch.body).toEqual({ items: [], next_offset: null });
+    const historical = await request(app).get('/api/issues').query({ workspace: ws }).expect(200);
+    expect(historical.body.map((row: { id: string }) => row.id)).toEqual(expect.arrayContaining([owned, unclaimed]));
+    await request(app).get(ownedRoute).expect(200);
+    await request(app).post(`${ownedRoute}/comments`).send({ ...workPayload, fence: claim.body.claim_fence, content: '归档后收尾' }).expect(200);
+    const done = await request(app).post(`${ownedRoute}/done`)
+      .send({ ...workPayload, fence: claim.body.claim_fence, board_only: true }).expect(200);
+    expect(done.body.status).toBe('待验收');
+    await request(app).post(`${ownedRoute}/close`).send({ workspace_id: ws }).expect(200);
+
+    await request(app).patch(`/api/workspaces/${ws}`).send({ archived: false }).expect(200);
+    await request(app).post(`/api/issues/${unclaimed}/claim`).send(workPayload).expect(200);
+  });
+
+  it('归档与领取并发后，不会产生新的领取', async () => {
+    const id = await mkIssue(ws, '竞争领取');
+    const [archive, claim] = await Promise.all([
+      request(app).patch(`/api/workspaces/${ws}`).send({ archived: true }),
+      request(app).post(`/api/issues/${id}/claim`).send({ agent_id: 'archive-test' }),
+    ]);
+    expect(archive.status).toBe(200);
+    expect([200, 409]).toContain(claim.status);
+    if (claim.status === 409) expect(claim.body.error.code).toBe('WORKSPACE_ARCHIVED');
+    const later = await request(app).post(`/api/issues/${id}/claim`).send({ agent_id: 'later' }).expect(409);
+    expect(later.body.error.code).toBe('WORKSPACE_ARCHIVED');
+  });
+
   it('localized 工作区：存量卡迁移后 GET /issues 与 GET /issues/:id（无 workspace_id，kb show 路径）从工作区库读回', async () => {
     const id1 = await mkIssue(ws, '迁移卡一');
     const id2 = await mkIssue(ws, '迁移卡二');
