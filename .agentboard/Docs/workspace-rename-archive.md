@@ -2,13 +2,13 @@
 id: 5a981ea1-4fb4-479b-a873-9590dec5fe24
 slug: workspace-rename-archive
 title: "工作区重命名与归档"
-revision: 2
+revision: 5
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: board
 category: design
-landed: proposed
+landed: partial
 sources:
   - source_id: "file:workspace-routes"
     source_type: file
@@ -18,12 +18,12 @@ sources:
 evidence:
   - source_id: "file:workspace-routes"
     locator: "apps/server/src/api/routes/workspaceRoutes.ts:145-188"
-content_hash: c2341d891a63c2c03ffb9527908708646eb1bd8fce5146e55a86aa5a28941750
+content_hash: 73b3b8505ee3262e3d5b16f5e23aeae90ee8c367771fc49d08861f7b32433aea
 expires_at: null
 created_at: 1795955198825
-updated_at: 1795955795298
+updated_at: 1795960998261
 created_by: kb-cli
-updated_by: kb-cli
+updated_by: hungerg-ddd46a82
 change_note: ""
 ---
 
@@ -57,6 +57,11 @@ change_note: ""
 - 通过真实 REST、界面和 kb/MCP 验证选定行为，覆盖归档与领取并发、归档目录不误写其他工作区。
 - 恢复后核对相同 UUID、目录和关联数据。旧的移除备份可继续查看。
 
+## 落地边界
+
+- 已接通：REST 生命周期与归档筛选、派工守卫、CLI 历史定位与清单、MCP 清单与 next_tasks、Web 改名/归档/恢复与浮窗刷新。
+- 已验证：CLI、MCP、Web 定向测试与构建；隔离真实 REST、CLI、MCP 探针；真实 Edge Chromium 下改名、全部归档、历史直达和恢复。
+- 未验证：Tauri 原生壳置顶、打包安装后的登录自启和系统级视觉验收；整体保持 `landed=partial`。
 ## 开源参考
 
 - Gitea v1.27.2（MIT）：已核对改名和归档接口源码。借鉴状态变更与调度处理。Go 仓库领域模型与现有 TypeScript/SQLite 不直接兼容，直接移植成本高。https://github.com/go-gitea/gitea/blob/v1.27.2/routers/api/v1/repo/repo.go
