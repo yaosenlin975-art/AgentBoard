@@ -5,11 +5,9 @@
  */
 import { Router } from 'express';
 import type { ZodType } from 'zod';
-import type { AgentAdapter } from '@agentboard/adapters';
-import type { ModelInfo } from '@agentboard/shared';
 import { zhZodIssue } from '../zod.js';
 import type { Db } from '../../db/connection.js';
-import { ApiError, NotFoundError, ValidationError } from '../../errors.js';
+import { NotFoundError, ValidationError } from '../../errors.js';
 import type { RestartDeps } from '../systemRoutes.js';
 import { readSettings, writeSettings } from '../../config.js';
 import { AttachmentStore } from '../../services/attachments.js';
@@ -21,8 +19,6 @@ export interface SettingsRouterDeps {
   /** 中心库：skills-sync 工作区查询 */
   db: Db;
   attachments: AttachmentStore;
-  /** CLI-DEFAULT-MODEL：adapter 注册表（PATCH cliDefaultModels 校验 CLI 存在性/能力位/模型清单） */
-  getAdapter: (cliId: string) => AgentAdapter;
   /** 当前进程实际使用的库路径（缺省 db.name；测试注入） */
   currentDbPath: string | null;
   /** 当前进程的附件目录解析（缺省 attachmentsDirFor(dbPath)；测试注入） */
@@ -46,49 +42,6 @@ function parseBody<T>(schema: ZodType<T>, body: unknown): T {
   return result.data;
 }
 
-/**
- * CLI-DEFAULT-MODEL：PATCH 的 cliDefaultModels 校验与按键合并。
- * - CLI id 不在 adapter 注册表 → 400 VALIDATION_ERROR；
- * - supportsModelSelection=false（如 dsh，模型由 profile 配置决定）→ 400 VALIDATION_ERROR；
- * - 值非空时对该 CLI 调一次 listModels()：清单非空且不含该值 → 422 MODEL_UNAVAILABLE；
- *   清单为空/探测失败 → 放行保存，由 CLI 运行时校验；
- * - '' 为删键：跳过校验，合并时从当前 map 删除；其余按键覆盖当前 map。
- */
-async function resolveCliDefaultModels(
-  delta: Record<string, string>,
-  current: Record<string, string>,
-  getAdapter: (cliId: string) => AgentAdapter,
-): Promise<Record<string, string>> {
-  const merged: Record<string, string> = { ...current };
-  for (const [cliId, rawValue] of Object.entries(delta)) {
-    let adapter: AgentAdapter;
-    try {
-      adapter = getAdapter(cliId);
-    } catch {
-      throw new ValidationError(`未知 CLI: ${cliId}`);
-    }
-    if (adapter.supportsModelSelection === false) {
-      throw new ValidationError(`该 CLI 的模型由 profile 配置决定：${cliId}`);
-    }
-    const value = rawValue.trim();
-    if (value === '') {
-      delete merged[cliId];
-      continue;
-    }
-    let models: ModelInfo[] = [];
-    try {
-      models = await adapter.listModels();
-    } catch {
-      models = []; // 探测失败放行，由 CLI 运行时校验
-    }
-    if (models.length > 0 && !models.some((m) => m.id === value)) {
-      throw new ApiError(422, 'MODEL_UNAVAILABLE', `模型 ${value} 不在 ${cliId} 的可用清单中`);
-    }
-    merged[cliId] = value;
-  }
-  return merged;
-}
-
 export function createSettingsRouter(deps: SettingsRouterDeps): Router {
   const { db, attachments } = deps;
   const router = Router();
@@ -105,12 +58,7 @@ export function createSettingsRouter(deps: SettingsRouterDeps): Router {
   // P1-01：dbPath / db_path 已从可写设置下线，由 patchSettingsSchema.strict() 在校验层拒掉，本分支不再处理 db 路径。
   router.patch('/settings', async (req, res) => {
     const body = parseBody(patchSettingsSchema, req.body);
-    const current = readSettings();
-    // CLI-DEFAULT-MODEL：先校验（400/422）再按键合并成全量 map 写回（'' 删键）
     const patch: Partial<typeof body> = { ...body };
-    if (body.cliDefaultModels !== undefined) {
-      patch.cliDefaultModels = await resolveCliDefaultModels(body.cliDefaultModels, current.cliDefaultModels, deps.getAdapter);
-    }
     const next = writeSettings(patch);
     // RETIRE-CHAT：maxConcurrentTurns 仍随设置持久化（历史兼容），不再有运行时消费方
     attachments.configure({

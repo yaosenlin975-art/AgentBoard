@@ -21,8 +21,6 @@ export interface AgentBoardConfig {
   attachmentQuotaBytes: number;
   attachmentStagedTtlMs: number;
   attachmentCleanupIntervalMs: number;
-  /** CLI-DEFAULT-MODEL：各 CLI 默认模型（键=adapter id，值=模型 id；无全局默认、无兜底） */
-  cliDefaultModels: Record<string, string>;
 }
 
 /** 运行期配置：持久化设置 + 启动期 env 覆盖项（host 不落 config.json，settings 端点不暴露） */
@@ -94,7 +92,6 @@ function defaultConfig(): AgentBoardConfig {
     attachmentQuotaBytes: DEFAULT_ATTACHMENT_QUOTA_BYTES,
     attachmentStagedTtlMs: DEFAULT_ATTACHMENT_STAGED_TTL_MS,
     attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
-    cliDefaultModels: {},
   };
 }
 
@@ -139,19 +136,6 @@ function mergeValidFields(
   }
   if (Number.isSafeInteger(source.attachmentCleanupIntervalMs) && source.attachmentCleanupIntervalMs! >= 1) {
     target.attachmentCleanupIntervalMs = source.attachmentCleanupIntervalMs!;
-  }
-  // CLI-DEFAULT-MODEL：只收普通对象、键值均为 string、值 trim 后 1-100；非法键值丢弃；'' 不写入该键
-  // （routes 层先做按键合并与删键，这里兜底结构容错：历史非法值读侧丢弃，不抛错）
-  const rawModels = source.cliDefaultModels;
-  if (rawModels !== null && typeof rawModels === 'object' && !Array.isArray(rawModels)) {
-    const models: Record<string, string> = {};
-    for (const [cli, model] of Object.entries(rawModels)) {
-      if (typeof model !== 'string') continue;
-      const trimmed = model.trim();
-      if (cli === '' || trimmed === '' || trimmed.length > 100) continue;
-      models[cli] = trimmed;
-    }
-    target.cliDefaultModels = models;
   }
   return target;
 }
@@ -221,12 +205,6 @@ export function readSettings(): AgentBoardSettings {
  *  CR-8：原子写——先写同目录临时文件（config.json.tmp）再 renameSync 原子替换；
  *  写进程被杀/断电最多留下半截临时文件，config.json 本身要么是旧内容要么是新内容；
  *  临时文件写失败或替换失败都不触碰原文件，替换失败时尽力清理临时文件。 */
-/** CLI-DEFAULT-MODEL：读某 CLI 的默认模型；未配置/空返回 null（只查该 CLI，不做任何回落） */
-export function configuredModelFor(cli: string): string | null {
-  const model = readSettings().cliDefaultModels[cli];
-  return typeof model === 'string' && model.trim() !== '' ? model : null;
-}
-
 export function writeSettings(patch: Partial<AgentBoardSettings>): AgentBoardSettings {
   const { source } = readPersistedFile();
   const merged = mergeValidFields(mergeValidFields(defaultConfig(), source), patch);

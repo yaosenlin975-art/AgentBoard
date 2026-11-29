@@ -202,12 +202,8 @@ CLI：`kb workspace-db snapshot center-export` / `center-validate`（不带 `<wo
 
 | 方法 路径 | 请求 | 响应 | 错误 | 源 |
 | --- | --- | --- | --- | --- |
-| `GET /api/settings` | — | `{ port, dbPath, db_path, maxConcurrentTurns, attachmentQuotaBytes, attachmentStagedTtlMs, attachmentCleanupIntervalMs, cliDefaultModels }`（仅 config.json 持久化值；`db_path` 为**只读回显**（排障用，与 `dbPath` 同值），不可经 PATCH 修改；`dbPath` 为兼容持久化键，`loadConfig` 已忽略；`db_path` 语义为**中心库路径**，不代表工作区库；`cliDefaultModels: Record<string,string>` 为各 CLI 默认模型，键=CLI id、值=模型 id，**没有全局 defaultModel**、不做跨 CLI 兜底；旧配置缺该字段或字段非法时读出 `{}`） | — | settingsRoutes.ts |
-| `PATCH /api/settings` | body：`port?: int 1-65535`、`maxConcurrentTurns?: int ≥1`、附件数值设置均为安全正整数、`cliDefaultModels?: Record<string,string>`（按键**合并**进当前 map，非全量替换；`''` = 清除该键且跳过可用性校验；键必须是已注册 CLI，未知 → 400；`supportsModelSelection=false` 的 CLI（如 dsh，模型由 profile 配置决定）→ 400；非空值 trim 后 ≤100 字（超长 → 400），再对该 CLI 调一次 `listModels()` 校验：清单非空且不含该值 → 422 `MODEL_UNAVAILABLE`，清单为空 / 探测失败 → 放行保存；至少一个字段）；`db_path` / `dbPath` 已从可写设置下线——schema 为 `.strict()`，传入这两个键或任何未知键 → 400 `VALIDATION_ERROR` | 与 `GET /api/settings` **同形**的新配置（仍带 `db_path` 只读回显，避免同一资源两种形状）；并发、附件设置即时生效（ticker 每轮实时读取）；`port` 重启生效；校验失败时整个 PATCH 拒绝，`cliDefaultModels` 不落盘 | 400 `VALIDATION_ERROR` 未提供字段 / 取值非法 / 未知 CLI / CLI 不支持模型选择 / 模型名超 100 字 / 传入已下线键；422 `MODEL_UNAVAILABLE` 模型不在该 CLI 可用清单 | settingsRoutes.ts |
-
-### CLI 默认模型（CLI-DEFAULT-MODEL）
-
-`settings.cliDefaultModels`（`Record<CLI id, 模型 id>`）仍作为设置字段持久化并经 PATCH 校验（未知 CLI / 不支持模型选择 → 400；不在清单 → 422），但其**消费方（新建会话 `POST /api/sessions` 的 model 解析）已随 f339eb31 下线**——设置不再影响任何运行路径，仅保留配置数据与校验口径。
+| `GET /api/settings` | — | `{ port, dbPath, db_path, maxConcurrentTurns, attachmentQuotaBytes, attachmentStagedTtlMs, attachmentCleanupIntervalMs }`（仅 config.json 持久化值；`db_path` 为**只读回显**（排障用，与 `dbPath` 同值），不可经 PATCH 修改；`dbPath` 为兼容持久化键，`loadConfig` 已忽略；`db_path` 语义为**中心库路径**，不代表工作区库） | — | settingsRoutes.ts |
+| `PATCH /api/settings` | body：`port?: int 1-65535`、`maxConcurrentTurns?: int ≥1`、附件数值设置均为安全正整数（至少一个字段）；`db_path` / `dbPath` 已从可写设置下线——schema 为 `.strict()`，传入这两个键或任何未知键 → 400 `VALIDATION_ERROR` | 与 `GET /api/settings` **同形**的新配置（仍带 `db_path` 只读回显，避免同一资源两种形状）；并发、附件设置即时生效（ticker 每轮实时读取）；`port` 重启生效；校验失败时整个 PATCH 拒绝 | 400 `VALIDATION_ERROR` 未提供字段 / 取值非法 / 传入已下线键 | settingsRoutes.ts |
 
 ### SKILLS-SYNC 配套技能复制到本机 agent 目录
 

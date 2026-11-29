@@ -86,7 +86,6 @@ describe('GET /api/settings', () => {
       attachmentQuotaBytes: DEFAULT_ATTACHMENT_QUOTA_BYTES,
       attachmentStagedTtlMs: DEFAULT_ATTACHMENT_STAGED_TTL_MS,
       attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
-      cliDefaultModels: {},
     });
     expect(res.body.db_path).toBe(res.body.dbPath);
     // 落盘只写持久化键 dbPath，不写对外别名
@@ -105,7 +104,6 @@ describe('GET /api/settings', () => {
       attachmentQuotaBytes: DEFAULT_ATTACHMENT_QUOTA_BYTES,
       attachmentStagedTtlMs: DEFAULT_ATTACHMENT_STAGED_TTL_MS,
       attachmentCleanupIntervalMs: DEFAULT_ATTACHMENT_CLEANUP_INTERVAL_MS,
-      cliDefaultModels: {},
     });
     expect(res.body.db_path).toBe(res.body.dbPath);
   });
@@ -144,7 +142,6 @@ describe('PATCH /api/settings', () => {
       attachmentQuotaBytes: 2048,
       attachmentStagedTtlMs: 5000,
       attachmentCleanupIntervalMs: 10000,
-      cliDefaultModels: {},
     });
 
     const again = await request(app).get('/api/settings');

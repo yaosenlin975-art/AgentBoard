@@ -347,9 +347,6 @@ export const patchSettingsSchema = z
     attachmentQuotaBytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
     attachmentStagedTtlMs: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
     attachmentCleanupIntervalMs: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
-    // CLI-DEFAULT-MODEL：各 CLI 默认模型（键=CLI id，值=模型 id；'' 删键；
-    // 存在性/能力位/清单校验在 routes 层，zod 只管形状与长度）
-    cliDefaultModels: z.record(z.string(), z.string().trim().max(100, '模型名长度不能超过 100')).optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: '至少提供一个更新字段' });

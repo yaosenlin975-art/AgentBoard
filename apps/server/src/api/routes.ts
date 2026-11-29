@@ -345,7 +345,6 @@ export function createRouter(deps: RouterDeps): Router {
   router.use(createSettingsRouter({
     db,
     attachments,
-    getAdapter,
     currentDbPath,
     attachmentsDirOf,
     ...(deps.restart === undefined ? {} : { restart: deps.restart }),

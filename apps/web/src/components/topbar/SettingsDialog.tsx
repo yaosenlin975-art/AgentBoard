@@ -11,7 +11,6 @@ import { useServerVersion, WEB_VERSION } from '../../api/version';
 import { setTheme, useTheme, type Theme } from '../../theme';
 import { Modal } from '../ui/Modal';
 import { AutostartSection } from '../settings/AutostartSection';
-import { CliDefaultModelSection } from '../settings/CliDefaultModelSection';
 import { McpSection } from '../settings/McpSection';
 import { RestartServerPanel } from '../settings/RestartServerPanel';
 import { SkillsSyncSection } from '../settings/SkillsSyncSection';
@@ -24,8 +23,6 @@ interface Settings {
   /** SETTINGS-DB-DEDUP：响应仍带 dbPath（只读展示用），但保存体不再发送 */
   dbPath: string;
   maxConcurrentTurns: number;
-  /** MODEL-1：各 CLI 默认模型（GET 恒返回；旧服务端无该字段按未配置处理） */
-  cliDefaultModels?: Record<string, string>;
 }
 
 const inputCls =
@@ -205,8 +202,6 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
           </button>
         </div>
       </form>
-      {/* CLI-DEFAULT-MODEL-3：各 CLI 默认模型（独立保存，不并入主表单；位于「服务与并发」之后） */}
-      <CliDefaultModelSection />
       {/* RETIRE-CHAT：智能体人设/专家包导入（PersonaSection）随 persona 域下线移除 */}
       {/* STATUS-3-UI：自定义状态增删（删除必须选迁移目标）；成功后失效状态字典与任务列表 */}
       <section data-testid="settings-statuses" className="mt-4 border-t border-hairline pt-3">

@@ -1,110 +1,110 @@
 {
  "version": 1,
- "generated_at": "2026-11-29T06:53:41.045Z",
+ "generated_at": "2026-11-29T09:58:02.362Z",
  "files": {
   "agent-skill-context-budget.md": {
-   "mtimeMs": 1795056798401.0742,
+   "mtimeMs": 1795945844773.0544,
    "size": 2085
   },
   "agent-token-efficient-workflow.md": {
-   "mtimeMs": 1795056798401.0742,
+   "mtimeMs": 1795945844774.2454,
    "size": 15662
   },
   "agentboard-cli-input-safety-and-build-gate.md": {
-   "mtimeMs": 1795056798401.0742,
+   "mtimeMs": 1795945844774.2454,
    "size": 5415
   },
   "agentboard-cli-work-finish.md": {
-   "mtimeMs": 1795056798401.0742,
+   "mtimeMs": 1795945844774.2454,
    "size": 1842
   },
   "agentboard-graph-render-perf.md": {
-   "mtimeMs": 1795056798402.3767,
+   "mtimeMs": 1795945844775.5566,
    "size": 6267
   },
   "agentboard-graph-semantic-colors.md": {
-   "mtimeMs": 1795056798402.3767,
+   "mtimeMs": 1795945844775.5566,
    "size": 3113
   },
   "agentboard-guide-two-column-scroll.md": {
-   "mtimeMs": 1795056798402.8848,
+   "mtimeMs": 1795945844775.5566,
    "size": 3287
   },
   "agentboard-onboarding-tour.md": {
-   "mtimeMs": 1795056798402.8848,
+   "mtimeMs": 1795945844776.5652,
    "size": 5398
   },
   "agentboard-web-error-boundary.md": {
-   "mtimeMs": 1795056798402.8848,
+   "mtimeMs": 1795945844776.5652,
    "size": 5584
   },
   "agentboard-web-error-reporting.md": {
-   "mtimeMs": 1795056798402.8848,
+   "mtimeMs": 1795945844776.5652,
    "size": 6289
   },
   "agentboard-workspace-db-git-sync.md": {
-   "mtimeMs": 1795056798402.8848,
+   "mtimeMs": 1795945844776.5652,
    "size": 6782
   },
   "blind-test-second-pass-verification.md": {
-   "mtimeMs": 1795056798403.893,
+   "mtimeMs": 1795945844776.5652,
    "size": 8692
   },
   "cli-ref-resolution-and-epipe.md": {
-   "mtimeMs": 1795056798403.893,
+   "mtimeMs": 1795945844777.974,
    "size": 5499
   },
   "desktop-autostart-notify-jump.md": {
-   "mtimeMs": 1795754478462.1062,
-   "size": 13180
+   "mtimeMs": 1795945844777.974,
+   "size": 13355
   },
   "error-text-proxy-for-code-version.md": {
-   "mtimeMs": 1795056798403.893,
+   "mtimeMs": 1795945844777.974,
    "size": 2942
   },
   "kb-cli-agent-output-protocol.md": {
-   "mtimeMs": 1795669532100.2222,
-   "size": 8730
+   "mtimeMs": 1795945844779.47,
+   "size": 8884
   },
   "kb-cli-agent-usability-fixes.md": {
-   "mtimeMs": 1795879897901.313,
-   "size": 24283
+   "mtimeMs": 1795945844779.47,
+   "size": 24618
   },
   "master-panel-claimed-task-widget.md": {
-   "mtimeMs": 1795854235003.4778,
-   "size": 5893
+   "mtimeMs": 1795945844780.48,
+   "size": 5999
   },
   "mcp-compact-workflow.md": {
-   "mtimeMs": 1795056798403.893,
+   "mtimeMs": 1795945844780.48,
    "size": 2725
   },
   "opencode-v2-sse.md": {
-   "mtimeMs": 1795575492720.9153,
-   "size": 4166
+   "mtimeMs": 1795945844780.48,
+   "size": 4236
   },
   "orphan-running-task-cleanup.md": {
-   "mtimeMs": 1795935221040.886,
-   "size": 4946
+   "mtimeMs": 1795945844781.479,
+   "size": 5025
   },
   "parallel-full-suite-not-a-gate.md": {
-   "mtimeMs": 1795056798403.893,
+   "mtimeMs": 1795945844781.479,
    "size": 3105
   },
   "retire-chat-experts-accounts.md": {
-   "mtimeMs": 1795832866236.167,
-   "size": 2712
+   "mtimeMs": 1795945844781.479,
+   "size": 2777
   },
   "skill-watch-design.md": {
-   "mtimeMs": 1795402997951.623,
-   "size": 15113
+   "mtimeMs": 1795945844792.469,
+   "size": 15305
   },
   "task-fetch-convergence.md": {
-   "mtimeMs": 1795573114099.9912,
-   "size": 13507
+   "mtimeMs": 1795945844793.9456,
+   "size": 13711
   },
   "windows-nsis-cli-install.md": {
-   "mtimeMs": 1795765328717.0146,
-   "size": 20280
+   "mtimeMs": 1795945844793.9456,
+   "size": 20621
   }
  },
  "docs": [
