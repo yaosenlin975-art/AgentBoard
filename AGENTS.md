@@ -16,7 +16,7 @@
 
 1. `skills/using-agentboard/SKILL.md` —— 看板工作流唯一权威：工作区边界（强制）、kb 命令口径、故障分支、收尾提交。
 2. `skills/writing-task/SKILL.md` —— 拆卡 / 建卡流程。
-3. `skills/executing-task/SKILL.md` —— 执行已派卡流程。
+3. `skills/executing-task/SKILL.md` —— 执行指定卡及主会话在当前工作区开工、续做流程。
 4. `skills/handoff/SKILL.md` —— 交接流程。
 5. `skills/swing-dev/SKILL.md` —— 机动巡检流程。
 6. `skills/ask-user/SKILL.md` —— 待决策提问流程（宽限 / LOCKED 停止 / 断点续跑）。

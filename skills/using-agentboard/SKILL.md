@@ -23,7 +23,7 @@ AgentBoard 用 `kb` 管理「工作空间」下的任务。本文件是技能族
 | --- | --- |
 | 需求澄清、设计批准 | `brainstorming` |
 | 把已批准设计拆成卡 | `writing-task` |
-| 执行明确派发的卡 | `executing-task` |
+| 执行指定卡、主会话在当前工作区开工或续做 | `executing-task` |
 | 交接、暂停、换人 | `handoff` |
 | 批量清理待规划卡 | `swing-dev` |
 | 需要用户拍板 | `ask-user` |
