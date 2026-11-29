@@ -71,7 +71,7 @@ rustup target list --installed               # 含 aarch64-apple-darwin
 node scripts/desktop/build-macos.mjs --dry-run --json
 ```
 
-`--dry-run` 退出码应为 0；报告里 `Xcode Command Line Tools` / `rustc` / `cargo` / `rust target ...` / `node 二进制` / `mac 平台覆盖配置` / `server 构建产物` / `web 构建产物` 为 `ok`。未设置 `APPLE_SIGNING_IDENTITY` 时「签名身份」为 `missing`、未提供公证凭据时「公证凭据」为 `missing`——这只是说明产物不能外部分发，不影响本机构建与自用（见根 README 的两条分发路径）。
+`--dry-run` 不执行构建。退出码 `0` 仅当报告没有 `missing` 项；缺任一前置会退 `1`。报告里 `Xcode Command Line Tools` / `rustc` / `cargo` / `rust target ...` / `node 二进制` / `mac 平台覆盖配置` / `server 构建产物` / `web 构建产物` 应为 `ok`。未设置 `APPLE_SIGNING_IDENTITY` 或未提供公证凭据时，对应项为 `missing`，dry-run 会退 `1`；这不阻断本机构建与自用，只表示产物未签名或未公证（见根 README 的两条分发路径）。
 
 ## 4.1 随包 node runtime（免装 Node，B10）
 
