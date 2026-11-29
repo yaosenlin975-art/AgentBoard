@@ -290,13 +290,16 @@ describe('定时退回无主任务', () => {
         workspace_id: wsA, issue_id: issue.id, created_by: 'agent-c', question: '继续还是停止？',
         options: [{ label: '继续', consequence: '继续' }, { label: '停止', consequence: '停止' }], grace_seconds,
       });
-      t.db.prepare('UPDATE issue SET claimed_by=NULL WHERE id=?').run(issue.id);
+      t.db.prepare("UPDATE issue SET status='进行中', claimed_by=NULL WHERE id=?").run(issue.id);
       return issue;
     });
     const foreign = seed('其他工作区', wsB);
     t.db.prepare("UPDATE issue SET status='进行中' WHERE id=?").run(foreign.id);
     const untouched = [active, expired, ...decisions, foreign, seed('待规划')];
     for (const item of untouched) t.db.prepare('UPDATE issue SET updated_at=? WHERE id=?').run(cutoff, item.id);
+    const openDecision = decisions[1];
+    expect(row(openDecision.id)).toMatchObject({ status: '进行中', claimed_by: null, updated_at: cutoff });
+    expect(t.db.prepare('SELECT state FROM issue_decision WHERE issue_id=?').get(openDecision.id)).toEqual({ state: 'open' });
     const before = untouched.map(({ id }) => ({ row: row(id), comments: listCommentsByIssue(t.db, id) }));
 
     expect(releaseOrphanRunning(t.db, wsA, now)).toEqual([]);
