@@ -1,6 +1,14 @@
 # AgentBoard 项目规则（索引）
 
-本文件只做索引：细则以列出的权威文档为准，冲突时按下列优先级。
+本文件提供 AgentBoard 最小快速路径与权威文档索引；完整细则仍以列出的技能和 references 为准，冲突时按全局规则、用户当轮指令、本文件、技能文档的顺序处理。
+
+## AgentBoard 快速路径
+
+- 同一会话同一工作区只加载 `using-agentboard` 一次；后续请求直接复用本页与已读 `references/`，不重复调用 skill。
+- 首次处理看板先绑定工作区并设置唯一身份：`kb list-spaces --current`，`KB_AGENT=<agent>-<session>`。
+- 只读取数：`kb next`、`kb show <id>`、`kb dep ls <id>`、`kb knowledge list`、`kb changelog list`。
+- 实现任务：先建卡并 claim；用 `kb work <id>` 取工作包；收尾用 `kb done` / `kb finish`，逐条传 `--scope`。
+- 工作区变化、上下文丢失或权威规则变更时才重新加载 `using-agentboard`；完整门禁、失败分支与命令口径见该技能。
 
 ## 硬规矩：先建卡再动手（RULE-1）
 
