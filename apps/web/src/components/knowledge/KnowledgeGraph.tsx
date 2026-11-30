@@ -552,7 +552,7 @@ export function KnowledgeGraph({ workspaceId, scope, onSelect, initialFocusPageI
   // 数据/布局/高亮变化 → 交给渲染层（不重建 PIXI 实例）
   useEffect(() => {
     if (renderer !== 'webgl' || renderData === null) return;
-    handleRef.current?.update(renderData);
+    handleRef.current?.update({ ...renderData, positions: positionsRef.current });
   }, [renderer, renderData]);
 
   // 主题切换 → 重新读 CSS 语义色（颜色只存在于 CSS，JS 不硬编码）

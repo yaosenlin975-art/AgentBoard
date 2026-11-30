@@ -26,7 +26,7 @@ const MIGRATED_FILES = [
 ];
 
 function read(relative: string): string {
-  return readFileSync(join(WEB_ROOT, relative), 'utf8');
+  return readFileSync(join(WEB_ROOT, relative), 'utf8').replace(/\r\n/g, '\n');
 }
 
 describe('令牌一致性（CHIP-PALETTE）', () => {

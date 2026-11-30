@@ -43,7 +43,7 @@ describe('知识库页面结构（KB-STYLE01）', () => {
     server.use(http.get('/api/knowledge/pages/p1', () => HttpResponse.json(pageOne)));
     const { container } = mount();
 
-    fireEvent.click(await screen.findByRole('button', { name: /缓存策略/ }));
+    fireEvent.click(within(await screen.findByTestId('knowledge-item-p1')).getByRole('button', { name: /缓存策略/ }));
     await screen.findByText('知识正文');
 
     const details = container.querySelector('[data-testid="provenance"]') as HTMLDetailsElement;
@@ -65,8 +65,8 @@ describe('知识库页面结构（KB-STYLE01）', () => {
     server.use(http.get('/api/knowledge/pages/p1', () => HttpResponse.json(pageOne)));
     mount();
 
-    const first = await screen.findByRole('button', { name: /缓存策略/ });
-    const second = screen.getByRole('button', { name: /限流策略/ });
+    const first = within(await screen.findByTestId('knowledge-item-p1')).getByRole('button', { name: /缓存策略/ });
+    const second = within(screen.getByTestId('knowledge-item-p2')).getByRole('button', { name: /限流策略/ });
     expect(first).not.toHaveAttribute('aria-current');
     fireEvent.click(first);
     expect(first).toHaveAttribute('aria-current', 'true');

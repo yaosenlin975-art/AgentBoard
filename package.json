@@ -14,6 +14,7 @@
     "format:check": "prettier --check .",
     "build": "pnpm --config.verify-deps-before-run=false -r build",
     "test": "pnpm -r test",
+    "test:ci": "pnpm --config.verify-deps-before-run=false --filter @agentboard/web --filter @agentboard/server --workspace-concurrency=1 --no-bail exec vitest run --maxWorkers=4 --reporter=default --reporter=../../scripts/test-baseline-reporter.mjs",
     "server:ensure": "node scripts/server-detached.mjs",
     "check:stale": "node scripts/check-stale.mjs",
     "check:agent-context": "node scripts/check-agent-context.mjs",

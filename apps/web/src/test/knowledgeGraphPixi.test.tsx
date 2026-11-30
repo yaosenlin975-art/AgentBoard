@@ -133,7 +133,7 @@ describe('星图 WebGL 前置检测与降级（KB-GRAPH-P1）', () => {
     mountGraph(onSelect);
     await waitFor(() => expect(mounts).toHaveLength(1));
     const record = mounts[0]!;
-    await waitFor(() => expect(record.updates.length).toBeGreaterThan(0));
+    await waitFor(() => expect(record.updates.at(-1)?.positions.has('p1')).toBe(true));
     const data = record.updates.at(-1)!;
     expect(data.nodes.map((item) => item.id).sort()).toEqual(['p1', 'p2']);
     // weight = 正向 ∪ 反向邻居数（getSize 的入参），不是服务端 degree
@@ -175,7 +175,7 @@ describe('右键菜单（C4）：打开详情 / 复制页链接 / 聚焦邻居�
 
   it('三项齐全，且各自触发对应动作', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as unknown as WebGL2RenderingContext);
-    const writeText = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     mockGraph();
     const onSelect = vi.fn();

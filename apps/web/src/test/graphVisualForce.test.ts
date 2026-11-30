@@ -57,7 +57,7 @@ describe('配色与线型（KB-GRAPH-4）', () => {
 
   it('未知 kind/scope 落到默认分支而不是 undefined', () => {
     expect(nodeColor('weird', false)).toBe(GRAPH_PALETTE.node.workspace.light);
-    expect(edgeStyle('weird', false).color).toBe(GRAPH_PALETTE.edge.keyword.light);
+    expect(edgeStyle('weird', false).color).toBe(GRAPH_PALETTE.edge.link.light);
   });
 });
 

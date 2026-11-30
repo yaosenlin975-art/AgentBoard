@@ -11,8 +11,8 @@
  * 2. `voiceLongPressProps()` 工厂形状（显式 opt-in 用），且不劫持普通右键。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { isVoiceEligible } from '../lib/voice/contract';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { isVoiceEligible, LONG_PRESS_MS } from '../lib/voice/contract';
 import { VOICE_ELIGIBLE_SELECTOR } from '../lib/voice/contract';
 import { voiceLongPressProps, VoiceInputProvider } from '../components/voice/useLongPressVoice';
 import { create } from 'zustand';
@@ -229,9 +229,15 @@ describe('受控输入框 + 外部 store 的插入链路（VOICE-INSERT）', () 
   }
 
   const holdAndRelease = async (textarea: HTMLTextAreaElement): Promise<void> => {
-    fireEvent.pointerDown(textarea, { button: 0, clientX: 10, clientY: 10 });
-    await waitFor(() => expect(screen.getByTestId('voice-listening')).toBeTruthy(), { timeout: 3000 });
-    fireEvent.pointerUp(document, { button: 0, clientX: 10, clientY: 10 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      fireEvent.pointerDown(textarea, { button: 0, clientX: 10, clientY: 10 });
+      await act(() => vi.advanceTimersByTimeAsync(LONG_PRESS_MS));
+      expect(screen.getByTestId('voice-listening')).toBeInTheDocument();
+      fireEvent.pointerUp(document, { button: 0, clientX: 10, clientY: 10 });
+    } finally {
+      vi.useRealTimers();
+    }
   };
 
   beforeEach(() => {
