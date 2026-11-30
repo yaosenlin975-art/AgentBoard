@@ -66,11 +66,18 @@ export const issueTreeQuerySchema = z.object({
   status: issueStatusSchema.optional(),
   cursor: z.string().min(1).max(4096).optional(),
 });
+function hasIntactText(value: string): boolean {
+  return !/\?{3,}|\uFFFD/u.test(value);
+}
+
+const encodingError = '疑似编码损坏（连续三个以上 ASCII 问号或替换字符 U+FFFD）。请从原文重新提交，命令行输入请使用 UTF-8。';
+const issueText = z.string().refine(hasIntactText, encodingError);
+
 // ---- 工作区变更日志（LOG01，设计 §6）----
 export const changeLogTypeSchema = z.enum(['新增', '修复', '调整', '历史']);
 const changeLogContentFields = {
-  title: z.string().trim().min(1).max(200),
-  body_md: z.string().min(1).max(100000),
+  title: z.string().trim().min(1).max(200).refine(hasIntactText, encodingError),
+  body_md: z.string().min(1).max(100000).refine(hasIntactText, encodingError),
   change_type: changeLogTypeSchema,
   occurred_at: z.number().int().nonnegative().optional(),
 };
@@ -175,8 +182,8 @@ export const createIssueSchema = z
   .object({
     workspace_id: z.string().min(1),
     // KB-CLI-1：标题 200 字上限（API 直调同样受限；CLI 本地先行报错）
-    title: z.string().trim().min(1, 'title 不能为空').max(200, '标题超长：上限 200 字'),
-    description: z.string().optional(),
+    title: z.string().trim().min(1, 'title 不能为空').max(200, '标题超长：上限 200 字').refine(hasIntactText, encodingError),
+    description: issueText.optional(),
     // CARD-FACE：空描述逃生口（批量建卡 / 纯父卡）；用了它即跳过服务端空面校验
     allow_empty: z.boolean().optional(),
     // CREATE-STATUS：建卡只允许停在「待规划」或「待验收」，不开放进行中/已关闭
@@ -204,8 +211,8 @@ export const createIssueSchema = z
 
 export const patchIssueSchema = z
   .object({
-    title: z.string().trim().min(1, 'title 不能为空').optional(),
-    description: z.string().optional(),
+    title: z.string().trim().min(1, 'title 不能为空').refine(hasIntactText, encodingError).optional(),
+    description: issueText.optional(),
     priority: prioritySchema.optional(),
     // TAG-CLEANUP-EXEC：请求边界统一规范化（拆空格/全角逗号、trim、去重），与 CLI parseLabels 同规则
   labels: z.array(z.string()).transform(normalizeLabels).optional(),
@@ -223,7 +230,7 @@ export const patchIssueSchema = z
   .refine((v) => ['title','description','priority','labels','status','sort_order','parent_issue_id','due_date','due_time'].some(k => Object.hasOwn(v, k)), { message: '至少提供一个更新字段' });
 
 export const addCommentSchema = z.object({
-  content: z.string(),
+  content: issueText,
   attachment_ids: z.array(z.string().uuid()).max(5).optional(),
   workspace_id: z.string().min(1).optional(),
   /** agent 经 kb comment 写评论时声明身份：有 → author='agent:<agent_id>'，无 → 'user' */
@@ -243,7 +250,7 @@ export const claimSchema = z.object({
 
 export const doneSchema = z.object({
   agent_id: z.string().trim().min(1, 'agent_id 不能为空'),
-  notes: z.string().optional(),
+  notes: issueText.optional(),
   /** GIT-ON-DONE 提交范围声明：文件路径或目录前缀；未声明时服务端不提交任何文件（NO_SCOPE） */
   scope_paths: z.array(z.string().trim().min(1).max(1000)).max(200).optional(),
   /**
@@ -269,7 +276,7 @@ export const reopenSchema = z.object({
 
 export const failSchema = z.object({
   agent_id: z.string().trim().min(1, 'agent_id 不能为空'),
-  reason: z.string().min(1, 'reason 不能为空'),
+  reason: z.string().min(1, 'reason 不能为空').refine(hasIntactText, encodingError),
   to_status: statusNameSchema.optional(),
 });
 
