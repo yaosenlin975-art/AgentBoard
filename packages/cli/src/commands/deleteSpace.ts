@@ -9,17 +9,15 @@ export interface DeleteSpaceArgs {
 }
 
 /**
- * 删除工作空间（不可逆；只删登记，不动磁盘目录）。
- * 缺 `--yes` 时先回显名称/路径并以非 0 退出，**不发 DELETE**；
- * 占用校验在服务端：有知识页 / 运行中会话 / 未解除的子任务 → 409，原样透传原因（退出码 2）。
+ * 缺 `--yes` 时回显名称和路径并退出。确认后移除工作区登记与中心库数据。
  */
 export async function deleteSpace(ctx: Ctx, workspace: string, args: DeleteSpaceArgs): Promise<void> {
   const spaces = await fetchWorkspaces(ctx.base, true);
   const match = matchWorkspace(spaces, workspace);
   if (args.yes !== true) {
     throw new Error(
-      `将删除工作空间 ${match.id}「${match.name}」（${match.path}）：只删看板登记，不动磁盘目录。`
-      + '删除不可恢复（该空间的任务与评论一并移除），确认请重新执行并加 --yes',
+      `将删除工作空间 ${match.id}「${match.name}」（${match.path}）：任务、评论和旧版数据库知识页一并移除。`
+      + '项目文件和 Markdown 知识页保留。确认请重新执行并加 --yes',
     );
   }
   await request<void>(ctx.base, 'DELETE', `/api/workspaces/${encodeURIComponent(match.id)}`);
@@ -31,5 +29,5 @@ export async function deleteSpace(ctx: Ctx, workspace: string, args: DeleteSpace
     writeAgentRecord(ctx, ['OK delete-space', `id=${match.id}`]);
     return;
   }
-  ctx.io.write(`已删除工作空间: ${match.id} ${match.name}（${match.path}；磁盘目录未动）\n`);
+  ctx.io.write(`已删除工作空间: ${match.id} ${match.name}（项目路径 ${match.path}）\n`);
 }

@@ -1,7 +1,7 @@
 /**
  * workspaces 域 REST（CR-10b 自 routes.ts 纯搬迁，不改语义）。
- * 覆盖：per-workspace changelog / statuses 子挂载、工作区 CRUD 与批量重排、删除（知识占用/
- * 运行会话/子任务守卫 + STORE-7 归档）、release-running、工作区附件、STORE-2a/3a 库下沉
+ * 覆盖：per-workspace changelog / statuses 子挂载、工作区 CRUD 与批量重排、删除与本地库备份、
+ * release-running、工作区附件、STORE-2a/3a 库下沉
  * （localize/cleanup/revert/状态查询）、STORE-5/6 快照（export/validate/import）、approval-rules。
  * STORE-1/4a 解析上下文（workspaceResolverDeps/requireWorkspaceRow/dbForWorkspace）与
  * currentDbPath/attachmentsDirOf 是 routes.ts 装配期闭包、多域共用，经 WorkspaceRouterDeps 注入。
@@ -15,13 +15,11 @@ import type { Db } from '../../db/connection.js';
 import {
   createWorkspace,
   getWorkspace,
-  getWorkspaceDeleteBlockers,
   listWorkspaces,
   listWorkspacesPage,
   reorderWorkspaces,
   updateWorkspace,
 } from '../../db/repos/workspace.js';
-import { getWorkspaceKnowledgeOccupancy } from '../../db/repos/knowledge.js';
 import { listActiveApprovalRules, revokeApprovalRule } from '../../db/repos/approvalRule.js';
 import { removeEntityLocatorByWorkspace } from '../../db/repos/entityLocator.js';
 import {
@@ -39,7 +37,7 @@ import {
 } from '../../db/resolver.js';
 import { createChangelogRouter } from '../changelogRoutes.js';
 import { createWorkspaceStatusRouter } from '../workspaceStatusRoutes.js';
-import { ApiError, ConflictError, NotFoundError, ValidationError } from '../../errors.js';
+import { ApiError, NotFoundError, ValidationError } from '../../errors.js';
 import { releaseRunning } from '../../services/releaseRunning.js';
 import { AttachmentStore, MAX_IMAGE_BYTES, attachmentContentDisposition } from '../../services/attachments.js';
 import { getActiveWorkspaceDbJob, getLocalizeJob, startLocalizeJob, startWorkspaceDbOpJob } from '../../services/workspaceLocalizeJob.js';
@@ -50,7 +48,7 @@ import {
   resolveSnapshotDir,
   validateWorkspaceSnapshot,
 } from '../../services/workspaceSnapshot.js';
-import { deleteWorkspaceRemovingDeletedKnowledge } from '../../services/workspaceKnowledgePurge.js';
+import { deleteWorkspaceWithLegacyKnowledge } from '../../services/workspaceKnowledgePurge.js';
 import { archiveWorkspaceState, rollbackWorkspaceArchive } from '../../services/workspaceArchive.js';
 import { computeSnapshotLag } from '../../services/workspaceSnapshotLag.js';
 import { appendServerLog } from '../../services/serverLog.js';
@@ -188,25 +186,10 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
 
   router.delete('/workspaces/:id', async (req, res) => {
     const workspaceId = req.params.id!;
-    // KB-DEL（N-03）：知识占用只算**未软删**的页与其 revision（口径见 repos/knowledge.ts）；
-    // 已 `status='deleted'` 的页对用户不可见，不再阻断，由下面的 purge 一并硬删——
-    // `knowledge_page.workspace_id` 是 ON DELETE RESTRICT，留着它们空间行本来就删不掉。
-    // purge 只可能发生在显式 `--yes` 的 DELETE 上（`kb delete-space` 缺 --yes 不发请求），
-    // 且删了多少页/多少条 revision 一律回显（响应头 + 服务日志）。
-    const knowledge = getWorkspaceKnowledgeOccupancy(db, workspaceId);
-    if (knowledge.pages > 0) {
-      // 拒绝原因点名剩余页 id（最多 5 个，多了只报总数），用户才能直接去删/迁这几页
-      const shown = 5;
-      throw new ConflictError(
-        `该空间仍有 ${knowledge.pages} 个知识页及 ${knowledge.revisions} 条历史 revision`
-        + `（剩余页：${knowledge.pageIds.slice(0, shown).join(', ')}`
-        + `${knowledge.pageIds.length > shown ? ` 等 ${knowledge.pageIds.length} 个` : ''}），请先删除或迁移知识页后再移除`,
-      );
+    const activeJob = getActiveWorkspaceDbJob(workspaceId);
+    if (activeJob !== null && !(activeJob.kind === 'localize' && activeJob.dryRun)) {
+      throw new ApiError(409, 'WORKSPACE_DB_MIGRATING', '工作区数据库操作正在写入，完成后可移除');
     }
-    // RETIRE-CHAT：运行中会话不再是删除阻断（会话运行时已下线，历史行无法再被「结束」）
-    const blockers = getWorkspaceDeleteBlockers(db, workspaceId);
-    if (blockers.childIssues > 0)
-      throw new ConflictError(`该空间有 ${blockers.childIssues} 个子任务仍挂在父任务下，请先解除关联后再移除`);
     // STORE-7：已下沉工作区不删库文件——先把库（含 -wal/-shm）+ 附件移入归档目录并落记录；
     // 未下沉时归档服务是 no-op，行为与现状一致。删行失败则把文件移回，不留在归档目录。
     const workspaceRow = getWorkspace(db, workspaceId);
@@ -216,9 +199,9 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
     const archived = workspaceRow === null
       ? null
       : archiveWorkspaceState(db, { workspaceId, name: workspaceRow.name, path: workspaceRow.path, dbMode: mode });
-    let purged: ReturnType<typeof deleteWorkspaceRemovingDeletedKnowledge>;
+    let purged: ReturnType<typeof deleteWorkspaceWithLegacyKnowledge>;
     try {
-      purged = deleteWorkspaceRemovingDeletedKnowledge(db, workspaceId);
+      purged = deleteWorkspaceWithLegacyKnowledge(db, workspaceId);
     } catch (error) {
       if (archived?.archived === true && workspaceRow !== null) rollbackWorkspaceArchive(db, { workspaceId, path: workspaceRow.path });
       throw error;
@@ -233,7 +216,7 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
     if (purged.pages > 0) {
       res.setHeader('X-Knowledge-Purged', `pages=${purged.pages}; revisions=${purged.revisions}`);
       appendServerLog(
-        `[workspace-delete] ${workspaceId} 移除时硬删已软删知识页 ${purged.pages} 个、历史 revision ${purged.revisions} 条（仅 status='deleted'）`,
+        `[workspace-delete] ${workspaceId} 移除时删除旧库知识页 ${purged.pages} 个、历史 revision ${purged.revisions} 条`,
       );
     }
     // 空间行已由 purge 服务在同一事务内删除（外键 CASCADE 带走任务/会话/评论/消息）

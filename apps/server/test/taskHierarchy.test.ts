@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestDb, type TestDb, issuePayload } from './helpers.js';
 import { initSchema } from '../src/db/schema.js';
-import { createWorkspace, deleteWorkspace } from '../src/db/repos/workspace.js';
+import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createIssue, listIssues, updateIssue } from '../src/db/repos/issue.js';
 import { updateIssueGuarded, updateIssueWithCAS } from '../src/services/claim.js';
 import { createRouter, errorHandler } from '../src/api/routes.js';
@@ -198,16 +198,10 @@ describe('task hierarchy REST contract', () => {
     expect((await request(app).patch('/api/issues/' + root.body.id).send({ status: '已关闭' })).status).toBe(200);
   });
 
-  it('returns conflict when deleting a node with children and refuses to remove the workspace hierarchy', async () => {
+  it('rejects deleting a parent task on its own', async () => {
     const root = await postIssue('root');
     await postIssue('child', root.body.id);
     expect((await request(app).delete('/api/issues/' + root.body.id)).status).toBe(409);
-    // 移除工作空间：父子依赖按缺陷修复要求安全拒绝，且不改写 parent_issue_id 去绕过 RESTRICT
-    const del = await request(app).delete('/api/workspaces/' + workspaceId);
-    expect(del.status).toBe(409);
-    expect(del.body.error).toMatchObject({ code: 'CONFLICT' });
-    expect(del.body.error.message).toContain('子任务');
-    expect(() => deleteWorkspace(t.db, workspaceId)).toThrow(/FOREIGN KEY constraint failed/);
   });
 
   it('CHILD-PROGRESS：详情与整区列表都投影 children_total / children_closed', async () => {

@@ -8,10 +8,6 @@ import { Modal } from '../ui/Modal';
 const inputCls =
   'w-full rounded border border-hairline px-2 py-1.5 text-sm outline-none focus:border-accent  ';
 
-/**
- * 移除工作空间二次确认（WORKSPACE-REMOVE）：
- * 需原样输入空间名称才可提交；服务端拒绝（知识页/运行中会话/父子任务）时原样展示原因并保持空间不变。
- */
 export function RemoveWorkspaceDialog({
   workspace,
   open,
@@ -46,10 +42,10 @@ export function RemoveWorkspaceDialog({
     <Modal open={open} title="移除工作空间" scrollable onClose={() => { if (!remove.isPending) onClose(); }}>
       <div className="space-y-3">
         <p className="text-sm text-ink-2">
-          将移除「{workspace.name}」及其在该空间的全部任务、评论、会话与消息（附件一并回收）。磁盘上的项目目录不受影响。
+          将移除「{workspace.name}」及其任务、评论、会话、消息和旧版数据库知识页。
         </p>
         <p className="text-xs text-ink-3">
-          空间内存在知识页、运行中会话或父子任务关联时会被拒绝，并给出处理方式。
+          保留项目文件和 Markdown 知识页。中心库附件随任务回收，已下沉的数据库及附件移入备份目录。
         </p>
         <label className="block text-sm">
           <span className="mb-1 block text-ink-2">

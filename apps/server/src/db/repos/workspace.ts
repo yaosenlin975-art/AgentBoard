@@ -12,13 +12,6 @@ export interface CreateWorkspaceInput {
   path: string;
 }
 
-/** 移除空间前的阻塞项统计：保留历史 / 父子依赖（RETIRE-CHAT：运行中会话不再阻断） */
-export interface WorkspaceDeleteBlockers {
-  knowledgePages: number;
-  knowledgeRevisions: number;
-  childIssues: number;
-}
-
 /** workspace.path 有 UNIQUE 约束：同路径重复创建必须 409，不能让 SQLite 约束异常冒泡成 500 */
 function isDuplicatePathError(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code ?? '';
@@ -120,24 +113,11 @@ export function getWorkspace(db: Db, id: string): Workspace | null {
   return (db.prepare('SELECT * FROM workspace WHERE id = ?').get(id) as Workspace | undefined) ?? null;
 }
 
-/** 只读统计；不含改写，供删除路由在动数据前给出可操作拒绝原因。
- * P2-01：新库不再建 knowledge_page/revision（权威数据已迁 Docs/*.md）——缺表按 0 计，不阻断删空间 */
-export function getWorkspaceDeleteBlockers(db: Db, id: string): WorkspaceDeleteBlockers {
-  const knowledgeTablesPresent = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='knowledge_page'").get() !== undefined
-    && db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='knowledge_revision'").get() !== undefined;
-  const count = (sql: string): number => (db.prepare(sql).get(id) as { n: number }).n;
-  return {
-    knowledgePages: knowledgeTablesPresent ? count('SELECT COUNT(*) AS n FROM knowledge_page WHERE workspace_id = ?') : 0,
-    knowledgeRevisions: knowledgeTablesPresent ? count(
-      'SELECT COUNT(*) AS n FROM knowledge_revision r JOIN knowledge_page p ON p.id = r.page_id WHERE p.workspace_id = ?',
-    ) : 0,
-    childIssues: count('SELECT COUNT(*) AS n FROM issue WHERE workspace_id = ? AND parent_issue_id IS NOT NULL'),
-  };
-}
-
-/** 删空间行；issue/comment/session/message/attachment 由 FK CASCADE 连带（父子任务由路由前置拒绝，不改写层级） */
+/** 在同一事务内解除指向待删除任务的父子外键，再级联删除工作区数据。 */
 export function deleteWorkspace(db: Db, id: string): void {
   db.transaction(() => {
+    db.prepare(`UPDATE issue SET parent_issue_id = NULL
+      WHERE parent_issue_id IN (SELECT id FROM issue WHERE workspace_id = ?)`).run(id);
     const row = db.prepare('DELETE FROM workspace WHERE id = ?').run(id);
     if (row.changes !== 1) throw new NotFoundError('工作空间不存在');
   }).immediate();

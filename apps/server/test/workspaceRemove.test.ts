@@ -1,12 +1,4 @@
-/**
- * DELETE /api/workspaces/:id（WORKSPACE-REMOVE）：
- * - 无受保护关联数据（空空间 / 任务+评论+已结束会话+消息）→ 204，级联清空且无孤儿；
- * - 保留历史（**未软删**的知识页 + revision）→ 409，知识页与历史原样保留，拒绝原因点名剩余页 id；
- * - 知识页已全部软删 → 204（KB-DEL N-03：软删页与其 revision 不再计入占用，并在同一事务里硬删）；
- * - 父子依赖 → 409，父子关系不被改写（旧实现把 parent_issue_id 置 NULL 以绕过 RESTRICT）。
- * RETIRE-CHAT：运行中会话不再阻断移除（会话运行时已下线，历史行仅随空间级联清）。
- */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from '../src/db/connection.js';
 import { getIssue } from '../src/db/repos/issue.js';
 import { createWorkspace, getWorkspace } from '../src/db/repos/workspace.js';
+import * as workspaceDbJobs from '../src/services/workspaceLocalizeJob.js';
 import {
   createKnowledgePage,
   getWorkspaceKnowledgeOccupancy,
@@ -108,6 +101,20 @@ const knowledgeBody = (workspaceId: string) => ({
 });
 
 describe('DELETE /api/workspaces/:id 移除工作空间', () => {
+  it('数据库写入任务运行期间保留工作区，任务结束后允许移除', async () => {
+    const wsId = await mkSpace('database-job');
+    const activeJob = vi.spyOn(workspaceDbJobs, 'getActiveWorkspaceDbJob').mockReturnValueOnce({
+      workspaceId: wsId, jobId: 'revert-test', kind: 'revert', status: 'running', stage: 'preflight',
+      counts: {}, lastError: null, errorCode: null, result: null, backupPath: null, startedAt: Date.now(), finishedAt: null,
+    });
+
+    const refused = await request(app).delete(`/api/workspaces/${wsId}`).expect(409);
+    expect(refused.body.error.code).toBe('WORKSPACE_DB_MIGRATING');
+    expect(activeJob).toHaveBeenCalledWith(wsId);
+    expect(getWorkspace(t.db, wsId)).not.toBeNull();
+    await request(app).delete(`/api/workspaces/${wsId}`).expect(204);
+  });
+
   it('空空间 → 204，列表移除且无孤儿', async () => {
     const wsId = await mkSpace('empty');
     const other = createWorkspace(t.db, { name: 'other', path: `${spaceDir}-other` }).id;
@@ -138,70 +145,43 @@ describe('DELETE /api/workspaces/:id 移除工作空间', () => {
     expect((await request(app).get('/api/issues').query({ workspace: wsId })).status).toBe(404);
   });
 
-  it('父子任务 → 409，父子关系与空间都不被改写', async () => {
+  it('移除多层父子任务，保留其他工作区的父子关系', async () => {
     const wsId = await mkSpace('hierarchy');
     const parentId = await mkIssue(wsId, '父任务');
     const childId = await mkIssue(wsId, '子任务', parentId);
+    await mkIssue(wsId, '孙任务', childId);
+    const other = createWorkspace(t.db, { name: 'other', path: `${spaceDir}-other` }).id;
+    const otherParent = await mkIssue(other, '其他工作区的父任务');
+    const otherIssue = await mkIssue(other, '其他工作区的子任务', otherParent);
 
     const del = await request(app).delete(`/api/workspaces/${wsId}`);
-    expect(del.status).toBe(409);
-    expect(del.body.error.code).toBe('CONFLICT');
-    expect(del.body.error.message).toContain('1 个子任务');
-    expect(del.body.error.message).toContain('解除关联');
-
-    expect(getWorkspace(t.db, wsId)).not.toBeNull();
-    expect(getIssue(t.db, parentId)).not.toBeNull();
-    expect(getIssue(t.db, childId)?.parent_issue_id).toBe(parentId);
+    expect(del.status).toBe(204);
+    expect(getWorkspace(t.db, wsId)).toBeNull();
+    expect(counts(wsId).issues).toBe(0);
+    expect(getIssue(t.db, otherIssue)).toMatchObject({ workspace_id: other, parent_issue_id: otherParent });
   });
 
-  it('知识页与历史 revision → 409，知识页与历史原样保留（legacy db 行仍计入占用）', async () => {
-    const wsId = await mkSpace('knowledge');
-    // P2-01：占用口径读旧库行——用 legacy repo 造页（REST 页走文件，不进 db 占用）
-    const page = createKnowledgePage(t.db, { ...knowledgeBody(wsId) } as never);
-    reviseKnowledgePage(t.db, page.id, { scope: 'workspace', workspace_id: wsId }, 1, { body_md: '第二版', actor: 'dsh' });
-    const revisionsBefore = t.db.prepare('SELECT COUNT(*) AS n FROM knowledge_revision r JOIN knowledge_page p ON p.id = r.page_id WHERE p.workspace_id = ?').get(wsId);
-
-    const del = await request(app).delete(`/api/workspaces/${wsId}`);
-    expect(del.status).toBe(409);
-    expect(del.body.error.code).toBe('CONFLICT');
-    expect(del.body.error.message).toContain('1 个知识页');
-    expect(del.body.error.message).toContain('2 条历史 revision');
-    expect(del.body.error.message).toContain('迁移知识页');
-    // KB-DEL 验收 2：拒绝时点名剩余页 id，用户能直接去删/迁这几页
-    expect(del.body.error.message).toContain(page.id as string);
-
-    expect(getWorkspace(t.db, wsId)).not.toBeNull();
-    expect(t.db.prepare('SELECT COUNT(*) AS n FROM knowledge_page WHERE workspace_id = ?').get(wsId)).toEqual({ n: 1 });
-    expect(t.db.prepare('SELECT COUNT(*) AS n FROM knowledge_revision r JOIN knowledge_page p ON p.id = r.page_id WHERE p.workspace_id = ?').get(wsId)).toEqual(revisionsBefore);
-  });
-
-  it('拒绝时无部分删除：三类阻塞并存也只报第一条且数据全留', async () => {
+  it('父子任务、历史会话、旧库知识一并移除，保留磁盘知识页', async () => {
     const wsId = createWorkspace(t.db, { name: 'all', path: spaceDir }).id;
     const parentId = await mkIssue(wsId, '父任务');
     await mkIssue(wsId, '子任务', parentId);
     insertSessionRow(t.db, { workspace_id: wsId, issue_id: null, cli: 'fake', status: '运行中' });
-    // P2-01：知识阻塞用 legacy 行表达（文件页不进占用口径）
-    createKnowledgePage(t.db, { ...knowledgeBody(wsId) } as never);
+    createKnowledgePage(t.db, knowledgeBody(wsId));
+    const docs = join(spaceDir, '.agentboard', 'Docs');
+    mkdirSync(docs, { recursive: true });
+    const pagePath = join(docs, 'cache.md');
+    writeFileSync(pagePath, '# 知识页');
 
     const del = await request(app).delete(`/api/workspaces/${wsId}`);
-    expect(del.status).toBe(409);
-    expect(del.body.error.message).toContain('知识页');
-    expect(getWorkspace(t.db, wsId)).not.toBeNull();
-    expect(counts(wsId)).toMatchObject({ issues: 2, sessions: 1 });
-    expect(getIssue(t.db, parentId)).not.toBeNull();
+    expect(del.status).toBe(204);
+    expect(del.headers['x-knowledge-purged']).toBe('pages=1; revisions=1');
+    expect(getWorkspace(t.db, wsId)).toBeNull();
+    expect(counts(wsId)).toMatchObject({ issues: 0, sessions: 0 });
+    expect(readFileSync(pagePath, 'utf8')).toBe('# 知识页');
   });
 });
 
-/**
- * KB-DEL（N-03）：已软删（`status='deleted'`）的知识页不再阻断 delete-space。
- * 现场：技能审查里 `kb delete-space <页已全删的空间> --yes` exit 2，报「仍有 2 个知识页及 4 条历史 revision」。
- * 口径（唯一权威实现见 `repos/knowledge.ts` 的 `getWorkspaceKnowledgeOccupancy`）：
- * - `active` + `archived` 继续计入并阻断（archived 仍可 restore，是该空间的真实资产）；
- * - `deleted` 一律排除，页面行与其 revision 连 FTS 行在删除时一并硬删
- *   （`knowledge_page.workspace_id` 是 ON DELETE RESTRICT，光排除计数不硬删就只剩 500）；
- * - 硬删只在显式 `--yes` 的 DELETE 上发生，并把删掉的页/revision 数回显在 `X-Knowledge-Purged`。
- */
-describe('DELETE /api/workspaces/:id 知识页软删口径（KB-DEL N-03）', () => {
+describe('DELETE /api/workspaces/:id 旧库知识清理', () => {
   const countIn = (sql: string, ...params: unknown[]): number => (t.db.prepare(sql).get(...params) as { n: number }).n;
   const state = (workspaceId: string) => ({
     pages: countIn('SELECT COUNT(*) AS n FROM knowledge_page WHERE workspace_id = ?', workspaceId),
@@ -280,33 +260,23 @@ describe('DELETE /api/workspaces/:id 知识页软删口径（KB-DEL N-03）', ()
     expect(() => t.db.prepare('DELETE FROM knowledge_revision WHERE page_id = ?').run(otherPage)).toThrow(/immutable/i);
   });
 
-  it('有效页 + 软删页并存 → 仍 409，只点名有效页，软删页也不被部分删除', async () => {
+  it('清除所有状态的旧库知识页、历史和 FTS，保留其他空间知识', async () => {
     const wsId = await mkSpace('mixed');
     const keptId = await mkPage(wsId, 'kept');
     const doomedId = await mkPage(wsId, 'doomed');
     await softDeletePage(wsId, doomedId, 1);
+    const archivedId = mkPage(wsId, 'archived');
+    setKnowledgePageStatus(t.db, archivedId, { scope: 'workspace', workspace_id: wsId }, 1, 'archive', 'user');
+    const other = createWorkspace(t.db, { name: 'other', path: `${spaceDir}-other` }).id;
+    const otherPageId = mkPage(other, 'other');
 
     const del = await request(app).delete(`/api/workspaces/${wsId}`);
-    expect(del.status).toBe(409);
-    expect(del.body.error.message).toContain('1 个知识页');
-    expect(del.body.error.message).toContain(keptId);
-    expect(del.body.error.message).not.toContain(doomedId);
-    expect(del.headers['x-knowledge-purged']).toBeUndefined();
-
-    expect(getWorkspace(t.db, wsId)).not.toBeNull();
-    expect(state(wsId)).toEqual({ pages: 2, deletedPages: 1, revisions: 3 });
-    expect(ftsRows(doomedId)).toBe(1);
-  });
-
-  it('归档页仍计入占用 → 409（只有 status=deleted 被排除）', async () => {
-    const wsId = await mkSpace('archived');
-    const pageId = mkPage(wsId, 'archived-page');
-    // P2-01：legacy 行走 repo 归档（REST 页在文件层，不进占用）
-    setKnowledgePageStatus(t.db, pageId, { scope: 'workspace', workspace_id: wsId }, 1, 'archive', 'user');
-    // archive 会追加一条 change_kind='archive' 的历史，所以是 1 页 / 2 revision，且仍被点名
-    expect(getWorkspaceKnowledgeOccupancy(t.db, wsId)).toMatchObject({ pages: 1, revisions: 2, pageIds: [pageId] });
-
-    expect((await request(app).delete(`/api/workspaces/${wsId}`)).status).toBe(409);
-    expect(getWorkspace(t.db, wsId)).not.toBeNull();
+    expect(del.status).toBe(204);
+    expect(del.headers['x-knowledge-purged']).toBe('pages=3; revisions=5');
+    expect(getWorkspace(t.db, wsId)).toBeNull();
+    expect(state(wsId)).toEqual({ pages: 0, deletedPages: 0, revisions: 0 });
+    expect([keptId, doomedId, archivedId].map(ftsRows)).toEqual([0, 0, 0]);
+    expect(state(other)).toEqual({ pages: 1, deletedPages: 0, revisions: 1 });
+    expect(ftsRows(otherPageId)).toBe(1);
   });
 });

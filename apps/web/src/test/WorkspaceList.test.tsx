@@ -263,12 +263,12 @@ describe('WorkspaceList', () => {
       await waitFor(() => expect(useAppStore.getState().workspaceId).toBeNull());
     });
 
-    it('服务端拒绝（知识页/运行中会话/父子任务）→ 原样展示原因且空间保留', async () => {
+    it('数据库正在写入时显示冲突原因并保留工作区', async () => {
       server.use(
         http.get('/api/issues', () => HttpResponse.json([])),
         http.delete('/api/workspaces/:id', () =>
           HttpResponse.json(
-            { error: { code: 'CONFLICT', message: '该空间有 2 个运行中会话，请先结束会话后再移除' } },
+            { error: { code: 'WORKSPACE_DB_MIGRATING', message: '工作区数据库操作正在写入，完成后可移除' } },
             { status: 409 },
           ),
         ),
@@ -283,7 +283,7 @@ describe('WorkspaceList', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: '移除工作空间' }));
 
       expect(await screen.findByTestId('remove-workspace-error')).toHaveTextContent(
-        '该空间有 2 个运行中会话，请先结束会话后再移除',
+        '工作区数据库操作正在写入，完成后可移除',
       );
       // 拒绝后对话框与卡片都保留，列表未被乐观移除
       expect(screen.getByRole('dialog', { name: '移除工作空间' })).toBeInTheDocument();

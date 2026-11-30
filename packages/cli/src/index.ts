@@ -90,7 +90,7 @@ const EXIT_CODE_HELP = `
   1  参数或用法错误、服务端非冲突错误（400/404/500）、看板服务不可达；命令未改动任何数据
   2  冲突：占用（已被 <agent> 占用 / 未被占用 / 非当前占用者）、状态不可领取、知识页 revision 冲突与文件冲突
      （KNOWLEDGE_FILE_CONFLICT：外部编辑 / 改名 slug 冲突 / 锁等待超时，409）、
-     幂等键复用、删除被阻塞（含子任务 / 知识页 / 运行中会话 / 占用中）、任务 id 前缀多命中；命令未改动数据，按提示处置后重试
+     幂等键复用、删除冲突、任务 id 前缀多命中；命令未改动数据，按提示处置后重试
   3  kb dep 与待决策族（kb ask / answer / ask-extend）专用：依赖或决策参数错误（自环 / 跨工作区 / VALIDATION_ERROR / 选项不足 / 非法 grace 或 seconds）
   4  kb dep 专用：依赖边不存在
   5  done / finish 已生效（状态 → 待验收）但自动提交未完成（NO_BASELINE / COMMIT_FAILED / ZERO_HIT / NO_SCOPE / PARALLEL_UNDECLARED）：
@@ -747,15 +747,14 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 
   program
     .command('delete-space')
-    .description('删除工作空间登记（不可逆；不动磁盘目录；占用校验由服务端拒绝）')
+    .description('删除工作空间及中心库数据，保留项目文件和 Markdown 知识页')
     .argument('<workspace>', '工作空间 id 或名称')
     .option('--yes', '确认删除；缺省时只回显名称/路径并以非 0 退出，不发请求')
     .addHelpText('after', `
 示例：
   kb delete-space kb-docs-sandbox          # 只回显，exit 1
   kb delete-space 37b6faf0-abd2-47e9-8764-eabb9d355c31 --yes
-退出码：0 成功；1 缺 --yes（仅回显）/ 工作空间不存在 / 参数错误；2 被阻塞（仍有知识页 / 运行中会话 / 未解除子任务）
-说明：409 原因由服务端给出（例：该空间仍有 1 个知识页及 1 条历史 revision，请先删除或迁移知识页后再移除）。
+退出码：0 成功；1 缺 --yes（仅回显）/ 工作空间不存在 / 参数错误；2 服务端冲突（如数据库操作正在写入）。
 `)
     .action(async (workspace: string, opts: { yes?: boolean }) =>
       deleteSpace(makeCtx(program, ctxIo), workspace, { yes: opts.yes === true }));

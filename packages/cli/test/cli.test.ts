@@ -2247,7 +2247,7 @@ describe('delete-space', () => {
     expect(t.out()).toBe('OK delete-space | id=ws1\n');
   });
 
-  it('delete-space raw-json and legacy keep their previous outputs', async () => {
+  it('delete-space reports the removed workspace in JSON and legacy modes', async () => {
     handler = (m, u) => {
       if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: SPACES };
       if (m === 'DELETE' && u === '/api/workspaces/ws1') return { status: 204 };
@@ -2260,20 +2260,20 @@ describe('delete-space', () => {
     vi.stubEnv('KB_OUTPUT', 'legacy');
     const legacy = makeIo();
     expect(await main(['node', 'kb', '--server', base, 'delete-space', 'ws1', '--yes'], legacy.io)).toBe(0);
-    expect(legacy.out()).toBe('已删除工作空间: ws1 kb-docs-sandbox（D:\\tmp\\kb-docs-sandbox；磁盘目录未动）\n');
+    expect(legacy.out()).toBe('已删除工作空间: ws1 kb-docs-sandbox（项目路径 D:\\tmp\\kb-docs-sandbox）\n');
   });
 
   it('被阻塞 409：服务端原因原样透传（非空可读），退出码 2', async () => {
     handler = (m, u) => {
       if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: SPACES };
       if (m === 'DELETE' && u === '/api/workspaces/ws1')
-        return { status: 409, body: { error: { code: 'CONFLICT', message: '该空间仍有 1 个知识页及 1 条历史 revision，请先删除或迁移知识页后再移除' } } };
+        return { status: 409, body: { error: { code: 'WORKSPACE_DB_MIGRATING', message: '工作区数据库操作正在写入，完成后可移除' } } };
       return undefined;
     };
     const t = makeIo();
     const code = await main(['node', 'kb', '--server', base, 'delete-space', 'ws1', '--yes'], t.io);
     expect(code).toBe(2);
-    expect(t.err()).toBe('ERROR CONFLICT 该空间仍有 1 个知识页及 1 条历史 revision，请先删除或迁移知识页后再移除\n');
+    expect(t.err()).toBe('ERROR WORKSPACE_DB_MIGRATING 工作区数据库操作正在写入，完成后可移除\n');
   });
 });
 
