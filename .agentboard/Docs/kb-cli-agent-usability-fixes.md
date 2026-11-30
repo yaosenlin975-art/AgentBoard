@@ -2,7 +2,7 @@
 id: 3ee6961b-5d99-47b8-8189-075947adca4d
 slug: kb-cli-agent-usability-fixes
 title: "kb CLI 与技能族 agent 可用性修复"
-revision: 5
+revision: 8
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -132,10 +132,10 @@ evidence:
   - source_id: "agent:kbfix-review-2026-11-26"
     locator: "issue:1043ac20-077f-4438-a523-4f7238bf7d81"
     snapshot: "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
-content_hash: 82677af2164879c6ad722af4fdf620a1c21300591a339ec3e6c846e624d1b42a
+content_hash: fe7af3b24e904ecd4ed5ed922c41a1feb9eff907c5c6d184123ad4f3e0302a27
 expires_at: null
 created_at: 1795697235913
-updated_at: 1795879897900
+updated_at: 1796004924043
 created_by: kb-cli
 updated_by: hungerg-ddd46a82
 change_note: ""
@@ -263,6 +263,7 @@ NEXT <续读命令>               仅当有隐藏评论或截断预览
 - `using-agentboard`：新增「开工前必读（项目上下文）」节（工作区知识、公共知识、最近变更日志，及 `category=open`、`landed=proposed|partial` 不得当作已实现事实的判据）；绑定步骤要求唯一 `KB_AGENT`；热路径改 `kb work`；补 `--since`、`--comment`、`--fence`、`--to`、`--allow-cross-workspace`、退出码 5。
 - `references/commands.md` 增加高频命令签名；help 改为按需兜底，禁止预先或重复查询。
 - `writing-task`、`handoff`、`swing-dev`、`executing-task`：修悬空引用；swing-dev 的 `--raw-json` 改 agent-v1 文本读法。
+- `executing-task`：执行候选仅限待规划与进行中；进行中允许本会话占用续做或无主复核后领取；待验收与已关闭卡不执行 accept、close、reopen；done 后只回读状态确认收尾。
 
 ## 4. 关键流程
 
@@ -332,4 +333,3 @@ kb done（退出码）
 - **服务端生效待重启**：SRV-1/SRV-2 与 CLI-5 闸门对运行中的 8787 实例需重启才生效（约束不重启，验收一律 createApp 真实 app + 隔离端口）。
 - **README 不逐条列 `--fence`**：首小时高频表定位；完整选项仅在需要时按需查 help。
 - **§8 待用户确认项未动**：全局 `C:\Users\31633\.codex\AGENTS.md` 三处矛盾、MCP alias 删除等「不做」清单维持原状。
-
