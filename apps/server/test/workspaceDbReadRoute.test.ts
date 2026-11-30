@@ -121,7 +121,7 @@ describe('STORE-4a 读路径切库 + 知识路由按请求取库', () => {
     const ownedRoute = `/api/issues/${owned}`;
     const workPayload = { workspace_id: ws, agent_id: 'archive-test' };
     const claim = await request(app).post(`${ownedRoute}/claim`).send(workPayload).expect(200);
-    await request(app).patch(`/api/workspaces/${ws}`).send({ archived: true }).expect(200);
+    await request(app).patch(`/api/workspaces/${ws}`).send({ archived: true, reason: '测试强制归档并验证收尾' }).expect(200);
 
     const create = await request(app).post('/api/issues').send(issuePayload(ws, { title: '归档后新建' })).expect(409);
     expect(create.body.error.code).toBe('WORKSPACE_ARCHIVED');
@@ -145,16 +145,30 @@ describe('STORE-4a 读路径切库 + 知识路由按请求取库', () => {
     await request(app).post(`/api/issues/${unclaimed}/claim`).send(workPayload).expect(200);
   });
 
-  it('归档与领取并发后，不会产生新的领取', async () => {
+  it.each(['center', 'localized'])('归档 %s 与领取并发后，不会产生新的领取', async (mode) => {
     const id = await mkIssue(ws, '竞争领取');
+    if (mode === 'localized') await localize();
     const [archive, claim] = await Promise.all([
-      request(app).patch(`/api/workspaces/${ws}`).send({ archived: true }),
+      request(app).patch(`/api/workspaces/${ws}`).send({ archived: true, reason: '测试强制归档并发' }),
       request(app).post(`/api/issues/${id}/claim`).send({ agent_id: 'archive-test' }),
     ]);
     expect(archive.status).toBe(200);
     expect([200, 409]).toContain(claim.status);
     if (claim.status === 409) expect(claim.body.error.code).toBe('WORKSPACE_ARCHIVED');
     const later = await request(app).post(`/api/issues/${id}/claim`).send({ agent_id: 'later' }).expect(409);
+    expect(later.body.error.code).toBe('WORKSPACE_ARCHIVED');
+  });
+
+  it.each(['center', 'localized'])('归档 %s 与新建并发后，不再接受新任务', async (mode) => {
+    if (mode === 'localized') await localize();
+    const [archive, created] = await Promise.all([
+      request(app).patch(`/api/workspaces/${ws}`).send({ archived: true, reason: '测试强制归档并发' }),
+      request(app).post('/api/issues').send(issuePayload(ws, { title: '竞争新建' })),
+    ]);
+    expect(archive.status).toBe(200);
+    expect([200, 409]).toContain(created.status);
+    if (created.status === 409) expect(created.body.error.code).toBe('WORKSPACE_ARCHIVED');
+    const later = await request(app).post('/api/issues').send(issuePayload(ws, { title: '归档后新建' })).expect(409);
     expect(later.body.error.code).toBe('WORKSPACE_ARCHIVED');
   });
 

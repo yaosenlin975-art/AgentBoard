@@ -16,6 +16,7 @@ import { createApp } from '../src/index.js';
 import { openDb, type Db } from '../src/db/connection.js';
 import { initSchema } from '../src/db/schema.js';
 import { createWorkspace, listWorkspaces, listWorkspacesPage } from '../src/db/repos/workspace.js';
+import { createIssue } from '../src/db/repos/issue.js';
 
 /** 迁移前的旧 workspace 表（无 sort_order） */
 const LEGACY_DDL = `CREATE TABLE IF NOT EXISTS workspace (
@@ -218,6 +219,44 @@ describe('workspace order', () => {
     const restored = await request(app).get('/api/workspaces').expect(200);
     expect(restored.body.map((row: { id: string }) => row.id)).toEqual([last, middle, first]);
     expect(restored.body[1]).toMatchObject({ name: '新名字', path: join(spaceDir, 'b'), archived_at: null, sort_order: 1 });
+  });
+
+  it('blocks archive with unfinished tasks unless a reason is provided, then clears audit on restore', async () => {
+    const [workspaceId] = seed(['guard']);
+    createIssue(t.db, { workspace_id: workspaceId!, title: '待验收任务', status: '待验收' });
+    createIssue(t.db, { workspace_id: workspaceId!, title: '进行中任务' });
+    t.db.prepare("UPDATE issue SET status='进行中' WHERE title='进行中任务'").run();
+
+    const blocked = await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: true }).expect(409);
+    expect(blocked.body.error.code).toBe('WORKSPACE_ARCHIVE_BLOCKED');
+    expect(blocked.body.error.details).toMatchObject({ unfinished: 2, in_progress: 1, blocked: true });
+    expect(t.db.prepare('SELECT archived_at FROM workspace WHERE id=?').get(workspaceId)).toEqual({ archived_at: null });
+
+    const forced = await request(app).patch(`/api/workspaces/${workspaceId}`)
+      .send({ archived: true, reason: '业务确认后强制归档' }).expect(200);
+    expect(forced.body).toMatchObject({ archived_reason: '业务确认后强制归档' });
+    expect(forced.body.archived_at).toEqual(expect.any(Number));
+
+    const repeated = await request(app).patch(`/api/workspaces/${workspaceId}`)
+      .send({ archived: true, reason: '重复归档不得覆盖原因' }).expect(200);
+    expect(repeated.body.archived_at).toBe(forced.body.archived_at);
+    expect(repeated.body.archived_reason).toBe('业务确认后强制归档');
+
+    await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: false, reason: '恢复不需要原因' }).expect(400);
+    const restored = await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: false }).expect(200);
+    expect(restored.body.archived_at).toBeNull();
+    expect(restored.body.archived_reason).toBeNull();
+  });
+
+  it('blocks localizing workspace archive without a reason', async () => {
+    const [workspaceId] = seed(['localizing']);
+    t.db.prepare("UPDATE workspace SET db_mode='localizing' WHERE id=?").run(workspaceId);
+    const blocked = await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: true }).expect(409);
+    expect(blocked.body.error.code).toBe('WORKSPACE_ARCHIVE_BLOCKED');
+    expect(blocked.body.error.details).toMatchObject({ db_mode: 'localizing', localizing: true, blocked: true });
+    const forced = await request(app).patch(`/api/workspaces/${workspaceId}`)
+      .send({ archived: true, reason: '维护窗口强制归档' }).expect(200);
+    expect(forced.body.archived_reason).toBe('维护窗口强制归档');
   });
 
   it('reorderSurvivesDbReopen', async () => {

@@ -62,11 +62,14 @@ function insertWorkspace(db: Db, id: string, created_at: number, input: CreateWo
   }).immediate();
 }
 
-export function updateWorkspace(db: Db, id: string, change: { name: string } | { archived: boolean }): Workspace {
+export function updateWorkspace(db: Db, id: string, change: { name: string } | { archived: boolean; reason?: string }): Workspace {
   const updated = 'name' in change
     ? db.prepare('UPDATE workspace SET name = ? WHERE id = ? RETURNING *').get(change.name, id)
-    : db.prepare('UPDATE workspace SET archived_at = CASE WHEN ? THEN COALESCE(archived_at, ?) END WHERE id = ? RETURNING *')
-      .get(Number(change.archived), Date.now(), id);
+    : db.prepare(`UPDATE workspace
+         SET archived_at = CASE WHEN ? THEN COALESCE(archived_at, ?) ELSE NULL END,
+             archived_reason = CASE WHEN ? THEN COALESCE(archived_reason, ?) ELSE NULL END
+         WHERE id = ? RETURNING *`)
+      .get(Number(change.archived), Date.now(), Number(change.archived), change.reason?.trim() || null, id);
   if (!updated) throw new NotFoundError('工作空间不存在');
   return updated as Workspace;
 }

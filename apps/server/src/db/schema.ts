@@ -115,6 +115,7 @@ export function initSchema(db: Db): void {
   migrateIssueColumns(db);
   migrateWorkspaceOrder(db);
   ensureColumn(db, 'workspace', 'archived_at', 'archived_at INTEGER');
+  ensureColumn(db, 'workspace', 'archived_reason', 'archived_reason TEXT');
   migrateIssueGitBaseline(db);
   pruneIssueGitBaselines(db);
   migrateTaskHierarchy(db);

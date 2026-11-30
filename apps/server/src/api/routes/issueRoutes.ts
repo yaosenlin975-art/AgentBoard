@@ -414,10 +414,10 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     }
     const body = parseBody(createIssueSchema, req.body);
     const rdb = dbForWorkspace(body.workspace_id);
-    const outcome = mutation(rdb, req, () => {
+    const outcome = db.transaction(() => mutation(rdb, req, () => {
       assertWorkspaceDispatchable(db, body.workspace_id);
       return createIssueInHierarchy(rdb, body);
-    });
+    })).immediate();
     // KB-CLI-1：幂等重放标记（CLI 文本/JSON 依此区分新建与重放）
     if (outcome.replayed) res.setHeader('x-agentboard-replayed', '1');
     if (!outcome.replayed) {
@@ -624,13 +624,13 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     const body = parseBody(claimSchema, req.body);
     const issueId = String(req.params.id);
     const rdb = resolveRequestDb(req, issueId);
-    const outcome = mutation(rdb, req, (routedDb) => {
+    const outcome = db.transaction(() => mutation(rdb, req, (routedDb) => {
       const target = routedDb.prepare('SELECT workspace_id FROM issue WHERE id = ?').get(issueId) as { workspace_id: string } | undefined;
       if (!target) throw new NotFoundError('任务不存在');
       assertWorkspaceDispatchable(db, target.workspace_id);
       const issue = claimIssue(routedDb, issueId, body.agent_id, null);
       return { ...issue, knowledge: getTaskKnowledge(routedDb, issue, body.knowledge_enabled ?? true, body.knowledge_query) };
-    });
+    })).immediate();
     // 领取后记录 git 基线（GIT-ON-DONE）；失败静默，不阻断领取
     if (!outcome.replayed) await captureIssueGitBaseline(rdb, req.params.id!);
     if (!outcome.replayed) broadcast({ type: 'issue.changed', issue: outcome.result });
@@ -814,10 +814,12 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     const workspace = effectiveWorkspace(req) ?? body.workspace_id;
     if (!workspace) throw new ValidationError('任务交接必须提供 workspace_id（或走已解析的工作区上下文）');
     const rdb = resolveRequestDb(req, issueId);
-    assertWorkspaceDispatchable(db, workspace);
-    const result = transferClaimedIssue(
-      rdb, issueId, workspace, body.from_agent, body.to_agent, body.reason, readFence(req, body),
-    );
+    const result = db.transaction(() => {
+      assertWorkspaceDispatchable(db, workspace);
+      return transferClaimedIssue(
+        rdb, issueId, workspace, body.from_agent, body.to_agent, body.reason, readFence(req, body),
+      );
+    }).immediate();
     if (result.comment) broadcast({ type: 'comment.added', comment: result.comment });
     broadcast({ type: 'issue.changed', issue: result.issue });
     res.json({ ...result.issue, comment: result.comment, claim_fence: result.claim_fence });

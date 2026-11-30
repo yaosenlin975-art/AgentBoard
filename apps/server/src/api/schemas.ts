@@ -132,7 +132,10 @@ export const createWorkspaceSchema = z.object({
 });
 export const updateWorkspaceSchema = z.union([
   z.object({ name: z.string().trim().min(1, '名称不能为空') }).strict(),
-  z.object({ archived: z.boolean() }).strict(),
+  z.object({
+    archived: z.boolean(),
+    reason: z.string().trim().min(1, '归档原因不能为空').max(500, '归档原因不能超过 500 字').optional(),
+  }).strict().refine(value => value.archived || value.reason === undefined, '仅归档时可提供 reason'),
 ]);
 export const workspaceListQuerySchema = z.object({ include_archived: z.enum(['true', 'false']).optional() });
 
