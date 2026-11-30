@@ -131,17 +131,19 @@ function firstCommandToken(argv: string[]): string | undefined {
 function localizeCommanderError(text: string, argv: string[]): string {
   const first = firstCommandToken(argv);
   const help = first === undefined ? 'kb --help' : `kb ${first} --help`;
-  return text.replace(/^error: (.*)$/gm, (_line, raw: string) => {
-    const msg = raw.trim();
-    let m: RegExpExecArray | null;
-    if ((m = /^unknown option '(.+)'$/.exec(msg)) !== null) return `错误：未知选项 ${m[1]}；用 ${help} 查看可用选项`;
-    if ((m = /^unknown command '(.+)'$/.exec(msg)) !== null) return `错误：未知命令 ${m[1]}；用 kb --help 查看命令列表`;
-    if ((m = /^missing required argument '(.+)'$/.exec(msg)) !== null) return `错误：缺少必填参数 <${m[1]}>；用 ${help} 查看用法`;
-    if ((m = /^required option '(.+)' not specified$/.exec(msg)) !== null) return `错误：缺少必填参数 ${m[1]}；用 ${help} 查看用法`;
-    if ((m = /^option '(.+)' argument missing$/.exec(msg)) !== null) return `错误：选项 ${m[1]} 缺少取值；用 ${help} 查看用法`;
-    if (/^too many arguments/.test(msg)) return `错误：参数过多（含空格或引号的内容请用单引号包裹，或改用 --stdin）；用 ${help} 查看用法`;
-    return `错误：${msg}；用 ${help} 查看用法`;
-  });
+  return text
+    .replace(/^error: (.*)$/gm, (_line, raw: string) => {
+      const msg = raw.trim();
+      let m: RegExpExecArray | null;
+      if ((m = /^unknown option '(.+)'$/.exec(msg)) !== null) return `错误：未知选项 ${m[1]}；用 ${help} 查看可用选项`;
+      if ((m = /^unknown command '(.+)'$/.exec(msg)) !== null) return `错误：未知命令 ${m[1]}；用 kb --help 查看命令列表`;
+      if ((m = /^missing required argument '(.+)'$/.exec(msg)) !== null) return `错误：缺少必填参数 <${m[1]}>；用 ${help} 查看用法`;
+      if ((m = /^required option '(.+)' not specified$/.exec(msg)) !== null) return `错误：缺少必填参数 ${m[1]}；用 ${help} 查看用法`;
+      if ((m = /^option '(.+)' argument missing$/.exec(msg)) !== null) return `错误：选项 ${m[1]} 缺少取值；用 ${help} 查看用法`;
+      if (/^too many arguments/.test(msg)) return `错误：参数过多（含空格或引号的内容请用单引号包裹，或改用 --stdin）；用 ${help} 查看用法`;
+      return `错误：${msg}；用 ${help} 查看用法`;
+    })
+    .replace(/^\(Did you mean (.+)\?\)$/gm, (_line, suggestion: string) => `你是否想用 ${suggestion.replace(/\sor\s/g, ' 或 ')}？`);
 }
 
 /** CLI-5：cwd 所属工作区 id 按 base 缓存一次；解析失败返回 null，写请求就不带闸门头 */

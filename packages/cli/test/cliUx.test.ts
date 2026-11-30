@@ -76,6 +76,34 @@ describe('CLI-UX：agent-v1 --full 字段', () => {
   });
 });
 
+describe('CLI-UX：全局选项位置与近似建议', () => {
+  it('--server 与 --raw-json 在子命令前后及等号形式均生效', async () => {
+    handler = (m, u) => (m === 'GET' && u.split('?')[0] === '/api/workspaces'
+      ? { status: 200, body: [{ id: 'ws1', name: 'ws', path: process.cwd(), created_at: 1 }] }
+      : undefined);
+    const variants = [
+      ['node', 'kb', '--server', base, '--raw-json', 'list-spaces'],
+      ['node', 'kb', 'list-spaces', '--server', base, '--raw-json'],
+      ['node', 'kb', 'list-spaces', `--server=${base}`, '--raw-json'],
+    ];
+    for (const args of variants) {
+      const t = makeIo();
+      expect(await main(args, t.io)).toBe(0);
+      expect(JSON.parse(t.out()).items[0].id).toBe('ws1');
+    }
+    expect(calls).toHaveLength(3);
+  });
+
+  it('未知选项给出中文近似建议并以 1 退出', async () => {
+    const t = makeIo();
+    const code = await main(['node', 'kb', 'list-spaces', '--curren'], t.io);
+    expect(code).toBe(1);
+    expect(t.err()).toContain('未知选项 --curren');
+    expect(t.err()).toContain('--current');
+    expect(t.err()).toContain('你是否想用 --current？');
+  });
+});
+
 describe('CLI-5：help 不出现内部变更码', () => {
   const CODE_RE = /OPT-\d|CLI-\d|BORROW-|ARCH-\d|SK-05|GIT-ON-DONE|CLOSE-RECORD|LEASE-GAP|SCOPE-GUARD|GIT-OBSERVABLE|KB-CLI-1/;
   const COMMANDS = [
@@ -92,7 +120,7 @@ describe('CLI-5：help 不出现内部变更码', () => {
       expect(code).toBe(0);
       helps.push([args.length === 0 ? '<root>' : args[0]!, t.out()]);
     }
-    const dirty = helps.filter(([name, text]) => CODE_RE.test(text)).map(([name]) => name);
+    const dirty = helps.filter(([_name, text]) => CODE_RE.test(text)).map(([name]) => name);
     expect(dirty).toEqual([]);
   });
 
