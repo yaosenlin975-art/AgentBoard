@@ -10,6 +10,7 @@ import { normalizeIssueRef } from './issueRef.js';
 import { meterIo, processIo, type Ctx, type Io } from './io.js';
 import { CLI_VERSION } from './version.js';
 import { listSpaces } from './commands/listSpaces.js';
+import { doctor } from './commands/doctor.js';
 import { grep } from './commands/grep.js';
 import { createSpace } from './commands/createSpace.js';
 import { deleteSpace } from './commands/deleteSpace.js';
@@ -244,6 +245,19 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     }));
 
   program
+    .command('doctor')
+    .description('诊断 CLI 版本、看板服务与当前工作区（只读）')
+    .addHelpText('after', `
+ 示例：
+   kb doctor
+   kb doctor --raw-json
+ 退出码：0 全部检查通过；1 服务不可达、版本不匹配或当前工作区无法唯一解析
+ `)
+    .action(async () => {
+      commandExitCode = await doctor(makeCtx(program, ctxIo));
+    });
+
+  program
     .command('list-tasks')
     .description('列任务（缺省=当前工作区·未完成·无主；找可领卡用 kb next；全量用 --all-status）')
     .option('--workspace <id|名>', '工作空间 id 或名称（缺省按 cwd 解析当前工作区）')
@@ -427,6 +441,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 
   program
     .command('work')
+    .alias('start')
     .description('领取任务并返回紧凑工作包（claim + 有界卡面 + 依赖；不执行代码）')
     .argument('<issue-id>', '任务 id：完整 UUID，或 ≥8 位唯一前缀')
     .option('--no-knowledge', '关闭任务知识检索')

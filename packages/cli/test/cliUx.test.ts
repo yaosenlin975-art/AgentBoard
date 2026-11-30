@@ -107,7 +107,7 @@ describe('CLI-UX：全局选项位置与近似建议', () => {
 describe('CLI-5：help 不出现内部变更码', () => {
   const CODE_RE = /OPT-\d|CLI-\d|BORROW-|ARCH-\d|SK-05|GIT-ON-DONE|CLOSE-RECORD|LEASE-GAP|SCOPE-GUARD|GIT-OBSERVABLE|KB-CLI-1/;
   const COMMANDS = [
-    'list-spaces', 'list-tasks', 'next', 'stats', 'grep', 'show', 'claim', 'work', 'release',
+    'list-spaces', 'doctor', 'list-tasks', 'next', 'stats', 'grep', 'show', 'claim', 'work', 'release',
     'comment', 'accept', 'done', 'finish', 'close', 'reopen', 'update', 'delete-issue',
     'fail', 'create-issue', 'move-issue', 'dep', 'status', 'changelog',
   ];

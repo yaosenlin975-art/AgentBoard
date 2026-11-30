@@ -25,6 +25,8 @@ kb list-spaces --current
 # 取卡、开工与读卡
 kb next [--workspace <id|名>] [--limit <n>] [--offset <n>]
 kb work <id> [--no-knowledge]
+kb start <id> [--no-knowledge]   # work 的等价别名
+kb doctor [--raw-json]            # 诊断 CLI、服务与 cwd 工作区
 kb show <id> [--since <epoch-ms>] [--comments <n|all>]
 kb show <id> --comment <comment-id> --offset <n>
 
@@ -36,11 +38,13 @@ kb comment <id> --stdin
 
 # 建卡与改卡
 Get-Content -Raw desc.md | kb create-issue --workspace <id|名> '<title>' --description-stdin [--labels <a,b>] [--parent <id>]
+kb create-issue --workspace <id|名> '<title>' --file <desc.md> [--labels <a,b>] [--parent <id>]
 Get-Content -Raw title.txt | kb create-issue --workspace <id|名> --title-stdin -d '<description>'
 Get-Content -Raw desc.md | kb update <id> --description-stdin
 
 # 收尾
 Get-Content -Raw notes.md | kb done <id> --close-record --changelog-title '<title>' --type 调整 --notes-stdin --scope <path> --scope <path>
+kb done <id> --notes-file <notes.md> --close-record --changelog-title '<title>' --type 调整 --scope <path>
 Get-Content -Raw notes.md | kb finish <id> --title '<title>' --type 调整 --notes-stdin --scope <path>
 Get-Content -Raw notes.md | kb done <id> --no-changelog --notes-stdin --scope <path>
 kb close <id>
@@ -70,7 +74,7 @@ kb stop-check <id>
 
 - 工作区：`kb create-space` / `delete-space` / `workspace-db <enable|status|cleanup|revert|snapshot>` 的参数按需查 help。
 - 任务读：`kb next` 找可领卡，输出 READY/NEXT/BLOCKED；`kb list-tasks` 缺省为当前工作区·未完成·无主；`--status` 服务端过滤该状态全貌；`--all-status` 是全量逃生口。`kb stats` 含 `at=`；`kb grep` 退出码为 0 命中 / 1 未命中 / 2 出错。
-- 流转：`kb work` 一次取齐卡面、依赖、知识、评论与 fence；`kb done` / `kb finish` 的 `--scope` 逐条传；`kb fail --reason <text> [--to <状态>]` 可把需人介入的卡送去非待规划状态；`kb release` 只释放当前占用者；`kb accept --verdict pass|fail --note <text>` 只写验收记录；`kb close` 要求待验收且后代已关闭；`kb reopen [--to <状态>]` 重开。
+- 流转：`kb work` 一次取齐卡面、依赖、知识、评论与 fence，`kb start` 是等价别名；`kb doctor` 只读诊断 CLI、服务与 cwd 工作区；`kb done` / `kb finish` 的 `--scope` 逐条传；`kb fail --reason <text> [--to <状态>]` 可把需人介入的卡送去非待规划状态；`kb release` 只释放当前占用者；`kb accept --verdict pass|fail --note <text>` 只写验收记录；`kb close` 要求待验收且后代已关闭；`kb reopen [--to <状态>]` 重开。
 - 写通道：`kb create-issue` 的描述用 `--description-stdin` 时与 `-d` 互斥；标题含引号时用 `--title-stdin`。`kb update` 直接改状态不经 claim/done 门禁，stderr 会提示。`kb delete-issue --yes` 才会执行删除。
 - 依赖：blocker 到待验收或已关闭才算解除；`kb dep ls` 头行为 `BLOCKERS open=<n> resolved=<m>`。
 - 知识页：工作区页用 `--scope workspace --workspace <id>`，公共页用 `--scope common`。create 的 file 来源可省略 `captured_at` / `content_hash`，CLI 自动补当前时刻与按 locator 算的 sha256。完整字段仅在创建报缺项或需要特殊字段时查 `kb knowledge create --help`。

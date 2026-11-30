@@ -494,7 +494,9 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 
 ### KB-FIX 轮 CLI 增量（`packages/cli`，逐命令选项以 `kb <cmd> --help` 为准）
 
-- `kb work <issue-id>`（CLI-1）：开工热路径一次取齐卡面（有界描述）、依赖、知识提示、评论预览与 fence；本 agent 已占用且进行中时不再发 claim、回执 `resumed=1`；`--raw-json` 输出 `{ issue, fence, blockers, blocked, comments }`。claim 回执追加 `fence= / workspace= / path=` 与 KNOWLEDGE 段。claim 文件落 `<工作区根>/.agentboard/claims/<issueId>.json`（不进 git，agent_id 不符视为无记录）；未设 `KB_AGENT` 时 claim/work 向 stderr 警告公共身份 `kb-cli`。
+- 全局参数：`--server`、`--raw-json`、`--allow-cross-workspace` 可放子命令前后；未知选项的近似建议统一输出中文「你是否想用 …？」。
+- `kb work <issue-id>`（CLI-1）：开工热路径一次取齐卡面（有界描述）、依赖、知识提示、评论预览与 fence；`kb start <issue-id>` 是等价别名；本 agent 已占用且进行中时不再发 claim、回执 `resumed=1`；`--raw-json` 输出 `{ issue, fence, blockers, blocked, comments }`。claim 回执追加 `fence= / workspace= / path=` 与 KNOWLEDGE 段。claim 文件落 `<工作区根>/.agentboard/claims/<issueId>.json`（不进 git，agent_id 不符视为无记录）；未设 `KB_AGENT` 时 claim/work 向 stderr 警告公共身份 `kb-cli`。
+- `kb doctor`：只读诊断 CLI 版本、`KB_AGENT` 来源、`GET /api/version` 与 cwd 工作区；`--raw-json` 输出 `{ ok, cli, server, workspace, issues, warnings }`。全部检查通过退出 0；服务不可达、版本不匹配或工作区无法唯一解析时退出 1，仍输出结构化诊断。
 - `kb show`（CLI-2）：`--comment <评论id> [--offset n] [--max-chars n]` 续读单条截断评论（走 `GET /api/issues/:id/comments/:commentId` 窗口端点，agent-v1 出 `COMMENT`/`CONTENT`/`NEXT_OFFSET`）；`--since <epoch-ms>` 卡未更新时只回单行 `UNCHANGED <uuid> updated_at=… updated_ms=…`，不请求评论；STATE 行时间为 `YYYY-MM-DD HH:mm` 并附 `updated_ms`。
 - `kb next`（CLI-3）：agent-v1 表头 `READY <shown>`、行 id 8 位、还有更多时 `NEXT <offset>` 配 `--offset <n>` 续读、候选含未解除前置时出 `BLOCKED <n>` 段；`kb list-tasks` 行 id/父 id 改 8 位前缀（`--raw-json` 仍完整 UUID）；`kb stats` 行含 `at=YYYY-MM-DD HH:mm`；`kb changelog list` 缺省 10 条、行含可读时间。
 - 收尾（CLI-4）：`done` / `finish` / `fail` / `release` 支持 `--fence <n>`（显式值优先于本地 claim 文件；`--ids-file` 批量路径拒绝）；`kb fail <id> --reason x --to <状态>` 请求体带 `to_status`；退出码 5 见 11.2。

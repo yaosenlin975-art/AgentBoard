@@ -128,6 +128,16 @@ describe('kb work 工作包', () => {
     expect(calls.filter((c) => c.method === 'POST' && c.url === `/api/issues/${ID}/claim`)).toHaveLength(0);
   });
 
+  it('start 别名与 work 等价，续跑不重复 claim', async () => {
+    const first = await run(['start', ID]);
+    expect(first.code).toBe(0);
+    expect(first.out).toContain(`OK work id=${ID} | resumed=0\n`);
+    const second = await run(['work', ID]);
+    expect(second.code).toBe(0);
+    expect(second.out).toContain(`OK work id=${ID} | resumed=1\n`);
+    expect(calls.filter((c) => c.method === 'POST' && c.url === `/api/issues/${ID}/claim`)).toHaveLength(1);
+  });
+
   it('--raw-json 输出 { issue, fence, blockers, blocked, comments }', async () => {
     const result = await run(['--raw-json', 'work', ID]);
     expect(result.code).toBe(0);
