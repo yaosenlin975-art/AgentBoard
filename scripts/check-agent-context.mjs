@@ -36,7 +36,11 @@ function walkFiles(dir) {
   });
 }
 
-function readSkillSnapshot(root) {
+function readMarkdown(file) {
+  return readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+}
+
+function readSkillSnapshot(root, read = readMarkdown) {
   const skillsRoot = join(root, 'skills');
   return readdirSync(skillsRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(skillsRoot, entry.name, 'SKILL.md')))
@@ -44,11 +48,11 @@ function readSkillSnapshot(root) {
     .map((entry) => {
       const skillDir = join(skillsRoot, entry.name);
       const skillPath = join(skillDir, 'SKILL.md');
-      const text = readFileSync(skillPath, 'utf8').replace(/\r\n/g, '\n');
+      const text = read(skillPath);
       const references = walkFiles(join(skillDir, 'references'))
         .filter((file) => file.endsWith('.md'))
         .map((file) => {
-          const content = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+          const content = read(file);
           return {
             path: relative(root, file).split('\\').join('/'),
             chars: content.length,
@@ -65,8 +69,7 @@ function readSkillSnapshot(root) {
     });
 }
 
-function routeReferences(root, skill) {
-  const text = readFileSync(join(root, skill.path), 'utf8');
+function routeReferences(text) {
   return [...new Set(text.match(/(?:\.\.\/[A-Za-z0-9._-]+\/)?references\/[A-Za-z0-9._/-]+\.md/g) ?? [])];
 }
 
@@ -76,8 +79,7 @@ function readSectionReferences(text) {
     .filter((reference) => reference.skill && reference.title);
 }
 
-function checkSectionReferences(root, skill, text, issues) {
-  const targets = new Map();
+function checkSectionReferences(root, skill, text, issues, read, targets) {
   for (const reference of readSectionReferences(text)) {
     const targetRoot = join(root, 'skills', reference.skill);
     const key = `${reference.skill}::${reference.title}`;
@@ -86,7 +88,7 @@ function checkSectionReferences(root, skill, text, issues) {
         ? walkFiles(targetRoot).filter((file) => file.endsWith('.md'))
         : [];
       targets.set(key, files.some((file) => {
-        const content = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+        const content = read(file);
         return new RegExp(`^#{1,4}\\s+${reference.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(content)
           || content.includes(`「${reference.title}」`);
       }));
@@ -98,16 +100,23 @@ function checkSectionReferences(root, skill, text, issues) {
 }
 
 function checkSkills(root, baseline) {
-  const skills = readSkillSnapshot(root);
+  const documents = new Map();
+  const read = (file) => {
+    if (!documents.has(file)) documents.set(file, readMarkdown(file));
+    return documents.get(file);
+  };
+  const skills = readSkillSnapshot(root, read);
   const issues = [];
   const byName = Object.fromEntries(skills.map((skill) => [skill.name, skill]));
+  const sectionTargets = new Map();
 
   issues.push(...compareIssues(skills, 'chars', '技能入口', ENTRY_MAX_CHARS));
   issues.push(...skills.flatMap((skill) => compareIssues(skill.references, 'chars', '参考文件', REFERENCE_MAX_CHARS)));
 
   for (const skill of skills) {
-    checkSectionReferences(root, skill, readFileSync(join(root, skill.path), 'utf8'), issues);
-    for (const ref of routeReferences(root, skill)) {
+    const text = read(join(root, skill.path));
+    checkSectionReferences(root, skill, text, issues, read, sectionTargets);
+    for (const ref of routeReferences(text)) {
       if (!existsSync(resolve(root, dirname(skill.path), ref))) issues.push(`引用缺失：${skill.path} -> ${ref}`);
     }
   }
@@ -204,20 +213,25 @@ function runSelfTest() {
     const skillDir = join(fixture, 'skills', 'oversized');
     const linkedDir = join(fixture, 'skills', 'linked');
     const baseDir = join(fixture, 'skills', 'base');
+    const referenceDir = join(baseDir, 'references');
     mkdirSync(skillDir, { recursive: true });
     mkdirSync(linkedDir, { recursive: true });
-    mkdirSync(baseDir, { recursive: true });
+    mkdirSync(referenceDir, { recursive: true });
     writeFileSync(join(skillDir, 'SKILL.md'), 'x'.repeat(ENTRY_MAX_CHARS + 1), { encoding: 'utf8', flag: 'w' });
     writeFileSync(join(linkedDir, 'SKILL.md'), '[base](../base/references/shared.md)\n', 'utf8');
     writeFileSync(join(baseDir, 'SKILL.md'), '# base\n## 有效章节\n', 'utf8');
-    const issues = compareIssues(readSkillSnapshot(fixture), 'chars', '技能入口', ENTRY_MAX_CHARS);
+    writeFileSync(join(referenceDir, 'shared.md'), '# shared\n', 'utf8');
+    const skills = readSkillSnapshot(fixture);
+    const issues = compareIssues(skills, 'chars', '技能入口', ENTRY_MAX_CHARS);
     if (issues.length === 0) throw new Error('self-test 未识别超限 fixture');
-    const linked = readSkillSnapshot(fixture).find((skill) => skill.name === 'linked');
-    const baseSnapshot = readSkillSnapshot(fixture).find((skill) => skill.name === 'base');
+    const linked = skills.find((skill) => skill.name === 'linked');
+    const [ref] = routeReferences(readMarkdown(join(fixture, linked.path)));
+    if (!ref || !existsSync(resolve(fixture, dirname(linked.path), ref))) throw new Error('self-test 跨技能引用解析失败');
     const checked = [];
-    checkSectionReferences(fixture, linked, '`base` 的「有效章节」', checked);
+    const targets = new Map();
+    checkSectionReferences(fixture, linked, '`base` 的「有效章节」', checked, readMarkdown, targets);
     if (checked.length !== 0) throw new Error('self-test 正向章节引用误报');
-    checkSectionReferences(fixture, linked, '`base` 的「缺失章节」', checked);
+    checkSectionReferences(fixture, linked, '`base` 的「缺失章节」', checked, readMarkdown, targets);
     if (checked.length !== 1 || !checked[0].includes('章节引用缺失：')) throw new Error('self-test 未识别缺失章节引用');
     console.log(JSON.stringify({ ok: true, self_test: ['oversized-entry-detected', 'cross-skill-reference-resolved', 'section-reference-pass', 'section-reference-missing-detected'], issues }, null, 2));
   } finally {
