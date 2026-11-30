@@ -14,6 +14,8 @@ import { doctor } from './commands/doctor.js';
 import { grep } from './commands/grep.js';
 import { createSpace } from './commands/createSpace.js';
 import { deleteSpace } from './commands/deleteSpace.js';
+import { archiveSpace } from './commands/archiveSpace.js';
+import { restoreSpace } from './commands/restoreSpace.js';
 import { createIssue } from './commands/createIssue.js';
 import { moveIssue } from './commands/moveIssue.js';
 import { listTasks } from './commands/listTasks.js';
@@ -718,6 +720,30 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .argument('<name>', '工作空间名称')
     .argument('<path>', '工作空间目录路径')
     .action(async (name: string, path: string) => createSpace(makeCtx(program, ctxIo), { name, path }));
+
+  program
+    .command('archive-space')
+    .description('归档工作空间（保留任务与数据；有未完成任务或 localizing 时需 --reason 强制）')
+    .argument('<workspace>', '工作空间 id、名称或 ≥8 位唯一前缀（支持已归档区）')
+    .option('--reason <text>', '强制归档原因（非空；省略则执行普通保护归档）')
+    .addHelpText('after', `
+ 示例：
+   kb archive-space 任务看板
+   kb archive-space e41eb0fb --reason '业务确认后强制归档'
+ 退出码：0 成功；2 归档保护冲突或工作区引用多命中；1 参数/工作区不存在/服务错误
+ `)
+    .action(async (workspace: string, opts: { reason?: string }) => archiveSpace(makeCtx(program, ctxIo), workspace, { reason: opts.reason }));
+
+  program
+    .command('restore-space')
+    .description('恢复已归档工作空间（保留原 UUID、目录、顺序与数据）')
+    .argument('<workspace>', '工作空间 id、名称或 ≥8 位唯一前缀（支持已归档区）')
+    .addHelpText('after', `
+ 示例：
+   kb restore-space e41eb0fb
+ 退出码：0 成功；2 工作区引用多命中；1 参数/工作区不存在/服务错误
+ `)
+    .action(async (workspace: string) => restoreSpace(makeCtx(program, ctxIo), workspace));
 
   program
     .command('delete-space')

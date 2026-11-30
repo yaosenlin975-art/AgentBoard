@@ -109,7 +109,7 @@ describe('CLI-5：help 不出现内部变更码', () => {
   const COMMANDS = [
     'list-spaces', 'doctor', 'list-tasks', 'next', 'stats', 'grep', 'show', 'claim', 'work', 'release',
     'comment', 'accept', 'done', 'finish', 'close', 'reopen', 'update', 'delete-issue',
-    'fail', 'create-issue', 'move-issue', 'dep', 'status', 'changelog',
+    'fail', 'create-space', 'archive-space', 'restore-space', 'delete-space', 'create-issue', 'move-issue', 'dep', 'status', 'changelog',
   ];
 
   it('根 help 与全部子命令 help 均无内部变更码', async () => {
