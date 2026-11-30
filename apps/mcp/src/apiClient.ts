@@ -47,6 +47,8 @@ const SAFE_MESSAGES: Record<string, string> = {
   CHANGELOG_NOT_FOUND: 'The change-log entry does not exist in this workspace.',
   CHANGELOG_ACK_REQUIRED: 'Changelog gate: satisfy one of — (a) create_changelog with issue_id=<this task>; (b) complete_task with changelog_id=<existing entry of this workspace>; (c) skip_changelog=true when this task has no user-visible change.',
   WORKSPACE_NOT_FOUND: 'The workspace does not exist.',
+  WORKSPACE_ARCHIVE_BLOCKED: 'Workspace archive is blocked by unfinished tasks or localizing state; provide a non-empty reason to force archive.',
+  WORKSPACE_ARCHIVED: 'The workspace is archived; restore it before creating, claiming, or transferring tasks.',
 };
 
 function safeCode(code: unknown, status: number, conflictCode?: string, notFoundCode?: string): string {

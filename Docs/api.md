@@ -958,6 +958,9 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 | CLI 顶层命令 | MCP 版 | MCP 工具 | 说明 / 不提供原因 |
 | --- | --- | --- | --- |
 | `kb list-spaces` | 有 | `list_workspaces` | 默认只列活跃区；`--include-archived` / `include_archived=true` 可包含归档并返回 `archived_at`；本机 path 刻意不暴露 |
+| `kb archive-space` | 有 | `archive_workspace` | 保留任务与数据；未完成任务或 localizing 时需非空 reason 强制 |
+| `kb restore-space` | 有 | `restore_workspace` | 恢复归档工作区，保留原 UUID、目录、顺序与数据 |
+| `kb doctor` | 无 | — | CLI 本机版本、服务与 cwd 工作区聚合诊断；MCP 暂无等价工具 |
 | `kb list-tasks` | 有 | `list_tasks` | 平铺/树两种读法；列表不含正文（正文走 `get_task`） |
 | `kb next` | 有 | `next_tasks` | 与 `kb next --raw-json` 同形，共用 shared boardViews；查询带 `dispatchable=true`，旧服务不支持时回落 |
 | `kb stats` | 有 | `workspace_stats` | 与 `kb stats --raw-json` 同形，共用 shared boardViews |

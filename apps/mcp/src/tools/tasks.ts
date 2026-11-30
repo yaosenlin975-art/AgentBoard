@@ -156,8 +156,8 @@ function derivedRequestId(base: string, purpose: string): string {
 /** Write receipts expose only state needed for the next decision. */
 function compactMutationReceipt(data: unknown): Record<string, unknown> {
   const source = data && typeof data === 'object' ? data as Record<string, unknown> : {};
-  // Non-task mutations (delete/accept) keep their own compact result shape.
-  if (source.id === undefined) return source;
+  // Non-task mutations (delete/accept/workspace lifecycle) keep their own compact result shape.
+  if (source.id === undefined || source.archived_at !== undefined || source.archived_reason !== undefined) return source;
   const keys = [
     'id', 'workspace_id', 'title', 'status', 'priority', 'parent_issue_id',
     'claimed_by', 'claimed_at', 'claim_fence', 'updated_at',
@@ -668,6 +668,42 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     readOnly: false,
     onResult: (data: unknown, summary: string) => mcpToolSuccess(compactMutationReceipt(boundedMutationData(data)), summary),
   }, run);
+
+  registerTaskMutation('archive_workspace', 'Archive a workspace while preserving its tasks and data. Unfinished tasks or localizing state require a non-empty reason.', z.object({
+    ...workspaceField,
+    reason: z.string().trim().min(1).max(500).optional()
+      .describe('Force-archive reason; omit for normal protected archive.'),
+    ...requestIdField,
+  }).strict(), async ({ workspace_id, reason, request_id }) => {
+    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    requireAgentId(config);
+    const updated = await api.mutate<Workspace & { archived_reason?: string | null }>(
+      'PATCH',
+      `/workspaces/${encodeURIComponent(workspaceId)}`,
+      { archived: true, ...(reason === undefined ? {} : { reason }) },
+      request_id,
+      'WORKSPACE_ARCHIVE_BLOCKED',
+      'WORKSPACE_NOT_FOUND',
+    );
+    return { id: updated.id, name: updated.name, archived_at: updated.archived_at, archived_reason: updated.archived_reason ?? null };
+  });
+
+  registerTaskMutation('restore_workspace', 'Restore an archived workspace with its original UUID, path, order, tasks, and data.', z.object({
+    ...workspaceField,
+    ...requestIdField,
+  }).strict(), async ({ workspace_id, request_id }) => {
+    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    requireAgentId(config);
+    const updated = await api.mutate<Workspace>(
+      'PATCH',
+      `/workspaces/${encodeURIComponent(workspaceId)}`,
+      { archived: false },
+      request_id,
+      undefined,
+      'WORKSPACE_NOT_FOUND',
+    );
+    return { id: updated.id, name: updated.name, archived_at: updated.archived_at };
+  });
 
   registerTaskMutation('accept_task', 'Record a structured acceptance verdict on a task waiting for review (待验收); status does not change.', z.object({
     ...workspaceField,

@@ -23,7 +23,8 @@ describe('AgentBoard task MCP server', () => {
     expect(initialized.result?.protocolVersion).toBe('2025-11-25');
     const response = await harness.request('tools/list');
     // MCP-NAMING：1.0.0 起只注册主名，不再注册 agentboard_* alias。
-    const names = (response.result?.tools ?? [])
+    const tools = response.result?.tools ?? [];
+    const names = tools
       .map((tool: { name: string }) => tool.name)
       .sort();
     expect(names.every((name) => !name.startsWith('agentboard_'))).toBe(true);
@@ -34,6 +35,7 @@ describe('AgentBoard task MCP server', () => {
       'add_task_comment',
       'answer_decision',
       'archive_knowledge',
+      'archive_workspace',
       'ask_decision',
       'claim_task',
       'close_task',
@@ -65,6 +67,7 @@ describe('AgentBoard task MCP server', () => {
       'remove_status',
       'reopen_task',
       'restore_knowledge',
+      'restore_workspace',
       'revise_knowledge',
       'search_knowledge',
       'start_task',
@@ -73,6 +76,8 @@ describe('AgentBoard task MCP server', () => {
       'withdraw_decision',
       'workspace_stats',
     ]);
+    expect(tools.find((tool: { name: string }) => tool.name === 'archive_workspace')?.annotations).toMatchObject({ readOnlyHint: false });
+    expect(tools.find((tool: { name: string }) => tool.name === 'restore_workspace')?.annotations).toMatchObject({ readOnlyHint: false });
     expect(harness.stdoutMessages).toHaveLength(2);
     expect(harness.stdoutMessages.every((message) => message.jsonrpc === '2.0')).toBe(true);
   });
@@ -237,6 +242,94 @@ describe('AgentBoard task MCP server', () => {
       { id: 'workspace-b', name: 'B', archived_at: 123 },
     ]);
     expect(JSON.stringify(all)).not.toContain('private');
+  });
+
+  it('archive_workspace sends protected PATCH and omits the local path', async () => {
+    const fetchMock = vi.fn(async () => Response.json({
+      id: 'workspace-a', name: 'A', path: 'C:\\private-a', archived_at: 3, archived_reason: null,
+    }));
+    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+    const requestId = '00000000-0000-4000-8000-000000000101';
+    const response = await harness.request('tools/call', {
+      name: 'archive_workspace',
+      arguments: { request_id: requestId },
+    });
+    expect(response.result?.isError).not.toBe(true);
+    expect(response.result?.structuredContent).toMatchObject({ ok: true, data: {
+      id: 'workspace-a', name: 'A', archived_at: 3, archived_reason: null,
+    } });
+    expect(JSON.stringify(response.result)).not.toContain('private');
+    const [input, init] = fetchMock.mock.calls[0]!;
+    expect(String(input)).toBe('http://127.0.0.1:8787/api/workspaces/workspace-a');
+    expect(init?.method).toBe('PATCH');
+    expect(JSON.parse(String(init?.body))).toEqual({ archived: true });
+    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(requestId);
+  });
+
+  it('archive_workspace trims a force reason and returns the stored audit value', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { reason?: string };
+      return Response.json({ id: 'workspace-a', name: 'A', path: 'C:\\private-a', archived_at: 4, archived_reason: body.reason });
+    });
+    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+    const response = await harness.request('tools/call', {
+      name: 'archive_workspace',
+      arguments: { reason: '  业务确认  ', request_id: '00000000-0000-4000-8000-000000000102' },
+    });
+    expect(response.result?.isError).not.toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ archived: true, reason: '业务确认' });
+    expect(response.result?.structuredContent).toMatchObject({ ok: true, data: { archived_reason: '业务确认' } });
+  });
+
+  it('archive_workspace surfaces protection conflicts without retrying', async () => {
+    const fetchMock = vi.fn(async () => Response.json({
+      error: { code: 'WORKSPACE_ARCHIVE_BLOCKED', message: 'server detail' },
+    }, { status: 409 }));
+    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+    const response = await harness.request('tools/call', {
+      name: 'archive_workspace',
+      arguments: { request_id: '00000000-0000-4000-8000-000000000103' },
+    });
+    expect(response.result?.isError).toBe(true);
+    expect(response.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'WORKSPACE_ARCHIVE_BLOCKED' } });
+    expect(JSON.stringify(response.result)).not.toContain('server detail');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('restore_workspace sends only archived:false and omits the local path', async () => {
+    const fetchMock = vi.fn(async () => Response.json({
+      id: 'workspace-a', name: 'A', path: 'C:\\private-a', archived_at: null,
+    }));
+    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+    const response = await harness.request('tools/call', {
+      name: 'restore_workspace',
+      arguments: { request_id: '00000000-0000-4000-8000-000000000104' },
+    });
+    expect(response.result?.isError).not.toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ archived: false });
+    expect(response.result?.structuredContent).toMatchObject({ ok: true, data: { id: 'workspace-a', archived_at: null } });
+    expect(JSON.stringify(response.result)).not.toContain('private');
+  });
+
+  it('archive_workspace rejects an empty reason before fetching', async () => {
+    const fetchMock = vi.fn() as unknown as typeof fetch;
+    const harness = createHarness(baseConfig, fetchMock);
+    harnesses.push(harness);
+    await harness.start();
+    const response = await harness.request('tools/call', {
+      name: 'archive_workspace',
+      arguments: { reason: '   ', request_id: '00000000-0000-4000-8000-000000000105' },
+    });
+    expect(response.result?.isError).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('pages task reads, preserves continuation offsets, and omits workspace paths', async () => {
