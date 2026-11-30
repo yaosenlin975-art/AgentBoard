@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Issue, Workspace } from '@agentboard/shared';
 import { writeAgentRecord } from '../agentOutput.js';
-import { fetchWorkspaces, request, requestWithMeta, verifyIssueStoredText } from '../api.js';
+import { fetchWorkspaces, requestWithMeta, verifyIssueStoredText } from '../api.js';
 import { singleLine } from '../render.js';
-import type { Ctx } from '../io.js';
+import { normalizeTextInput, readUtf8File, type Ctx } from '../io.js';
 import { normalizeIssueIdArg } from '../issueRef.js';
 import { matchWorkspace, resolveWorkspaceRef } from '../workspace.js';
 
@@ -47,6 +47,8 @@ export interface CreateIssueArgs {
   description?: string;
   /** 描述走 stdin（多行、含引号时绕开 PowerShell 分词；与 -d 二选一） */
   descriptionStdin?: boolean;
+  /** 从 UTF-8 文件读取描述（与 -d/--description-stdin 互斥） */
+  descriptionFile?: string;
   /** CARD-FACE：跳过空描述校验（批量建卡 / 纯父卡），回执会提示已跳过 */
   allowEmpty?: boolean;
   /** CREATE-STATUS：初始状态，仅「待规划」「待验收」；待验收必须同时填验收标准 */
@@ -131,6 +133,9 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   if (args.descriptionStdin === true && args.description !== undefined) {
     throw new Error('--description-stdin 与 -d/--description 互斥，请二选一');
   }
+  if (args.descriptionFile !== undefined && (args.description !== undefined || args.descriptionStdin === true)) {
+    throw new Error('--file 与 -d/--description、--description-stdin 互斥，请二选一');
+  }
   // OPT-02：只给一个位置参数且它不匹配任何工作区时，按「当前工作区 + 该参数为标题」处理
   if (args.workspace !== undefined && args.title === undefined && args.titleStdin !== true) {
     let spaces: Workspace[] | undefined;
@@ -169,7 +174,9 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   let description = args.description;
   if (args.descriptionStdin === true) {
     const raw = await ctx.io.readStdin();
-    description = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+    description = normalizeTextInput(raw).replace(/\n$/, '');
+  } else if (args.descriptionFile !== undefined) {
+    description = readUtf8File(args.descriptionFile, '--file').replace(/\n$/, '');
   }
   // CREATE-STATUS：只放「待规划」「待验收」
   if (args.status !== undefined && !CREATE_STATUSES.includes(args.status as CreateStatus)) {

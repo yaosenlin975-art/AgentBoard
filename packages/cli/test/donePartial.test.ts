@@ -2,7 +2,7 @@
  * CLI-4：done 已生效但提交未完成（退出码 5）、COMMIT_NOTE / pending、close-record 回滚与 --fence。
  */
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -139,5 +139,32 @@ describe('done 部分提交与回执', () => {
 
   it('--fence 非法值退出 1', async () => {
     expect((await run(['done', ID, '--notes', '完成', '--fence', '-1'])).code).toBe(1);
+  });
+
+  it('--notes-file 与 stdin 等效：剥 BOM、CRLF→LF、去末尾一个换行', async () => {
+    const file = join(cwd, 'notes.md');
+    writeFileSync(file, '\uFEFF第一行\r\n- 第二行\r\n', 'utf8');
+    handler = (m, u) => (m === 'POST' && u === `/api/issues/${ID}/done` ? doneOk() : undefined);
+    const result = await run(['done', ID, '--notes-file', file]);
+    expect(result.code).toBe(0);
+    expect((calls.find(c => c.url === `/api/issues/${ID}/done`)!.body as { notes?: string }).notes).toBe('第一行\n- 第二行');
+  });
+
+  it('--notes-file 与 --notes/--notes-stdin 互斥且不发请求', async () => {
+    const file = join(cwd, 'notes.md');
+    writeFileSync(file, '文件备注', 'utf8');
+    for (const extra of [['--notes', '行内备注'], ['--notes-stdin']]) {
+      const result = await run(['done', ID, '--notes-file', file, ...extra]);
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('--notes-file 与 --notes、--notes-stdin 互斥');
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('--notes-file 不存在时退出 1 且不发请求', async () => {
+    const result = await run(['done', ID, '--notes-file', join(cwd, 'missing.md')]);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('--notes-file 读取失败');
+    expect(calls).toHaveLength(0);
   });
 });

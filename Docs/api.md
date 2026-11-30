@@ -433,7 +433,7 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 
 **CLI 列表口径（CLI-LIST-GUARD）**：`kb list-tasks --status <状态>` 先按该工作区（未指定 workspace 时按「任一工作区」）的状态字典校验，非法值 → 非 0 退出并列出可用状态（不再静默返回「（无任务）」）；`--raw-json` **默认裁掉 `description` 正文**并标记 `description_omitted: true`，需要正文时显式 `--raw-json --full`；agent-v1 列表本身不输出正文。
 
-**CLI 缺省工作区（OPT-02）**：`kb create-issue`、`kb status ls/add/rm`、`kb workspace-db enable`、`kb workspace-db snapshot export` 的工作区参数均可省略，缺省按 cwd 解析，并可用 `--workspace <id|名>` 显式指定（与位置参数等价，显式优先）。cwd 不属于任何工作区且全库只有一个工作区时回退到该区并在 stderr 提示；存在多个工作区时报错并列出候选（不猜）。`kb create-issue` 只给一个位置参数且它不匹配任何工作区时，按「当前工作区 + 该参数为标题」处理并在 stderr 提示。
+**CLI 缺省工作区（OPT-02）**：`kb create-issue`、`kb status ls/add/rm`、`kb workspace-db enable`、`kb workspace-db snapshot export` 的工作区参数均可省略，缺省按 cwd 解析，并可用 `--workspace <id|名>` 显式指定（与位置参数等价，显式优先）。cwd 不属于任何工作区且全库只有一个工作区时回退到该区并在 stderr 提示；存在多个工作区时报错并列出候选（不猜）。`kb create-issue` 只给一个位置参数且它不匹配任何工作区时，按「当前工作区 + 该参数为标题」处理并在 stderr 提示。显式工作区推荐写成 `kb create-issue --workspace <id|名> '<标题>' ...`；位置参数形式 `kb create-issue <workspace> '<标题>' ...` 仍兼容。
 
 **CLI 默认收敛（OPT-01 / ARCH-02）**：`kb list-tasks` 不带 `--status` / `--tree` 时，缺省只取「未完成（`kind ∈ open/started/review/blocked`）且无主（`claimed_by IS NULL`）」的卡，并在 stderr 首行提示 `默认已收敛为未完成无主卡，全量用 --all-status`；过滤通过 `GET /api/issues?kinds=open,started,review,blocked&unclaimed=1` 在服务端完成，CLI 不拉全量后本地筛。**口径写死：`kind=blocked` 的自定义状态卡归入「未完成」并展示**（阻塞仍需人处理，不隐藏）；`kb next` 仍只取「待规划」，行为不变。旧服务端不认 `kind=blocked`（400）时 CLI 自动回落到 `kinds=open,started,review`。`--all-status` 恢复改造前口径（整区全状态、含他人占用与已关闭，单次体量约 2.6 MB）；`--tree` 为保留整树上下文不做收敛；`--all` 跨区盘点同样适用缺省收敛，需要全量时配 `--all-status`。
 
@@ -499,6 +499,7 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 - `kb next`（CLI-3）：agent-v1 表头 `READY <shown>`、行 id 8 位、还有更多时 `NEXT <offset>` 配 `--offset <n>` 续读、候选含未解除前置时出 `BLOCKED <n>` 段；`kb list-tasks` 行 id/父 id 改 8 位前缀（`--raw-json` 仍完整 UUID）；`kb stats` 行含 `at=YYYY-MM-DD HH:mm`；`kb changelog list` 缺省 10 条、行含可读时间。
 - 收尾（CLI-4）：`done` / `finish` / `fail` / `release` 支持 `--fence <n>`（显式值优先于本地 claim 文件；`--ids-file` 批量路径拒绝）；`kb fail <id> --reason x --to <状态>` 请求体带 `to_status`；退出码 5 见 11.2。
 - 闸门与易用性（CLI-5/6）：全局 `--allow-cross-workspace`（见 §2 跨工作区写闸门）；`kb create-issue <ws> <标题> --description-stdin`（与 `-d` 互斥；剥 BOM、CRLF→LF、去末尾单个换行）；`kb dep` agent-v1 错误统一 `ERROR DEP_INVALID`（退出 3）/ `ERROR DEP_EDGE_NOT_FOUND`（退出 4），`dep ls` 头行 `BLOCKERS open=<n> resolved=<m>`；`kb update --status` 时 stderr 提示不经 claim/done 门禁；`kb knowledge create` 的 file 来源可省略 `captured_at`（自动取当前时刻）与 `content_hash`（locator 为 cwd 下存在文件时自动算 sha256），显式值不被覆盖。
+- 文件输入：`kb create-issue --workspace <id|名> '<标题>' --file <desc.md>` 读取 UTF-8 描述；`kb done <id> --notes-file <notes.md>` 读取 UTF-8 完成备注。两者均剥 BOM、CRLF→LF、去末尾单个换行；`--file` 与 `-d/--description`、`--description-stdin` 互斥，`--notes-file` 与 `--notes`、`--notes-stdin` 互斥；文件不存在或读取失败退出 1 且不发写请求。
 
 ## 9. clis
 

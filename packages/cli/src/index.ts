@@ -503,8 +503,9 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .command('done')
     .description('完成任务 → 待验收（notes 落评论流）')
     .argument('<issue-id>', '任务 id：完整 UUID，或 ≥8 位唯一前缀')
-    .option('--notes <text>', '完成备注（单行；多行或含 "- " 开头的行请用 --notes-stdin）')
+    .option('--notes <text>', '完成备注（单行；多行或含 "- " 开头的行请用 --notes-stdin/--notes-file）')
     .option('--notes-stdin', '从标准输入读取完成备注（多行安全）')
+    .option('--notes-file <path>', '从 UTF-8 文件读取完成备注（与 --notes/--notes-stdin 互斥）')
     .option(
       '--scope <paths...>',
       '声明本任务改动的路径（文件或目录前缀）。**必须重复传参**：--scope a --scope b；逗号串在 PowerShell 下会被拆成多个参数（已兼容吞下，但不保证顺序与语义）',
@@ -539,9 +540,9 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 自动提交未完成时 stderr 输出「未提交 + 原因 + 可照抄的补救命令」；带 --close 时该场景会跳过 close（避免未提交的卡被关闭后无法用 done 补救），修复后执行 kb close <issue-id>。
 非 git 工作区（未装 git / 非仓库 / 仓库损坏）只落 stderr 警告、退出码保持 0（结果状态 unavailable）。
 `)
-    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; scope?: string[]; all?: boolean; requestId?: string; close?: boolean; closeRecord?: boolean; changelogTitle?: string; type?: string; changelogBody?: string; knowledgePage?: string; designNotAdvanced?: boolean; changelog?: boolean; boardOnly?: boolean; fence?: string }) =>
+    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; notesFile?: string; scope?: string[]; all?: boolean; requestId?: string; close?: boolean; closeRecord?: boolean; changelogTitle?: string; type?: string; changelogBody?: string; knowledgePage?: string; designNotAdvanced?: boolean; changelog?: boolean; boardOnly?: boolean; fence?: string }) =>
       done(makeCtx(program, ctxIo), id, {
-        notes: opts.notes, notesStdin: opts.notesStdin === true, scope: opts.scope, all: opts.all === true,
+        notes: opts.notes, notesStdin: opts.notesStdin === true, notesFile: opts.notesFile, scope: opts.scope, all: opts.all === true,
         fence: parseFence(opts.fence),
         requestId: opts.requestId, close: opts.close === true, closeRecord: opts.closeRecord === true,
         changelogTitle: opts.changelogTitle, changelogType: opts.type, changelogBody: opts.changelogBody,
@@ -725,8 +726,9 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .argument('[title]', '任务标题（与 --title-stdin 二选一；含引号会被拒，走 --title-stdin）')
     .option('--workspace <id|名>', '工作空间 id 或名称（显式给出时优先于位置参数）')
     .option('--title-stdin', '从 UTF-8 stdin 读标题（不经 PowerShell 分词，允许引号 " \' “ ” 与 & | \\ 任意字符：Get-Content title.txt -Raw | kb create-issue <ws> --title-stdin）')
-    .option('-d, --description <text>', '任务描述（短文本；多行、含引号请用 --description-stdin）')
+    .option('-d, --description <text>', '任务描述（短文本；多行、含引号请用 --description-stdin/--file）')
     .option('--description-stdin', '从 UTF-8 stdin 读完整描述（剥 BOM、CRLF→LF、去末尾一个换行；与 -d 互斥）')
+    .option('--file <path>', '从 UTF-8 文件读取任务描述（与 -d/--description-stdin 互斥）')
     .option('--allow-empty', '跳过空描述校验（批量建卡 / 纯父卡）；回执会提示已跳过空面校验')
     .option('--status <待规划|待验收>', '初始状态（默认待规划；待验收必须有 -d 且描述有实质内容，不查关键词，--allow-empty 不豁免）')
     .option('-p, --priority <低|中|高>', '优先级')
@@ -734,7 +736,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--parent <issue-id>', '父任务 id：完整 UUID，或 ≥8 位唯一前缀')
     .option('--due <YYYY-MM-DD[THH:mm]>', '截止日期（可带时间）；不传 = 不设截止，不主动推断')
     .option('--request-id <uuid>', '幂等请求 id；重试时复用')
-    .action(async (workspaceArg: string | undefined, titleArg: string | undefined, opts: { workspace?: string; titleStdin?: boolean; description?: string; descriptionStdin?: boolean; allowEmpty?: boolean; status?: string; priority?: string; labels?: string; parent?: string; due?: string; requestId?: string }) =>
+    .action(async (workspaceArg: string | undefined, titleArg: string | undefined, opts: { workspace?: string; titleStdin?: boolean; description?: string; descriptionStdin?: boolean; file?: string; allowEmpty?: boolean; status?: string; priority?: string; labels?: string; parent?: string; due?: string; requestId?: string }) =>
       createIssue(makeCtx(program, ctxIo), {
         workspace: opts.workspace ?? workspaceArg,
         // C13：workspace 是否来自位置参数第 1 项（显式 --workspace 不算，不需要歧义提示）
@@ -744,6 +746,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
         titleStdin: opts.titleStdin,
         description: opts.description,
         descriptionStdin: opts.descriptionStdin === true,
+        descriptionFile: opts.file,
         allowEmpty: opts.allowEmpty,
         status: opts.status,
         priority: opts.priority,

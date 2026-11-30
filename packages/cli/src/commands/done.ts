@@ -4,7 +4,7 @@ import { CommanderError } from 'commander';
 import { writeAgentBlock, writeAgentRecord } from '../agentOutput.js';
 import { CliHttpError, request } from '../api.js';
 import { clearClaimedFence, loadClaimedFence } from '../claimStore.js';
-import type { Ctx } from '../io.js';
+import { normalizeTextInput, readUtf8File, type Ctx } from '../io.js';
 import { normalizeIssueRef } from '../issueRef.js';
 import { closeIssueWithOwnRelease } from './lifecycle.js';
 
@@ -23,6 +23,8 @@ export interface DoneArgs {
   notes?: string;
   /** 从 stdin 读取 notes（多行、或含 `- ` 开头的行时更安全；与 --notes 二选一，stdin 优先） */
   notesStdin?: boolean;
+  /** 从 UTF-8 文件读取 notes（与 --notes/--notes-stdin 互斥） */
+  notesFile?: string;
   /** GIT-ON-DONE 提交范围声明：文件路径或目录前缀；未声明时服务端不提交任何文件（NO_SCOPE） */
   scope?: string[];
   /** 显式纳入工作区全部未提交改动（默认只提交 scope 声明的卡内文件集，卡外改动只列清单） */
@@ -187,6 +189,9 @@ function designGateMessage(issueId: string, pages: PendingDesignPage[]): string 
 }
 
 export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' | 'finish' = 'done'): Promise<void> {
+  if (args.notesFile !== undefined && (args.notes !== undefined || args.notesStdin === true)) {
+    throw new Error('--notes-file 与 --notes、--notes-stdin 互斥，请二选一');
+  }
   // CLI-02：允许 ≥8 位前缀；fence 与接口都用解析后的真实 id
   const target = await normalizeIssueRef(ctx, id);
   const issueId = target.id;
@@ -215,7 +220,10 @@ export async function done(ctx: Ctx, id: string, args: DoneArgs, action: 'done' 
   const fence = args.fence ?? storedFence;
   if (fence !== undefined) body.fence = fence;
   if (args.notesStdin === true) {
-    const text = (await ctx.io.readStdin()).replace(/\r\n/g, '\n');
+    const text = normalizeTextInput(await ctx.io.readStdin());
+    body.notes = text.endsWith('\n') ? text.slice(0, -1) : text;
+  } else if (args.notesFile !== undefined) {
+    const text = readUtf8File(args.notesFile, '--notes-file');
     body.notes = text.endsWith('\n') ? text.slice(0, -1) : text;
   } else if (args.notes !== undefined) {
     // CLI-UX：多行 notes 里以 "- " 开头的行会被 shell 当成额外参数（实测 `too many arguments for 'done'`）

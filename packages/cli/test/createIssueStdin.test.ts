@@ -136,4 +136,40 @@ describe('CLI-5 create-issue --description-stdin', () => {
     expect(code2).toBe(0);
     expect(postBody()!.allow_empty).toBe(true);
   });
+
+  it('--file 与 stdin 等效：剥 BOM、CRLF→LF、去末尾一个换行', async () => {
+    const file = join(tmp, 'desc.md');
+    writeFileSync(file, '\uFEFF第一行\r\n第二行 "引号"\r\n', 'utf8');
+    withCreate('第一行\n第二行 "引号"');
+    const t = makeIo('不应读取 stdin');
+    const code = await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '标题', '--file', file], t.io);
+    expect(code).toBe(0);
+    expect(postBody()!.description).toBe('第一行\n第二行 "引号"');
+  });
+
+  it('--file 与 -d/--description-stdin 互斥且不发请求', async () => {
+    const file = join(tmp, 'desc.md');
+    writeFileSync(file, '文件描述', 'utf8');
+    for (const extra of [['-d', '行内描述'], ['--description-stdin']]) {
+      const t = makeIo('stdin 描述');
+      const code = await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '标题', '--file', file, ...extra], t.io);
+      expect(code).toBe(1);
+      expect(t.err()).toContain('--file 与 -d/--description、--description-stdin 互斥');
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('--file 不存在或为空时退出 1 且不发请求', async () => {
+    const missing = join(tmp, 'missing.md');
+    const t1 = makeIo('');
+    expect(await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '标题', '--file', missing], t1.io)).toBe(1);
+    expect(t1.err()).toContain('--file 读取失败');
+
+    const empty = join(tmp, 'empty.md');
+    writeFileSync(empty, '', 'utf8');
+    const t2 = makeIo('');
+    expect(await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '标题', '--file', empty], t2.io)).toBe(1);
+    expect(t2.err()).toContain('描述不能为空');
+    expect(calls).toHaveLength(0);
+  });
 });

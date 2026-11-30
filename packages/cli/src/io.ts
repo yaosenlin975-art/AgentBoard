@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import type { AgentOutputMode } from './agentOutput.js';
 
@@ -34,10 +35,24 @@ export function readAllStdin(stream: Readable): Promise<string> {
       // K2：PowerShell 管道还会在末尾注入 \r\n（实测 21 字节 → 23 字节），且 CRLF 会让知识页
       // content_hash 在写入与回读之间不一致（parse 侧恒归一 CRLF）。stdin 是文本传输通道，
       // 换行统一为 LF；孤立 CR 不归一（正文里可能有意义，往返本来就保真）。
-      resolve(data.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'));
+      resolve(normalizeTextInput(data));
     });
     stream.on('error', reject);
   });
+}
+
+/** UTF-8 文件/stdin 共用归一：剥 BOM、CRLF→LF；孤立 CR 保留。 */
+export function normalizeTextInput(text: string): string {
+  return text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+}
+
+/** 读取 UTF-8 文本文件；flag 用于指出出错参数，路径原样回显。 */
+export function readUtf8File(path: string, flag: string): string {
+  try {
+    return normalizeTextInput(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new Error(`${flag} 读取失败（${path}）：${(error as Error).message}`);
+  }
 }
 
 /**
