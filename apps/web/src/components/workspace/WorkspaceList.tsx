@@ -74,6 +74,7 @@ export function WorkspaceList() {
   const [archiveExpanded, setArchiveExpanded] = useState<boolean | null>(null);
   const [action, setAction] = useState<{ kind: WorkspaceAction; workspace: Workspace } | null>(null);
   const [name, setName] = useState('');
+  const [archiveReason, setArchiveReason] = useState('');
   const selectedWorkspaceId = useAppStore((state) => state.workspaceId);
   const [pinnedEntries, setPinnedEntries] = useState<PinnedEntry[]>(() => readPinned());
   const queryClient = useQueryClient();
@@ -96,7 +97,7 @@ export function WorkspaceList() {
   const archiveOpen = archiveExpanded ?? (list.length === 0 || (needle !== '' && archivedEntries.length > 0));
 
   const edit = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { name: string } | { archived: boolean } }) =>
+    mutationFn: ({ id, body }: { id: string; body: { name: string } | { archived: true; reason?: string } | { archived: false } }) =>
       api.patch<Workspace>(`/api/workspaces/${encodeURIComponent(id)}`, body),
     onSuccess: async (updated, { body }) => {
       if ('archived' in body && body.archived && useAppStore.getState().workspaceId === updated.id) {
@@ -111,6 +112,7 @@ export function WorkspaceList() {
   const openAction = (kind: WorkspaceAction, workspace: Workspace) => {
     edit.reset();
     setName(workspace.name);
+    setArchiveReason('');
     setAction({ kind, workspace });
   };
   const closeAction = () => {
@@ -119,9 +121,14 @@ export function WorkspaceList() {
   const submitAction = (event: FormEvent) => {
     event.preventDefault();
     if (action === null || edit.isPending || (action.kind === 'rename' && name.trim() === '')) return;
+    const reason = archiveReason.trim();
+    let body: Parameters<typeof edit.mutate>[0]['body'];
+    if (action.kind === 'rename') body = { name: name.trim() };
+    else if (action.kind === 'restore') body = { archived: false };
+    else body = reason ? { archived: true, reason } : { archived: true };
     edit.mutate({
       id: action.workspace.id,
-      body: action.kind === 'rename' ? { name: name.trim() } : { archived: action.kind === 'archive' },
+      body,
     });
   };
   /**
@@ -310,6 +317,19 @@ export function WorkspaceList() {
                 ? `归档「${action.workspace.name}」后，它将从日常列表和任务浮窗移出，并暂停新建和领取任务。已有任务仍可查看和收尾。`
                 : `恢复「${action?.workspace.name}」后，它将回到工作区列表，并可以继续新建和领取任务。`}
             </p>
+          )}
+          {action?.kind === 'archive' && (
+            <div>
+              <label className="block text-sm text-ink-2">
+                <span className="mb-1 block">强制归档原因（可选）</span>
+                <textarea rows={2} maxLength={500} className={`w-full ${FIELD_CLASS}`} value={archiveReason}
+                  disabled={edit.isPending} aria-describedby="workspace-archive-reason-hint"
+                  onChange={(event) => setArchiveReason(event.target.value)} />
+              </label>
+              <p id="workspace-archive-reason-hint" className="mt-1 text-xs text-ink-3">
+                工作区有未完成任务或数据库正在下沉时，填写原因可强制归档，原因会记入归档记录。
+              </p>
+            </div>
           )}
           {edit.error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{edit.error.message}</p>}
           <div className="flex justify-end gap-2">

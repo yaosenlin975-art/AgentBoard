@@ -87,8 +87,11 @@ describe('工作区管理', () => {
         return HttpResponse.json(includeArchived || workspace.archived_at == null ? [workspace] : []);
       }),
       http.patch('/api/workspaces/a1', async ({ request }) => {
-        const body = await request.json() as { name?: string; archived?: boolean };
+        const body = await request.json() as { name?: string; archived?: boolean; reason?: string };
         updates.push(body);
+        if (body.archived && body.reason === undefined) {
+          return HttpResponse.json({ error: { code: 'WORKSPACE_ARCHIVE_BLOCKED', message: '工作区有未完成任务，无法归档' } }, { status: 409 });
+        }
         workspace = body.name !== undefined
           ? { ...workspace, name: body.name }
           : { ...workspace, archived_at: body.archived ? 3 : null };
@@ -115,6 +118,10 @@ describe('工作区管理', () => {
     const archive = screen.getByRole('dialog', { name: '归档工作区' });
     expect(archive).toHaveTextContent('暂停新建和领取任务');
     await user.click(within(archive).getByRole('button', { name: '归档' }));
+    expect(await within(archive).findByRole('alert')).toHaveTextContent('工作区有未完成任务，无法归档');
+    expect(useAppStore.getState().workspaceId).toBe(wsA.id);
+    await user.type(within(archive).getByRole('textbox', { name: '强制归档原因（可选）' }), '  保留历史任务  ');
+    await user.click(within(archive).getByRole('button', { name: '归档' }));
     await waitFor(() => expect(screen.queryByTestId('workspace-card-a1')).not.toBeInTheDocument());
     expect(useAppStore.getState().workspaceId).toBeNull();
     expect(screen.queryByText('还没有工作空间')).not.toBeInTheDocument();
@@ -127,7 +134,7 @@ describe('工作区管理', () => {
     expect(await screen.findByTestId('workspace-card-a1')).toHaveTextContent('新名称');
     expect(screen.getByText(wsA.path)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('list', { name: '已归档工作区' })).not.toBeInTheDocument());
-    expect(updates).toEqual([{ name: '新名称' }, { archived: true }, { archived: false }]);
+    expect(updates).toEqual([{ name: '新名称' }, { archived: true }, { archived: true, reason: '保留历史任务' }, { archived: false }]);
   });
 
 });
