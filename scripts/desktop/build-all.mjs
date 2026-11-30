@@ -685,19 +685,20 @@ function assertUnchangedDuring(label, expected) {
 const IDENTIFIER_HIT_THRESHOLD = 0.85;
 
 /** 从 dist 入口沿相对说明符（from / 副作用 import / 动态 import() / require）BFS 可达文件集 */
-function collectReachableDistFiles(entry) {
+function* readReachableDistModules(entry) {
   const seen = new Set();
   const queue = [entry];
-  while (queue.length) {
-    const file = resolve(queue.shift());
-    if (seen.has(file) || !existsSync(file)) continue;
+  for (let i = 0; i < queue.length; i++) {
+    const file = resolve(queue[i]);
+    if (seen.has(file)) continue;
     seen.add(file);
+    if (!existsSync(file)) continue;
     const text = readFileSync(file, 'utf8');
+    yield text;
     for (const m of text.matchAll(/\b(?:from|import|require)\s*\(?\s*['"](\.[^'"]+\.js)['"]/g)) {
       queue.push(join(dirname(file), m[1]));
     }
   }
-  return seen;
 }
 
 /**
@@ -726,11 +727,10 @@ function assertServerBundleHasDiagMarker(bundleFile, label) {
 
 function assertBundleContainsSource(bundleFile) {
   const bundle = readFileSync(bundleFile, 'utf8');
-  const reachable = collectReachableDistFiles(join(SERVER_DIST_DIR, 'index.js'));
-  if (reachable.size === 0) fail('内容抽查失败：从 dist 入口不可达任何文件（dist 是否是空壳？）');
   const identifiers = new Set();
-  for (const file of reachable) {
-    const text = readFileSync(file, 'utf8');
+  let hasModules = false;
+  for (const text of readReachableDistModules(join(SERVER_DIST_DIR, 'index.js'))) {
+    hasModules = true;
     for (const m of text.matchAll(/\b(?:import|export)\s*\{([^}]+)\}\s*from\s*['"]\.[^'"]+['"]/g)) {
       for (const clause of m[1].split(',')) {
         const name = clause.trim().split(/\s+as\s+/)[0].trim();
@@ -739,6 +739,7 @@ function assertBundleContainsSource(bundleFile) {
     }
   }
 
+  if (!hasModules) fail('内容抽查失败：从 dist 入口不可达任何文件（dist 是否是空壳？）');
   const all = [...identifiers];
   if (all.length === 0) fail('内容抽查失败：可达模块里没有抽到任何按名引用的导出标识符（dist 是否是空壳？）');
   const hits = all.filter((id) => bundle.includes(id));
