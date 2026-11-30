@@ -312,6 +312,9 @@ export async function localizeWorkspace(
       return { state: 'already_localized', migration_id: resumeState.migration_id, stages: [], counts: { ...resumeState.counts }, backup_path: resumeState.backup_path, target_db_path: targetDbPath };
     }
     resumeFrom = resumeState.stage;
+    if ((resumeFrom === 'verify' || resumeFrom === 'switch') && resumeState.counts.comment_attachment === undefined) {
+      resumeFrom = 'copy';
+    }
     migrationId = resumeState.migration_id;
     startedAt = resumeState.started_at;
   }

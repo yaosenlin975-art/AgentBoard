@@ -75,14 +75,7 @@ const SNAPSHOT_TABLES: readonly SnapshotTableSpec[] = [
   { file: 'messages', table: 'message', needs: 'messages' },
 ];
 
-/** 附件 join 表不在迁移 copy 清单里，但快照要按工作区过滤：单独补一条 scoped SQL */
-const EXTRA_SCOPED_SQL: Record<string, string> = {
-  comment_attachment:
-    'SELECT a.* FROM comment_attachment a JOIN attachment t ON t.id = a.attachment_id WHERE t.workspace_id = ?',
-};
-
 function scopedSqlOf(table: string): string | null {
-  if (EXTRA_SCOPED_SQL[table] !== undefined) return EXTRA_SCOPED_SQL[table]!;
   const hit = WORKSPACE_TABLE_QUERIES.find(query => query.table === table);
   return hit === undefined ? null : hit.sql;
 }

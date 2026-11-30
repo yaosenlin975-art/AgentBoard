@@ -17,6 +17,8 @@
  */
 import type { Db } from '../db/connection.js';
 
+export const COMMENT_ATTACHMENT_ROWS_SQL = 'SELECT ca.* FROM comment_attachment ca JOIN attachment a ON a.id = ca.attachment_id WHERE a.workspace_id = ?';
+
 export const LOCALIZE_COPY_ORDER = [
   'workspace_status',
   'issue',
@@ -32,6 +34,7 @@ export const LOCALIZE_COPY_ORDER = [
   'session_step_ledger',
   'message',
   'attachment',
+  'comment_attachment',
   'approval_rule',
   'workspace_change_log',
 ] as const;
@@ -61,6 +64,7 @@ export const WORKSPACE_TABLE_QUERIES: readonly WorkspaceTableQuery[] = [
   { table: 'session_step_ledger', sql: 'SELECT l.* FROM session_step_ledger l JOIN session s ON s.id = l.session_id WHERE s.workspace_id = ?', tables: ['session_step_ledger', 'session'] },
   { table: 'message', sql: 'SELECT m.* FROM message m JOIN session s ON s.id = m.session_id WHERE s.workspace_id = ?', tables: ['message', 'session'] },
   { table: 'attachment', sql: 'SELECT * FROM attachment WHERE workspace_id = ?', tables: ['attachment'] },
+  { table: 'comment_attachment', sql: COMMENT_ATTACHMENT_ROWS_SQL, tables: ['comment_attachment', 'attachment'] },
   // CR2-1：审批规则按 workspace_id 收口（原按 issue_id 删会漏掉 workspace 级规则：issue_id 为 NULL）
   { table: 'approval_rule', sql: 'SELECT * FROM approval_rule WHERE workspace_id = ?', tables: ['approval_rule'] },
   { table: 'workspace_change_log', sql: 'SELECT * FROM workspace_change_log WHERE origin_workspace_id = ?', tables: ['workspace_change_log'] },

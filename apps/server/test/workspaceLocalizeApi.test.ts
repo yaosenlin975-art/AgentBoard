@@ -20,7 +20,7 @@ import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createIssue } from '../src/db/repos/issue.js';
 import { resetLocalizeJobs } from '../src/services/workspaceLocalizeJob.js';
 import { readLocalizeState } from '../src/services/workspaceLocalize.js';
-import { workspaceDbPath } from '../src/db/resolver.js';
+import { closeWorkspaceDbs, workspaceDbPath } from '../src/db/resolver.js';
 
 describe('STORE-2a localize REST', () => {
   let t: TestDb;
@@ -71,6 +71,7 @@ describe('STORE-2a localize REST', () => {
   });
   afterEach(() => {
     resetLocalizeJobs();
+    closeWorkspaceDbs('localize-api-test-cleanup');
     t.cleanup();
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   });
@@ -113,6 +114,34 @@ describe('STORE-2a localize REST', () => {
     expect(job2.status).toBe('already_localized');
     expect(job2.result).toBe('already_localized');
     expect(job2.stage).toBeNull();
+  });
+
+  it('下沉和回迁保留评论附件关联、顺序、投递状态与图片内容', async () => {
+    const issue = await mkIssue(ws, '带附件的卡');
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const upload = await request(app).post(`/api/workspaces/${ws}/attachments`)
+      .set('Content-Type', 'image/png').set('X-File-Name', 'probe.png').send(bytes).expect(201);
+    const attachment = upload.body.id as string;
+    const comment = await request(app).post(`/api/issues/${issue}/comments`)
+      .send({ workspace_id: ws, content: '附件', attachment_ids: [attachment] }).expect(200);
+    const commentId = comment.body.comment.id as string;
+    t.db.prepare("UPDATE comment_attachment SET delivery_state='delivered', delivered_at=7 WHERE comment_id=?").run(commentId);
+    const assertBytes = async () => {
+      const downloaded = await request(app).get(`/api/issues/${issue}/attachments/${attachment}`).expect(200);
+      expect(downloaded.body).toEqual(bytes);
+    };
+    await assertBytes();
+
+    const localized = await postLocalize();
+    expect(await waitSettled(localized.body.jobId)).toMatchObject({ status: 'done', result: 'localized' });
+    await assertBytes();
+
+    const reverted = await request(app).post(`/api/workspaces/${ws}/db/localize/revert`).send({}).expect(202);
+    expect(await waitSettled(reverted.body.jobId)).toMatchObject({ status: 'done', result: 'reverted' });
+    await assertBytes();
+    expect(t.db.prepare('SELECT * FROM comment_attachment WHERE attachment_id=?').get(attachment)).toMatchObject({
+      comment_id: commentId, position: 0, delivery_state: 'delivered', delivered_at: 7,
+    });
   });
 
   it('迁移进行中（db_mode=localizing）：该区写 409 WORKSPACE_DB_MIGRATING、读继续、其它工作区无感', async () => {

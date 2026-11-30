@@ -143,6 +143,19 @@ describe('STORE-3a resume 崩溃矩阵', () => {
     expect(readLocalizeState(wsPath)).toBeNull();
   });
 
+  it('旧版在 switch 前中断时重拷数据，补齐评论附件关联计数', async () => {
+    mkdirSync(join(root, 'attachments'), { recursive: true });
+    await expect(run({}, killAt('switch'))).rejects.toThrow(/模拟 kill@switch/);
+    const state = readLocalizeState(wsPath)!;
+    delete state.counts.comment_attachment;
+    writeLocalizeState(wsPath, state);
+
+    const resumed = await run({ resume: true });
+    expect(resumed.stages).toContain('copy');
+    expect(resumed.counts.comment_attachment).toBe(0);
+    expectLocalizedEndState();
+  });
+
   it('resume 中间态与工作区/中心库不一致 → 409 LOCALIZE_STATE_INVALID', async () => {
     mkdirSync(join(root, 'attachments'), { recursive: true });
     await expect(run({}, killAt('copy'))).rejects.toThrow(/模拟 kill@copy/);

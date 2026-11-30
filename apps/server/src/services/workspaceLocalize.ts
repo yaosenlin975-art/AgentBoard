@@ -18,6 +18,7 @@ import { ApiError } from '../errors.js';
 import { WORKSPACE_LOCALIZE_STAGES } from '@agentboard/shared';
 import { DB_MIGRATION_SPACE_MARGIN } from './dbMigration.js';
 import { workspaceStateDir } from '../db/resolver.js';
+import { COMMENT_ATTACHMENT_ROWS_SQL } from './workspaceScopedQueries.js';
 
 /** 固定阶段顺序（设计 §6.3）；词表唯一来源 packages/shared（2b CLI 同源） */
 export const LOCALIZE_STAGES = WORKSPACE_LOCALIZE_STAGES;
@@ -82,7 +83,7 @@ export function localizeError(code: LocalizeErrorCode, detail?: string, status?:
 
 /** 该工作区需要搬迁的行数与字节（dry-run 与 preflight 的空间判断共用） */
 export interface LocalizeCounts {
-  /** STORE-4e：键集与真实迁移终态统一（20 张 scoped 表 + 5 个聚合键；表名即 copy 顺序的表名） */
+  /** STORE-4e：表名计数与真实迁移终态一致，另含 5 个聚合键。 */
   workspace_status: number;
   issue: number;
   issue_comment: number;
@@ -98,6 +99,7 @@ export interface LocalizeCounts {
   issue_git_baseline: number;
   issue_draft_audit: number;
   attachment: number;
+  comment_attachment: number;
   knowledge_page: number;
   knowledge_revision: number;
   knowledge_link: number;
@@ -140,6 +142,7 @@ export function countWorkspacePayload(
     issue_git_baseline: count('SELECT COUNT(*) AS n FROM issue_git_baseline b JOIN issue i ON i.id = b.issue_id WHERE i.workspace_id = ?', workspace.id),
     issue_draft_audit: count('SELECT COUNT(*) AS n FROM issue_draft_audit WHERE workspace_id = ?', workspace.id),
     attachment: count('SELECT COUNT(*) AS n FROM attachment WHERE workspace_id = ?', workspace.id),
+    comment_attachment: count(`SELECT COUNT(*) AS n FROM (${COMMENT_ATTACHMENT_ROWS_SQL})`, workspace.id),
     // P2-01：知识表退出迁移管线——键集保留（shared WorkspaceLocalizeJobView.counts 契约）恒 0：
     // 旧行原地只读保留（不搬、不删），导出走 P2-02 export-legacy
     knowledge_page: 0,
