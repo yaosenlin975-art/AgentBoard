@@ -53,7 +53,6 @@ import {
 import { deleteWorkspaceRemovingDeletedKnowledge } from '../../services/workspaceKnowledgePurge.js';
 import { archiveWorkspaceState, rollbackWorkspaceArchive } from '../../services/workspaceArchive.js';
 import { computeSnapshotLag } from '../../services/workspaceSnapshotLag.js';
-import { inspectWorkspaceArchiveBlockers } from '../../services/workspaceArchiveGuard.js';
 import { appendServerLog } from '../../services/serverLog.js';
 import { httpMutation } from '../../services/idempotency.js';
 import {
@@ -183,24 +182,7 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
 
   router.patch('/workspaces/:id', (req, res) => {
     const change = parseBody(updateWorkspaceSchema, req.body);
-    const updated = db.transaction(() => {
-      if ('archived' in change && change.archived) {
-        const current = getWorkspace(db, req.params.id!);
-        if (current === null) throw new NotFoundError('工作空间不存在');
-        if (current.archived_at == null && change.reason === undefined) {
-          const blockers = inspectWorkspaceArchiveBlockers(dbForWorkspace(req.params.id!), req.params.id!, current.db_mode);
-          if (blockers.blocked) {
-            throw new ApiError(
-              409,
-              'WORKSPACE_ARCHIVE_BLOCKED',
-              `工作区仍有 ${blockers.unfinished} 张未完成任务（进行中 ${blockers.in_progress}）或正在下沉（db_mode=${blockers.db_mode}）；确认要强制归档请提供非空 reason`,
-              { ...blockers },
-            );
-          }
-        }
-      }
-      return updateWorkspace(db, req.params.id!, change);
-    }).immediate();
+    const updated = updateWorkspace(db, req.params.id!, change);
     res.json(withWorkspaceDb(updated));
   });
 

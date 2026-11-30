@@ -2,7 +2,7 @@
 id: 5a981ea1-4fb4-479b-a873-9590dec5fe24
 slug: workspace-rename-archive
 title: "工作区重命名与归档"
-revision: 7
+revision: 8
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -18,10 +18,10 @@ sources:
 evidence:
   - source_id: "file:workspace-routes"
     locator: "apps/server/src/api/routes/workspaceRoutes.ts:145-188"
-content_hash: 215731099dd17f2f9b56ff7545c3676ab64d943206b98d4eaa84e0812a890121
+content_hash: ca08b377ef286e92b1ff54602543bf45ad1987908d7097f3f8eb2a20f8af487b
 expires_at: null
 created_at: 1795955198825
-updated_at: 1796079825301
+updated_at: 1796081266232
 created_by: kb-cli
 updated_by: codex-tasks-ses_ddd46a824ffeFRFyOPT1SryiN5
 change_note: ""
@@ -48,12 +48,10 @@ change_note: ""
 - `kb list-spaces` 的默认文本与 JSON 输出只包含活跃工作区。`kb list-spaces --include-archived` 显示全部并标记归档状态。
 - `kb list-spaces --current` 默认只回显活跃目录对应的工作区。目录命中已归档工作区时提示其归档状态和查询参数；增加 `--include-archived` 后可回显该工作区。按目录或 UUID 显式访问历史与收尾命令时，使用包含归档的工作区解析范围；无目录命中时的单工作区回退候选仅限活跃工作区。
 
-## 归档保护与强制原因
+## 归档入口
 
-- 默认归档前检查工作区 `db_mode=localizing`，以及未完成任务（状态 kind 为 `open/started/review/blocked`）。任一命中返回 `409 WORKSPACE_ARCHIVE_BLOCKED`，响应 details 带 `db_mode`、`unfinished`、`in_progress`。
-- 归档请求提供非空 `reason` 时视为强制归档，绕过上述保护并写入 `archived_reason`；恢复时清除归档状态与原因。
-- CLI 增加 `archive-space` / `restore-space`；MCP 增加 `archive_workspace` / `restore_workspace`；Web 归档弹窗展示服务端保护错误并保留输入，用户可补填原因后重试。归档和恢复继续使用同一 PATCH 接口。
-- 归档清单、历史定位与现有恢复 UI 继续复用；不删除任务、知识、附件或本地库。
+- 工作区有未完成任务或正在下沉时，确认即可归档。Web 不收集原因。REST、CLI 和 MCP 支持选填归档备注，恢复时清除。
+- CLI 使用 `archive-space` / `restore-space`，MCP 使用 `archive_workspace` / `restore_workspace`。全部入口共用工作区 PATCH 接口。
 
 ## 验收
 
@@ -74,4 +72,3 @@ change_note: ""
 - Gitea v1.27.2（MIT）：已核对改名和归档接口源码。借鉴状态变更与调度处理。Go 仓库领域模型与现有 TypeScript/SQLite 不直接兼容，直接移植成本高。https://github.com/go-gitea/gitea/blob/v1.27.2/routers/api/v1/repo/repo.go
 - Plane v1.5.1（AGPL）：已核对项目归档/恢复发布记录及许可证。借鉴按对象授权。Django、React 与现有 Express、SQLite 的数据边界不同，直接移植成本高。https://github.com/makeplane/plane/releases/tag/v1.5.1
 - 复用现有 React 菜单、Express 路由与 SQLite 注册表。
-

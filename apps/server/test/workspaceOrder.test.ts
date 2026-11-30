@@ -221,16 +221,16 @@ describe('workspace order', () => {
     expect(restored.body[1]).toMatchObject({ name: '新名字', path: join(spaceDir, 'b'), archived_at: null, sort_order: 1 });
   });
 
-  it('blocks archive with unfinished tasks unless a reason is provided, then clears audit on restore', async () => {
+  it('archives unfinished tasks without a reason, then clears optional audit on restore', async () => {
     const [workspaceId] = seed(['guard']);
     createIssue(t.db, { workspace_id: workspaceId!, title: '待验收任务', status: '待验收' });
     createIssue(t.db, { workspace_id: workspaceId!, title: '进行中任务' });
     t.db.prepare("UPDATE issue SET status='进行中' WHERE title='进行中任务'").run();
 
-    const blocked = await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: true }).expect(409);
-    expect(blocked.body.error.code).toBe('WORKSPACE_ARCHIVE_BLOCKED');
-    expect(blocked.body.error.details).toMatchObject({ unfinished: 2, in_progress: 1, blocked: true });
-    expect(t.db.prepare('SELECT archived_at FROM workspace WHERE id=?').get(workspaceId)).toEqual({ archived_at: null });
+    const archived = await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: true }).expect(200);
+    expect(archived.body).toMatchObject({ archived_at: expect.any(Number), archived_reason: null });
+    expect(t.db.prepare('SELECT COUNT(*) AS n FROM issue WHERE workspace_id=?').get(workspaceId)).toEqual({ n: 2 });
+    await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: false }).expect(200);
 
     const forced = await request(app).patch(`/api/workspaces/${workspaceId}`)
       .send({ archived: true, reason: '业务确认后强制归档' }).expect(200);
@@ -248,15 +248,11 @@ describe('workspace order', () => {
     expect(restored.body.archived_reason).toBeNull();
   });
 
-  it('blocks localizing workspace archive without a reason', async () => {
+  it('archives a localizing workspace without changing its migration mode', async () => {
     const [workspaceId] = seed(['localizing']);
     t.db.prepare("UPDATE workspace SET db_mode='localizing' WHERE id=?").run(workspaceId);
-    const blocked = await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: true }).expect(409);
-    expect(blocked.body.error.code).toBe('WORKSPACE_ARCHIVE_BLOCKED');
-    expect(blocked.body.error.details).toMatchObject({ db_mode: 'localizing', localizing: true, blocked: true });
-    const forced = await request(app).patch(`/api/workspaces/${workspaceId}`)
-      .send({ archived: true, reason: '维护窗口强制归档' }).expect(200);
-    expect(forced.body.archived_reason).toBe('维护窗口强制归档');
+    const archived = await request(app).patch(`/api/workspaces/${workspaceId}`).send({ archived: true }).expect(200);
+    expect(archived.body).toMatchObject({ archived_at: expect.any(Number), archived_reason: null, db_mode: 'localizing' });
   });
 
   it('reorderSurvivesDbReopen', async () => {

@@ -725,11 +725,11 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .command('archive-space')
     .description('归档工作空间（保留任务与数据；有未完成任务或 localizing 时需 --reason 强制）')
     .argument('<workspace>', '工作空间 id、名称或 ≥8 位唯一前缀（支持已归档区）')
-    .option('--reason <text>', '强制归档原因（非空；省略则执行普通保护归档）')
+    .option('--reason <text>', '选填归档备注（非空）')
     .addHelpText('after', `
  示例：
    kb archive-space 任务看板
-   kb archive-space e41eb0fb --reason '业务确认后强制归档'
+   kb archive-space e41eb0fb --reason '项目移交'
  退出码：0 成功；2 归档保护冲突或工作区引用多命中；1 参数/工作区不存在/服务错误
  `)
     .action(async (workspace: string, opts: { reason?: string }) => archiveSpace(makeCtx(program, ctxIo), workspace, { reason: opts.reason }));

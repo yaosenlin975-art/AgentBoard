@@ -672,7 +672,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
   registerTaskMutation('archive_workspace', 'Archive a workspace while preserving its tasks and data. Unfinished tasks or localizing state require a non-empty reason.', z.object({
     ...workspaceField,
     reason: z.string().trim().min(1).max(500).optional()
-      .describe('Force-archive reason; omit for normal protected archive.'),
+      .describe('Optional archive note.'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, reason, request_id }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');

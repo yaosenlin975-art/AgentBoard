@@ -11,7 +11,7 @@ export interface ArchiveSpaceArgs {
 /** PATCH /api/workspaces/:id {archived:true}；保护冲突由服务端返回并原样透传。 */
 export async function archiveSpace(ctx: Ctx, workspace: string, args: ArchiveSpaceArgs = {}): Promise<void> {
   const reason = args.reason?.trim();
-  if (args.reason !== undefined && reason === '') throw new Error('--reason 不能为空；省略表示普通归档，填写表示强制归档');
+  if (args.reason !== undefined && reason === '') throw new Error('--reason 不能为空');
   const resolved = await resolveWorkspaceRef(ctx.base, workspace);
   if (resolved.hint !== undefined) ctx.io.writeErr(`提示：${resolved.hint}\n`);
   const updated = await request<Workspace & { archived_reason?: string | null }>(
