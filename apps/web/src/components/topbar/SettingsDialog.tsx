@@ -16,6 +16,18 @@ import { RestartServerPanel } from '../settings/RestartServerPanel';
 import { SkillsSyncSection } from '../settings/SkillsSyncSection';
 import { WorkspaceStatusSettings } from '../settings/WorkspaceStatusSettings';
 import { VoiceSection } from '../settings/VoiceSection';
+import {
+  ACTION_LABEL,
+  DEFAULT_BINDINGS,
+  findConflicts,
+  formatBinding,
+  hasModifier,
+  loadBindings,
+  saveBindings,
+  sameBinding,
+  type Binding,
+  type ShortcutAction,
+} from '../../lib/shortcuts';
 import { useAppStore } from '../../state/appStore';
 
 interface Settings {
@@ -33,6 +45,122 @@ const THEME_OPTIONS: Array<{ value: Theme; label: string }> = [
   { value: 'dark', label: '深色' },
   { value: 'system', label: '跟随系统' },
 ];
+
+/** C5：设置页可改键的动作清单（按默认表顺序展示） */
+const SHORTCUT_ACTIONS = Object.keys(DEFAULT_BINDINGS) as ShortcutAction[];
+
+/** C5 快捷键段：列出动作与当前绑定，点「改键」进入录制（keydown 一次即捕获），Esc 取消；
+ *  录到裸键（无 Ctrl/Alt/Meta）拒绝；与其它动作冲突拒绝保存并提示占用者；一键恢复默认。 */
+function ShortcutsSection() {
+  const [bindings, setBindings] = useState(loadBindings);
+  const [recording, setRecording] = useState<ShortcutAction | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const startRecording = (action: ShortcutAction): void => {
+    setRecording(action);
+    setMessage(null);
+  };
+  const cancelRecording = (): void => {
+    setRecording(null);
+    setMessage(null);
+  };
+  const applyBinding = (action: ShortcutAction, binding: Binding): void => {
+    if (!hasModifier(binding)) {
+      setMessage('自定义快捷键必须带 Ctrl / Alt / Cmd 修饰键（裸键保留给默认表，避免与输入框冲突）');
+      return;
+    }
+    // 冲突检测：其它动作已占用同一组合键 → 拒绝并提示占用者
+    const occupant = SHORTCUT_ACTIONS.find((other) => other !== action && sameBinding(bindings[other], binding));
+    if (occupant !== undefined) {
+      setMessage(`该组合键已被「${ACTION_LABEL[occupant]}」占用，请换一个`);
+      return;
+    }
+    const next = { ...bindings, [action]: binding };
+    saveBindings(next);
+    setBindings(next);
+    setRecording(null);
+    setMessage(null);
+  };
+  const onRecordingKeyDown = (event: React.KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelRecording();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const action = recording;
+    if (action === null) return;
+    applyBinding(action, {
+      key: event.key,
+      ctrl: event.ctrlKey,
+      alt: event.altKey,
+      shift: event.shiftKey,
+      meta: event.metaKey,
+    });
+  };
+  const restoreDefaults = (): void => {
+    saveBindings(DEFAULT_BINDINGS);
+    setBindings({ ...DEFAULT_BINDINGS });
+    setRecording(null);
+    setMessage(null);
+  };
+
+  return (
+    <section data-testid="settings-section-shortcuts" className="mt-4 border-t border-hairline pt-3">
+      <h3 className="mb-2 text-xs font-medium text-ink-2">
+        快捷键
+        <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">即时生效，无需保存</span>
+      </h3>
+      <ul data-testid="settings-shortcut-list" className="space-y-1">
+        {SHORTCUT_ACTIONS.map((action) => {
+          const isRecording = recording === action;
+          return (
+            <li key={action} className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-ink-2">{ACTION_LABEL[action]}</span>
+              {isRecording ? (
+                <button
+                  type="button"
+                  data-testid={`shortcut-recording-${action}`}
+                  aria-label={`正在录制 ${ACTION_LABEL[action]} 的新快捷键，按 Esc 取消`}
+                  onKeyDown={onRecordingKeyDown}
+                  autoFocus
+                  className="min-w-24 rounded border border-accent bg-accent-soft px-2 py-1 text-center text-xs font-medium text-accent"
+                >
+                  按下组合键…（Esc 取消）
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid={`shortcut-edit-${action}`}
+                  aria-label={`修改 ${ACTION_LABEL[action]} 快捷键，当前 ${formatBinding(bindings[action])}`}
+                  onClick={() => startRecording(action)}
+                  className="rounded border border-hairline bg-surface-card px-2 py-1 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+                >
+                  {formatBinding(bindings[action])}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {message !== null && (
+        <p role="alert" data-testid="settings-shortcut-error" className="mt-2 text-xs text-red-600 dark:text-red-400">
+          {message}
+        </p>
+      )}
+      <button
+        type="button"
+        data-testid="settings-shortcut-restore"
+        onClick={restoreDefaults}
+        className="mt-2 rounded border border-hairline bg-surface-card px-2 py-1 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+      >
+        恢复默认
+      </button>
+      <p className="mt-1 text-xs text-ink-3">快捷键保存在本浏览器；自定义组合键需带 Ctrl / Alt / Cmd 修饰键。</p>
+    </section>
+  );
+}
 
 export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boolean; onClose: () => void; /** S2c：drawer 内联渲染时不再自带 Modal 壳（标题由 DrawerPanel 提供） */ variant?: 'modal' | 'inline' }) {
   const currentWorkspaceId = useAppStore((s) => s.workspaceId);
@@ -215,6 +343,8 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
         <h3 className="mb-2 text-xs font-medium text-ink-2">语音输入</h3>
         <VoiceSection />
       </section>
+      {/* C5：全局快捷键改键（录制 / Esc 取消 / 冲突拒绝并提示占用者 / 恢复默认；localStorage agentboard.shortcuts） */}
+      <ShortcutsSection />
       {/* MCP：本机 stdio 服务接入配置（mcpServers JSON / 工具清单） */}
       <McpSection />
       {/* SKILLS-SYNC：一键把 8 份配套技能复制到常见 agent skills 目录（含冲突三选与移除） */}

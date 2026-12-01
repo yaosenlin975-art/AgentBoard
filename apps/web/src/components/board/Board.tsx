@@ -30,6 +30,7 @@ import { useNavStore } from '../../state/navStore';
 import { useOverlayStore } from '../../state/overlayStore';
 import { LabelFilterBar } from './LabelFilterBar';
 import { TopBar } from '../shell/TopBar';
+import { SHORTCUT_EVENT, type ShortcutEventDetail } from '../../lib/shortcuts';
 import {
   readPlanningSort,
   sortPlanning,
@@ -88,6 +89,19 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   useEffect(() => {
     if (archived) setNewIssueOpen(false);
   }, [archived]);
+  // C5 全局快捷键：App 层派发 new-issue / focus-search，Board 消费（弹窗与搜索框都是 Board 内部状态）
+  useEffect(() => {
+    const onShortcut = (event: Event): void => {
+      const action = (event as CustomEvent<ShortcutEventDetail>).detail?.action;
+      if (action === 'new-issue') setNewIssueOpen(true);
+      if (action === 'focus-search') {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="board-search"]');
+        input?.focus();
+      }
+    };
+    window.addEventListener(SHORTCUT_EVENT, onShortcut);
+    return () => window.removeEventListener(SHORTCUT_EVENT, onShortcut);
+  }, []);
   // REL-2：进行中列头救火键 → 预览弹窗；退回后用「本次退回 id 集」做即时过滤入口
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [releasedBatch, setReleasedBatch] = useState<{ ids: ReadonlySet<string>; count: number } | null>(null);

@@ -13,6 +13,7 @@ import { OnboardingTour } from './components/onboarding';
 import { ViewErrorBoundary } from './components/shell/ViewErrorBoundary';
 import { useRestartStore } from './state/restartStore';
 import { useAllWorkspaces } from './components/workspace/WorkspaceList';
+import { loadBindings, useShortcuts } from './lib/shortcuts';
 
 // WEB-BUNDLE（3451075e）：重视图改成动态导入，避免它们进首屏 modulepreload。
 // 只改加载时机，不改加载图：这些模块原本就只由主区/抽屉/右栏渲染，切换视图时才拉取。
@@ -57,6 +58,8 @@ export default function App() {
   useEffect(() => {
     if (deepLink) setView('knowledge');
   }, [deepLink, setView]);
+  // C5 全局快捷键：非输入焦点时响应（n 新建 / / 搜索 / 1..6 切视图）；绑定表每次 keydown 现读 localStorage
+  useShortcuts(loadBindings);
   const { data: workspaces } = useAllWorkspaces(true);
   const current = (workspaces ?? []).find((w) => w.id === workspaceId) ?? null;
   const archived = current?.archived_at != null;
