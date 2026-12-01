@@ -6,8 +6,7 @@
  * 文件缺失/损坏/身份不符按软模式处理（不带 fence），不阻塞收尾。
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import type { Issue } from '@agentboard/shared';
-import { fetchWorkspaces, request } from './api.js';
+import { fetchWorkspaces } from './api.js';
 import { dirname, join } from 'node:path';
 
 export interface StoredClaim {
@@ -18,23 +17,13 @@ export interface StoredClaim {
   base: string;
 }
 
-/** 工作区根解析；请求失败或找不到 workspace → process.cwd()，保持旧软模式行为 */
-export async function workspaceRootForIssue(base: string, workspaceId: string): Promise<string> {
+/** 工作区根解析；查询失败时由调用方决定回退方式 */
+export async function workspaceRootForIssue(base: string, workspaceId: string): Promise<string | undefined> {
   try {
     const spaces = await fetchWorkspaces(base, true);
-    const root = spaces.find((space) => space.id === workspaceId)?.path;
-    return root ?? process.cwd();
+    return spaces.find((space) => space.id === workspaceId)?.path;
   } catch {
-    return process.cwd();
-  }
-}
-
-export async function issueWorkspaceRoot(base: string, issueId: string): Promise<string> {
-  try {
-    const issue = await request<Issue>(base, 'GET', `/api/issues/${encodeURIComponent(issueId)}`);
-    return await workspaceRootForIssue(base, issue.workspace_id);
-  } catch {
-    return process.cwd();
+    return undefined;
   }
 }
 
@@ -55,8 +44,7 @@ function findClaimFile(issueId: string): string | undefined {
 }
 
 /** claim 成功后落盘；目录不可写等失败由调用方决定是否告警（不影响领取本身） */
-export async function saveClaimedFence(base: string, claim: StoredClaim): Promise<void> {
-  const root = await issueWorkspaceRoot(base, claim.issue_id);
+export function saveClaimedFence(root: string, claim: StoredClaim): void {
   const file = claimFile(root, claim.issue_id);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(claim, null, 2)}\n`, 'utf8');

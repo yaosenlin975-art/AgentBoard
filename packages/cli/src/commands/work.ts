@@ -1,7 +1,7 @@
 import type { Issue, IssueComment, TaskKnowledge } from '@agentboard/shared';
 import { escapeAgentField, formatAgentList, writeAgentBlock, writeAgentRecord } from '../agentOutput.js';
 import { request } from '../api.js';
-import { issueWorkspaceRoot, loadClaimedFence } from '../claimStore.js';
+import { loadClaimedFence, workspaceRootForIssue } from '../claimStore.js';
 import type { Ctx } from '../io.js';
 import { resolveIssueByRef } from '../issueRef.js';
 import {
@@ -56,12 +56,14 @@ export async function work(ctx: Ctx, id: string, args: WorkArgs = {}): Promise<v
   const resumed = initialIssue.claimed_by === ctx.agentId && initialIssue.status === '进行中';
   let issue = initialIssue;
   let fence: number | undefined;
+  let workspacePath: string | undefined;
   if (resumed) {
     fence = await loadClaimedFence(ctx.base, issue.id, ctx.agentId);
   } else {
-    const claimed = await claimIssue(ctx, initialIssue.id, args);
+    const claimed = await claimIssue(ctx, { id: initialIssue.id, issue: initialIssue }, args);
     issue = claimed.issue as WorkIssue;
     fence = claimed.fence;
+    workspacePath = claimed.workspacePath;
   }
   const deps = await request<DependencyView>(
     ctx.base,
@@ -104,13 +106,13 @@ export async function work(ctx: Ctx, id: string, args: WorkArgs = {}): Promise<v
       writeAgentRecord(ctx, [`DESC_NEXT ${issue.next_description_offset_chars ?? 12000}`]);
     }
     const knowledge = (issue as { knowledge?: TaskKnowledge }).knowledge;
-    const workspacePath = await issueWorkspaceRoot(ctx.base, issue.id);
+    const path = resumed ? await workspaceRootForIssue(ctx.base, issue.workspace_id) : workspacePath;
     writeAgentRecord(ctx, [
       `STATE status=${issue.status}`,
       `owner=${issue.claimed_by ?? '-'}`,
       `fence=${fence ?? '-'}`,
       `workspace=${issue.workspace_id}`,
-      `path=${workspacePath}`,
+      `path=${path ?? process.cwd()}`,
       `comments=${issue.comment_count}`,
       `updated_at=${formatDateTime(issue.updated_at).slice(0, 16)}`,
       `updated_ms=${issue.updated_at}`,

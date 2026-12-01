@@ -72,6 +72,20 @@ kb stop-check <id>
 
 ## 命令口径
 
+### 同一工作区连续处理任务
+
+会话开始时设置 `KB_AGENT` 并运行一次 `kb list-spaces --current`。每张卡按下列顺序执行。
+
+```powershell
+kb next
+kb work <候选卡-id>
+kb show <完整卡-id> --since <work-输出的-updated_ms>
+kb finish <完整卡-id> --preview --scope <本卡文件> --scope <本卡目录>
+kb finish <完整卡-id> --title '<变更标题>' --type 修复 --scope <本卡文件> --scope <本卡目录>
+```
+
+只有需要刷新卡面时才运行 `show --since`。收到 `UNCHANGED` 时沿用已读工作包。如果 `work` 输出 `NEXT`，按提示续读对应内容。`finish --preview` 显示当前提交候选、待处理文件和原因。正式收尾会生成看板快照并重新计算文件范围。
+
 - 工作区：`kb create-space` / `delete-space` / `workspace-db <enable|status|cleanup|revert|snapshot>` 的参数按需查 help。
 - 任务读：`kb next` 找可领卡，输出 READY/NEXT/BLOCKED；`kb list-tasks` 缺省为当前工作区·未完成·无主；`--status` 服务端过滤该状态全貌；`--all-status` 是全量逃生口。`kb stats` 含 `at=`；`kb grep` 退出码为 0 命中 / 1 未命中 / 2 出错。
 - 流转：`kb work` 一次取齐卡面、依赖、知识、评论与 fence，`kb start` 是等价别名；`kb doctor` 只读诊断 CLI、服务与 cwd 工作区；`kb done` / `kb finish` 的 `--scope` 逐条传；`kb fail --reason <text> [--to <状态>]` 可把需人介入的卡送去非待规划状态；`kb release` 只释放当前占用者；`kb accept --verdict pass|fail --note <text>` 只写验收记录；`kb close` 要求待验收且后代已关闭；`kb reopen [--to <状态>]` 重开。

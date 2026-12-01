@@ -113,6 +113,16 @@ describe('kb work 工作包', () => {
     expect(result.out).toContain('COMMENTS 1/2');
     expect(result.out).toContain(`NEXT kb show ${ID} --comments all`);
     expect(calls.filter((c) => c.method === 'POST' && c.url === `/api/issues/${ID}/claim`)).toHaveLength(1);
+    expect(calls.filter((c) => c.method === 'GET' && c.url.split('?')[0] === `/api/issues/${ID}`)).toHaveLength(1);
+    const claimIndex = calls.findIndex((c) => c.method === 'POST' && c.url === `/api/issues/${ID}/claim`);
+    expect(calls.slice(claimIndex + 1).filter((c) => c.method === 'GET' && c.url.split('?')[0] === '/api/workspaces')).toHaveLength(1);
+  });
+
+  it('带幂等键工作包复用同一次卡面读取', async () => {
+    const result = await run(['work', ID, '--request-id', 'a4515914-5207-490a-89be-d61e83bcf4c7']);
+    expect(result.code).toBe(0);
+    expect(calls.filter((c) => c.method === 'GET' && c.url.split('?')[0] === `/api/issues/${ID}`)).toHaveLength(1);
+    expect(calls.find((c) => c.url === `/api/issues/${ID}/claim`)?.body).toMatchObject({ workspace_id: 'ws1' });
   });
 
   it('同 KB_AGENT 续跑不重复 claim，fence 取本地文件（resumed=1）', async () => {
@@ -126,6 +136,7 @@ describe('kb work 工作包', () => {
     expect(result.out).toContain(`OK work id=${ID} | resumed=1\n`);
     expect(result.out).toContain('fence=9');
     expect(calls.filter((c) => c.method === 'POST' && c.url === `/api/issues/${ID}/claim`)).toHaveLength(0);
+    expect(calls.filter((c) => c.method === 'GET' && c.url.split('?')[0] === `/api/issues/${ID}`)).toHaveLength(1);
   });
 
   it('start 别名与 work 等价，续跑不重复 claim', async () => {

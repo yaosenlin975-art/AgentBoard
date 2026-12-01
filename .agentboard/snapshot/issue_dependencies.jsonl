@@ -123,6 +123,7 @@
 {"blocked_issue_id":"59191da2-f1c0-4f0e-952e-2f6647099434","blocker_issue_id":"a6cbb7f9-6801-446b-a1ee-4e87aa6a1c7d","created_at":"2026-11-05T14:22:32.849Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"5a85fafe-d7db-4192-bf5b-24dcf1287472","blocker_issue_id":"6966ff99-f010-4b00-9f9c-24eb23cfc217","created_at":"2026-11-29T12:43:26.303Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"5ab1d11a-d554-45b7-91cc-bd4fb01cc4d0","blocker_issue_id":"c999dfd7-b13c-4286-9984-38cf97ef24be","created_at":"2026-11-04T23:21:26.825Z","relation":"blocks","blocked_reason":null}
+{"blocked_issue_id":"5aedf203-e32b-4246-89e9-4a261703957a","blocker_issue_id":"3262d14f-8233-49e3-9c6f-15da84bd29ba","created_at":"2026-12-01T00:08:24.143Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"5c9274a8-4390-4519-b0b8-353289eb3898","blocker_issue_id":"e44026b0-1ff2-4d4f-be5b-85726e438e1c","created_at":"2026-11-04T12:59:58.570Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"5d1cc06d-615a-49df-8e50-acb5fcf846b6","blocker_issue_id":"da6b4fc4-1fca-4e10-8411-1e5b45f66471","created_at":"2026-11-04T15:37:02.639Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"5d7cb24f-36e0-4632-9a63-dafd18df88f2","blocker_issue_id":"680ecc5c-be0a-44ce-ae2b-e3c1dc7e77b2","created_at":"2026-11-26T00:36:57.303Z","relation":"blocks","blocked_reason":null}
