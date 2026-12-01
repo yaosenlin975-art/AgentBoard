@@ -8,8 +8,9 @@
  *   详情读路径直接读文件。
  */
 import { createHash } from 'node:crypto';
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { ApiError } from '../errors.js';
 import { bm25Rank, trigramsOf, type RankedDoc } from './search.js';
 
 export interface DocSource {
@@ -124,9 +125,24 @@ export class DocSourceIndex {
       .map(hit => hit.entry.source);
   }
 
-  /** 详情读路径：直接读文件（索引不是事实源） */
+  /** 详情读取时按真实路径重新校验（索引与读取之间文件可能变化） */
   async readBody(source: DocSource): Promise<string> {
-    return readFile(join(this.docsDir, source.rel_path), 'utf8');
+    try {
+      const root = await realpath(this.docsDir);
+      const candidate = resolve(root, source.rel_path);
+      const candidateRelative = relative(root, candidate);
+      if (candidateRelative === '' || candidateRelative === '..' || candidateRelative.startsWith(`..${sep}`) || isAbsolute(candidateRelative) || extname(candidate).toLowerCase() !== '.md') {
+        throw new Error();
+      }
+      const target = await realpath(candidate);
+      const targetRelative = relative(root, target);
+      if (targetRelative === '' || targetRelative === '..' || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative) || extname(target).toLowerCase() !== '.md' || !(await stat(target)).isFile()) {
+        throw new Error();
+      }
+      return await readFile(target, 'utf8');
+    } catch {
+      throw new ApiError(404, 'KNOWLEDGE_SOURCE_NOT_FOUND', '知识来源不存在');
+    }
   }
 
   get initialized(): boolean {

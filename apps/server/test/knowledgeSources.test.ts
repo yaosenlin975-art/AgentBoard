@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { DocSourceIndex } from '../src/knowledge/sourceIndex.js';
 import { createKnowledgeRestFixture } from './helpers.js';
 
 /**
@@ -101,6 +102,48 @@ describe('knowledge sources REST (KB-DOC-SOURCES-S)', () => {
     expect((await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a })).status).toBe(400);
     if (symlinkMade) expect(existsSync(join(docs, 'escape.md'))).toBe(true); // 索引不删不改任何文件
     expect(snapshot()).toEqual(before);
+  });
+
+  it('rechecks realpath if a listed file is replaced by an external symlink before detail read', async (context) => {
+    const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+    const guide = list.body.items.find((item: { rel_path: string }) => item.rel_path === 'guide.md');
+    const sourcePath = join(docs, guide.rel_path);
+    const externalPath = join(f.root, 'outside.md');
+    const probePath = join(docs, 'symlink-probe');
+    const externalBody = '# 外部文件\n\nKNOWLEDGE_SOURCE_OUTSIDE_SECRET\n';
+    writeFileSync(externalPath, externalBody, 'utf8');
+    try {
+      symlinkSync(externalPath, probePath, 'file');
+      unlinkSync(probePath);
+    } catch {
+      context.skip(); // Windows 无符号链接权限时跳过该回归
+      return;
+    }
+
+    let swapped = false;
+    const originalGet = DocSourceIndex.prototype.get;
+    const getSpy = vi.spyOn(DocSourceIndex.prototype, 'get').mockImplementation(async function (this: DocSourceIndex, id: string) {
+      const source = await originalGet.call(this, id);
+      if (source !== undefined && id === guide.id && !swapped) {
+        unlinkSync(sourcePath);
+        symlinkSync(externalPath, sourcePath, 'file');
+        swapped = true;
+      }
+      return source;
+    });
+    let detail;
+    try {
+      detail = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: guide.id });
+    } finally {
+      getSpy.mockRestore();
+    }
+
+    expect(swapped).toBe(true);
+    expect(detail.status).toBe(404);
+    expect(detail.body.error.code).toBe('KNOWLEDGE_SOURCE_NOT_FOUND');
+    const response = JSON.stringify(detail.body);
+    expect(response).not.toContain('KNOWLEDGE_SOURCE_OUTSIDE_SECRET');
+    expect(response).not.toContain(f.root);
   });
 
   it('delta-refreshes on content change while keeping the path-derived id stable', async () => {
