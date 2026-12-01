@@ -576,6 +576,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--notes <text>', '完成备注（单行；多行用 --notes-stdin）')
     .option('--notes-stdin', '从标准输入读取完成备注')
     .option('--scope <paths...>', '本卡改动路径（可重复）', (value: string, previous: string[] = []) => [...previous, ...value.split(',').map(item => item.trim()).filter(Boolean)], [])
+    .option('--preview', '只读预览服务端当前提交候选，需提供 --scope')
     .option('--request-id <uuid>', '幂等请求 id；重试必须复用同一 uuid')
     .option('--close', 'done 后串行 close')
     .option('--knowledge-page <id>', '已有知识页 id，挂到收尾 notes')
@@ -587,14 +588,15 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--fence <n>', '显式占用代次（非负整数，优先于本地 claim 文件）')
     .addHelpText('after', `
 示例：
+  kb finish <id> --preview --scope packages/cli
   Get-Content -Raw notes.md | kb finish <id> --title '调整 CLI' --type 调整 --notes-stdin --scope packages/cli
   Get-Content -Raw notes.md | kb finish <id> --no-changelog --notes-stdin
 退出码：0 成功；2 占用/状态/门禁冲突；1 参数或子步骤失败（done 可能已生效，按 stderr 处理）；
         5 done 已生效但自动提交未完成（回执带 COMMIT_NOTE 与补救命令，带 --close 时跳过 close）
 `)
-    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; scope?: string[]; requestId?: string; close?: boolean; knowledgePage?: string; type?: string; changelog?: boolean; boardOnly?: boolean; designNotAdvanced?: boolean; title?: string; fence?: string }) =>
+    .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; scope?: string[]; preview?: boolean; requestId?: string; close?: boolean; knowledgePage?: string; type?: string; changelog?: boolean; boardOnly?: boolean; designNotAdvanced?: boolean; title?: string; fence?: string }) =>
       finish(makeCtx(program, ctxIo), id, {
-        notes: opts.notes, notesStdin: opts.notesStdin === true, scope: opts.scope,
+        notes: opts.notes, notesStdin: opts.notesStdin === true, scope: opts.scope, preview: opts.preview,
         fence: parseFence(opts.fence),
         requestId: opts.requestId, close: opts.close === true, knowledgePage: opts.knowledgePage,
         changelogType: opts.type, noChangelog: opts.changelog === false,

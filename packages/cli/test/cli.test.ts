@@ -761,6 +761,22 @@ describe('work / finish', () => {
     expect(calls.some(c => c.method === 'POST' && c.url === '/api/issues/iss1/done')).toBe(true);
   });
 
+  it('finish --preview only requests the server candidate list', async () => {
+    handler = (method, url) => {
+      if (method === 'POST' && url === '/api/issues/iss1/finish-preview') {
+        return { status: 200, body: { paths: ['src/a.ts'], pending: ['other.md'], reason: null } };
+      }
+      return undefined;
+    };
+    const t = makeIo();
+    const code = await main(['node', 'kb', '--server', base, 'finish', 'iss1', '--preview', '--scope', 'src', '--scope', 'docs'], t.io);
+    expect(code).toBe(0);
+    expect(t.out()).toBe('PREVIEW | reason=-\nCANDIDATES 1\nsrc/a.ts\nPENDING 1\nother.md\n');
+    expect(calls.filter(call => call.method === 'POST')).toMatchObject([
+      { url: '/api/issues/iss1/finish-preview', body: { scope_paths: ['src', 'docs'] } },
+    ]);
+  });
+
   it('finish raw-json and legacy keep their full and human-readable outputs', async () => {
     handler = (m, u) => {
       if (m === 'GET' && u === '/api/issues/iss1') return { status: 200, body: claimed };

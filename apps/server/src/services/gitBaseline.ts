@@ -136,11 +136,15 @@ function parsePorcelainZ(stdout: string): StatusEntry[] {
   return entries;
 }
 
+async function workTreeChanges(repo: string) {
+  return parsePorcelainZ((await git(repo, ['--no-optional-locks', 'status', '--porcelain=v1', '-uall', '-z'])).stdout);
+}
+
 /** 一次 hash-object 拿到所有现存改动文件的内容指纹（删除项记 deleted） */
 async function snapshotWorkTree(repo: string): Promise<{ head: string | null; files: Record<string, string> }> {
   let head: string | null = null;
   try { head = (await git(repo, ['rev-parse', 'HEAD'])).stdout.trim() || null; } catch { head = null; }
-  const entries = parsePorcelainZ((await git(repo, ['status', '--porcelain=v1', '-uall', '-z'])).stdout);
+  const entries = await workTreeChanges(repo);
   const live = entries.filter(entry => !isDeletedStatus(entry.status)).map(entry => entry.path);
   const hashes = new Map<string, string>();
   if (live.length > 0) {
@@ -297,6 +301,26 @@ function baselineRowOf(db: Db, issueId: string): {
     headSha: row.head_sha,
   };
 }
+
+function selectCommitPaths(dirty: string[], declared: readonly string[], extra: readonly string[], hasBaseline: boolean) {
+  const all = declared.includes(ROOT_SCOPE);
+  const business = dirty.filter(path => all || withinDeclaredScope(path, declared));
+  if (!hasBaseline) {
+    const pending = declared.length === 0 ? dirty : business;
+    return { paths: [], pending, reason: pending.length > 0 ? 'NO_BASELINE' as const : null };
+  }
+  if (all) return { paths: dirty, pending: [], reason: null };
+  if (declared.length === 0) return { paths: [], pending: dirty, reason: dirty.length > 0 ? 'NO_SCOPE' as const : null };
+  const isExtra = (path: string) => withinDeclaredScope(path, extra);
+  if (business.length === 0) return { paths: [], pending: dirty.filter(path => !isExtra(path)), reason: 'ZERO_HIT' as const };
+  const include = (path: string) => withinDeclaredScope(path, declared) || isExtra(path);
+  return { paths: dirty.filter(include), pending: dirty.filter(path => !include(path)), reason: null };
+}
+
+export async function previewIssueCommit(db: Db, issueId: string, repo: string, scope: readonly string[], extra: readonly string[]) {
+  const dirty = [...new Set((await workTreeChanges(repo)).map(entry => entry.path))].sort();
+  return selectCommitPaths(dirty, normalizeDeclaredPaths(scope), normalizeDeclaredPaths(extra), baselineRowOf(db, issueId).exists);
+}
 /**
  * done 阶段：按基线 diff 提交本任务改动，返回结构化结果（调用方据此判断「是否真的提交了」）。
  * declaredPaths 为本任务显式声明的路径（done body 的 `scope_paths`），文件或目录前缀皆可。
@@ -362,13 +386,11 @@ export async function commitIssueChanges(
       const baselineRow = baselineRowOf(db, issueId);
       /** 当前全部未提交路径（porcelain -uall，含删除项）＝ 卡内/卡外比对的基准 */
       const dirty = Object.keys(current.files).sort();
-      pendingOnFailure = declaredAll || declared.length === 0
-        ? dirty
-        : dirty.filter(path => withinDeclaredScope(path, declared));
-
+      const selection = selectCommitPaths(dirty, declared, extra, baselineRow.exists);
       if (!baselineRow.exists) {
+        pendingOnFailure = selection.pending;
         // GIT-OBSERVABLE：无基线不再静默早退——有脏文件就必须让调用方知道「这次没提交」
-        if (pendingOnFailure.length === 0) return dropAndNull(db, issueId);
+        if (selection.reason === null) return dropAndNull(db, issueId);
         return dropAndNull(db, issueId, {
           status: 'not-committed',
           reason: 'NO_BASELINE',
@@ -411,36 +433,26 @@ export async function commitIssueChanges(
       const outsideNote = (paths: readonly string[]): string =>
         `卡外改动未提交（${paths.length} 个，仍在工作树，需 owner 处理；要一并纳入：CLI 加 \`--all\` 或 \`--scope .\`，MCP 传 \`scope: ["."]\`）：${listPaths(paths, MAX_LISTED_SCOPE_VIOLATIONS)}`;
 
-      let paths: string[];
-      /** 提交后仍未提交的路径（Outside 声明范围 / 不该被本卡带走的改动） */
-      let remaining: string[] = [];
+      const { paths, pending: remaining } = selection;
       let policyNotes: string[];
       if (declaredAll) {
         // 显式 --all：只影响「纳入全部未提交改动」，仍然按路径限定提交
-        paths = dirty;
         policyNotes = [`⚠ --all：显式纳入工作区全部未提交改动 ${dirty.length} 个：${listPaths(dirty, MAX_LISTED_SCOPE_VIOLATIONS)}`];
       } else if (declared.length > 0) {
-        const businessPaths = dirty.filter(path => withinDeclaredScope(path, declared));
         // SCOPE-GUARD：声明了范围却零命中 → 显眼标题 + 可复制的补救命令
-        if (businessPaths.length === 0) {
-          const outside = dirty.filter(path => !withinDeclaredScope(path, extra));
+        if (selection.reason === 'ZERO_HIT') {
           return dropAndNull(db, issueId, {
             status: 'not-committed',
             reason: 'ZERO_HIT',
-            note: zeroHitNote([...declared, ...extra], outside),
-            pending: outside,
+            note: zeroHitNote([...declared, ...extra], remaining),
+            pending: remaining,
           });
         }
-        const inScope = (path: string): boolean =>
-          withinDeclaredScope(path, declared) || withinDeclaredScope(path, extra);
-        const outside = dirty.filter(path => !inScope(path));
-        paths = dirty.filter(inScope);
-        remaining = outside;
-        policyNotes = outside.length === 0 ? [] : [outsideNote(outside)];
+        policyNotes = remaining.length === 0 ? [] : [outsideNote(remaining)];
         if (extra.length > 0) policyNotes.unshift(`已纳入本卡自动产物：${extra.join(' / ')}`);
       } else {
         // NO_SCOPE：未声明目标文件集时不再猜测归属——一个文件都不提交，列出全部脏文件与补救命令
-        if (dirty.length === 0) return dropAndNull(db, issueId);
+        if (selection.reason === null) return dropAndNull(db, issueId);
         return dropAndNull(db, issueId, {
           status: 'not-committed',
           reason: 'NO_SCOPE',

@@ -52,6 +52,7 @@ export function describeError(err: unknown): DescribedError {
     const raw = err.code.startsWith('KNOWLEDGE_') || err.code.startsWith('CHANGELOG_')
       || err.code === 'CONFLICT' || err.code === 'IDEMPOTENCY_KEY_REUSED' || err.code === 'WORKSPACE_ARCHIVED'
        || err.code === 'WORKSPACE_ARCHIVE_BLOCKED' || err.code === 'WORKSPACE_DB_MIGRATING'
+       || err.code === 'GIT_PREVIEW_UNAVAILABLE'
       // CLAIM-MSG：占用冲突与「状态不可领取」自带自解释文案，原样透传
       || err.code === 'ISSUE_CLAIMED' || err.code === 'ISSUE_STATUS_NOT_CLAIMABLE' || err.code === 'NOT_TASK_OWNER'
       // BORROW-0.3：fence 过期自带「重新 claim」指引，原样透传

@@ -2,7 +2,7 @@
 id: 3ee6961b-5d99-47b8-8189-075947adca4d
 slug: kb-cli-agent-usability-fixes
 title: "kb CLI 与技能族 agent 可用性修复"
-revision: 8
+revision: 9
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -132,12 +132,12 @@ evidence:
   - source_id: "agent:kbfix-review-2026-11-26"
     locator: "issue:1043ac20-077f-4438-a523-4f7238bf7d81"
     snapshot: "2026-11-26 评审实测与修复派工：P0x7、P1x8 的证据见本页第 1 节；修复按第 6 节拆为九张子卡，父卡 1043ac20-077f-4438-a523-4f7238bf7d81。"
-content_hash: fe7af3b24e904ecd4ed5ed922c41a1feb9eff907c5c6d184123ad4f3e0302a27
+content_hash: 5aaf0501e5679e8e95e744555ba09fbe0943101c07e199bb1a6698c18d700835
 expires_at: null
 created_at: 1795697235913
-updated_at: 1796004924043
+updated_at: 1796083585391
 created_by: kb-cli
-updated_by: hungerg-ddd46a82
+updated_by: codex-tasks-ses_ddd46a824ffeFRFyOPT1SryiN5
 change_note: ""
 ---
 
@@ -333,3 +333,9 @@ kb done（退出码）
 - **服务端生效待重启**：SRV-1/SRV-2 与 CLI-5 闸门对运行中的 8787 实例需重启才生效（约束不重启，验收一律 createApp 真实 app + 隔离端口）。
 - **README 不逐条列 `--fence`**：首小时高频表定位；完整选项仅在需要时按需查 help。
 - **§8 待用户确认项未动**：全局 `C:\Users\31633\.codex\AGENTS.md` 三处矛盾、MCP alias 删除等「不做」清单维持原状。
+
+## 多卡开工与提交候选
+
+- 会话绑定工作区一次。用 `kb next` 选卡，`kb work` 只读一次任务详情。工作包复用领取返回的工作区路径来写 fence 并渲染输出。
+- 普通 `kb show` 返回卡面。需要增量时传 `--since <updated_ms>`，游标由调用方保存。
+- `kb finish --preview --scope <path>` 读取当前工作树和任务提交基线，调用服务端自动提交共用的路径筛选。正式收尾生成看板快照后重新筛选。预览不流转任务、不写变更日志、不修改 Git 索引。

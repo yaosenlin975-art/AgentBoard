@@ -50,7 +50,7 @@ import {
   releaseClaimedIssue,
   requireIssueInWorkspace,
 } from '../../services/claim.js';
-import { captureIssueGitBaseline, commitIssueChanges, dropIssueGitBaseline, type IssueCommitResult } from '../../services/gitBaseline.js';
+import { captureIssueGitBaseline, commitIssueChanges, dropIssueGitBaseline, previewIssueCommit, type IssueCommitResult } from '../../services/gitBaseline.js';
 import { exportDashboardSnapshot, WORKSPACE_SNAPSHOT_COMMIT_PATHS } from '../../services/workspaceSnapshot.js';
 import { getTaskKnowledge } from '../../services/taskKnowledge.js';
 import { addRelation, listDependencies, removeDependency, unlockCommentsForDeletedBlocker } from '../../services/dependency.js';
@@ -799,6 +799,21 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     res.json(responseBody);
   }
   router.post('/issues/:id/release', (req, res) => claimAction(req, res, 'release'));
+  router.post('/issues/:id/finish-preview', async (req, res) => {
+    const { db: rdb, value: issue } = requireIssueRouted(req.params.id!);
+    const workspace = getWorkspace(db, issue.workspace_id);
+    if (workspace === null) throw new NotFoundError('工作空间不存在');
+    const { scope_paths: scope } = parseBody(doneSchema.pick({ scope_paths: true }), req.body);
+    if (!scope?.length) throw new ValidationError('至少提供一个 scope 路径');
+    let preview;
+    try {
+      preview = await previewIssueCommit(rdb, issue.id, workspace.path, scope, WORKSPACE_SNAPSHOT_COMMIT_PATHS);
+    } catch {
+      throw new ApiError(409, 'GIT_PREVIEW_UNAVAILABLE', '无法读取工作区 Git 状态以预览提交候选');
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(preview);
+  });
   router.post('/issues/:id/done', (req, res) => claimAction(req, res, 'done'));
   router.post('/issues/:id/fail', (req, res) => claimAction(req, res, 'fail'));
 

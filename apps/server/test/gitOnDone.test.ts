@@ -102,6 +102,30 @@ describe('git on done', () => {
     expect(comments(issueId).join('\n')).toContain('已纳入本卡自动产物：.agentboard/.gitignore');
   });
 
+  it('previews candidates without side effects and recalculates them on done', async () => {
+    const issueId = await makeIssue('提交范围预览');
+    const preview = () => request(app).post(`/api/issues/${issueId}/finish-preview`).send({ scope_paths: ['src'] }).expect(200);
+    mkdirSync(join(repo, 'src'));
+    writeFileSync(join(repo, 'src', 'first.ts'), 'first\n');
+    writeFileSync(join(repo, 'outside.txt'), 'outside\n');
+    expect((await preview()).body).toEqual({ paths: [], pending: ['src/first.ts'], reason: 'NO_BASELINE' });
+    await claim(issueId);
+
+    const index = readFileSync(join(repo, '.git', 'index'));
+    const beforeComments = comments(issueId);
+    expect((await preview()).body).toEqual({ paths: ['src/first.ts'], pending: ['outside.txt'], reason: null });
+    expect((await request(app).post(`/api/issues/${issueId}/finish-preview`).send({ scope_paths: ['missing'] }).expect(200)).body)
+      .toEqual({ paths: [], pending: ['outside.txt', 'src/first.ts'], reason: 'ZERO_HIT' });
+    expect(readFileSync(join(repo, '.git', 'index'))).toEqual(index);
+    expect(commitCount()).toBe(1);
+    expect(comments(issueId)).toEqual(beforeComments);
+    expect((await request(app).get(`/api/issues/${issueId}`).expect(200)).body).toMatchObject({ status: '进行中', claimed_by: 'fake' });
+
+    writeFileSync(join(repo, 'src', 'later.ts'), 'later\n');
+    expect((await done(issueId, { scope_paths: ['src'] })).body.git_commit.status).toBe('committed');
+    expect(businessFiles()).toEqual(['src/first.ts', 'src/later.ts']);
+  });
+
   it('keepsQuotesAndChineseInCommitMessage', async () => {
     const title = '修复 "引号" 与 中文 标题';
     const issueId = await makeIssue(title);
