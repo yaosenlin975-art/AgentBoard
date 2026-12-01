@@ -283,6 +283,39 @@ describe('Board 组件', () => {
     expect(screen.getByTestId('issue-card-i1')).not.toHaveAttribute('aria-disabled');
   });
 
+  it('占用徽章：租约过期 → 文案含「占用过期」且 title 说明可被抢占；租约未过期 → 仍为「占用中」', async () => {
+    const now = Date.now();
+    useAppStore.setState({ workspaceId: 'ws-1' });
+    mockBoardData([
+      makeIssue('i3', {
+        title: '租约过期占用',
+        status: '进行中',
+        sort_order: 0,
+        claimed_by: 'agent:codex',
+        claimed_at: 5,
+        claim_lease_until: now - 1000,
+      }),
+      makeIssue('i4', {
+        title: '租约有效占用',
+        status: '进行中',
+        sort_order: 1000,
+        claimed_by: 'agent:dsh',
+        claimed_at: 6,
+        claim_lease_until: now + 60_000,
+      }),
+    ]);
+    renderBoard();
+
+    await screen.findByTestId('issue-card-i3');
+    expect(screen.getByTestId('claimed-badge-i3')).toHaveTextContent('占用过期');
+    expect(screen.getByTestId('claimed-badge-i3')).toHaveTextContent('codex');
+    expect(screen.getByTestId('claimed-badge-i3').closest('[title]')!.getAttribute('title')).toContain('抢占');
+    // 未过期：文案保持现状（仅 cli id），title 仍为「占用中」，不出现「占用过期」
+    expect(screen.getByTestId('claimed-badge-i4')).toHaveTextContent('dsh');
+    expect(screen.getByTestId('claimed-badge-i4')).not.toHaveTextContent('占用过期');
+    expect(screen.getByTestId('claimed-badge-i4').closest('[title]')!.getAttribute('title')).toBe('占用中');
+  });
+
   it('PERF-9：首次加载渲染列骨架，不把空数组当「暂无任务」', async () => {
     let release: (() => void) | null = null;
     const gate = new Promise<void>((resolve) => {

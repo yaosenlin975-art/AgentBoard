@@ -41,6 +41,8 @@ function IssueCardPriority({ issue }: { issue: Issue }) {
 function IssueCardContents({ issue }: { issue: Issue }) {
   const claimedBy = issue.claimed_by;
   const claimed = claimedBy !== null;
+  // 租约过期判定与服务端抢占口径一致（claim.ts:204 / releaseRunning.ts:9-11：claim_lease_until < now 即可抢占）
+  const leaseExpired = claimed && issue.claim_lease_until !== null && issue.claim_lease_until !== undefined && issue.claim_lease_until < Date.now();
   const depBadge = dependencyBadge(issue);
 
   return (
@@ -78,8 +80,8 @@ function IssueCardContents({ issue }: { issue: Issue }) {
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
         <DecisionMark issue={issue} />
         {claimed && (
-          <Badge tone="neutral" title="占用中">
-            <span data-testid={`claimed-badge-${issue.id}`}>{claimedCli(claimedBy)}</span>
+          <Badge tone="neutral" title={leaseExpired ? '租约已过期，可被其他 agent 抢占' : '占用中'}>
+            <span data-testid={`claimed-badge-${issue.id}`}>{leaseExpired ? `占用过期 · ${claimedCli(claimedBy)}` : claimedCli(claimedBy)}</span>
           </Badge>
         )}
         {issue.comment_count > 0 && (
