@@ -44,6 +44,7 @@ import { parseKnowledgeRefs } from '../services/knowledgeLinks.js';
 import type { KnowledgePageListRow } from '../db/repos/knowledgeSearch.js';
 import { knowledgeDocsStore, type ScopeSelector } from '../knowledge/store.js';
 import { reconcileDocsDir } from '../knowledge/reconcile.js';
+import { DocSourceIndex } from '../knowledge/sourceIndex.js';
 import { ATTACHMENTS_DIR_NAME, assertInsideDocsDir } from '../knowledge/paths.js';
 import { docFileNameFor, type KnowledgeFileMeta } from '@agentboard/shared';
 import type { DocsDirOverrides } from '../knowledge/paths.js';
@@ -181,6 +182,17 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
 
   const router = Router();
 
+  /** KB-DOC-SOURCES-S：普通项目文档只读来源索引（`<workspacePath>/Docs`；按工作区缓存实例） */
+  const sourceIndexes = new Map<string, DocSourceIndex>();
+  const sourceIndexFor = (workspace: { id: string; path: string }): DocSourceIndex => {
+    let index = sourceIndexes.get(workspace.id);
+    if (index === undefined) {
+      index = new DocSourceIndex(join(workspace.path, 'Docs'), workspace.id);
+      sourceIndexes.set(workspace.id, index);
+    }
+    return index;
+  };
+
   // ---- 检索（bm25 排序 + 1–2 字符子串 + snippet，由 .index.json/内存索引承载）----
   router.get('/search', (req, res) => {
     const input = parse(z.object({ scope: z.enum(['common', 'workspace', 'both']), workspace_id: z.string().min(1).optional(), q: z.string(), limit: integerQuery(5, 20).refine(n => n > 0) }), req.query);
@@ -202,6 +214,28 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     const { items, truncated } = view.search({ query: input.q, limit: input.limit, now: Date.now() });
     if (input.scope === 'both') res.set('X-Knowledge-Truncated', truncated ? 'true' : 'false');
     res.json(items.map(withLink));
+  });
+
+  // ---- 普通项目文档只读来源索引（Docs/**/*.md；.agentboard/Docs managed 知识不并入，KB-DOC-SOURCES-S）----
+  router.get('/sources', async (req, res) => {
+    const input = parse(z.object({
+      workspace_id: z.string().min(1),
+      q: z.string().optional(),
+      limit: integerQuery(50, 200).refine(n => n > 0),
+      offset: integerQuery(0, 1_000_000),
+    }), req.query);
+    const workspace = requireWorkspaceRow(input.workspace_id);
+    const index = sourceIndexFor(workspace);
+    const all = input.q !== undefined && input.q !== '' ? await index.search(input.q) : await index.list();
+    res.json({ items: all.slice(input.offset, input.offset + input.limit), total: all.length, limit: input.limit, offset: input.offset });
+  });
+
+  router.get('/sources/detail', async (req, res) => {
+    const input = parse(z.object({ workspace_id: z.string().min(1), id: z.string().min(1) }), req.query);
+    const workspace = requireWorkspaceRow(input.workspace_id);
+    const source = await sourceIndexFor(workspace).get(input.id);
+    if (source === undefined) throw new ApiError(404, 'KNOWLEDGE_SOURCE_NOT_FOUND', '知识来源不存在');
+    res.json({ source, body_md: await sourceIndexFor(workspace).readBody(source) });
   });
 
   // ---- 图聚合（rows 从索引；links/embeds 由正文引用解析，tag/attachment/unresolved 合成节点，P2-03）----

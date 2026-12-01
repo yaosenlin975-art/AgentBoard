@@ -1,0 +1,123 @@
+import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import request from 'supertest';
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { createKnowledgeRestFixture } from './helpers.js';
+
+/**
+ * KB-DOC-SOURCES-S：普通项目文档只读来源索引 REST。
+ * - 真实 app（supertest）打 GET /api/knowledge/sources 与 /sources/detail（接线证明，非 404）。
+ * - 只收普通 *.md（跳过隐藏项/symlink/非 .md）；只读：Docs 内容与 mtime 不变、无新文件。
+ * - 未知 workspace_id / id 404；越界参数 400；响应不回显绝对路径。
+ */
+describe('knowledge sources REST (KB-DOC-SOURCES-S)', () => {
+  let f: ReturnType<typeof createKnowledgeRestFixture>; let a: string; let docs: string;
+  beforeEach(() => {
+    f = createKnowledgeRestFixture(); a = f.a;
+    docs = join(f.docsOf(a), '..', '..', 'Docs'); // 工作区根下的普通 Docs（非 .agentboard/Docs）
+    mkdirSync(join(docs, 'sub'), { recursive: true });
+    writeFileSync(join(docs, 'guide.md'), '# 部署指南\n\n发布前跑冒烟\n', 'utf8');
+    writeFileSync(join(docs, 'sub', 'notes.md'), '# 笔记\n\n缓存刷新细节\n', 'utf8');
+    writeFileSync(join(docs, 'plain.txt'), '不是 md', 'utf8');
+    writeFileSync(join(docs, '.hidden.md'), '# 隐藏\n', 'utf8');
+  });
+  afterEach(() => f.cleanup());
+
+  const snapshot = (): Array<{ path: string; mtimeMs: number; size: number }> => {
+    const out: Array<{ path: string; mtimeMs: number; size: number }> = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else out.push({ path: full, mtimeMs: statSync(full).mtimeMs, size: statSync(full).size });
+      }
+    };
+    walk(docs);
+    return out;
+  };
+
+  it('lists only plain md recursively with contract fields and paginates', async () => {
+    const before = snapshot();
+    const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+    expect(list.status).toBe(200);
+    expect(list.body.total).toBe(2);
+    expect(list.body.limit).toBe(50);
+    expect(list.body.offset).toBe(0);
+    expect(list.body.items.map((item: { rel_path: string }) => item.rel_path).sort()).toEqual(['guide.md', 'sub/notes.md']);
+    const guide = list.body.items.find((item: { rel_path: string }) => item.rel_path === 'guide.md');
+    expect(guide).toMatchObject({ title: '部署指南', workspace_id: a });
+    expect(guide.id).toMatch(/^[0-9a-f]{16}$/);
+    expect(guide.content_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(typeof guide.bytes).toBe('number');
+    expect(typeof guide.mtime_ms).toBe('number');
+    // 分页
+    const page = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a, limit: 1, offset: 1 });
+    expect(page.status).toBe(200);
+    expect(page.body.items).toHaveLength(1);
+    expect(page.body.total).toBe(2);
+    // 详情
+    const detail = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: guide.id });
+    expect(detail.status).toBe(200);
+    expect(detail.body.source.id).toBe(guide.id);
+    expect(detail.body.body_md).toContain('发布前跑冒烟');
+    // 只读：Docs 内容与 mtime 不变、无新文件
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('searches by title and body with shared bm25 ranking', async () => {
+    const byTitle = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a, q: '部署指南' });
+    expect(byTitle.status).toBe(200);
+    expect(byTitle.body.items.map((item: { rel_path: string }) => item.rel_path)).toEqual(['guide.md']);
+    const byBody = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a, q: '缓存刷新' });
+    expect(byBody.body.items.map((item: { rel_path: string }) => item.rel_path)).toEqual(['sub/notes.md']);
+    const miss = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a, q: '不存在的词' });
+    expect(miss.body.items).toEqual([]);
+  });
+
+  it('rejects symlinks/non-md, unknown ids and workspaces, bad params; no absolute paths echoed', async () => {
+    let symlinkMade = false;
+    try {
+      symlinkSync(join(docs, 'guide.md'), join(docs, 'escape.md'), 'file');
+      symlinkMade = true;
+    } catch { // Windows 无符号链接权限时跳过该断言
+    }
+    const before = snapshot();
+    const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+    expect(list.status).toBe(200);
+    if (symlinkMade) expect(list.body.items.map((item: { rel_path: string }) => item.rel_path)).not.toContain('escape.md');
+    const raw = JSON.stringify(list.body);
+    expect(raw).not.toContain(f.root);
+    expect(raw).not.toContain('..');
+    // 未知 id → 404（不回显绝对路径）
+    const unknownId = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: '0'.repeat(16) });
+    expect(unknownId.status).toBe(404);
+    expect(unknownId.body.error.code).toBe('KNOWLEDGE_SOURCE_NOT_FOUND');
+    expect(JSON.stringify(unknownId.body)).not.toContain(f.root);
+    // 未知 workspace → 404；缺参/越界 → 400
+    expect((await request(f.app).get('/api/knowledge/sources').query({ workspace_id: 'nope' })).status).toBe(404);
+    expect((await request(f.app).get('/api/knowledge/sources').query({})).status).toBe(400);
+    expect((await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a, limit: 201 })).status).toBe(400);
+    expect((await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a, offset: -1 })).status).toBe(400);
+    expect((await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a })).status).toBe(400);
+    if (symlinkMade) expect(existsSync(join(docs, 'escape.md'))).toBe(true); // 索引不删不改任何文件
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('delta-refreshes on content change while keeping the path-derived id stable', async () => {
+    const first = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+    const guide = first.body.items.find((item: { rel_path: string }) => item.rel_path === 'guide.md');
+    // 差量刷新：外部改文件后下次请求反映新 hash；id 不变
+    const path = join(docs, 'guide.md');
+    const mtime = new Date(statSync(path).mtimeMs + 2000);
+    writeFileSync(path, '# 部署指南\n\n新增章节内容\n', 'utf8');
+    statSync(path); // 触发元数据刷新
+    const { utimesSync } = await import('node:fs');
+    utimesSync(path, mtime, mtime); // 确保 mtime_ms 变化（同毫秒写入可能不触发差量）
+    const second = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+    const updated = second.body.items.find((item: { rel_path: string }) => item.rel_path === 'guide.md');
+    expect(updated.id).toBe(guide.id);
+    expect(updated.content_hash).not.toBe(guide.content_hash);
+    const detail = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: guide.id });
+    expect(detail.body.body_md).toContain('新增章节内容');
+  });
+});
