@@ -18,6 +18,7 @@ import { useAppStore, type WsStatus } from '../../state/appStore';
 import { useOverlayStore } from '../../state/overlayStore';
 import { THEME_LABEL, useTheme } from '../../theme';
 import { WorkspaceSidebarOverlay, LEFT_PANEL_ID, LEFT_TRIGGER_ID } from '../overlay/WorkspaceSidebarOverlay';
+import { TruncatedTooltip } from '../ui/TruncatedTooltip';
 import { useDecisionLayerCounts } from '../decisions/useDecisions';
 import { useDecisionsScope } from '../../state/useDecisionsScope';
 import { useSidebarShortcut } from './useSidebarShortcut';
@@ -201,7 +202,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
             className="ab-sidebar-ws flex w-full min-w-0 items-center gap-1 text-left text-[17px] font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
           >
             <span aria-hidden="true" className="ab-sidebar-caret shrink-0 text-ink-3">▾</span>
-            <span className="ab-sidebar-label truncate">{workspace?.name ?? '未选择工作区'}</span>
+            <TruncatedTooltip className="ab-sidebar-label">{workspace?.name ?? '未选择工作区'}</TruncatedTooltip>
             {/* 收起态的工作空间方块（首字）；展开态由 .ab-sidebar-label 显示全名 */}
             <span aria-hidden="true" className="ab-sidebar-ws-initial">
               {(workspace?.name ?? '未选择工作区').slice(0, 1)}
