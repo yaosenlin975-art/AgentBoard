@@ -229,13 +229,32 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
             </svg>
           </button>
         </div>
-        <p
-          data-testid="sidebar-workspace-path"
-          className="ab-sidebar-label mt-0.5 truncate text-xs leading-none text-ink-3"
-          title={workspace?.path ?? '未选择工作区'}
-        >
-          {workspace?.path ?? '未选择工作区'}
-        </p>
+        {workspace === null ? (
+          /* WS-EMPTY-CTA：未选工作区时给可点击入口（点开既有工作区选择器浮窗）；收起态按钮本体即命中区（h-9 ≥ 侧栏项高度） */
+          <button
+            type="button"
+            data-testid="sidebar-select-workspace"
+            aria-label="选择工作区"
+            aria-expanded={leftOpen}
+            aria-controls={LEFT_PANEL_ID}
+            data-tip="选择工作区"
+            onClick={toggleLeft}
+            className="ab-sidebar-tip ab-sidebar-entry mt-1 flex h-9 w-full items-center gap-1 rounded-md px-2 text-xs text-accent transition-colors duration-150 hover:bg-accent-soft motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span className="ab-sidebar-label truncate">选择工作区</span>
+          </button>
+        ) : (
+          <p
+            data-testid="sidebar-workspace-path"
+            className="ab-sidebar-label mt-0.5 truncate text-xs leading-none text-ink-3"
+            title={workspace.path}
+          >
+            {workspace.path}
+          </p>
+        )}
         <WorkspaceSidebarOverlay triggerRef={workspaceTriggerRef} />
       </div>
 

@@ -16,8 +16,11 @@ import type { DecisionListItemDto } from '../components/decisions/types';
 import { useAppStore } from '../state/appStore';
 import { useNavStore } from '../state/navStore';
 import { usePanelStore } from '../state/panelStore';
-import { resetOverlays } from '../state/overlayStore';
+import { resetOverlays, useOverlayStore } from '../state/overlayStore';
 import { server } from './server';
+
+/** queryByTestId 的局部别名：保持既有导入面不变 */
+const queryByTestIdSafe = screen.queryByTestId;
 
 const ws: Workspace = { id: 'ws-1', name: '主项目', path: 'D:/WorkSpaces/main', created_at: 1 };
 
@@ -263,6 +266,52 @@ describe('Ctrl/Cmd+B 形态切换（SIDEBAR-4）', () => {
     fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
     // 只切一次：collapsed → expanded（若重复绑定会立刻切回 collapsed）
     expect(useNavStore.getState().sidebarMode).toBe('expanded');
+  });
+});
+
+describe('WS-EMPTY-CTA：未选工作区时的选择入口', () => {
+  /** workspace=null 时渲染：其他 props/store 状态与 renderSideBar 相同 */
+  function renderSideBarEmpty(): void {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <SideBar workspace={null} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('[T14] 未选工作区：两态各有一个可点击入口，点击打开既有工作区选择器浮窗', async () => {
+    renderSideBarEmpty();
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-mode', 'collapsed');
+
+    // 收起态：入口存在（按钮本体即命中区），占位路径行不渲染
+    const cta = screen.getByTestId('sidebar-select-workspace');
+    expect(cta.tagName).toBe('BUTTON');
+    expect(queryByTestIdSafe('sidebar-workspace-path')).toBeNull();
+
+    // 点击 → 打开既有选择器（overlayStore.left 翻真 + 浮窗面板出现）
+    fireEvent.click(cta);
+    expect(useOverlayStore.getState().left).toBe(true);
+    await waitFor(() => expect(screen.getByTestId('workspace-sidebar')).toBeInTheDocument());
+    expect(cta).toHaveAttribute('aria-expanded', 'true');
+    expect(cta).toHaveAttribute('aria-controls', 'workspace-sidebar');
+  });
+
+  it('[T15] 未选工作区（展开态）：入口同样出现并联动 aria-expanded；已选工作区则入口不渲染', () => {
+    renderSideBarEmpty();
+    fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-mode', 'expanded');
+
+    // 展开态：入口带可见文字
+    const cta = screen.getByTestId('sidebar-select-workspace');
+    expect(cta).toHaveTextContent('选择工作区');
+    expect(queryByTestIdSafe('sidebar-workspace-path')).toBeNull();
+
+    // 已选工作区：入口不出现，路径行回归
+    cleanup();
+    renderSideBar();
+    expect(screen.queryByTestId('sidebar-select-workspace')).toBeNull();
+    expect(screen.getByTestId('sidebar-workspace-path')).toBeInTheDocument();
   });
 });
 

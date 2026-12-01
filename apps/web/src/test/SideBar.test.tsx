@@ -117,12 +117,12 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     expect(entry.className).not.toContain('text-sm');
   });
 
-  it('未选工作区时显示占位文案（名称与路径都占位）', () => {
+  it('未选工作区时显示占位文案（名称占位；路径行换成选择工作区入口，WS-EMPTY-CTA）', () => {
     renderSideBar(null);
     expect(screen.getByTestId('topbar-workspace')).toHaveTextContent('未选择工作区');
-    const path = screen.getByTestId('sidebar-workspace-path');
-    expect(path).toHaveTextContent('未选择工作区');
-    expect(path).toHaveAttribute('title', '未选择工作区');
+    // 路径占位行不再渲染，换成可点击入口（WS-EMPTY-CTA，见 sidebarCollapse.test.tsx [T14]/[T15]）
+    expect(screen.queryByTestId('sidebar-workspace-path')).toBeNull();
+    expect(screen.getByTestId('sidebar-select-workspace')).toBeInTheDocument();
   });
 
   it('AUDIT-SETTINGS（F-13）：状态行主题只读显示，不再是切换入口', async () => {
