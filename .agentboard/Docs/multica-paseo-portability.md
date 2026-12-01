@@ -2,6 +2,50 @@
 id: 4805ce8a-fab2-41a5-af29-68258c75af32
 slug: multica-paseo-portability
 title: "multica / paseo 可移植性结论"
+revision: 4
+scope: workspace
+workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
+status: active
+domain: board
+category: open
+landed: landed
+sources:
+  - source_id: "file:Docs/research/refs-portability.md"
+    source_type: file
+    locator: Docs/research/refs-portability.md
+    captured_at: 1796130028319
+    content_hash: f91fb940df636cc672fc15194c4daca8baf106859db54f4fe4a9244f246a80b0
+  - source_id: "file:Docs/research/ours-vs-refs.md"
+    source_type: file
+    locator: Docs/research/ours-vs-refs.md
+    captured_at: 1796130028319
+    content_hash: 8bb948ef8c6a6aa5e4639437b6846ceab834b59d275f9035f91b7bb5f808c177
+evidence:
+  - source_id: "file:Docs/research/ours-vs-refs.md"
+    locator: "Docs/research/ours-vs-refs.md:9-76"
+  - source_id: "file:Docs/research/ours-vs-refs.md"
+    locator: "Docs/research/ours-vs-refs.md:77-132"
+  - source_id: "file:Docs/research/ours-vs-refs.md"
+    locator: "Docs/research/ours-vs-refs.md:133-155"
+  - source_id: "file:Docs/research/refs-portability.md"
+    locator: "Docs/research/refs-portability.md:7-99"
+  - source_id: "file:Docs/research/refs-portability.md"
+    locator: "Docs/research/refs-portability.md:101-181"
+  - source_id: "file:Docs/research/refs-portability.md"
+    locator: "Docs/research/refs-portability.md:183-293"
+content_hash: 0c9d4b2079f40b82e66bf06ff77e19795f4ef2d3c7b44791f40f4582dc0ed296
+expires_at: null
+created_at: 1796125889135
+updated_at: 1796137516390
+created_by: kb-cli
+updated_by: kb-cli
+change_note: ""
+---
+
+---
+id: 4805ce8a-fab2-41a5-af29-68258c75af32
+slug: multica-paseo-portability
+title: "multica / paseo 可移植性结论"
 revision: 2
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
@@ -53,16 +97,19 @@ change_note: ""
 - C 缺失但投入产出不划算。
 - D 架构里无对应概念：缺的是前提层，不是这条建议本身。
 
-## 一 值得补（5 条）
+## 一 值得补（5 条）——已全部落地
 
-| 编号 | 条目 | 落点 | 成本 |
+| 编号 | 条目 | 实际落点 | 状态 |
 | --- | --- | --- | --- |
-| 10 | effective status：状态 + 占用者/租约合成显示 | `apps/server/src/services/releaseRunning.ts`（租约判定）、`apps/web/src/components/board/IssueCard.tsx:81` | 低 |
-| 23 | 截断才提示 tooltip | `apps/web/src/components/board/IssueCard.tsx:48`、`apps/web/src/components/shell/SideBar.tsx:204` | 低 |
-| 25 | 提交按钮 disabled 附理由 | `apps/web/src/components/topbar/NewIssueDialog.tsx:208`、`:732` | 低 |
-| 33 | 侧栏空态给引导入口 | `apps/web/src/components/shell/SideBar.tsx:200-208` | 低 |
-| 37 | 设置页快捷键录制与冲突检测 | `apps/web/src/components/topbar/SettingsDialog.tsx:93-100` | 中 |
+| 10 | 占用徽章区分租约有效与已过期 | `apps/web/src/components/board/IssueCard.tsx`（leaseExpired 分支，卡 c9b62df6，commit 4066c10） | 已落地 |
+| 33 | 侧栏未选工作区时给出选择入口 | `apps/web/src/components/shell/SideBar.tsx`（sidebar-select-workspace 按钮，卡 b191234c，commit 718cf9a） | 已落地 |
+| 25 | 新建任务提交按钮禁用附理由 | `apps/web/src/components/topbar/NewIssueDialog.tsx`（submitDisabledReason，卡 f478c946，commit 50b251e） | 已落地 |
+| 23 | 长文本截断时才提示 tooltip | `apps/web/src/components/ui/TruncatedTooltip.tsx`（新公共组件，IssueCard/SideBar 接线，卡 83e8f4a0，commit f6c6d1a） | 已落地 |
+| 37 | 默认全局快捷键与设置页改键（含冲突检测） | `apps/web/src/lib/shortcuts.ts`（新）+ `SettingsDialog.tsx` 快捷键段（卡 d750d823，commit 53a357b） | 已落地 |
 
+落地口径与原表差异：#37 原写「新增 settings 契约键」不成立——用户级界面偏好走 localStorage `agentboard.shortcuts`，服务端不消费（详见卡 d750d823 评论 3c9e92ba）。
+
+验证基线：web 测试 129 files/1174 → 131 files/1191 tests 全绿；每张卡父会话独立复算（diff 审阅 + 定向 + 全量复跑 + 反向验证证据核对）。
 ## 二 已有，不重复造（9 条）
 
 | 编号 | 条目 | 现有实现 |
@@ -95,4 +142,5 @@ change_note: ""
 
 - `Docs/research/refs-portability.md`：40 条原始清单（功能 22 + UI 18 + 放弃 13）。
 - `Docs/research/ours-vs-refs.md`：逐条对照与证据（功能面 9-76、UI 面 77-132、结论 133-155）。
+
 
