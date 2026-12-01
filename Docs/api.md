@@ -663,6 +663,7 @@ kb knowledge link cache-policy --scope common   # 默认输出 [[cache-policy]]�
 | `issue.deleted` | `{ issue_id, workspace_id }` | DELETE /api/issues/:id |
 | `comment.added` | `{ comment: IssueComment }` | 任意新评论落库（手动评论、done notes、fail reason、release 评论、重启恢复 system 评论）；同一事务内先于 issue.changed |
 | `clis.changed` | `{ clis: CliInfo[] }` | 服务启动探测完成后一次（`index.ts:67`）；运行期无刷新端点 |
+| `knowledge.changed` | 无载荷 | 知识页写端点成功后（POST /pages、PUT /pages/:id、POST /pages/:id/actions、POST /pages/:id/rename、POST /pages/import）；前端失效知识列表/星图/详情缓存 |
 
 已下线事件（f339eb31 / 53f0fe3c，不再广播且已从 `WsEvent`/`ServerWsEvent` 联合类型移除）：`session.changed`、`session.deleted`、`session.event`、`session.runtime`、`session.paused`、`session.resumed`、`session.plan`、`session.usage`、`session.turn`、`session.approval_request`、`message.added`、`team_update`、`account.notice`。当前 `ServerWsEvent = WsEvent | DecisionEvent`（`packages/shared/src/types.ts`）。
 

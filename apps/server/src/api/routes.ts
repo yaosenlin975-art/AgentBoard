@@ -222,6 +222,7 @@ export function createRouter(deps: RouterDeps): Router {
   // 写幂等记录库（idempotency 表属服务基础设施）、旧库只读探测（图片可见性 403/404 区分）。
   router.use('/knowledge', createKnowledgeRouter({
     maxGraphPages: deps.knowledgeGraphPageLimit,
+    broadcast: deps.broadcast,
     getWorkspaceRow: (workspaceId) => {
       const row = getWorkspace(deps.db, workspaceId);
       return row === null ? null : { id: row.id, name: row.name, path: row.path };

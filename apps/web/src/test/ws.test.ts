@@ -74,6 +74,11 @@ describe('eventToQueryKeys', () => {
     expect(eventToQueryKeys(event)).toEqual([['clis']]);
   });
 
+  it('knowledge.changed → 知识缓存前缀族', () => {
+    const event: WsEvent = { type: 'knowledge.changed' };
+    expect(eventToQueryKeys(event)).toEqual([['knowledge'], ['knowledge-graph'], ['knowledge-page'], ['knowledge-recent']]);
+  });
+
   // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice 已从
   // WsEvent / ServerWsEvent 联合类型移除，对应事件不再存在，用例随之删除。
 });
@@ -166,6 +171,7 @@ const EVENT_FIXTURES = {
   },
   'comment.delivery.changed': { type: 'comment.delivery.changed', issue_id: 'i-1', comment_ids: [] },
   'clis.changed': { type: 'clis.changed', clis: [] },
+  'knowledge.changed': { type: 'knowledge.changed' },
   'decision.grace_started': {
     type: 'decision.grace_started',
     workspace_id: 'ws-1',
@@ -242,7 +248,8 @@ describe('eventToQueryKeys 类型护栏', () => {
   });
 
   it('夹具覆盖 ServerWsEvent 的全部 type（缺键由 satisfies 编译期拦截）', () => {
-    // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice / team_update 移除后共 13 类
-    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(13);
+    // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice / team_update 移除后共 13 类；
+    // knowledge.changed 加入后 14 类
+    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(14);
   });
 });

@@ -17,7 +17,7 @@ import express, { Router } from 'express';
 import { z } from 'zod';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type { KnowledgePage, KnowledgeScope } from '@agentboard/shared';
+import type { KnowledgePage, KnowledgeScope, ServerWsEvent } from '@agentboard/shared';
 import { normalizeDocSlug } from '@agentboard/shared';
 import type { Db } from '../db/connection.js';
 import { ApiError, NotFoundError, ValidationError } from '../errors.js';
@@ -89,6 +89,8 @@ export interface KnowledgeRouterOptions {
   mutationDb?: Db;
   /** 旧库只读探测（图片兼容读取的 403/404 区分；页不在 Docs 时按旧库行判断归属） */
   legacyPageOwner?: (pageId: string) => { scope: 'common' | 'workspace'; workspace_id: string | null } | null;
+  /** 知识写端点成功后广播 WS 事件（缺省不广播；测试注入收集器） */
+  broadcast?: (event: ServerWsEvent) => void;
 }
 
 /** PROV-B 请求体（schema 内联，schemas.ts 属禁改集） */
@@ -646,6 +648,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
         throw error;
       }
     }
+    options.broadcast?.({ type: 'knowledge.changed' });
     res.json({
       pages: pages.map(page => ({ ...page, ...knowledgeLinkFields(page) })),
       warnings: planned.warnings,
@@ -660,6 +663,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     const { scope: _scope, workspace_id: _workspace, ...content } = body;
     const { repo, workspacePath, docsDir } = targetFor(scope.scope, scope.workspace_id);
     const result = mutation(req, () => repo.create({ ...content, scope: scope.scope, workspace_id: scope.workspace_id }));
+    options.broadcast?.({ type: 'knowledge.changed' });
     res.json({
       ...result,
       ...knowledgeLinkFields(result),
@@ -673,6 +677,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     const scope = scopeOf(req.body);
     const { repo, workspacePath, docsDir } = targetFor(scope.scope, scope.workspace_id);
     const result = mutation(req, () => repo.revise(req.params.id!, scope, expected_revision, patch));
+    options.broadcast?.({ type: 'knowledge.changed' });
     res.json({
       ...result,
       ...knowledgeLinkFields(result),
@@ -689,6 +694,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     if (body.action === 'delete' && images !== undefined) {
       try { await images.removePageFiles(req.params.id!); } catch { /* legacy 清理失败不影响删除 */ }
     }
+    options.broadcast?.({ type: 'knowledge.changed' });
     res.json({
       ...result,
       ...(result.scope === 'workspace' && body.action !== 'delete' ? { page_commit: fileCommitMarker(result, docsDir, workspacePath) } : { page_commit: null }),
@@ -727,6 +733,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
         } catch { /* 单区失败不阻断改名 */ }
       }
     }
+    options.broadcast?.({ type: 'knowledge.changed' });
     res.json({
       ...result.page,
       ...knowledgeLinkFields(result.page),

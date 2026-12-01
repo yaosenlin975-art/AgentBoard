@@ -284,7 +284,9 @@ export type WsEvent =
   | { type: 'issue.deleted'; issue_id: string; workspace_id: string }
   | { type: 'comment.added'; comment: IssueComment }
   | { type: 'comment.delivery.changed'; issue_id: string; comment_ids: string[] }
-  | { type: 'clis.changed'; clis: CliInfo[] };
+  | { type: 'clis.changed'; clis: CliInfo[] }
+  /** 知识写端点（create/revise/action/rename/import）成功后广播；前端失效知识缓存前缀族 */
+  | { type: 'knowledge.changed' };
   // RETIRE-CHAT / 53f0fe3c：session.* / message.added / account.notice 事件随聊天与账号服务下线，
   // 已从本联合类型移除（服务端不再广播，前端不再有对应 case）。
 

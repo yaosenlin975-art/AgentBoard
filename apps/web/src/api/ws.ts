@@ -48,6 +48,9 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
       return [['comments', event.issue_id], ['pending-attachments', event.issue_id]];
     case 'clis.changed':
       return [['clis']];
+    case 'knowledge.changed':
+      // 知识写端点（create/revise/action/rename/import）成功后广播；前缀族覆盖列表/星图/详情/最近页缓存
+      return [['knowledge'], ['knowledge-graph'], ['knowledge-page'], ['knowledge-recent']];
     case 'decision.grace_started':
     case 'decision.answered':
     case 'decision.expired':
