@@ -7,7 +7,7 @@
 //! - `resolve_server_entry`：仓库内 = `apps/server/dist/index.js`；便携包 = `<stage>/app/apps/server/dist/index.js`；
 //!   macOS .app（B10）= `Contents/Resources/payload/app/apps/server/dist/index.js`
 //! - `resolve_node`：仓库内 = PATH 上的 `node`；便携包 = `<stage>/runtime/node.exe`；
-//!   macOS .app（B10）= `Contents/Resources/payload/runtime/node`（darwin 版 node 随包）
+//!   macOS .app（B10）= `Contents/Resources/payload/runtime/darwin-arm64/node`（darwin 版 node 随包）
 //!
 //! 平台：壳层代码全平台编译（macOS 分支见上述候选与 main.rs 的平台 cfg）。
 
@@ -693,7 +693,7 @@ fn resolve_server_entry() -> Result<PathBuf, String> {
 
 /// node 候选：环境变量 `AGENTBOARD_NODE` → 包内 runtime（平台对应二进制名）→ PATH 上的 `node`。
 /// 名字按平台取（Windows `node.exe`，macOS/Linux `node`）；macOS .app 额外查
-/// `Contents/Resources/payload/runtime/node`（B10 随包 runtime，build-macos.mjs 落位）。
+/// `Contents/Resources/payload/runtime/darwin-arm64/node`（B10 随包 runtime，build-macos.mjs 落位）。
 fn resolve_node() -> PathBuf {
     if let Some(raw) = env::var_os("AGENTBOARD_NODE") {
         let path = PathBuf::from(raw);
@@ -708,7 +708,9 @@ fn resolve_node() -> PathBuf {
         exe_dir.join("../../runtime"),
         exe_dir.join("../runtime"),
         exe_dir.join("runtime"),
-        // macOS .app（B10）：AgentBoard.app/Contents/Resources/payload/runtime/node
+        // macOS .app（B10）：AgentBoard.app/Contents/Resources/payload/runtime/darwin-arm64/node
+        exe_dir.join("../Resources/payload/runtime/darwin-arm64"),
+        // 兼容旧布局（无 arch 子目录）
         exe_dir.join("../Resources/payload/runtime"),
     ];
     #[cfg(windows)]

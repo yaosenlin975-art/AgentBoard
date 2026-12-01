@@ -7,7 +7,7 @@
  *   - 托盘：Tauri 官方托盘 API，同一套代码在 mac 上落到菜单栏图标，不写平台私有实现。
  *   - node（B10 / MAC-TRIAL-B10）：mac 产物自带 darwin 版 node 与 server payload，目标机免装 Node。
  *     node 来源只认 AGENTBOARD_NODE_DARWIN 或仓库 runtime/darwin-<arch>/node（复制进
- *     desktop/src-tauri/payload/runtime/node，经 tauri.macos.conf.json 的 bundle.resources 落到
+ *     desktop/src-tauri/payload/runtime/darwin-arm64/node，经 tauri.macos.conf.json 的 bundle.resources 落到
  *     .app 的 Contents/Resources/payload/，.app 与 .dmg 同源）；PATH 上的 node 仅作构建期兜底，
  *     不随包（目标机需自备 Node）。绝不接受 node.exe，避免把 Windows 二进制交叉打进 mac 包。
  *     server payload（server bundle + web dist + darwin 原生模块）由 scripts/assemble-payload.mjs
@@ -34,7 +34,7 @@ const DESKTOP = join(ROOT, 'desktop');
 const TAURI_DIR = join(DESKTOP, 'src-tauri');
 /** B10：随包 payload 组装目录（构建产物，gitignore）；tauri.macos.conf.json 把它声明为 bundle.resources。 */
 const PAYLOAD_DIR = join(TAURI_DIR, 'payload');
-const PAYLOAD_NODE = join(PAYLOAD_DIR, 'runtime', 'node');
+const PAYLOAD_NODE = join(PAYLOAD_DIR, 'runtime', 'darwin-arm64', 'node');
 
 const args = process.argv.slice(2);
 const hasFlag = (name) => args.includes(name);
@@ -226,7 +226,7 @@ function stagePayload() {
     copyFileSync(node.path, PAYLOAD_NODE);
     chmodSync(PAYLOAD_NODE, 0o755);
     nodeBundled = true;
-    step('随包 node', 'ok', `${node.label} → ${relative(ROOT, PAYLOAD_NODE)}（.app 内 Contents/Resources/payload/runtime/node）`);
+    step('随包 node', 'ok', `${node.label} → ${relative(ROOT, PAYLOAD_NODE)}（.app 内 Contents/Resources/payload/runtime/darwin-arm64/node）`);
   } else if (node) {
     step('随包 node', 'skip', 'PATH 上的 node 不随包：目标机需自备 Node；放 runtime/darwin-<arch>/node 或设 AGENTBOARD_NODE_DARWIN 可随包');
   } else {
@@ -249,7 +249,7 @@ function stagePayload() {
 function fixupAppPayloadPermissions(bundleDirs) {
   for (const bundleRoot of bundleDirs) {
     const app = join(bundleRoot, 'macos', 'AgentBoard.app');
-    const bundled = join(app, 'Contents', 'Resources', 'payload', 'runtime', 'node');
+    const bundled = join(app, 'Contents', 'Resources', 'payload', 'runtime', 'darwin-arm64', 'node');
     if (existsSync(bundled)) {
       chmodSync(bundled, 0o755);
       step('随包 node 执行位', 'ok', relative(ROOT, bundled));
