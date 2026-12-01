@@ -180,6 +180,118 @@
 - 移植成本：高
 - 建议：放弃（超出当前范围，且与「通用软件工程」边界内的浏览器验证不同）
 
+## UI 设计借鉴
+
+只梳理 UI/交互设计维度；功能面条目见前两章，不重复。来源路径均相对各参考项目根（multica = `D:\WorkSpaces\refs\multica`，paseo = `D:\WorkSpaces\refs\paseo`）。
+
+### 看板列虚拟滚动阈值与 seed 兜底（multica）
+- 来源：`packages/views/issues/components/board-column.tsx:48-80`（列宽 280、种子 10 张、估算卡高 110、`BOARD_VIRTUALIZE_THRESHOLD = 30`、`EMPTY_VIRTUOSO_COMPONENTS = {}`）、`:404-458`（`initialItemCount`、`defaultItemHeight`、`increaseViewportBy`、ref 未落定时 seed 兜底）
+- 契合点：`apps/web` 四列看板任务量上升后必然遇到滚动性能；阈值 + 种子数是本工作区可直接抄的参数化策略。
+- 移植成本：中（需引入虚拟列表依赖与滚动恢复）
+- 建议：借鉴（先抄阈值/种子参数与「小列不虚拟化」，依赖选型另议）
+
+### 插入位置不做预测 + 拖拽/沉降状态机（multica）
+- 来源：`packages/views/issues/components/board-column.tsx:43-46`（注释：服务端 ORDER BY 用 PostgreSQL `en_US.utf8`，JavaScript 无法忠实复现，显示不准确的指示不如不显示）、`use-drag-settle.ts:35-121`（拖拽中与沉降期间冻结本地列镜像，`settleVersion` 触发一次重同步，等值守卫阻断冷载更新环）
+- 契合点：本工作区看板拖拽已有实现（`Docs/参考代码索引.md` §①）；缺的是「服务端排序为准 + 拖拽期间本地镜像冻结」的确定性。
+- 移植成本：中
+- 建议：借鉴（取状态机与等值守卫；不引入服务端排序依赖）
+
+### 截断才提示的 tooltip（multica）
+- 来源：`packages/ui/components/common/truncated-tooltip.tsx:16-33`（只在实际裁剪轴上判截断）、`:76-120`（hover 前不挂载 tooltip）、`:145-171`（截断时才成为 tab stop）
+- 契合点：`apps/web` 卡片标题/标识符/账号名大量 `line-clamp`；现在 hover 提示无差别弹出。
+- 移植成本：低
+- 建议：移植
+
+### 列表列折叠保持滚动位置（multica）
+- 来源：`packages/views/layout/list-column.tsx:20-27`（折叠时列仍挂载，保留列表滚动位置）、`:28-118`（`inert` + `w-0` + `overflow-hidden`，peek 时只有内层 motion 浮起）
+- 契合点：本工作区看板/详情是列表+详情两栏；窄屏折叠侧栏若卸载会丢滚动与筛选状态。
+- 移植成本：低
+- 建议：移植
+
+### 提交按钮三态与 disabled 理由（multica）
+- 来源：`packages/ui/components/common/submit-button.tsx:70`（`mode = running ? "stop" : loading || busy ? "loading" : "send"`）、`:82`（`aria-disabled` 仍保留可点以显示理由）、`:86-88`（`focusableWhenDisabled` / `aria-busy`）、`:109-113`（busy 也转圈而非只变灰）、`:128`（tooltip 优先级 stop > 理由 > 常规）
+- 契合点：本工作区任务/评论提交按钮需要区分「发送中 / 上传中 / 可停止」与「为什么不能发」。
+- 移植成本：低
+- 建议：移植
+
+### 设置页快捷键录制与冲突检测（multica）
+- 来源：`packages/views/settings/components/keyboard-shortcuts-tab.tsx:47-53`（`CaptureError` 五类：conflict/reserved/send/unsafe/unrecognized）、`:90-157`（`capture`/`commit` 流程）、`:239-253`（固定快捷键区）、`:286-433`（`ShortcutRow`：录音按钮 `aria-pressed`、错误 `role="alert"`）
+- 契合点：本工作区 `kb`/swing-dev 有快捷键面（`Docs/designs/ui/`），但无录制式自定义。
+- 移植成本：中（需快捷键表 + 冲突索引 + 保留键判定）
+- 建议：借鉴（先抄冲突分类与「保留键不可改」规则）
+
+### 主题预览自绘应用窗口（multica）
+- 来源：`packages/views/settings/components/theme-swatch.tsx:47-62`（10 种 swatch token）、`:65-121`（oklch 基准 + `var()` 递归解析 + `WeakMap` 缓存）、`:145-185`（SVG `viewBox="0 0 160 100"` 画 sidebar + page + brand 按钮）；`packages/views/settings/components/appearance-tab.tsx:44-90`（字体/字号/内容宽度/主题包导入导出的完整外观面）
+- 契合点：本工作区有深色模式与 `Docs/designs/ui/` 设计页；主题选择器若无预览，用户只能盲选。
+- 移植成本：低
+- 建议：借鉴（先做静态 SVG 预览，不做主题包 ZIP 导入导出）
+
+### Inbox 空态四态与内联撤销（multica）
+- 来源：`packages/views/inbox/components/inbox-empty-state.tsx:39-48`（四态：选择提示 / Snoozed / Archived / 过滤空 / Inbox Zero）、`:90-123`（按 `entry.kind` 分派撤销，失败保留可重试）、`:229-293`（Inbox Zero 的图形 + 撤销 + snoozed 摘要）；`inbox-undo-toast.ts:5-48`（10s 内联撤销 + `Z` 键）；`inbox-list.tsx:25-47`（行高估算 58 与「Tab 只到已挂载行」的已知取舍说明）
+- 契合点：本工作区有通知/待办面与 `swing-dev` 机动巡检；「批量操作后 10 秒内可撤销」是低成本高感知的交互。
+- 移植成本：中（需 pending 单例 + 撤销分派 + toast）
+- 建议：移植
+
+### 能力横幅：只读原因的文案表（multica）
+- 来源：`packages/ui/components/common/capability-banner.tsx:4-16`（resource 与 reason 枚举）、`:34-63`（`role="status"` + 虚线边框 + 锁图标）、`:65-93`（`getCopy` 文案表：guest 只读、最后一个 owner 不可降级、私有资源仅 owner 与管理员）
+- 契合点：本工作区一卡一占用者、他人不可改；现在缺「为什么不能改」的可读解释。
+- 移植成本：低
+- 建议：移植
+
+### 分段式 section 错误边界（multica）
+- 来源：`packages/ui/components/common/error-boundary.tsx:28-35`（注释：包住时间线、评论列表、侧栏面板等单节，避免单节渲染崩溃整页白屏；整页用路由级错误 UI）、`:36-79`（`resetKeys` 自动 reset）、`:81-101`（`DefaultFallback` `role="alert"` + Try again）
+- 契合点：本工作区看板/详情/日志多面板；单面板异常不应整页崩。
+- 移植成本：低
+- 建议：移植
+
+### 外观令牌一次写入全部主题（paseo）
+- 来源：`packages/app/src/appearance/apply.ts:15-33`（`AppearanceInput` + 派生字号 ramp 注释）、`:34-53`（`scaleFontSize` 按 UI base 比例缩放 sm→2xl）、`:64-110`（`themeKeys = [activeTheme, ...其余]` 逐主题 `UnistylesRuntime.updateTheme` 写 fontFamily/fontSize/lineHeight/contentMaxWidth/`colors.syntax`）
+- 契合点：本工作区多主题若逐主题手写 CSS 变量易漏；一次写入 + 幂等注释（`code` 绝对设为 `codeSize`）可直接借。
+- 移植成本：低
+- 建议：移植
+
+### 主题瓦片 16:9 自绘预览（paseo）
+- 来源：`packages/app/src/appearance/theme-picker.tsx:20-24`（system/auto 置首，注释「System leads the grid because it is the default.」）、`:26-31`（`PREVIEW_ASPECT_RATIO = 16/9`，「每个主题用自己的 token 画小预览，选瓦片即整应用主题」）、`:214-293`（tile/preview/previewLine/systemDarkHalf 样式）
+- 契合点：与 multica 的主题预览同源思路；本工作区设置面板可二选一。
+- 移植成本：低
+- 建议：移植（与 multica 版合并为同一组件）
+
+### 密度按指针/触摸分档（paseo）
+- 来源：`packages/app/src/styles/density.ts:11-18`（只有 opt-in 表面用触摸尺寸，plain token 始终 pointer 尺寸）、`:22-34`（`rowHeight` touch 44 / pointer 36、`tightRowHeight` 44/28、`iconButton` 工具条高度、`blockGap` xs/md）、`:36-59`（`resolveDensity` / `densityIconProps`）
+- 契合点：本工作区 desktop 与 mobile 共用设计 token；「触摸目标 vs 指针紧凑」是跨端一致性的关键参数。
+- 移植成本：低
+- 建议：借鉴（先抄 touch/pointer 两档与 `bySizing` 写法）
+
+### 无文字加载态与骨架脉冲（paseo）
+- 来源：`packages/app/src/components/ui/loading-state.tsx:11-14`（注释：只有一个居中 spinner、无可见文字，切换 cache/host/fill 等待时位置不移动）、`:15-32`（`accessibilityLabel` 仅屏幕阅读器可读）；`packages/app/src/components/ui/skeleton.tsx:4-34`（`Animated.loop` 1s 0.4↔0.8 透明度脉冲，`useNativeDriver`）
+- 契合点：本工作区任务启动/日志加载/账号同步多处等待态；统一「无文字 spinner + 骨架」可减少布局抖动。
+- 移植成本：低
+- 建议：移植
+
+### 状态徽章四变体（paseo）
+- 来源：`packages/app/src/components/ui/status-badge.tsx:5`（`success | warning | error | muted`）、`:15-42`（`label` + 可选 `leading` + `sm|xs`）、`:44-86`（pill 圆角 + 边框 + `status*Tint` 背景 + `status*` 文字色）
+- 契合点：本工作区卡片状态/验收状态/配额状态需要统一徽章语义，而不是散用色块。
+- 移植成本：低
+- 建议：移植
+
+### 侧栏空态是「体」不是「屏」（paseo）
+- 来源：`packages/app/src/components/sidebar/empty-states.tsx:31-38`（注释：列表模式的空态渲染在列表自己的滚动区、在它已拥有的 section header 之下；替换列表而非替换其 body 会连 header 一起消失——这正是「过滤掉最后一行把正在过滤的菜单关掉」的原因）、`:39-68`（`SidebarFilterEmptyState` 一键清空全部过滤）、`:70-107`（项目空态给 Add project / Import session）
+- 契合点：本工作区侧栏筛选/搜索已有；空态接管整页是常见回归源。
+- 移植成本：低
+- 建议：移植
+
+### 紧凑头 islands 无背景与标题骨架（paseo）
+- 来源：`packages/app/src/components/headers/compact-header.tsx:43-50`（注释：导航钮与操作各自成岛，标题左对齐居中，header 与岛都不画背景，流式内容与浮层内容下观感一致）、`:51-101`（`paddingTop = insets.top + (usesTitlebarHeight ? 0 : HEADER_TOP_PADDING_MOBILE)`）、`:103-126`（`loading` 时标题换骨架条）
+- 契合点：本工作区 mobile 壳与 desktop 标题栏需要同一套「岛」模型；标题骨架避免加载时跳字。
+- 移植成本：低
+- 建议：借鉴（移动端优先）
+
+### 同步 loader 点阵（paseo）
+- 来源：`packages/app/src/components/synced-loader/state.ts:1-2`（`SYNCED_LOADER_DURATION_MS = 950`、6 点）、`:4-11`（6 帧透明度矩阵）、`:16-31`（`getSyncedLoaderStep` / `getSyncedLoaderDotOpacity`）
+- 契合点：本工作区有同步/索引/快照类等待；点阵比单 spinner 更「有进度感」，且可纯 CSS/RN 实现。
+- 移植成本：低
+- 建议：移植
+
 ## 不移植/放弃清单
 
 | 条目 | 来源 | 理由 |
@@ -194,6 +306,11 @@
 | 移动端跨端（paseo） | `packages/app`（Expo） | 本工作区移动端为壳；重写为 Expo 不现实 |
 | 双向语音（paseo） | `packages/expo-two-way-audio/` | 本地 ASR 已有设计；双向语音需原生音频引擎，暂缓 |
 | multica daemon 环境注册（multica） | `CLI_AND_DAEMON.md:329-344` | 与 DSH 工作区模型不符；只取其日志读取与脱敏部分 |
+| multica 设置页 20+ 频道/插件/席位 tab（放弃） | `packages/views/settings/components/`（channels-tab、plugins-tab、members-tab、seat-invite-purchase、voice-input-tab 等） | 本工作区无多 IM 频道与席位计费模型；整套平台面板是过度设计 |
+| multica 主题包 ZIP 导入导出与本地字体发现（放弃） | `appearance-tab.tsx:44-90`（`exportTheme`/`themeFromFiles`/`writeZip`/`useLocalCjkFonts`） | 当前主题面小；ZIP 打包与字体发现是平台级投入 |
+| paseo 桌面端自定义标题栏捕获/拖拽（放弃） | `packages/desktop/capture-harness/`（titlebar-drag.js、run.sh、editor-targets） | 本工作区 desktop 已有壳；重做标题栏与编辑器目标探测 ROI 低 |
+| paseo 移动端长按拖拽排序全套（放弃） | `packages/app/src/components/sidebar/use-long-press-drag-interaction.ts`、`components/drag-reorder/` | 移动端为壳；需先有可排序的移动端列表 |
+| paseo 分段控件段下 tooltip（放弃） | `packages/app/src/components/ui/segmented-control.tsx:16-38` | 与「截断才提示」规则冲突：段标签短，tooltip 属噪音 |
 
 ## 结论
 
@@ -202,11 +319,13 @@
 1. 移植 multica 失败原因分类学（`server/pkg/taskfailure`）：本工作区 `server/` 同为 Go，词表 + Classify 可直接落，且是重试/终局判定的公共底座。
 2. 移植 paseo 客户端能力协商（`packages/protocol/src/client-capabilities.ts`）：多端协议兼容的成本最低、收益最直接，且带 COMPAT 移除日期的注释规范可一并抄。
 3. 移植 paseo 披露保持（`docs/agent-stream-disclosure.md`）：只动交互层，解决长回复被流式输出反复拉回底部的问题。
-4. 移植 multica inbox 分组与静音默认值（`server/internal/inbox/registry.go`）：先抄分组枚举与「点名不与评论同组」规则。
-5. 借鉴 paseo 编排技能（`public-docs/skills.md:13-18`）：与本工作区 `skills/` 同源，先做 handoff 与 committee。
-6. 借鉴 multica 密钥密封格式与 AAD 绑定（`docs/agent-secret-encryption.md:19-50`）：先抄格式与列不可变约束，KMS 后定。
-7. 借鉴 paseo 时间线序列与分页补齐（`docs/timeline-sync.md:29/84/142`）：只取序列去重与分页补齐。
-8. 借鉴 multica 维护作业 processor 契约（`docs/maintenance-jobs.md:229-237`）：为后续维护作业定 type+version+preflight+dry-run 门槛。
+4. 移植 multica 截断才提示的 tooltip（`packages/ui/components/common/truncated-tooltip.tsx:76-120`）：纯交互层、无后端依赖，是 UI 条目里成本最低、覆盖最广的一条。
+5. 移植 multica inbox 分组与静音默认值（`server/internal/inbox/registry.go`）：先抄分组枚举与「点名不与评论同组」规则。
+6. 移植 paseo 外观令牌一次写入全部主题（`packages/app/src/appearance/apply.ts:64-110`）与主题瓦片预览（`theme-picker.tsx:26-31`）：多主题一致性的底座，抄完可直接支撑设置面板。
+7. 移植 multica Inbox 空态四态与内联撤销（`packages/views/inbox/components/inbox-empty-state.tsx:39-48`、`inbox-undo-toast.ts:5-48`）：批量操作可撤销的感知收益高。
+8. 移植 multica 能力横幅与 section 错误边界（`packages/ui/components/common/capability-banner.tsx:65-93`、`error-boundary.tsx:28-35`）：前者解释「为什么不能改」，后者防单面板崩溃整页白屏。
+9. 借鉴 paseo 编排技能（`public-docs/skills.md:13-18`）：与本工作区 `skills/` 同源，先做 handoff 与 committee。
+10. 借鉴 multica 密钥密封格式与 AAD 绑定（`docs/agent-secret-encryption.md:19-50`）、paseo 时间线序列与分页补齐（`docs/timeline-sync.md:29/84/142`）、multica 维护作业 processor 契约（`docs/maintenance-jobs.md:229-237`）：均为后续卡片的底座，先定契约再实施。
 
 未验证与待确认项：
 
@@ -216,3 +335,7 @@
 - paseo `public-docs/` 与 `docs/` 双份文档，行号以本次读取为准；`.zh-CN.md` 未读。
 - 本工作区 `server/` 的失败处理、重试与 resume 代码位置未逐行核对；报告只给契合点与建议，实施前需再定位直接调用方。
 - paseo `docs/orchestration.md` 与 `docs/orchestration-workflows.md` 在 `docs/` 下未找到（可能在 `public-docs/` 或已更名），编排流程细节未验证。
+- UI 条目均未在真实浏览器或设备上验证：只读组件源码与样式常量，未跑两项目构建、未做视觉走查；主题令牌的实际观感（尤其 oklch 取值与深色档）待实施时确认。
+- multica UI 侧未读 `packages/views/issues/components/board-view.tsx`、`packages/views/inbox/components/inbox-bar.tsx`、`packages/views/settings/components/settings-layout.tsx`、`apps/web/components/i18n/locale-bundle.tsx` 与 9 个语言包，多语言与整体设置布局未覆盖。
+- paseo UI 侧未读 `components/composer/`、`components/chat-rail/`、`components/tool-calls/`、`components/drag-reorder/` 与 `components/sidebar/sidebar-projection.ts` 实现，只列目录；侧栏分组投影与拖拽排序的细节待确认。
+- 两项目的桌面端实现（multica `apps/desktop` 与 paseo `packages/desktop`）只列文件，未读源码；desktop 契合点为推断，非实测。
