@@ -39,10 +39,9 @@ use server_process::ServerHandle;
 const MAIN_WINDOW: &str = "main";
 const TASK_WIDGET_WINDOW: &str = "task-widget";
 const TASK_WIDGET_STATE_FILE: &str = "task-widget.json";
-const TASK_WIDGET_EXPANDED_WIDTH: f64 = 380.0;
-const TASK_WIDGET_EXPANDED_HEIGHT: f64 = 420.0;
-const TASK_WIDGET_COMPACT_WIDTH: f64 = 120.0;
-const TASK_WIDGET_COMPACT_HEIGHT: f64 = 46.0;
+const TASK_WIDGET_EXPANDED_WIDTH: f64 = 400.0;
+const TASK_WIDGET_MAX_HEIGHT: f64 = 700.0;
+const TASK_WIDGET_RING_SIZE: f64 = 56.0;
 
 /// 托盘 id：托盘句柄在 setup 里 `mem::forget`（必须活到进程结束），
 /// 需要反查时统一用 `app.tray_by_id(TRAY_ID)`；菜单状态需要随启动结果变化时也靠它回取托盘。
@@ -82,8 +81,6 @@ struct TaskWidgetGeometry {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TaskWidgetPreferences {
-    visible: bool,
-    compact: bool,
     geometry: Option<TaskWidgetGeometry>,
 }
 
@@ -273,16 +270,7 @@ fn apply_boot(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
-    if state.boot.boot_ok.load(Ordering::SeqCst)
-        && state
-            .task_widget
-            .preferences
-            .lock()
-            .unwrap()
-            .visible
-    {
-        set_task_widget_visible(app, true);
-    }
+    sync_task_widget_visibility(app);
 }
 
 /// 启动线程：探活/拉起 server，结果写回 BootState 并尝试落地。
@@ -939,6 +927,7 @@ fn wake_main_window(app: &AppHandle) {
             WakeStep::Recreate | WakeStep::Abort => {}
         }
     }
+    sync_task_widget_visibility(app);
 }
 
 /// 托盘「打开看板」：先复用唯一唤醒入口把窗口捞到前台，再把页面切回看板视图。
@@ -973,25 +962,7 @@ fn build_tray_menu(app: &AppHandle, self_launched: Option<bool>) -> tauri::Resul
     let (stop_text, stop_enabled) = service_menu_label(self_launched);
     let stop_item = MenuItem::with_id(app, "stop-service", stop_text, stop_enabled, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    #[cfg(target_os = "windows")]
-    {
-        let task_widget_item =
-            MenuItem::with_id(app, "toggle-task-widget", "切换任务浮窗", true, None::<&str>)?;
-        Menu::with_items(
-            app,
-            &[
-                &open_item,
-                &show_item,
-                &task_widget_item,
-                &stop_item,
-                &quit_item,
-            ],
-        )
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Menu::with_items(app, &[&open_item, &show_item, &stop_item, &quit_item])
-    }
+    Menu::with_items(app, &[&open_item, &show_item, &stop_item, &quit_item])
 }
 
 /// 当前服务归属：Some(true)=壳自拉，Some(false)=附着外部实例，None=服务未起来。
@@ -1096,6 +1067,7 @@ fn recreate_main_window(app: &AppHandle) -> Result<(), String> {
         let json = serde_json::to_string(&message).unwrap_or_else(|_| "\"\"".to_string());
         let _ = window.eval(&format!("window.__setShellError({json});"));
     }
+    sync_task_widget_visibility(app);
     Ok(())
 }
 
@@ -1394,11 +1366,16 @@ fn build_main_window(
 
     // 关窗 = 隐藏到托盘；服务继续跑（不触发退出）。
     let window_for_close = window.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             let _ = window_for_close.hide();
+            sync_task_widget_visibility(window_for_close.app_handle());
         }
+        WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
+            sync_task_widget_visibility(window_for_close.app_handle());
+        }
+        _ => {}
     });
 
     Ok(window)
@@ -1431,11 +1408,7 @@ fn task_widget_fit_area(
     }
 }
 
-fn capture_task_widget_geometry(
-    window: &WebviewWindow,
-    previous: Option<&TaskWidgetGeometry>,
-    compact: bool,
-) -> Option<TaskWidgetGeometry> {
+fn capture_task_widget_geometry(window: &WebviewWindow) -> Option<TaskWidgetGeometry> {
     let monitor = window
         .current_monitor()
         .ok()
@@ -1449,30 +1422,14 @@ fn capture_task_widget_geometry(
         monitor_name: monitor.name().cloned(),
         x: (position.x - area.x) as f64 / scale_factor,
         y: (position.y - area.y) as f64 / scale_factor,
-        width: if compact {
-            previous
-                .map(|geometry| geometry.width)
-                .unwrap_or(TASK_WIDGET_EXPANDED_WIDTH)
-        } else {
-            size.width as f64 / scale_factor
-        },
-        height: if compact {
-            previous
-                .map(|geometry| geometry.height)
-                .unwrap_or(TASK_WIDGET_EXPANDED_HEIGHT)
-        } else {
-            size.height as f64 / scale_factor
-        },
+        width: size.width as f64 / scale_factor,
+        height: size.height as f64 / scale_factor,
     })
 }
 
 fn save_task_widget_geometry(app: &AppHandle, window: &WebviewWindow) {
     let state = app.state::<ShellState>();
-    let (compact, previous) = {
-        let preferences = state.task_widget.preferences.lock().unwrap();
-        (preferences.compact, preferences.geometry.clone())
-    };
-    let Some(geometry) = capture_task_widget_geometry(window, previous.as_ref(), compact) else {
+    let Some(geometry) = capture_task_widget_geometry(window) else {
         return;
     };
     state
@@ -1512,16 +1469,10 @@ fn restore_task_widget_geometry(
         window.outer_size().map_err(|error| error.to_string())?,
         window.inner_size().map_err(|error| error.to_string())?,
     );
-    let geometry = if preferences.compact {
-        TaskWidgetGeometry {
-            monitor_name: saved.monitor_name.clone(),
-            x: saved.x,
-            y: saved.y,
-            width: TASK_WIDGET_COMPACT_WIDTH,
-            height: TASK_WIDGET_COMPACT_HEIGHT,
-        }
-    } else {
-        saved.clone()
+    let geometry = TaskWidgetGeometry {
+        width: TASK_WIDGET_RING_SIZE,
+        height: TASK_WIDGET_RING_SIZE,
+        ..saved.clone()
     };
     let (position, size) = fit_task_widget_geometry(&geometry, area);
     window
@@ -1549,23 +1500,19 @@ fn set_task_widget_geometry(
         window.inner_size().map_err(|error| error.to_string())?,
     );
     let (position, size) = fit_task_widget_geometry(geometry, area);
-    window
-        .set_position(position)
-        .map_err(|error| error.to_string())?;
-    window
-        .set_size(size)
-        .map_err(|error| error.to_string())
+    if window.outer_position().map_err(|error| error.to_string())? != position {
+        window.set_position(position).map_err(|error| error.to_string())?;
+    }
+    if window.inner_size().map_err(|error| error.to_string())? != size {
+        window.set_size(size).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn build_task_widget_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let state = app.state::<ShellState>();
     let preferences = task_widget_preferences(app);
     let url = format!("{}/task-widget", server_process::base_url(state.port));
-    let (width, height) = if preferences.compact {
-        (TASK_WIDGET_COMPACT_WIDTH, TASK_WIDGET_COMPACT_HEIGHT)
-    } else {
-        (TASK_WIDGET_EXPANDED_WIDTH, TASK_WIDGET_EXPANDED_HEIGHT)
-    };
     let window = WebviewWindowBuilder::new(
         app,
         TASK_WIDGET_WINDOW,
@@ -1574,14 +1521,15 @@ fn build_task_widget_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         ),
     )
     .title("AgentBoard 任务浮窗")
-    .inner_size(width, height)
-    .initialization_script(format!(
-        "window.__AB_TASK_WIDGET_COMPACT__ = {};",
-        if preferences.compact { "true" } else { "false" }
-    ))
+    .inner_size(TASK_WIDGET_RING_SIZE, TASK_WIDGET_RING_SIZE)
+    .initialization_script("window.__AB_TASK_WIDGET_COMPACT__ = true;")
     .transparent(true)
     .decorations(false)
-    .resizable(true)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .skip_taskbar(true)
+    .focused(false)
     .always_on_top(true)
     .center()
     .visible(false)
@@ -1592,130 +1540,73 @@ fn build_task_widget_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let app_for_events = app.clone();
     let window_for_events = window.clone();
     window.on_window_event(move |event| match event {
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+        WindowEvent::Moved(_) => {
             save_task_widget_geometry(&app_for_events, &window_for_events);
         }
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
-            set_task_widget_visible(&app_for_events, false);
         }
         _ => {}
     });
     Ok(window)
 }
 
-fn set_task_widget_visible(app: &AppHandle, visible: bool) {
+fn should_show_task_widget(app: &AppHandle) -> bool {
+    let state = app.state::<ShellState>();
+    state.boot.boot_ok.load(Ordering::SeqCst)
+        && !state.quitting.load(Ordering::SeqCst)
+        && app.get_webview_window(MAIN_WINDOW).is_some_and(|main| {
+            matches!(main.is_visible(), Ok(false)) || matches!(main.is_minimized(), Ok(true))
+        })
+}
+
+fn sync_task_widget_visibility(app: &AppHandle) {
     if !cfg!(target_os = "windows") {
         return;
     }
-    if !visible {
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        let show = should_show_task_widget(&app);
         if let Some(window) = app.get_webview_window(TASK_WIDGET_WINDOW) {
-            save_task_widget_geometry(app, &window);
-        }
-    }
-    {
-        let state = app.state::<ShellState>();
-        state
-            .task_widget
-            .preferences
-            .lock()
-            .unwrap()
-            .visible = visible;
-    }
-    persist_task_widget_preferences(app);
-
-    if !app.state::<ShellState>().boot.boot_ok.load(Ordering::SeqCst) {
-        return;
-    }
-    if visible {
-        if let Some(window) = app.get_webview_window(TASK_WIDGET_WINDOW) {
-            let _ = window.set_always_on_top(true);
-            let _ = window.show();
-            let _ = window.set_focus();
-        } else {
-            let app = app.clone();
+            if show && !window.is_visible().unwrap_or(false) {
+                let _ = window.set_focusable(false);
+                let _ = window.show();
+                let _ = window.set_focusable(true);
+            } else if !show && window.is_visible().unwrap_or(false) {
+                let _ = window.hide();
+                let _ = window.eval("window.dispatchEvent(new Event('agentboard:task-widget-hidden'));");
+            }
+        } else if show {
+            // WebView2 creation must run outside the window event callback.
             std::thread::spawn(move || {
                 let state = app.state::<ShellState>();
-                let _creation = state.task_widget.creation.lock().unwrap();
-                if !task_widget_preferences(&app).visible
-                    || !state.boot.boot_ok.load(Ordering::SeqCst)
-                {
-                    return;
-                }
-                let window = match app.get_webview_window(TASK_WIDGET_WINDOW) {
-                    Some(window) => window,
-                    None => match build_task_widget_window(&app) {
-                        Ok(window) => window,
-                        Err(error) => {
-                            diagnostics::error(error);
-                            return;
-                        }
-                    },
-                };
-                if task_widget_preferences(&app).visible {
-                    let _ = window.set_always_on_top(true);
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                } else {
-                    let _ = window.hide();
+                let _creation = state.task_widget.creation.lock().expect("task widget creation lock");
+                if app.get_webview_window(TASK_WIDGET_WINDOW).is_none() && should_show_task_widget(&app) {
+                    match build_task_widget_window(&app) {
+                        Ok(_) => sync_task_widget_visibility(&app),
+                        Err(error) => diagnostics::error(error),
+                    }
                 }
             });
         }
-    } else if let Some(window) = app.get_webview_window(TASK_WIDGET_WINDOW) {
-        let _ = window.hide();
-    }
-}
-
-fn toggle_task_widget(app: &AppHandle) {
-    let currently_visible = app
-        .get_webview_window(TASK_WIDGET_WINDOW)
-        .and_then(|window| window.is_visible().ok())
-        .unwrap_or_else(|| task_widget_preferences(app).visible);
-    set_task_widget_visible(app, !currently_visible);
+    });
 }
 
 #[tauri::command]
-fn set_widget_compact(app: AppHandle, compact: bool) -> Result<(), String> {
-    if !cfg!(target_os = "windows") {
-        return Err("任务浮窗仅支持 Windows".to_string());
+fn set_widget_compact(window: WebviewWindow, compact: bool, height: Option<u32>) -> Result<(), String> {
+    if window.label() != TASK_WIDGET_WINDOW || !cfg!(target_os = "windows") {
+        return Err("只能调整 Windows 任务浮窗的尺寸".to_string());
     }
-    let current = task_widget_preferences(&app);
-    if current.compact == compact {
-        return Ok(());
+    let mut geometry = capture_task_widget_geometry(&window)
+        .ok_or_else(|| "任务浮窗当前位置不可用".to_string())?;
+    if compact {
+        geometry.width = TASK_WIDGET_RING_SIZE;
+        geometry.height = TASK_WIDGET_RING_SIZE;
+    } else {
+        geometry.width = TASK_WIDGET_EXPANDED_WIDTH;
+        geometry.height = f64::from(height.unwrap_or(420)).clamp(1.0, TASK_WIDGET_MAX_HEIGHT);
     }
-    let window = app.get_webview_window(TASK_WIDGET_WINDOW);
-    let mut geometry = current.geometry.clone();
-    if let Some(window) = window.as_ref() {
-        geometry = capture_task_widget_geometry(window, geometry.as_ref(), current.compact)
-            .or(geometry);
-        if geometry.is_none() {
-            geometry = capture_task_widget_geometry(window, None, true);
-        }
-    }
-    {
-        let state = app.state::<ShellState>();
-        let mut preferences = state.task_widget.preferences.lock().unwrap();
-        preferences.compact = compact;
-        preferences.geometry = geometry.clone();
-    }
-    persist_task_widget_preferences(&app);
-
-    if let Some(window) = window {
-        let Some(geometry) = geometry else {
-            return Err("任务浮窗当前位置不可用".to_string());
-        };
-        let target_geometry = if compact {
-            TaskWidgetGeometry {
-                width: TASK_WIDGET_COMPACT_WIDTH,
-                height: TASK_WIDGET_COMPACT_HEIGHT,
-                ..geometry
-            }
-        } else {
-            geometry
-        };
-        set_task_widget_geometry(&window, &target_geometry)?;
-    }
-    Ok(())
+    set_task_widget_geometry(&window, &geometry)
 }
 
 #[tauri::command]
@@ -1792,6 +1683,7 @@ fn run_tray_probe(app: AppHandle, delay_ms: u64, out_path: std::path::PathBuf) {
         let before = window_snapshot(&app);
         if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
             let _ = window.hide();
+            sync_task_widget_visibility(&app);
         }
         std::thread::sleep(std::time::Duration::from_millis(400));
         let hidden = window_snapshot(&app);
@@ -1941,8 +1833,6 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open-board" => open_board(app),
                     "show" => wake_main_window(app),
-                    #[cfg(target_os = "windows")]
-                    "toggle-task-widget" => toggle_task_widget(app),
                     "stop-service" => stop_service(app),
                     "quit" => {
                         let handle = app.clone();

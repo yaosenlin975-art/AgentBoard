@@ -390,6 +390,7 @@
 {"blocked_issue_id":"e9c205e5-328e-48e0-9e83-fda0fca2e494","blocker_issue_id":"680ecc5c-be0a-44ce-ae2b-e3c1dc7e77b2","created_at":"2026-11-26T00:36:58.545Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"e9d199a6-cf22-48b4-b1b9-64652c862934","blocker_issue_id":"063c0ca5-41d3-4738-b6e9-a49e5ec2e395","created_at":"2026-11-12T03:19:48.939Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"e9dd60bd-2cb4-45c4-b5a0-a713f80dea5f","blocker_issue_id":"e1653aa2-49a2-472b-a4c2-93f5e805d713","created_at":"2026-11-05T14:22:32.059Z","relation":"blocks","blocked_reason":null}
+{"blocked_issue_id":"ea4109cd-4f7a-40f2-87e5-4cf68d8b7395","blocker_issue_id":"1f323835-c829-4ab9-aba9-5273fd258029","created_at":"2026-12-01T00:51:08.202Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"ea6c0315-f513-4017-bbbe-8dfc392a76a5","blocker_issue_id":"680ecc5c-be0a-44ce-ae2b-e3c1dc7e77b2","created_at":"2026-11-26T00:36:58.288Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"eb7c9b3c-e12c-4811-ba44-abd92bb695cc","blocker_issue_id":"72a1e3a0-9229-4954-8f79-1e2ef76f3ab6","created_at":"2026-11-05T14:22:35.926Z","relation":"blocks","blocked_reason":null}
 {"blocked_issue_id":"eb7c9b3c-e12c-4811-ba44-abd92bb695cc","blocker_issue_id":"a6cbb7f9-6801-446b-a1ee-4e87aa6a1c7d","created_at":"2026-11-05T14:22:36.798Z","relation":"blocks","blocked_reason":null}

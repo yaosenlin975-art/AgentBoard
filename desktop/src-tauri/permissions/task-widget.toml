@@ -5,5 +5,5 @@ commands.allow = ["open_widget_issue"]
 
 [[permission]]
 identifier = "allow-set-widget-compact"
-description = "允许任务浮窗请求紧凑或展开窗口尺寸"
+description = "允许任务浮窗切换圆环尺寸或按内容调整展开高度"
 commands.allow = ["set_widget_compact"]

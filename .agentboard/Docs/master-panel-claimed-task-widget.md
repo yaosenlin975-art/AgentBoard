@@ -2,13 +2,13 @@
 id: b069cd40-3e07-4f5c-99e3-daf1b774f383
 slug: master-panel-claimed-task-widget
 title: "AgentBoard 置顶任务浮窗"
-revision: 6
+revision: 9
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: ui
 category: design
-landed: partial
+landed: proposed
 sources:
   - source_id: "file:apps/web/src/main.tsx"
     source_type: file
@@ -71,12 +71,12 @@ evidence:
     locator: apps/web/src/test/taskWidget.test.tsx
   - source_id: "file:desktop/src-tauri/src/main.rs"
     locator: "desktop/src-tauri/src/main.rs:1349"
-content_hash: 71b169be906fdda3b9f412c0cce11f5912e295bb115788fd6acdd602c51792c8
+content_hash: ac4f8b6fd8521b3d40156d6b2313cb7cf01f4bc74693375e6b25181c464b894d
 expires_at: null
 created_at: 1795784976776
-updated_at: 1795854234999
+updated_at: 1796086267408
 created_by: codex-ded23b28
-updated_by: trae-widget-1128
+updated_by: codex-tasks-ses_ddd46a824ffeFRFyOPT1SryiN5
 change_note: ""
 ---
 
@@ -103,4 +103,20 @@ change_note: ""
 - 当前只实现桌面任务浮窗；跨工作区总控首页延期。
 - 任务来源仍为工作区和 issue 查询；筛选口径由 `WorkspaceStatus.kind` 与 `claimed_by` 决定。
 - Web 视图与主题同步、Windows 原生窗口、托盘、状态恢复与原卡跳转均已接线落地：隔离探针实测置顶、屏内/DPI 落点、紧凑缩放、拖动、托盘显隐、`--autostart` 主窗隐藏与状态恢复、workspace_id/issue_id 跳转均通过。真实 Windows 用户登录自启场景未实机验收，保留为人工复验项。
+
+## 自适应圆环浮窗（拟议）
+
+### 目标与交互
+
+- Windows 主窗显示时隐藏任务浮窗。主窗最小化、关闭到托盘或以 `--autostart` 隐藏启动时，浮窗自动显示。移除浮窗的独立托盘开关，忽略旧版可见性偏好。浮窗使用 Tauri `skip_taskbar(true)`，圆环态与展开态均从 Windows 任务栏隐藏。浮窗自动显示时不抢焦点。点击任务跳转主窗后隐藏浮窗。
+- 浮窗初次出现为圆环，直径 56 个逻辑像素，中央数字显示任务列表对应的进行中任务数并保持静止。带缺口的外环持续匀速旋转，系统开启减少动态效果时外环保持静止。鼠标进入圆环展开，离开展开窗口 1.5 秒后收起。倒计时结束前重新进入则取消。保留圆环的键盘激活，列表有键盘焦点时保持可操作。
+- 展开态移除窗口顶栏及缩小按钮，保留任务分组与原卡跳转。复用现有拖动能力，在圆环上拖动时保持可定位。记忆位置，以当前显示器工作区限制落点。
+- 展开宽度固定为 400 个逻辑像素。以此宽度测量排版后的内容高度，高度取实际内容、700 和当前显示器可用高度中的最小值。长标题换行、任务增删和工作区分组变化时重算。超出限高时滚动任务列表。两个形态均禁用用户手动调整尺寸。
+
+### 实现与验证
+
+- React 管理悬停、离开计时、内容测量与视觉过渡，遵循系统减少动态效果设置。先扩展原生窗口再播放展开动画，收起动画完成后实际缩小原生窗口，避免圆环周围保留展开态的命中区。
+- Tauri 管理窗口实际大小、位置和有效可见性。以窗口显示状态和最小化状态判断主窗可见性。沿用 `/task-widget`、现有任务查询与 Tauri IPC，使用已有 Windows 配置及测试框架。
+- 依序拆分桌面原生窗口和 Web 浮窗交互两张实现卡。原生验证用 `cargo test --manifest-path desktop/src-tauri/Cargo.toml`，Web 验证用 `corepack pnpm --filter @agentboard/web exec vitest run src/test/taskWidget.test.tsx`。在隔离 Windows WebView2 上核对显隐、键鼠操作、任务栏缺席、外环旋转与数字静止、减少动态效果、圆环计数、真实窗口边界、长列表滚动和任务跳转。
+
 
