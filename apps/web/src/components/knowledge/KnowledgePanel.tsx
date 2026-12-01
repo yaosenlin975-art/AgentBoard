@@ -10,7 +10,7 @@ import {
   type KnowledgeLanded,
 } from '../../lib/knowledgeGraph';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_CLASS } from '../ui/buttonStyles';
-import { KnowledgePageDetail } from './KnowledgePageDetail';
+import { KnowledgePageDetail, OpenPathButton } from './KnowledgePageDetail';
 import { KnowledgeGraph, prefetchGraphChunk } from './KnowledgeGraph';
 import { Kbd } from '../ui/Kbd';
 import { KnowledgeImportDialog } from './KnowledgeImportDialog';
@@ -20,6 +20,10 @@ import { persistKnowledgeScope, resolveKnowledgeScope, type KnowledgeScope } fro
 // BORROW-3.3：列表显示偏好复用看板 DisplayOptions 形状，但走独立存储键（改一个不影响另一个）
 import { KNOWLEDGE_DISPLAY_KEY, readDisplayOptions, writeDisplayOptions, type DisplayOptions } from '../../lib/displayOptions';
 import { KnowledgeDeepLinkHistory } from './KnowledgeDeepLinkHistory';
+import { MarkdownView } from '../../lib/markdown';
+
+// DOC-SOURCES-W：普通 Docs 顶层与子目录的 md 只读来源索引（服务端 173e2ca8，id=rel_path sha256 前 16 位）
+interface DocSource { id: string; rel_path: string; title: string; bytes: number; mtime_ms: number; content_hash: string; }
 
 type PageItem = Pick<KnowledgePage, 'id' | 'scope' | 'workspace_id' | 'title' | 'revision' | 'status' | 'expires_at'>;
 interface SearchItem extends PageItem { page_id: string; snippet: string }
@@ -58,7 +62,11 @@ export function KnowledgePanel({
   const [status, setStatus] = useState('active');
   const [expired, setExpired] = useState(false);
   const [selected, setSelected] = useState<PageItem | null>(null);
-  const [view, setView] = useState<'list' | 'graph'>('list');
+  const [view, setView] = useState<'list' | 'graph' | 'docs'>('list');
+  // DOC-SOURCES-W：「项目文档」独立搜索与选中项（与知识页搜索互不影响）
+  const [docsDraft, setDocsDraft] = useState('');
+  const [docsQuery, setDocsQuery] = useState('');
+  const [docsSelected, setDocsSelected] = useState<string | null>(null);
   // KBIMP-2：导入对话框开关 + 刚导入页高亮（成功后刷新列表并把新建页标出来）
   const [importOpen, setImportOpen] = useState(false);
   const [highlightIds, setHighlightIds] = useState<string[]>([]);
@@ -96,6 +104,42 @@ export function KnowledgePanel({
     }
     return merged;
   }, [list.data]);
+
+  // DOC-SOURCES-W：项目文档列表——offset 分页（服务端返回 total），显式带 workspace_id；未选工作区不发请求
+  const docsList = useInfiniteQuery({
+    queryKey: ['knowledge-docs', workspaceId, docsQuery],
+    enabled: view === 'docs' && workspaceId !== null,
+    queryFn: async ({ pageParam }) => {
+      const docsParams = new URLSearchParams({ workspace_id: workspaceId!, limit: '50', offset: String(pageParam) });
+      if (docsQuery) docsParams.set('q', docsQuery);
+      const data = await api.get<{ items: DocSource[]; total: number }>(`/api/knowledge/sources?${docsParams}`);
+      return { ...data, next_offset: pageParam + 50 < data.total ? pageParam + 50 : null };
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.next_offset ?? undefined,
+    gcTime: 5 * 60 * 1000,
+  });
+  const docsItems = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: DocSource[] = [];
+    for (const page of docsList.data?.pages ?? []) {
+      for (const item of page.items) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [docsList.data]);
+  // DOC-SOURCES-W：详情按需单条取正文（列表不含 body）
+  const docsDetail = useQuery({
+    queryKey: ['knowledge-docs-detail', workspaceId, docsSelected],
+    enabled: view === 'docs' && workspaceId !== null && docsSelected !== null,
+    queryFn: async () => {
+      const detailParams = new URLSearchParams({ workspace_id: workspaceId!, id: docsSelected! });
+      return api.get<{ source: DocSource; body_md: string }>(`/api/knowledge/sources/detail?${detailParams}`);
+    },
+  });
 
   // BORROW-3.2：深链定位——resolve 拿 scope/workspace 后选中详情；失败原因显式呈现
   // （403 文案由服务端保证不含标题）。同一引用只消费一次，避免列表交互中被重复拉起。
@@ -171,6 +215,15 @@ export function KnowledgePanel({
     if (el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + PREFETCH_PX) void list.fetchNextPage();
   }, [items.length, list.hasNextPage, list.isFetchingNextPage, list.fetchNextPage]);
 
+  // DOC-SOURCES-W：项目文档列表与知识列表同口径的滚动预取
+  const docsListRef = useRef<HTMLDivElement | null>(null);
+  const onDocsListScroll = (event: UIEvent<HTMLDivElement>): void => {
+    const el = event.currentTarget;
+    if (!docsList.hasNextPage || docsList.isFetchingNextPage) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight > PREFETCH_PX) return;
+    void docsList.fetchNextPage();
+  };
+
   return <section aria-label="共享知识库" className="flex h-full min-h-0 flex-col bg-surface-page text-ink">
     {/* TOOLBAR-BLANK：FIX-2 删掉 ViewSwitcher 后壳内已无控件，空壳会渲染约 40px 空白带 →
         这里不再挂 ViewToolbarShell（它在无可见内容时会自己返回 null），
@@ -182,7 +235,7 @@ export function KnowledgePanel({
         单行约需 800px 内容宽：≥1024px（实测可用 816px）稳定单行；搜索框最先收缩，Enter 提示在 <1280px 退让；
         宽度不足时「密度/分组」整组换行，<900px 由零高整行断点固定成两行（筛选组 / 显示偏好组）。
         全档只用 flex-wrap，不出现横向滚动，也不压扁控件。 */}
-    <form className="flex shrink-0 flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); setQuery(draft.trim()); setSelected(null); }}>
+    <form className="flex shrink-0 flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); setSelected(null); if (view === 'docs') setDocsQuery(docsDraft.trim()); else setQuery(draft.trim()); }}>
       <span className="flex shrink-0 items-center gap-1.5 text-xs" role="tablist" aria-label="知识视图">
         <button
           type="button"
@@ -207,7 +260,26 @@ export function KnowledgePanel({
         >
           星图
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'docs'}
+          data-testid="knowledge-view-docs"
+          onClick={() => { setView('docs'); setSelected(null); }}
+          className={`rounded px-2 py-0.5 ${view === 'docs' ? 'bg-accent-soft font-medium text-accent' : 'text-ink-2 transition-colors hover:bg-accent-soft'}`}
+        >
+          项目文档
+        </button>
       </span>
+      {view === 'docs' ? (
+        // DOC-SOURCES-W：项目文档视图的独立搜索（q）；复用同一行工具栏，与知识页搜索互不影响
+        <>
+          <input aria-label="搜索项目文档" value={docsDraft} onChange={e => setDocsDraft(e.target.value)} maxLength={500} placeholder="搜索项目文档" className={"h-8 rounded-lg border border-hairline bg-surface-card px-2 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent min-w-20 flex-1"} />
+          <button className="inline-flex h-8 shrink-0 items-center rounded-lg border border-accent bg-accent-soft px-3 text-xs font-medium text-accent transition-colors hover:bg-accent-soft/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent" type="submit">搜索</button>
+          {docsQuery && <button type="button" className={BUTTON_SECONDARY} onClick={() => { setDocsQuery(''); setDocsDraft(''); }}>清除搜索</button>}
+        </>
+      ) : (
+      <>
       <label className="flex shrink-0 items-center gap-1 text-xs text-ink-2">范围
         <select aria-label="知识范围" value={scope} onChange={e => { const next = e.target.value as KnowledgeScope; setScope(next); persistKnowledgeScope(next); setSelected(null); }} className="h-8 rounded-lg border border-hairline bg-surface-card px-2 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent">
           <option value="both" disabled={!workspaceId}>当前项目＋公共</option><option value="workspace" disabled={!workspaceId}>当前项目</option><option value="common">公共经验</option>
@@ -247,6 +319,8 @@ export function KnowledgePanel({
           </select>
         </label>
       </span>
+      </>
+      )}
     </form>
 
     {list.isError && <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{list.error.message}</p>}
@@ -258,7 +332,63 @@ export function KnowledgePanel({
     {/* KB-SCROLL：容器不再整体滚（去 overflow-auto）。lg+ 两栏各自 h-full 独立滚；
         <lg 纵向堆叠回退整页滚动（App main scroller 接管）。 */}
     <div className="mt-3 flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
-      {view === 'graph' ? (
+      {view === 'docs' ? (
+      // DOC-SOURCES-W：「项目文档」只读视图——列表 + 详情两栏；无任何编辑/归档/星标写控件
+      <>
+        <div className="flex min-h-0 min-w-0 flex-col lg:h-full lg:w-80 lg:flex-none">
+          {docsList.isPending && workspaceId !== null && <Skeleton testId="knowledge-docs-skeleton" rows={3} />}
+          {docsList.isError && <p role="alert" data-testid="knowledge-docs-error" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{docsList.error.message}</p>}
+          {(workspaceId === null || (!docsList.isPending && !docsList.isError && docsItems.length === 0)) && (
+            <EmptyState testId="knowledge-docs-empty" title={workspaceId === null ? '未选择工作区' : docsQuery ? '没有匹配的项目文档' : '暂无项目文档'} hint={workspaceId === null ? '选择工作区后可浏览仓库 Docs/ 下的普通 Markdown 文档' : docsQuery ? '换个关键词，或清除搜索后重试' : '仓库 Docs/ 目录下暂无普通 Markdown 文档'} />
+          )}
+          {docsItems.length > 0 && (
+            <div ref={docsListRef} data-testid="knowledge-docs-list" aria-busy={docsList.isFetchingNextPage} onScroll={onDocsListScroll} className="min-h-0 max-h-[60vh] flex-1 overflow-auto lg:max-h-none">
+              <ul className="divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface-card">
+                {docsItems.map(doc => (
+                  <li key={doc.id} data-testid={`knowledge-docs-item-${doc.id}`} className={`relative px-3 py-2.5 transition-colors ${docsSelected === doc.id ? 'bg-accent-soft' : 'hover:bg-surface-raised'}`}>
+                    {docsSelected === doc.id && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-accent" />}
+                    <button type="button" aria-current={docsSelected === doc.id ? 'true' : undefined} className="block w-full text-left" onClick={() => setDocsSelected(doc.id)}>
+                      <span className="block truncate text-sm font-medium text-ink">{doc.title}</span>
+                      <span data-testid="knowledge-docs-meta" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                        <span className="truncate font-mono">{doc.rel_path}</span>
+                        <span aria-hidden>·</span>
+                        <span className="tabular-nums">{new Date(doc.mtime_ms).toLocaleDateString()}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p data-testid="knowledge-docs-status" className="mt-3 text-center text-xs text-ink-3">
+                {docsList.isFetchingNextPage ? <span role="status" aria-live="polite">加载更多…</span>
+                  : docsList.isFetchNextPageError ? <span role="alert">加载失败，<button type="button" className="underline" onClick={() => void docsList.fetchNextPage()}>重试</button></span>
+                    : docsList.hasNextPage ? <span role="status" aria-live="polite">继续向下滚动加载更多</span>
+                      : <span role="status" aria-live="polite">已到底 · 共 {docsItems.length} 条</span>}
+              </p>
+            </div>
+          )}
+        </div>
+        {docsSelected === null
+          ? <div data-testid="knowledge-docs-detail-empty" className="min-h-0 min-w-0 flex-1 rounded-lg border border-hairline bg-surface-card px-5 py-4 lg:h-full lg:overflow-y-auto">
+              <p className="text-sm font-medium text-ink">从左侧选择项目文档</p>
+              <p className="mt-2 text-xs text-ink-3">仓库 Docs/ 下的普通 Markdown 文档（只读）</p>
+            </div>
+          : <div data-testid="knowledge-docs-detail" className="min-h-0 min-w-0 flex-1 rounded-lg border border-hairline bg-surface-card px-5 py-4 lg:h-full lg:overflow-y-auto">
+              {docsDetail.isPending && <Skeleton testId="knowledge-docs-detail-skeleton" rows={4} />}
+              {docsDetail.isError && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{docsDetail.error.message}</p>}
+              {docsDetail.data && <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-medium text-ink">{docsDetail.data.source.title}</h2>
+                    <p data-testid="knowledge-docs-detail-meta" className="mt-1 truncate font-mono text-xs text-ink-3">Docs/{docsDetail.data.source.rel_path}</p>
+                  </div>
+                  {/* 复用既有「打开」按钮（POST /api/knowledge/files/open，路径相对工作区根） */}
+                  <OpenPathButton workspaceId={workspaceId!} target={{ path: `Docs/${docsDetail.data.source.rel_path}`, line: null }} copyPath={`Docs/${docsDetail.data.source.rel_path}`} />
+                </div>
+                <div className="mt-3"><MarkdownView>{docsDetail.data.body_md}</MarkdownView></div>
+              </>}
+            </div>}
+      </>
+      ) : view === 'graph' ? (
         // KB-SCROLL：星图列固定视口（h-full 不滚），stage 高度随列自适应
         <div className="min-h-0 min-w-0 flex-1 lg:h-full">
           <KnowledgeGraph
