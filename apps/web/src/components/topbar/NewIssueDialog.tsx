@@ -207,6 +207,16 @@ export function NewIssueDialog({
   const attachmentIds = images.filter((item) => item.attachmentId !== undefined).map((item) => item.attachmentId!);
   const canSubmit = !create.isPending && !uploading && !uploadFailed && title.trim() !== '';
 
+  /** SUBMIT-HINT：禁用时的第一条理由（与 canSubmit 同源判定；读屏经 aria-describedby，鼠标经 title） */
+  const submitDisabledReason =
+    !create.isPending && uploading
+      ? '附件上传中'
+      : !create.isPending && uploadFailed
+        ? '附件上传失败'
+        : !create.isPending && title.trim() === ''
+          ? '请先填写标题'
+          : null;
+
   const submit = (e: FormEvent): void => {
     e.preventDefault();
     if (!canSubmit) return;
@@ -730,10 +740,17 @@ export function NewIssueDialog({
                 type="submit"
                 data-testid="new-issue-submit"
                 disabled={!canSubmit}
+                title={submitDisabledReason ?? undefined}
+                aria-describedby={submitDisabledReason !== null ? 'new-issue-submit-hint' : undefined}
                 className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink ab-transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 创建任务
               </button>
+            )}
+            {mode === 'manual' && submitDisabledReason !== null && (
+              <span id="new-issue-submit-hint" className="sr-only">
+                {submitDisabledReason}
+              </span>
             )}
           </div>
         </div>

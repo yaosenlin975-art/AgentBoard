@@ -81,7 +81,8 @@ describe('令牌一致性（CHIP-PALETTE）', () => {
     // ② 草稿提示：强调令牌表达「草稿待确认」
     expect(dialog).toMatch(/data-testid="draft-status"[\s\S]{0,120}text-accent/);
     // ③ 主按钮：accent + accent-ink（与全站主按钮一致）
-    expect(dialog).toMatch(/data-testid="new-issue-submit"[\s\S]{0,220}bg-accent[\s\S]{0,80}text-accent-ink/);
+    // {0,420}：SUBMIT-HINT 在 data-testid 与 className 间插入 title/aria-describedby 两属性
+    expect(dialog).toMatch(/data-testid="new-issue-submit"[\s\S]{0,420}bg-accent[\s\S]{0,80}text-accent-ink/);
     // 整文件不再出现旧 blue 色板
     expect(dialog, 'NewIssueDialog 仍有 bg-blue-/text-blue-').not.toMatch(/bg-blue-\d|text-blue-\d/);
   });

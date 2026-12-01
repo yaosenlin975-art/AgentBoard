@@ -294,3 +294,57 @@ describe('新建任务附图', () => {
     await waitFor(() => expect(screen.getByTestId('new-issue-submit')).not.toBeDisabled());
   });
 });
+
+describe('SUBMIT-HINT：提交按钮禁用理由', () => {
+  /** 按钮的禁用理由：title 属性 + aria-describedby 指向的 sr-only 文案 */
+  function expectReason(reason: string): void {
+    const btn = screen.getByTestId('new-issue-submit');
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('title', reason);
+    expect(btn).toHaveAttribute('aria-describedby', 'new-issue-submit-hint');
+    expect(document.getElementById('new-issue-submit-hint')).toHaveTextContent(reason);
+  }
+
+  it('标题为空 → 请先填写标题（title + aria-describedby 读屏可读）', () => {
+    setupHandlers();
+    renderDialog();
+    expectReason('请先填写标题');
+  });
+
+  it('附件上传中 → 附件上传中（标题已填仍以此优先）', async () => {
+    setupHandlers();
+    server.use(http.post('/api/workspaces/:workspaceId/attachments', () => new Promise(() => {}), { once: true }));
+    renderDialog();
+    await userEvent.type(screen.getByTestId('new-issue-title'), '等待上传');
+    pasteImage(pngFile());
+    await screen.findByText('上传中…');
+    expectReason('附件上传中');
+  });
+
+  it('上传失败 → 附件上传失败；重试成功后理由消失', async () => {
+    setupHandlers();
+    server.use(
+      http.post('/api/workspaces/:workspaceId/attachments', () =>
+        HttpResponse.json({ error: { code: 'ATTACHMENT_INVALID_IMAGE', message: '图片格式与文件签名不匹配' } }, { status: 400 }),
+      ),
+    );
+    renderDialog();
+    await userEvent.type(screen.getByTestId('new-issue-title'), '重试上传');
+    pasteImage(pngFile());
+    expect(await screen.findByText('上传失败')).toBeInTheDocument();
+    expectReason('附件上传失败');
+
+    server.use(http.post('/api/workspaces/:workspaceId/attachments', async ({ request }) => {
+      const bytes = (await request.arrayBuffer()).byteLength;
+      uploads.push({ contentType: request.headers.get('content-type'), bytes, workspaceId: 'ws-1' });
+      return HttpResponse.json(stagedResponse('att-hint-retry'), { status: 201 });
+    }, { once: true }));
+    await userEvent.click(screen.getByRole('button', { name: '重试上传 shot.png' }));
+    await waitFor(() => expect(screen.getByText('已上传')).toBeInTheDocument());
+    const btn = screen.getByTestId('new-issue-submit');
+    expect(btn).not.toBeDisabled();
+    expect(btn).not.toHaveAttribute('title');
+    expect(btn).not.toHaveAttribute('aria-describedby');
+    expect(document.getElementById('new-issue-submit-hint')).toBeNull();
+  });
+});
