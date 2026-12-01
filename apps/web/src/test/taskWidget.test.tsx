@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import type { Issue, Workspace, WorkspaceStatus } from '@agentboard/shared';
@@ -59,6 +59,7 @@ class FakeWebSocket {
 }
 
 const invoke = vi.fn(async () => undefined);
+let resizeContent: () => void;
 
 function renderWidget() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -81,6 +82,11 @@ beforeEach(() => {
   FakeWebSocket.instances = [];
   invoke.mockClear();
   vi.stubGlobal('WebSocket', FakeWebSocket);
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(resize: () => void) { resizeContent = resize; }
+    observe() {}
+    disconnect() {}
+  });
   (window as unknown as { __TAURI_INTERNALS__?: { invoke: typeof invoke } }).__TAURI_INTERNALS__ = { invoke };
   server.use(
     http.get('/api/workspaces', () => HttpResponse.json(workspaces)),
@@ -94,20 +100,23 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-  delete (window as unknown as { __AB_TASK_WIDGET_COMPACT__?: boolean }).__AB_TASK_WIDGET_COMPACT__;
+  vi.restoreAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe('TaskWidgetWindow', () => {
   it('shows only started, claimed issues grouped by workspace and opens original target', async () => {
     renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.pointerEnter(screen.getByTestId('task-widget'));
 
     expect(await screen.findByText('已领取任务')).toBeInTheDocument();
     expect(screen.getByText('另一个工作区任务')).toBeInTheDocument();
-    expect(screen.getByTestId('task-widget-count')).toHaveTextContent('2 项');
     expect(screen.getAllByTestId('task-widget-group')).toHaveLength(2);
     expect(screen.queryByText('未领取任务')).toBeNull();
     expect(screen.queryByText('已领取的待规划任务')).toBeNull();
+    expect(screen.queryByRole('button', { name: '缩小浮窗' })).toBeNull();
 
     fireEvent.click(screen.getByTestId('task-widget-issue-i-4'));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('open_widget_issue', {
@@ -122,14 +131,12 @@ describe('TaskWidgetWindow', () => {
     issues = issues.map((entry) => entry.id === 'i-1' ? { ...entry, claimed_by: null } : entry);
     FakeWebSocket.instances[0]?.emit({ type: 'issue.changed', issue: issues[0] });
 
-    await waitFor(() => expect(screen.getByTestId('task-widget-count')).toHaveTextContent('1 项'));
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('1'));
     expect(screen.queryByText('已领取任务')).toBeNull();
-    expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: false });
   });
 
-  it('shows zero and restores compact mode with keyboard activation', async () => {
+  it('shows zero in the ring and supports keyboard expansion', async () => {
     issues = [];
-    localStorage.setItem('agentboard.task-widget.mode', 'compact');
     const user = userEvent.setup();
     renderWidget();
 
@@ -139,21 +146,45 @@ describe('TaskWidgetWindow', () => {
     expand.focus();
     await user.keyboard('{Enter}');
 
-    expect(await screen.findByTestId('task-widget-minimize')).toBeInTheDocument();
-    await waitFor(() => expect(localStorage.getItem('agentboard.task-widget.mode')).toBe('expanded'));
-    expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: false });
+    const panel = screen.getByRole('region', { name: '0 项已领取的进行中任务' });
+    expect(panel).toHaveFocus();
+    expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: false, height: 1 });
   });
 
-  it('uses native mode before browser storage and fills compact window bounds', async () => {
-    localStorage.setItem('agentboard.task-widget.mode', 'expanded');
-    (window as unknown as { __AB_TASK_WIDGET_COMPACT__?: boolean }).__AB_TASK_WIDGET_COMPACT__ = true;
-    issues = [];
+  it('keeps the panel open on re-entry, then shrinks the native window after the exit animation', async () => {
     renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    vi.useFakeTimers();
+    const widget = screen.getByTestId('task-widget');
+    const content = screen.getByTestId('task-widget-content');
+    const bounds = vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 400));
+    fireEvent.pointerEnter(widget);
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 400 });
+    bounds.mockReturnValue(new DOMRect(0, 0, 400, 800));
+    act(() => resizeContent());
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 700 });
+    fireEvent.pointerLeave(widget);
+    act(() => vi.advanceTimersByTime(1000));
+    fireEvent.pointerEnter(widget);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(widget).toHaveAttribute('data-expanded', 'true');
 
-    const expand = await screen.findByTestId('task-widget-expand');
-    expect(expand).toHaveClass('h-full', 'w-full');
-    expect(screen.getByTestId('task-widget')).toHaveClass('h-full', 'w-full');
-    await waitFor(() => expect(localStorage.getItem('agentboard.task-widget.mode')).toBe('compact'));
-    expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: true });
+    fireEvent.pointerLeave(widget);
+    act(() => vi.advanceTimersByTime(1500));
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 700 });
+    act(() => vi.advanceTimersByTime(180));
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: true });
+  });
+
+  it('resets to the ring when the native widget is hidden', () => {
+    renderWidget();
+    const widget = screen.getByTestId('task-widget');
+    fireEvent.pointerEnter(widget);
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+    act(() => window.dispatchEvent(new Event('agentboard:task-widget-hidden')));
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: true });
   });
 });

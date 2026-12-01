@@ -2,13 +2,13 @@
 id: b069cd40-3e07-4f5c-99e3-daf1b774f383
 slug: master-panel-claimed-task-widget
 title: "AgentBoard 置顶任务浮窗"
-revision: 9
+revision: 10
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: ui
 category: design
-landed: proposed
+landed: partial
 sources:
   - source_id: "file:apps/web/src/main.tsx"
     source_type: file
@@ -71,10 +71,10 @@ evidence:
     locator: apps/web/src/test/taskWidget.test.tsx
   - source_id: "file:desktop/src-tauri/src/main.rs"
     locator: "desktop/src-tauri/src/main.rs:1349"
-content_hash: ac4f8b6fd8521b3d40156d6b2313cb7cf01f4bc74693375e6b25181c464b894d
+content_hash: f40b9799bf27e0f73100edf6d98fc2f26ef7dcd5edf89f75f2bdc1a3b19e3be4
 expires_at: null
 created_at: 1795784976776
-updated_at: 1796086267408
+updated_at: 1796087783599
 created_by: codex-ded23b28
 updated_by: codex-tasks-ses_ddd46a824ffeFRFyOPT1SryiN5
 change_note: ""
@@ -82,41 +82,20 @@ change_note: ""
 
 # AgentBoard 置顶任务浮窗
 
-## Web 浮窗实现
+## Web 浮窗
 
-- `/task-widget` 由独立路由渲染，不挂载主应用导航。WebView 的 html、body 与 root 填满视口；页面背景透明。
-- 工作区列表驱动并发查询。每个工作区复用 `listIssues(workspaceId)`、`statusesKey(workspaceId)` 和现有 `useWsEvents`；展示状态字典中 `kind=started` 且 `claimed_by` 非空的任务，并按工作区分组。
-- 任务点击向原生端发送 `open_widget_issue({ workspaceId, issueId })`。紧凑/展开切换保存 `agentboard.task-widget.mode`，并发送 `set_widget_compact({ compact })`。
-- 主题继续使用 `agentboard.theme`。`storage` 事件使同 origin 的 WebView 同步亮色、暗色和系统偏好。
-- 展开态填充可见窗口；标题栏保持固定，任务列表使用弹性高度和 `overflow:auto`。紧凑态显示同批任务计数，支持键盘激活，焦点轮廓置于状态条内部。
-- 原生窗口创建时按保存状态注入 `window.__AB_TASK_WIDGET_COMPACT__`；Web 端优先采用该原生模式值、缺失时回退 localStorage，紧凑态根元素铺满窗口边界。
+- `/task-widget` 独立渲染，HTML、body 与根元素铺满透明视口。主题复用 `agentboard.theme` 和跨 WebView 同步。
+- 任务查询复用 `listIssues(workspaceId)`、工作区状态字典和 `useWsEvents`，按工作区分组显示 `kind=started` 且已领取的任务。圆环中央使用相同计数。
+- 浮窗以 56 个逻辑像素的圆环出现。带缺口的外环每 1.6 秒匀速旋转一周，中央数字固定。鼠标移入展开，离开 1.5 秒收起，重入取消倒计时。系统减少动态效果时暂停旋转并即时切换形态。
+- 圆环支持键盘展开，列表持有键盘焦点时保持展开，Esc 收起。展开态保留任务分组和列表。可拖动展开列表的工作区名称或空状态文字来重新定位浮窗。
+- 内容按 400 个逻辑像素宽度排版，由 `ResizeObserver` 测量。展开高度随内容变化，最高 700 个逻辑像素，并受显示器工作区限制。超出可用高度时滚动列表。CSS 过渡外框，收起动画结束后调用尺寸 IPC 缩小原生窗口。
 
-## Windows 原生窗口契约
+## Windows 原生窗口
 
-- 独立 `/task-widget` WebviewWindow，置顶、透明、无装饰并可拖动缩放；关闭时隐藏。
-- 托盘控制浮窗显隐。保存可见性、展开/紧凑模式和窗口几何到应用配置目录；恢复时按当前 DPI 缩放并将位置限制在可用显示器内。
-- `--autostart` 启动时主窗口隐藏。仅上次浮窗可见时恢复浮窗与模式；没有历史状态时保持隐藏。
-- `open_widget_issue` 复用主窗口唤醒和 issue target 投递链，按 workspace 与 issue 定位原卡。`set_widget_compact` 调整原生窗口尺寸。
+- 浮窗置顶、透明、无装饰、禁止手动调尺寸。两种状态均从 Windows 任务栏隐藏。持久化位置与显示器，恢复时按当前 DPI 和工作区限制几何尺寸与落点。
+- 主窗显示时隐藏浮窗。主窗最小化、关闭到托盘或以 `--autostart` 隐藏启动时自动显示浮窗。主窗恢复时同步隐藏浮窗并重置圆环。托盘保留主窗和服务操作。
+- `set_widget_compact({ compact, height })` 允许浮窗请求自身尺寸，原生端限制尺寸和位置。`open_widget_issue({ workspaceId, issueId })` 复用主窗唤醒和任务目标投递。
 
 ## 范围
 
-- 当前只实现桌面任务浮窗；跨工作区总控首页延期。
-- 任务来源仍为工作区和 issue 查询；筛选口径由 `WorkspaceStatus.kind` 与 `claimed_by` 决定。
-- Web 视图与主题同步、Windows 原生窗口、托盘、状态恢复与原卡跳转均已接线落地：隔离探针实测置顶、屏内/DPI 落点、紧凑缩放、拖动、托盘显隐、`--autostart` 主窗隐藏与状态恢复、workspace_id/issue_id 跳转均通过。真实 Windows 用户登录自启场景未实机验收，保留为人工复验项。
-
-## 自适应圆环浮窗（拟议）
-
-### 目标与交互
-
-- Windows 主窗显示时隐藏任务浮窗。主窗最小化、关闭到托盘或以 `--autostart` 隐藏启动时，浮窗自动显示。移除浮窗的独立托盘开关，忽略旧版可见性偏好。浮窗使用 Tauri `skip_taskbar(true)`，圆环态与展开态均从 Windows 任务栏隐藏。浮窗自动显示时不抢焦点。点击任务跳转主窗后隐藏浮窗。
-- 浮窗初次出现为圆环，直径 56 个逻辑像素，中央数字显示任务列表对应的进行中任务数并保持静止。带缺口的外环持续匀速旋转，系统开启减少动态效果时外环保持静止。鼠标进入圆环展开，离开展开窗口 1.5 秒后收起。倒计时结束前重新进入则取消。保留圆环的键盘激活，列表有键盘焦点时保持可操作。
-- 展开态移除窗口顶栏及缩小按钮，保留任务分组与原卡跳转。复用现有拖动能力，在圆环上拖动时保持可定位。记忆位置，以当前显示器工作区限制落点。
-- 展开宽度固定为 400 个逻辑像素。以此宽度测量排版后的内容高度，高度取实际内容、700 和当前显示器可用高度中的最小值。长标题换行、任务增删和工作区分组变化时重算。超出限高时滚动任务列表。两个形态均禁用用户手动调整尺寸。
-
-### 实现与验证
-
-- React 管理悬停、离开计时、内容测量与视觉过渡，遵循系统减少动态效果设置。先扩展原生窗口再播放展开动画，收起动画完成后实际缩小原生窗口，避免圆环周围保留展开态的命中区。
-- Tauri 管理窗口实际大小、位置和有效可见性。以窗口显示状态和最小化状态判断主窗可见性。沿用 `/task-widget`、现有任务查询与 Tauri IPC，使用已有 Windows 配置及测试框架。
-- 依序拆分桌面原生窗口和 Web 浮窗交互两张实现卡。原生验证用 `cargo test --manifest-path desktop/src-tauri/Cargo.toml`，Web 验证用 `corepack pnpm --filter @agentboard/web exec vitest run src/test/taskWidget.test.tsx`。在隔离 Windows WebView2 上核对显隐、键鼠操作、任务栏缺席、外环旋转与数字静止、减少动态效果、圆环计数、真实窗口边界、长列表滚动和任务跳转。
-
-
+- 支持 Windows 桌面浮窗。跨工作区总控首页延期。真实 Windows 登录自启保留为验收项。
