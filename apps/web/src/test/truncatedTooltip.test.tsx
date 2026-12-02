@@ -75,17 +75,14 @@ describe('TruncatedTooltip 单元', () => {
 });
 
 describe('接线：IssueCard 标题', () => {
-  it('标题未截断 → 无 title；截断 → title=完整标题', () => {
+  it('标题换行显示（line-clamp-3），title 恒为完整标题（0def73cb）', () => {
     const short = render(<IssueCard issue={makeIssue('短标题')} />);
-    const shortEl = short.container.querySelector('.text-ink > span') as HTMLElement;
-    mockWidths(shortEl, 40, 200);
-    fireEvent.mouseEnter(shortEl);
-    expect(shortEl.getAttribute('title')).toBeNull();
+    const shortEl = short.container.querySelector('.text-ink > div') as HTMLElement;
+    expect(shortEl.className).toContain('line-clamp-3');
+    expect(shortEl.getAttribute('title')).toBe('短标题');
 
     const long = render(<IssueCard issue={makeIssue('这是一个非常非常非常长的任务标题需要被截断时提示全文')} />);
-    const longEl = long.container.querySelector('.text-ink > span') as HTMLElement;
-    mockWidths(longEl, 400, 200);
-    fireEvent.mouseEnter(longEl);
+    const longEl = long.container.querySelector('.text-ink > div') as HTMLElement;
     expect(longEl.getAttribute('title')).toBe('这是一个非常非常非常长的任务标题需要被截断时提示全文');
     short.unmount();
     long.unmount();

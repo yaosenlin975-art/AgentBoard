@@ -9,7 +9,6 @@ import { useSortable } from '@dnd-kit/sortable';
 import type { Issue, Priority } from '@agentboard/shared';
 import { formatDueShort, isOverdue, overdueDays } from '../../lib/planningSort';
 import { Badge } from '../ui/Badge';
-import { TruncatedTooltip } from '../ui/TruncatedTooltip';
 import { IconComment, IconLock } from '../ui/Icon';
 import { dependencyBadge } from '../../lib/dependency';
 import { GRAB_CURSOR, GRABBING_CURSOR } from '../../lib/cursor';
@@ -49,8 +48,8 @@ function IssueCardContents({ issue }: { issue: Issue }) {
   return (
     <>
       <div className="font-medium leading-snug text-ink">
-        {/* C2：标题截断（卡片 overflow-hidden，不设 truncate 类）时才提示全文 */}
-        <TruncatedTooltip>{issue.title}</TruncatedTooltip>
+        {/* 0def73cb：标题换行显示（最多 3 行），不再单行截断遮挡；溢出时 title 提示全文 */}
+        <div className="line-clamp-3 break-words" title={issue.title}>{issue.title}</div>
       </div>
       {(() => {
         const due = formatDueShort(issue);
