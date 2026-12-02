@@ -262,4 +262,40 @@ describe('看板接线', () => {
     // 创建时间升序：Bravo 在 alpha 之前
     expect(cardOrder('待规划')).toEqual(['issue-card-i-Bravo', 'issue-card-i-alpha']);
   });
+
+  it('其它状态列（除进行中）有独立排序按钮；点击排序并写 column-sorts 存储（755a574c）', async () => {
+    renderBoard([
+      ...cards,
+      issue({ title: 'zeta-accept', status: '待验收', sort_order: 1000, created_at: 1 }),
+      issue({ title: 'Alpha-accept', status: '待验收', sort_order: 2000, created_at: 2 }),
+    ]);
+    await screen.findByTestId('issue-card-i-zeta-accept');
+
+    // 进行中没有；待验收有（独立 testid），待规划按钮不混淆
+    expect(within(screen.getByTestId('column-进行中')).queryByTestId(/planning-sort/)).toBeNull();
+    const acceptButton = within(screen.getByTestId('column-待验收')).getByTestId('planning-sort-待验收');
+    expect(acceptButton).toHaveAttribute('data-sort', 'combo');
+    expect(within(screen.getByTestId('column-待验收')).queryByTestId('planning-sort')).toBeNull();
+
+    // 默认组合：高优先级不存在，中优先级相同 → created_at 升序 zeta 在前；Z-A 切换后 Alpha 在前
+    expect(cardOrder('待验收')).toEqual(['issue-card-i-zeta-accept', 'issue-card-i-Alpha-accept']);
+    await userEvent.click(acceptButton); // combo → due
+    await userEvent.click(acceptButton); // due → priority
+    await userEvent.click(acceptButton); // priority → az
+    expect(window.localStorage.getItem('agentboard.column-sorts')).toBe('{"待验收":"az"}');
+    expect(cardOrder('待验收')).toEqual(['issue-card-i-Alpha-accept', 'issue-card-i-zeta-accept']);
+    // 待规划列排序不受影响
+    expect(within(screen.getByTestId('column-待规划')).getByTestId('planning-sort')).toHaveAttribute('data-sort', 'combo');
+  });
+
+  it('其它列排序刷新后保持（localStorage column-sorts）', async () => {
+    window.localStorage.setItem('agentboard.column-sorts', '{"待验收":"created"}');
+    renderBoard([
+      ...cards,
+      issue({ title: 'zeta-accept', status: '待验收', sort_order: 1000, created_at: 1 }),
+      issue({ title: 'Alpha-accept', status: '待验收', sort_order: 2000, created_at: 2 }),
+    ]);
+    expect(await screen.findByTestId('planning-sort-待验收')).toHaveAttribute('data-sort', 'created');
+    await waitFor(() => expect(cardOrder('待验收')).toEqual(['issue-card-i-zeta-accept', 'issue-card-i-Alpha-accept']));
+  });
 });

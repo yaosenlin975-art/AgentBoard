@@ -3,7 +3,7 @@
  * 拖放经 resolveDrop 结算 → 乐观更新 → PATCH（跨列带 status，列内只带 sort_order）；
  * PATCH 失败（如 409 占用冲突）回滚缓存并提示。
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
@@ -32,8 +32,11 @@ import { LabelFilterBar } from './LabelFilterBar';
 import { TopBar } from '../shell/TopBar';
 import { SHORTCUT_EVENT, type ShortcutEventDetail } from '../../lib/shortcuts';
 import {
+  DEFAULT_PLANNING_SORT,
+  readColumnSorts,
   readPlanningSort,
   sortPlanning,
+  writeColumnSorts,
   writePlanningSort,
   type PlanningSort,
 } from '../../lib/planningSort';
@@ -186,6 +189,39 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     () => <PlanningSortButton sort={planningSort} onChange={changePlanningSort} />,
     [planningSort, changePlanningSort],
   );
+  // 其它状态列排序（755a574c）：除「进行中」（待规划已有 SORT-PLAN）外，每列独立排序方式，本地持久化
+  const [columnSorts, setColumnSorts] = useState<Record<string, PlanningSort>>(() => readColumnSorts());
+  const changeColumnSort = useCallback((status: string) => (next: PlanningSort): void => {
+    setColumnSorts((prev) => {
+      const nextMap = { ...prev, [status]: next };
+      writeColumnSorts(nextMap);
+      return nextMap;
+    });
+  }, []);
+  const sortableColumns = useMemo(
+    () => columns.filter((s) => s !== '待规划' && s !== '进行中'),
+    [columns],
+  );
+  const sortedByColumn = useMemo(() => {
+    const out: Record<string, Issue[]> = {};
+    for (const status of sortableColumns) {
+      out[status] = sortPlanning(grouped[status] ?? [], columnSorts[status] ?? DEFAULT_PLANNING_SORT);
+    }
+    return out;
+  }, [sortableColumns, grouped, columnSorts]);
+  const columnSortControls = useMemo(() => {
+    const out: Record<string, ReactElement> = {};
+    for (const status of sortableColumns) {
+      out[status] = (
+        <PlanningSortButton
+          sort={columnSorts[status] ?? DEFAULT_PLANNING_SORT}
+          onChange={changeColumnSort(status)}
+          columnName={status}
+        />
+      );
+    }
+    return out;
+  }, [sortableColumns, columnSorts, changeColumnSort]);
   const openNewIssue = useCallback(() => setNewIssueOpen(true), []);
   const openReleaseRunning = useCallback(() => setReleaseOpen(true), []);
   // BORROW-1.1：显示偏好即时生效并写 localStorage（刷新后保持）
@@ -535,7 +571,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
               <Column
                 key={status}
                 status={status}
-                issues={status === '待规划' ? planningIssues : (grouped[status] ?? [])}
+                issues={status === '待规划' ? planningIssues : (sortedByColumn[status] ?? grouped[status] ?? [])}
                 loading={issuesPending}
                 accent={statusAccent(statuses.byName.get(status)?.kind)}
                 density={displayOptions.density}
@@ -549,7 +585,9 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
                 {...(status === '进行中' ? { onReleaseRunning: openReleaseRunning } : {})}
                 {...(status === '待规划'
                   ? { sortControl: planningSortControl }
-                  : {})}
+                  : columnSortControls[status] !== undefined
+                    ? { sortControl: columnSortControls[status] }
+                    : {})}
               />
             ))}
           </div>

@@ -52,6 +52,30 @@ export function writePlanningSort(sort: PlanningSort): void {
   }
 }
 
+/** 其它状态列（除进行中）的排序方式，按列名持久化（755a574c） */
+export const COLUMN_SORTS_KEY = 'agentboard.column-sorts';
+
+export function readColumnSorts(): Record<string, PlanningSort> {
+  try {
+    const raw = window.localStorage.getItem(COLUMN_SORTS_KEY);
+    const parsed: unknown = raw === null ? null : JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return {};
+    const out: Record<string, PlanningSort> = {};
+    for (const [status, sort] of Object.entries(parsed)) if (isPlanningSort(sort)) out[status] = sort;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function writeColumnSorts(sorts: Record<string, PlanningSort>): void {
+  try {
+    window.localStorage.setItem(COLUMN_SORTS_KEY, JSON.stringify(sorts));
+  } catch {
+    // localStorage 不可用（隐私模式等）：仅本次会话生效
+  }
+}
+
 /**
  * 截止时间戳：`due_date`（YYYY-MM-DD）+ 可选 `due_time`（HH:mm）按本地时区合成。
  * 无日期 / 日期格式非法 → null（视为无截止，不构造非法 Date）。

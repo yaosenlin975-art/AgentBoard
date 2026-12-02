@@ -62,9 +62,12 @@ function SortIcon({ sort }: { sort: PlanningSort }) {
 export function PlanningSortButton({
   sort,
   onChange,
+  columnName = '待规划',
 }: {
   sort: PlanningSort;
   onChange: (next: PlanningSort) => void;
+  /** 列名：进入 aria-label 与 testid（待规划沿用历史 testid `planning-sort`，其它列 `planning-sort-<列名>`） */
+  columnName?: string;
 }) {
   const label = planningSortLabel(sort);
   const next = nextPlanningSort(sort);
@@ -72,9 +75,9 @@ export function PlanningSortButton({
   return (
     <button
       type="button"
-      data-testid="planning-sort"
+      data-testid={columnName === '待规划' ? 'planning-sort' : `planning-sort-${columnName}`}
       data-sort={sort}
-      aria-label={`待规划排序：${label}（点击切换为${nextLabel}）`}
+      aria-label={`${columnName}排序：${label}（点击切换为${nextLabel}）`}
       title={`排序：${label}`}
       onClick={() => onChange(next)}
       className="inline-flex h-5 items-center rounded px-1 text-ink-3 hover:bg-surface-card hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
