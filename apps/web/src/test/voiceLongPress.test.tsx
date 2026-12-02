@@ -127,6 +127,22 @@ describe('录音浮层的取消出口（VOICE-CANCEL）', () => {
     enableVoice();
   });
 
+  it('取消按钮 pointerup 先于 click 时仍丢弃转写', async () => {
+    const textarea = await startRecording();
+    expect(startSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerLeave(textarea, { relatedTarget: document.body });
+    const cancelButton = screen.getByTestId('voice-cancel');
+    fireEvent.pointerDown(cancelButton, { button: 0 });
+    fireEvent.pointerUp(cancelButton, { button: 0 });
+    fireEvent.click(cancelButton);
+
+    await waitFor(() => expect(screen.queryByTestId('voice-listening')).toBeNull());
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+    expect(textarea.value).toBe('原始内容');
+    expect(screen.queryByTestId('voice-error')).toBeNull();
+  });
+
   it('点浮层关闭按钮 → 浮层消失、会话被 stop、输入框不插入识别文本', async () => {
     const textarea = await startRecording();
     expect(startSpy).toHaveBeenCalledTimes(1);

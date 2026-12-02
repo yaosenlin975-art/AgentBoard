@@ -245,11 +245,17 @@ export function VoiceInputProvider({ children }: { children?: React.ReactNode })
       cancelRequestedRef.current = false;
       gestureRef.current = gestureDown(event.clientX, event.clientY, performance.now());
       clearTimer();
-      timerRef.current = setTimeout(() => {
+      // 定时器可能略早于阈值触发：未达阈值就再等一轮，否则长按会静默失效
+      const tick = (): void => {
         const transition = gestureTick(gestureRef.current, performance.now());
         gestureRef.current = transition.state;
-        if (transition.startRecording) void begin();
-      }, LONG_PRESS_MS);
+        if (transition.startRecording) {
+          void begin();
+          return;
+        }
+        if (gestureRef.current.phase === 'pending') timerRef.current = setTimeout(tick, LONG_PRESS_MS);
+      };
+      timerRef.current = setTimeout(tick, LONG_PRESS_MS);
     };
 
     const onPointerMove = (event: PointerEvent): void => {
@@ -258,7 +264,13 @@ export function VoiceInputProvider({ children }: { children?: React.ReactNode })
       gestureRef.current = transition.state;
     };
 
-    const onPointerUp = (): void => {
+    const onPointerUp = (event: PointerEvent): void => {
+      // 取消按钮上的 pointerup 早于它的 click；此处直接取消，避免先走 finish 插入转写
+      if (event.target instanceof Element && event.target.closest('[data-voice-cancel]')) {
+        stopLevelTimer();
+        void cancel();
+        return;
+      }
       const wasRecording = gestureRef.current.phase === 'recording';
       const transition = gestureEnd(gestureRef.current);
       gestureRef.current = transition.state;
@@ -332,6 +344,7 @@ export function VoiceInputProvider({ children }: { children?: React.ReactNode })
           <button
             type="button"
             data-testid="voice-cancel"
+            data-voice-cancel=""
             aria-label="取消录音"
             title="取消录音（Esc）"
             onClick={() => void cancel()}
