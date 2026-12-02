@@ -102,6 +102,11 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 - blocker 只有到「待验收 / 已关闭」才算解除。被依赖挡住时换卡或等前置，不删边绕过。
 - 遇到 409 先读 stderr：已被占用、状态不可领取、依赖未解除、决策锁不是同一件事。
 
+## 知识卡聊天交付
+
+- 创建成功后用 `kb knowledge show <page-id>` 核对标题、范围、slug 与 revision，再确认对应 Markdown 文件已存在且 ID 和 revision 一致。
+- 工作区卡位于 `<workspace>/.agentboard/Docs/<slug>.md`，公共卡位于 AgentBoard 的 `<configDir>/Docs/<slug>.md`。在当前聊天逐张发送 `[知识卡：标题](<实体文件绝对路径>)`，按宿主的本地文件链接格式填写路径。
+
 ## 执行与收尾
 
 1. `kb next` 选卡 → `kb work <id>` 取齐卡面、依赖、知识、评论和 fence；工作目录切到工作区 path。

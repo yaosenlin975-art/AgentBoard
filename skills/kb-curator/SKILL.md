@@ -66,6 +66,7 @@ Get-Content body.md -Raw | kb knowledge create --scope workspace --workspace <id
 - url 来源：`source_id = "url:<完整URL>"`、`source_type = "url"`、`locator = <完整URL>`、`content_hash` 用抓取正文 sha256；`snapshot` 只放 ≤2 KiB 的摘要片段。
 - evidence 的 `source_id` 必须精确对应上面某条 sources；url/agent 证据可用 URL 或 `agent:` 前缀作 locator。
 - slug 语义化且稳定，同主题后续只改内容不改 slug。
+- 创建并回读成功后，在当前聊天附上该知识卡的 Markdown 实体文件链接，按 `using-agentboard` 的「知识卡聊天交付」核对绝对路径。
 
 ## 6. 同主题追加：revise（不是新建）
 

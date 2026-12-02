@@ -2,7 +2,7 @@
 id: b069cd40-3e07-4f5c-99e3-daf1b774f383
 slug: master-panel-claimed-task-widget
 title: "AgentBoard 置顶任务浮窗"
-revision: 10
+revision: 13
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -71,31 +71,23 @@ evidence:
     locator: apps/web/src/test/taskWidget.test.tsx
   - source_id: "file:desktop/src-tauri/src/main.rs"
     locator: "desktop/src-tauri/src/main.rs:1349"
-content_hash: f40b9799bf27e0f73100edf6d98fc2f26ef7dcd5edf89f75f2bdc1a3b19e3be4
+content_hash: 9481c8853653d6123bed8750c06aafa1b15dec7ec1c2c239c1d0da4e7ab0290c
 expires_at: null
 created_at: 1795784976776
-updated_at: 1796087783599
+updated_at: 1796175779893
 created_by: codex-ded23b28
-updated_by: codex-tasks-ses_ddd46a824ffeFRFyOPT1SryiN5
+updated_by: kb-cli
 change_note: ""
 ---
 
-# AgentBoard 置顶任务浮窗
+﻿META scope=workspace rev=12 landed=partial category=design domain=ui
+title: 任务浮窗圆环交互（master-panel-claimed-task-widget）
 
-## Web 浮窗
-
-- `/task-widget` 独立渲染，HTML、body 与根元素铺满透明视口。主题复用 `agentboard.theme` 和跨 WebView 同步。
-- 任务查询复用 `listIssues(workspaceId)`、工作区状态字典和 `useWsEvents`，按工作区分组显示 `kind=started` 且已领取的任务。圆环中央使用相同计数。
-- 浮窗以 56 个逻辑像素的圆环出现。带缺口的外环每 1.6 秒匀速旋转一周，中央数字固定。鼠标移入展开，离开 1.5 秒收起，重入取消倒计时。系统减少动态效果时暂停旋转并即时切换形态。
-- 圆环支持键盘展开，列表持有键盘焦点时保持展开，Esc 收起。展开态保留任务分组和列表。可拖动展开列表的工作区名称或空状态文字来重新定位浮窗。
-- 内容按 400 个逻辑像素宽度排版，由 `ResizeObserver` 测量。展开高度随内容变化，最高 700 个逻辑像素，并受显示器工作区限制。超出可用高度时滚动列表。CSS 过渡外框，收起动画结束后调用尺寸 IPC 缩小原生窗口。
-
-## Windows 原生窗口
-
-- 浮窗置顶、透明、无装饰、禁止手动调尺寸。两种状态均从 Windows 任务栏隐藏。持久化位置与显示器，恢复时按当前 DPI 和工作区限制几何尺寸与落点。
-- 主窗显示时隐藏浮窗。主窗最小化、关闭到托盘或以 `--autostart` 隐藏启动时自动显示浮窗。主窗恢复时同步隐藏浮窗并重置圆环。托盘保留主窗和服务操作。
-- `set_widget_compact({ compact, height })` 允许浮窗请求自身尺寸，原生端限制尺寸和位置。`open_widget_issue({ workspaceId, issueId })` 复用主窗唤醒和任务目标投递。
-
-## 范围
-
-- 支持 Windows 桌面浮窗。跨工作区总控首页延期。真实 Windows 登录自启保留为验收项。
+## 交互
+- 浮窗收起态以 28 个逻辑像素的圆环出现（`TASK_WIDGET_RING_SIZE`，原生窗口即 28×28，非缩放）。带缺口的外环每 1.6 秒匀速旋转一周，环宽 3px（内径 22px），中央数字固定。鼠标移入展开，离开 1.5 秒收起，重入取消倒计时。系统减少动态效果时暂停旋转并即时切换形态。
+- 展开态固定宽 400、高度按内容自适应、上限 700，超出滚动；宽高均不可手动调整。
+- 保留任务分组、原卡跳转、圆环键盘激活和窗口位置记忆。先扩大实际窗口再播放展开动画，收起动画完成后缩小实际窗口。
+- 收起态窗口透明无边框：`.task-widget-frame` 背景 transparent、无边框、无阴影，Tauri 窗口 `.shadow(false)`（保留系统阴影会露出外层圆角矩形）。
+- 主窗显示时隐藏浮窗，主窗最小化或关闭到托盘时显示；圆环与展开态均 `skip_taskbar`，不进 Windows 任务栏。
+- 已验证：隔离 WebView2 探针（.logs/task-widget-ring-28/ring-28-probe.ps1）28×28 圆环、展开 400×700 滚动、任务栏无浮窗、关闭到托盘联动、reduced-motion；截图 ring-28.png。
+- 未验证：安装版部署、真实登录自启。
