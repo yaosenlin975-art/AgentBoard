@@ -2,7 +2,7 @@
 id: 868fac25-28f3-40a8-a9ed-3ea094355214
 slug: multica-porting-blueprint
 title: "multica 移植蓝图：执行域重建+触发交互+ACP"
-revision: 2
+revision: 3
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -29,12 +29,12 @@ evidence:
     locator: "apps/server/src/api/routes.ts:355"
   - source_id: "file:agentboard"
     locator: "apps/server/src/db/schema.ts:98-109"
-content_hash: 031f44c7e295cba69f5700239b90ab8d08738dfd693797404d0f455afad842f5
+content_hash: 9860df2d9be332d7e7d2a57491a47120c719ba05b95bbdf41eaf595d9316825b
 expires_at: null
 created_at: 1796179937979
-updated_at: 1796179962198
+updated_at: 1796194415534
 created_by: opencode-ses_dcb6a
-updated_by: opencode-ses_dcb6a
+updated_by: kb-cli
 change_note: ""
 ---
 
@@ -116,3 +116,33 @@ multica 的 ACP 客户端是 Go 手写 JSON-RPC（hermes.go:1315 request、:697 
 - multica 行号基于 HEAD 1d46981，上游更新会漂移。
 - 旧 sessionManager 恢复可行性未实测（git show 可读，编译依赖未核）。
 - 未跑任何构建/测试；本页全部结论来自源码阅读。
+
+---
+
+## 附录（2026-12-02 增补）：任务分配全链与 Rust 评估
+
+### A. 分配机制三层（源码坐标基于 multica HEAD 1d46981）
+
+**1. 判定层——单一谓词 WillEnqueueRun**（server/internal/service/issue_trigger.go:115-246）：preview 与写路径共用（MUL-3375 修四入口漂移）。source=assign(create/换 assignee)|status(backlog→active)。拒绝顺序：open blockers→triage→assign+backlog(Deferred)→canAccess(先于 readiness 防探测)→archived→无 runtime→自环(status)/自认领(assign)→hasPendingRun(Coalesced,fail-closed)。squad 解析 leader 同检但不做 pair-scoped 自认领抑制。offline 仍入队（等机器回来），仅 BLOCKED 拒且留系统评论解释（MUL-6164）。
+
+**2. 路由层——评论触发 computeCommentAgentTriggers**（server/internal/handler/comment.go:2738-2852）：/note→nil；显式 @agent/@squad 赢过 @all（MUL-5411）；member @人/@all 无 agent→nil；agent 作者只走 squad leader 回路；member 回复 agent 评论→父作者；回复 member 根→根首个显式 mention 定 owner，否则 ListConversationRootOwners 查参与 agents（conversation_continuation）；纯人对人回复不启动 assignee；顶层→assignee fallback。**@mention 无 status 门控——done/cancelled 也可触发**。每路 canInvokeAgent+thread 级 hasPending。
+
+**3. 队列层——唯一索引+claim SQL**：pending 唯一索引现为 **thread 级** (issue_id,agent_id,COALESCE(comment_thread_id,零UUID)) WHERE queued/dispatched（server/migrations/452_agent_task_pending_thread_unique.up.sql:2-5）——同 issue 同 agent 不同线程可各有 pending run。ClaimAgentTask（server/pkg/db/queries/agent.sql:877-942）：FOR UPDATE SKIP LOCKED；runtime online+新鲜+rebind fence；NOT EXISTS 同 (issue,agent) 活跃（chat 按 session、doc 按 doc、quick-create 按四 FK 全 NULL）——**不同 agent 并行同 issue，同 agent 同 issue 串行**；ORDER BY priority DESC,created_at ASC。三级并发：daemon 20/agent 6/runtime cap 行锁。
+
+**合并防丢**（comment.go:2182-2293）：maxAttempts=4；不变量「success-shaped 结果必须有 COMPLETED 写背书」：(a)同 head QUEUED→MergeCommentIntoPendingTask 原子重归因（agent.sql:1902，trigger/originator/accountable/MCP overlay 全套移到新评论的人，MUL-4302）；(b)AlreadyPending→completion reconcile 按时间戳覆盖；(c)worker reply/lost race→registerPlannedCommentForActiveTask 登记 planned input；(d)fresh enqueue 撞索引再循环；不收敛→Blocked+InternalError 绝不假 deferred。
+
+**上下文经济**：issue_snapshot v1 只比 title+description SHA-256（handler/issue_snapshot.go:33；status 剔除因 agent 自翻状态误报，实测 unchanged 17→4）；prompt 三态渲染（daemon/execenv/issue_state_instructions.go:45）：cold 无条件读/resumed+known+unchanged 免读/resumed+changed 列字段名+读。decode ok=false 必须映射「未比较」绝非「未变化」。coalesced 评论逐条带 thread id 嵌入 prompt（MUL-4195）；多线程各自回复（MUL-4348）；reply --parent 每轮重发+taskCoversReplyParent 白名单守卫（防 resumed 漂移 GH#6264）。
+
+**preview 端点**：POST /api/issues/preview-trigger（router.go:2376，支持 is_create+批量）与 POST /api/issues/{id}/comments/trigger-preview（:2386，sanitizeNullBytes 同入口 GH#5388）。前端 packages/views/issues/hooks/use-issue-trigger-preview.ts:54 故意不被 WS task 事件失效（advisory，写路径权威重判）。
+
+### B. issue 详情绘制
+
+TimelineItem 判别联合 run|comment|resolved-bar|activity-group（packages/views/issues/components/issue-detail.tsx:519-523）→flattenGroups(:530) 投影成 Virtuoso 扁平行。活动块折叠 LAST_ACTIVITY_BLOCK_VISIBLE_LIMIT=8；TIMELINE_OVERSCAN 800px；深链 LANDING_OVERSCAN_STEPS=[0,200,400]+CHROME_HOLD 500ms 防跳动。runs 穿插排序 comment-runs.ts:242 orderTimelineWithRuns（已发布 reply 的 run 让位给 reply 行；整秒平局按 slot 行 created_at,id 破）+:302 orderThreadWithRuns（working run 插在 anchor 输入后+同输入更早 run 后+enqueue 前发生的行后）。resolved 折叠只留 resolution reply+仍工作的 run。
+
+### C. Rust 后端评估结论：不换
+
+- 前后端已分离：apps/web(vite SPA)↔apps/server(express REST+WS 127.0.0.1:8787)；桌面壳 desktop/src-tauri 已是 Rust（spawn node server）。
+- 规模：apps/server/src 25,513 行 TS + packages/{adapters,shared,cli}/src 12,978 行 + apps/mcp/src 2,501 行。kb CLI 是外部 agent 唯一工作面（Node 生态）；换 Rust 则四包重写或跨语言 IPC。
+- 瓶颈在 CLI 子进程与 LLM 网络，不在 server 语言；better-sqlite3 同步驱动单机足够。sherpa-onnx-node 语音无成熟 Rust 等价绑定（未核）。
+- multica 用 Go 单二进制+daemon 同语言复用 pkg/agent；我们单机形态执行器放 server 进程内即可，不需要为语言统一而换语言。
+- 若未来要多机 daemon 分发，再评估把执行器单独抽进程（语言仍可 TS）；Rust 收益（内存/单二进制分发）对本地单人工具不构成决策因素。
