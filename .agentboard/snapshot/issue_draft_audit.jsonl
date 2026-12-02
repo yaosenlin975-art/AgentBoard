@@ -12,3 +12,4 @@
 {"id":"draft-1793765515946-2xivxxvz","workspace_id":"e41eb0fb-c367-43cf-a99d-6dc5239a5694","adapter":"codex","duration_ms":12329,"ok":0,"warning_count":0,"error_code":"DRAFT_ADAPTER_FAILED","created_at":"2026-11-04T04:11:55.946Z"}
 {"id":"draft-1793765542313-z3day5dd","workspace_id":"e41eb0fb-c367-43cf-a99d-6dc5239a5694","adapter":"codex","duration_ms":12454,"ok":0,"warning_count":0,"error_code":"DRAFT_ADAPTER_FAILED","created_at":"2026-11-04T04:12:22.313Z"}
 {"id":"draft-1794385259160-g1j0avga","workspace_id":"e41eb0fb-c367-43cf-a99d-6dc5239a5694","adapter":"dsh","duration_ms":5225,"ok":0,"warning_count":0,"error_code":"DRAFT_ADAPTER_FAILED","created_at":"2026-11-11T08:20:59.160Z"}
+{"id":"draft-1796175130266-63v8uzld","workspace_id":"e41eb0fb-c367-43cf-a99d-6dc5239a5694","adapter":"opencode","duration_ms":14730,"ok":1,"warning_count":1,"error_code":null,"created_at":"2026-12-02T01:32:10.266Z"}

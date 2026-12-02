@@ -41,7 +41,7 @@ const TASK_WIDGET_WINDOW: &str = "task-widget";
 const TASK_WIDGET_STATE_FILE: &str = "task-widget.json";
 const TASK_WIDGET_EXPANDED_WIDTH: f64 = 400.0;
 const TASK_WIDGET_MAX_HEIGHT: f64 = 700.0;
-const TASK_WIDGET_RING_SIZE: f64 = 56.0;
+const TASK_WIDGET_RING_SIZE: f64 = 28.0;
 
 /// 托盘 id：托盘句柄在 setup 里 `mem::forget`（必须活到进程结束），
 /// 需要反查时统一用 `app.tray_by_id(TRAY_ID)`；菜单状态需要随启动结果变化时也靠它回取托盘。
@@ -1525,6 +1525,8 @@ fn build_task_widget_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     .initialization_script("window.__AB_TASK_WIDGET_COMPACT__ = true;")
     .transparent(true)
     .decorations(false)
+    // 收起态是 28px 圆环：保留系统阴影会露出外层圆角矩形
+    .shadow(false)
     .resizable(false)
     .maximizable(false)
     .minimizable(false)

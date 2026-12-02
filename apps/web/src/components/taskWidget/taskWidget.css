@@ -1,5 +1,6 @@
 .task-widget {
-  --widget-ring-size: 56px;
+  --widget-ring-size: 28px;
+  --widget-ring-border: 3px;
   --widget-motion: 180ms;
   pointer-events: none;
 }
@@ -10,7 +11,9 @@
   width: var(--widget-ring-size);
   height: var(--widget-ring-size);
   border-radius: 50%;
-  background: var(--ab-card);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   transition: width var(--widget-motion) ease, height var(--widget-motion) ease,
     border-radius var(--widget-motion) ease, background-color var(--widget-motion) ease;
 }
@@ -38,8 +41,8 @@
 
 .task-widget-ring-outline {
   position: absolute;
-  inset: 4px;
-  border: 2px solid var(--ab-accent);
+  inset: 3px;
+  border: var(--widget-ring-border) solid var(--ab-accent);
   border-right-color: transparent;
   border-radius: 50%;
   animation: task-widget-spin 1.6s linear infinite;

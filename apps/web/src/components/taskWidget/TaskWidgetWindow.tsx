@@ -152,7 +152,7 @@ export function TaskWidgetWindow() {
         data-testid="task-widget-expand"
         inert={expanded}
         aria-label={`${count} 项已领取的进行中任务，展开浮窗`}
-        className="task-widget-ring text-lg font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-[-5px] focus-visible:outline-accent"
+        className="task-widget-ring text-xs font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
         onClick={() => {
           focusPanel.current = true;
           setKeyboard(true);
