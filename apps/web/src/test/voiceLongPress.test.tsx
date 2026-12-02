@@ -127,6 +127,16 @@ describe('录音浮层的取消出口（VOICE-CANCEL）', () => {
     enableVoice();
   });
 
+  it('语音开关关闭时长按不再静默：给可见提示、不启动录音（VOICE-DISABLED）', () => {
+    localStorage.setItem('agentboard.voice', JSON.stringify({ enabled: false, language: 'system', modelId: null, mock: false }));
+    const textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+    render(<VoiceInputProvider />);
+    fireEvent.pointerDown(textarea, { button: 0, clientX: 10, clientY: 10 });
+    expect(screen.getByTestId('voice-error').textContent).toContain('语音输入未启用');
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
   it('取消按钮 pointerup 先于 click 时仍丢弃转写', async () => {
     const textarea = await startRecording();
     expect(startSpy).toHaveBeenCalledTimes(1);
@@ -353,5 +363,32 @@ describe('失败面必须有可见提示（VOICE-INSERT）', () => {
 
     await waitFor(() => expect(screen.getByTestId('voice-error')).toBeTruthy());
     expect(screen.getByTestId('voice-error').textContent).toContain('没有插入到输入框');
+  });
+});
+
+describe('语音未启用时长按给可见提示（VOICE-INSERT 用户反馈）', () => {
+  beforeEach(() => {
+    startSpy.mockClear();
+    stopSpy.mockClear();
+    localStorage.setItem('agentboard.voice', JSON.stringify({ enabled: false, language: 'system', modelId: null, mock: true }));
+  });
+
+  it('enabled=false 长按可接入输入框 → 弹 voice-error 提示，不启动录音、输入不变', async () => {
+    const textarea = document.createElement('textarea');
+    textarea.value = '原始内容';
+    document.body.appendChild(textarea);
+    render(<VoiceInputProvider />);
+
+    fireEvent.pointerDown(textarea, { button: 0, clientX: 10, clientY: 10 });
+
+    await waitFor(() => expect(screen.getByTestId('voice-error')).toBeTruthy());
+    expect(screen.getByTestId('voice-error').textContent).toContain('语音输入未启用');
+    // 未启用时不进入手势：等满长按阈值后仍无录音、无插入
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 120));
+    });
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('voice-listening')).toBeNull();
+    expect(textarea.value).toBe('原始内容');
   });
 });

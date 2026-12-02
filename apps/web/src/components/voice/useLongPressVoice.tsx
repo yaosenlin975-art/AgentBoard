@@ -236,10 +236,15 @@ export function VoiceInputProvider({ children }: { children?: React.ReactNode })
     };
 
     const onPointerDown = (event: PointerEvent): void => {
-      if (!settingsRef.current.enabled) return; // 开关关闭：完全不介入
       if (event.button !== 0) return;
       const el = event.target instanceof Element ? event.target.closest('input, textarea, [contenteditable="true"], [contenteditable=""]') : null;
       if (!isVoiceEligible(el)) return;
+      if (!settingsRef.current.enabled) {
+        // 开关关闭：不再静默——给出可见提示（用户报告「长按没反应」的主因就是这里静默）
+        noteDebug({ lastError: 'VOICE_DISABLED' });
+        setError(VOICE_ERROR_TEXT.VOICE_DISABLED);
+        return;
+      }
       targetRef.current = el;
       stopRequestedRef.current = false;
       cancelRequestedRef.current = false;

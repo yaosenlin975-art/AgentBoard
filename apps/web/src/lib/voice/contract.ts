@@ -15,6 +15,7 @@ export const MOVE_CANCEL_PX = 6;
 export const VOICE_SAMPLE_RATE = 16000;
 
 export type VoiceErrorCode =
+  | 'VOICE_DISABLED'
   | 'VOICE_MODEL_MISSING'
   | 'VOICE_PERMISSION_DENIED'
   | 'VOICE_NO_DEVICE'
@@ -25,6 +26,7 @@ export type VoiceErrorCode =
 
 /** 三态 + 兼容错误的可读中文文案（设计 §错误态） */
 export const VOICE_ERROR_TEXT: Record<VoiceErrorCode, string> = {
+  VOICE_DISABLED: '语音输入未启用：到「设置 → 语音输入」下载模型并打开开关后再长按说话',
   VOICE_MODEL_MISSING: '还没有下载语音模型：到「设置 → 语音输入」里下载后再长按说话',
   VOICE_PERMISSION_DENIED: '麦克风权限被拒绝：在浏览器地址栏的权限设置里允许本站使用麦克风',
   VOICE_NO_DEVICE: '没有检测到麦克风：接入或启用录音设备后重试',
