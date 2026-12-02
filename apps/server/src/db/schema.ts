@@ -58,6 +58,8 @@ import { migratePersonaInjection } from './migrations/personaInjection.js';
 import { migrateTeams } from './migrations/teams.js';
 // P3-C：专家包导入（teams.source/package_path、team_members.persona_id；纯加列，放 teams 之后）
 import { migrateExpertPackage } from './migrations/expertPackage.js';
+// RUN-QUEUE：run 状态机（agent_run；纯追加表，幂等，放 expertPackage 之后）
+import { migrateAgentRun } from './migrations/agentRun.js';
 
 /**
  * DDL：新库直接按最新结构建表。
@@ -195,6 +197,8 @@ export function initSchema(db: Db): void {
   migrateTeams(db);
   // P3-C：专家包导入增量列（teams.source/package_path、team_members.persona_id；纯加列，须在 migrateTeams 之后）
   migrateExpertPackage(db);
+  // RUN-QUEUE（卡 08c3cc81）：agent_run 状态机表（纯追加新表，幂等；无重建依赖）
+  migrateAgentRun(db);
   // One transactional guard covers edits, comments, claims and session recovery paths.
   createIssueMonotonicTimeTrigger(db);
 }

@@ -34,6 +34,7 @@ import { createWsHub, type WsHub } from './ws/hub.js';
 import { startDecisionReminderTicker } from './services/decisionReminder.js';
 import { startDecisionGraceTicker } from './services/decisionGrace.js';
 import { startOrphanCleanup } from './services/orphanCleanup.js';
+import type { TaskQueue } from './services/taskQueue.js';
 import { SERVER_VERSION } from './version.js';
 import {
   AttachmentStore,
@@ -86,6 +87,8 @@ export interface CreateAppOptions {
   workspaceRouting?: WorkspaceDbRouting;
   /** SKILLS-SYNC：home / 技能来源 / 记录目录（仅测试注入；生产按仓库与 ~/.agents/skills 探测） */
   skillsSync?: SkillsSyncOptions;
+  /** RUN-QUEUE：常驻执行器（缺省在 createRouter 内按 getAdapter+broadcast 自建；测试可注入共享实例） */
+  taskQueue?: TaskQueue;
 }
 
 export interface CreatedApp {
@@ -148,7 +151,7 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
     res.setHeader('x-agentboard-version', SERVER_VERSION);
     next();
   });
-  app.use('/api', createRouter({ db, getAdapter, attachments, broadcast: (event) => hub.broadcast(event), knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
+  app.use('/api', createRouter({ db, getAdapter, attachments, broadcast: (event) => hub.broadcast(event), knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.taskQueue === undefined ? {} : { taskQueue: options.taskQueue }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
   app.use('/api', apiNotFound);
 
   // P2-01（方向 B §7.3）：启动扫两目录建内存索引 + reconcile 只读报告（fire-and-forget，失败不阻断启动）。

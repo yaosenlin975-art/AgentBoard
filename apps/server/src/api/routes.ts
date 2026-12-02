@@ -18,6 +18,7 @@ import { createSystemMiscRouter } from './routes/systemMiscRoutes.js';
 import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
 import { createDecisionRouter } from './decisionRoutes.js';
 import type { DraftRunner } from '../services/smartCreateDraft.js';
+import { createTaskQueue, type TaskQueue } from '../services/taskQueue.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AgentAdapter } from '@agentboard/adapters';
 import type { ServerWsEvent } from '@agentboard/shared';
@@ -69,6 +70,8 @@ export interface RouterDeps {
   voice?: VoiceRouterOptions;
   /** SKILLS-SYNC：home / 技能来源 / 记录目录（仅测试注入；生产用默认探测） */
   skillsSync?: SkillsSyncOptions;
+  /** RUN-QUEUE：常驻执行器（缺省自动装配：getAdapter + broadcast）；测试可注入共享实例 */
+  taskQueue?: TaskQueue;
 }
 
 export function createRouter(deps: RouterDeps): Router {
@@ -324,11 +327,14 @@ export function createRouter(deps: RouterDeps): Router {
   // ---- issues 域（CR-10a 自本文件纯搬迁到 routes/issueRoutes.ts）----
   // 挂载点保持在决策路由之后（DEC-WIRE 顺序不变）；域内相对顺序不变：
   // draft 先于 /issues/:id 中间件（'draft' 不被当成卡 id），/issues/counts 先于 GET /issues/:id。
+  // RUN-QUEUE：执行器缺省装配（getAdapter + broadcast 同一注入）；测试可注入共享实例
+  const taskQueue = deps.taskQueue ?? createTaskQueue({ getAdapter, broadcast });
   router.use(createIssueRouter({
     db,
     broadcast,
     getAdapter,
     attachments,
+    taskQueue,
     ...(deps.draftRunner === undefined ? {} : { draftRunner: deps.draftRunner }),
     ...(deps.draftTimeoutMs === undefined ? {} : { draftTimeoutMs: deps.draftTimeoutMs }),
     workspaceResolverDeps,

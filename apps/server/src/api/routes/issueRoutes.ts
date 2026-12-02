@@ -59,6 +59,7 @@ import { buildKnowledgeHint } from '../../services/knowledgeNudge.js';
 import { addComment, consumeComments, storeComment, type AddCommentResult } from '../../services/comments.js';
 import { amendIdempotentResult, httpMutation, finishIdempotentEffect } from '../../services/idempotency.js';
 import { createDraftService, type DraftRunner } from '../../services/smartCreateDraft.js';
+import type { AgentRunRow, TaskQueue } from '../../services/taskQueue.js';
 import { AttachmentStore, attachmentContentDisposition } from '../../services/attachments.js';
 import { closeIssue, reopenIssue } from '../../services/issueTransitions.js';
 import {
@@ -75,6 +76,7 @@ import {
   draftRequestSchema,
   reopenSchema,
   pageQuerySchema, descriptionQuerySchema, commentQuerySchema, issueStatusSchema,
+  dispatchSchema,
 } from '../schemas.js';
 
 /** issue 行（getIssue 命中类型）：定位上下文的实体载荷 */
@@ -91,6 +93,8 @@ export interface IssueRouterDeps {
   draftRunner?: DraftRunner;
   /** SMART-CREATE：草稿生成超时（ms，仅测试注入；生产 120s） */
   draftTimeoutMs?: number;
+  /** RUN-QUEUE：常驻执行器（routes.ts 装配，缺省自建） */
+  taskQueue: TaskQueue;
   /** STORE-1/4a：resolver 装配上下文（routes.ts 闭包，workspace/session 域共用） */
   workspaceResolverDeps: ResolverDeps;
   /** 写闸门与 localize 共用的工作区行取用（未知工作区 404） */
@@ -120,6 +124,16 @@ function parseBody<T>(schema: ZodType<T>, body: unknown): T {
     throw new ValidationError(zhZodIssue(result.error.issues[0] ?? {}));
   }
   return result.data;
+}
+
+/** RUN-QUEUE：result 列（JSON 文本）解析为对象；脏数据保持原文 */
+function parseRunResult(run: AgentRunRow): Omit<AgentRunRow, 'result'> & { result: unknown } {
+  if (run.result === null) return { ...run, result: null };
+  try {
+    return { ...run, result: JSON.parse(run.result) as unknown };
+  } catch {
+    return { ...run, result: run.result };
+  }
 }
 
 /** CHAT-SB1：会话列表按设计稿用 `workspace_id` 查询，既有调用方仍用 `workspace`，两者等价 */
@@ -240,6 +254,7 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     requireWorkspaceRow,
     dbForWorkspace,
     workspaceResolverDeps,
+    taskQueue,
   } = deps;
   const router = Router();
 
@@ -616,6 +631,37 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
   // 留言消费（kb 占用场景）：事务内读全部评论 + 标注新评论 + 推进游标，恰好一次
   router.post('/issues/:id/comments/consume', (req, res) => {
     res.json(consumeComments(resolveRequestDb(req, String(req.params.id)), req.params.id!));
+  });
+
+  // ---- run 派发（RUN-QUEUE 卡 08c3cc81）----
+  // 派发：建 run 入队（queued），由常驻执行器泵到 running；完成回写 issue 评论（author=agent:<cli>）
+  router.post('/issues/:id/dispatch', (req, res) => {
+    const body = parseBody(dispatchSchema, req.body);
+    const issueId = String(req.params.id);
+    const rdb = resolveRequestDb(req, issueId);
+    const workspaceId = effectiveWorkspace(req);
+    if (workspaceId) requireIssueInWorkspace(rdb, issueId, workspaceId);
+    const issue = getIssue(rdb, issueId);
+    if (!issue) throw new NotFoundError('任务不存在');
+    assertWorkspaceDispatchable(db, issue.workspace_id);
+    // 派发时快照工作区本地路径为 runTurn 的 cwd（派发后路径变化不影响在途 run）
+    const cwd = getWorkspace(db, issue.workspace_id)?.path ?? '';
+    if (cwd === '') throw new ApiError(409, 'WORKSPACE_PATH_MISSING', '工作区未绑定本地路径，无法派发 run');
+    const run = taskQueue.dispatch(rdb, { issueId, cli: body.cli, model: body.model, prompt: body.prompt, cwd });
+    res.status(201).json({ run });
+  });
+
+  // run 列表（按创建时间倒序）；result 列为 JSON 文本，解析为对象输出
+  router.get('/issues/:id/runs', (req, res) => {
+    const issueId = String(req.params.id);
+    const rdb = resolveRequestDb(req, issueId);
+    res.json({ runs: taskQueue.listRuns(rdb, issueId).map(parseRunResult) });
+  });
+
+  // 取消：queued 直接置 cancelled；running 杀子进程后由执行器落终态
+  router.post('/issues/:id/runs/:runId/kill', (req, res) => {
+    const rdb = resolveRequestDb(req, String(req.params.id));
+    res.json(taskQueue.kill(rdb, String(req.params.runId)));
   });
 
   // ---- 占用事务 ----

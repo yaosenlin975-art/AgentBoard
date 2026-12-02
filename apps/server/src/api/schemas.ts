@@ -248,6 +248,14 @@ export const claimSchema = z.object({
   fence: z.number().int().min(0).optional(),
 });
 
+/** RUN-QUEUE（卡 08c3cc81）：派发 run 入队。cli 选执行器，model 可选，prompt 必填 */
+export const dispatchSchema = z.object({
+  cli: z.enum(['dsh', 'codex', 'opencode', 'codebuddy']),
+  model: z.string().trim().min(1).optional(),
+  prompt: z.string().trim().min(1, 'prompt 不能为空').max(100_000),
+  workspace_id: z.string().min(1).optional(),
+});
+
 export const doneSchema = z.object({
   agent_id: z.string().trim().min(1, 'agent_id 不能为空'),
   notes: issueText.optional(),
