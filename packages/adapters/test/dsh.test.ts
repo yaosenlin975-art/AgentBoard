@@ -389,6 +389,23 @@ describe('parseDshLine', () => {
     expect(state.sessionId).toBe('s1');
   });
 
+  it('final 的 sessionId（camelCase，dsh 0.2.2）也存入 state', () => {
+    const state = createDshParseState();
+    parseDshLine('{"type":"final","sessionId":"session-abc","text":"x"}', state);
+    expect(state.sessionId).toBe('session-abc');
+  });
+
+  it('camelCase 与 snake_case 混用时不覆盖首值（首值优先）', () => {
+    const state = createDshParseState();
+    parseDshLine('{"type":"final","sessionId":"first","text":"x"}', state);
+    parseDshLine('{"type":"final","session_id":"second","text":"x"}', state);
+    expect(state.sessionId).toBe('first');
+    const state2 = createDshParseState();
+    parseDshLine('{"type":"session","session_id":"s1"}', state2);
+    parseDshLine('{"type":"final","sessionId":"s2","text":"x"}', state2);
+    expect(state2.sessionId).toBe('s1');
+  });
+
   it('text → delta；thinking → thinking（缺 text 字段忽略）；tool_call → tool（对象 JSON 化，缺 name 回退 tool）', () => {
     const state = createDshParseState();
     expect(parseDshLine('{"type":"text","text":"增量"}', state)).toEqual([{ type: 'text', delta: '增量' }]);

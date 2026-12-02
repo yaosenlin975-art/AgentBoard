@@ -112,7 +112,8 @@ function stringifyInput(value: unknown): string {
 /**
  * 逐行解析 `dsh --profile headless <prompt> --json` 的 NDJSON 事件流
  * （接口契约：session / text / thinking / tool_call / tool_result / final）：
- * - `session` / `final` 的 `session_id` 即会话 id，首次取到即存，后续不覆盖；
+ * - `session` 的 `session_id` / `final` 的 `sessionId`（dsh 0.2.2 为 camelCase，兼容两种字段名）
+ *   即会话 id，首次取到即存，后续不覆盖；
  * - `text` 增量 → {type:'text', delta}；
  * - `thinking` 增量 → {type:'thinking', delta}（思考内容，服务端聚合为折叠块，不进聊天正文）；
  * - `tool_call` → {type:'tool', name, input}（input 对象 JSON 化）；`tool_result` 忽略（tool 事件已由 tool_call 发出）；
@@ -131,8 +132,9 @@ export function parseDshLine(line: string, state: DshParseState): UnifiedEvent[]
   }
   if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) return [];
   const rec = obj as Record<string, unknown>;
-  if (state.sessionId === null && typeof rec.session_id === 'string' && rec.session_id !== '') {
-    state.sessionId = rec.session_id;
+  const sid = rec.session_id ?? rec.sessionId;
+  if (state.sessionId === null && typeof sid === 'string' && sid !== '') {
+    state.sessionId = sid;
   }
 
   const events: UnifiedEvent[] = [];
