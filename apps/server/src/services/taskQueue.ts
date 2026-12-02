@@ -24,7 +24,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { TurnHandle, TurnResult, UnifiedEvent } from '@agentboard/adapters';
-import type { IssueComment, ServerWsEvent } from '@agentboard/shared';
+import type { IssueComment, RunSupplementReceipt, ServerWsEvent } from '@agentboard/shared';
 import type { Db } from '../db/connection.js';
 import { getIssue } from '../db/repos/issue.js';
 import { addComment as insertCommentRow } from '../db/repos/comment.js';
@@ -125,13 +125,15 @@ export interface AgentRunRow {
   trigger_comment_id: string | null;
   /** P1-5：活跃 run 期间合并的追评 id（JSON 数组文本；无追评为 NULL） */
   coalesced_comment_ids: string | null;
+  /** P1-7（卡 77a8bc15）：steer 投递能力探测（'steer'=TurnHandle.supplement 可用 / 'after_run'=不支持已降级；未启动为 NULL） */
+  supplement_capability: string | null;
   created_at: number;
   dispatched_at: number | null;
   started_at: number | null;
   completed_at: number | null;
 }
 
-const RUN_COLUMNS = 'id, issue_id, session_id, cli, model, prompt, cwd, status, attempt, max_attempts, failure_reason, error, result, lease_expires_at, last_heartbeat_at, trigger_comment_id, coalesced_comment_ids, created_at, dispatched_at, started_at, completed_at';
+const RUN_COLUMNS = 'id, issue_id, session_id, cli, model, prompt, cwd, status, attempt, max_attempts, failure_reason, error, result, lease_expires_at, last_heartbeat_at, trigger_comment_id, coalesced_comment_ids, supplement_capability, created_at, dispatched_at, started_at, completed_at';
 
 interface QueueEntry {
   rdb: Db;
@@ -160,6 +162,12 @@ export interface TaskQueue {
   kill(rdb: Db, runId: string): { id: string; status: string };
   /** P1-5（卡 ae77b31b）：活跃 run 合并追评（multica comment.go:2182 coalesce 的简化版） */
   coalesce(rdb: Db, runId: string, commentId: string, content: string): void;
+  /** P1-7（卡 77a8bc15）：运行中 run 收追加输入（steer）；适配器不支持 → pending 排队下一轮 */
+  supplement(rdb: Db, runId: string, commentId: string | null, content: string): RunSupplementReceipt;
+  /** P1-7：失败回执重投 */
+  retrySupplement(rdb: Db, issueId: string, supplementId: string): RunSupplementReceipt;
+  /** P1-7：按 issue 列回执（徽标/重投定位） */
+  listSupplements(rdb: Db, issueId: string): RunSupplementReceipt[];
   getRun(rdb: Db, runId: string): AgentRunRow | undefined;
   listRuns(rdb: Db, issueId: string): AgentRunRow[];
 }
@@ -262,6 +270,19 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     if (claimed.changes !== 1) return; // 已被 kill 或终态：跳过
     entry.rdb.prepare(`UPDATE agent_run SET status = 'running', started_at = ?, last_heartbeat_at = ? WHERE id = ?`).run(now, now, entry.runId);
     sink.append(entry.rdb, { type: 'task:running', workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: entry.runId, session_id: entry.sessionId });
+    // P1-7：after_run 排队的补充输入并入本轮 prompt（run 启动即视为投递成功）
+    const queuedSupplements = entry.rdb.prepare(
+      `SELECT s.id, s.content, s.comment_id FROM run_supplement s JOIN agent_run r ON r.id = s.run_id
+       WHERE r.issue_id = ? AND r.cli = ? AND s.status = 'pending' ORDER BY s.created_at, s.id`,
+    ).all(entry.issueId, entry.cli) as Array<{ id: string; content: string; comment_id: string | null }>;
+    if (queuedSupplements.length > 0) {
+      entry.prompt = `${entry.prompt}${queuedSupplements.map((row) => `\n\n---\n后续评论：\n${row.content}`).join('')}`;
+      entry.rdb.prepare(`UPDATE agent_run SET prompt = ? WHERE id = ?`).run(entry.prompt, entry.runId);
+      entry.rdb.prepare(
+        `UPDATE run_supplement SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE status = 'pending' AND id IN (${queuedSupplements.map(() => '?').join(',')})`,
+      ).run(now, now, ...queuedSupplements.map((row) => row.id));
+      broadcastSupplementChanged(entry.issueId, queuedSupplements.map((row) => row.comment_id));
+    }
     running.set(entry.runId, entry);
     launch(entry);
     ensureHeartbeat();
@@ -280,6 +301,9 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       finalize(entry, { exitCode: 1, adapterSessionId: null }, err instanceof Error ? err.message : String(err));
       return;
     }
+    // P1-7：能力探测结果落 run 行（'steer'=可注入 / 'after_run'=不支持已降级）
+    entry.rdb.prepare(`UPDATE agent_run SET supplement_capability = ? WHERE id = ?`)
+      .run(entry.handle!.supplement !== undefined ? 'steer' : 'after_run', entry.runId);
     entry.handle!.onEvent((event: UnifiedEvent) => {
       if (event.type === 'text') entry.text += event.delta;
       if (event.type === 'tool') entry.tools++;
@@ -325,6 +349,12 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       ? failureSignal?.code ?? 'agent_error'
       : null;
     const resultJson = JSON.stringify({ text: entry.text, exit_code: result.exitCode, adapter_session_id: result.adapterSessionId });
+    // P1-7（multica settle_terminal_task_supplements 等价）：run 终态时正在注入的回执无法再完成 → failed turn_ended；
+    // pending（after_run 排队）保留，等下一轮 run start 并入 prompt。
+    const unsettled = entry.rdb.prepare(
+      `UPDATE run_supplement SET status = 'failed', failure_reason = 'turn_ended', updated_at = ? WHERE run_id = ? AND status = 'delivering' RETURNING comment_id`,
+    ).all(now, entry.runId) as Array<{ comment_id: string | null }>;
+    broadcastSupplementChanged(entry.issueId, unsettled.map((row) => row.comment_id));
     let comment: IssueComment | undefined;
     try {
       entry.rdb.transaction(() => {
@@ -501,8 +531,8 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
   /**
    * P1-5（卡 ae77b31b）：活跃 run 合并追评（multica comment.go:2182 resolveCommentTriggerEnqueue 的简化版）。
    * queued：追评并入 prompt（run 启动前 agent 可见）；dispatched/running：只记 coalesced_comment_ids，
-   * 追评内容投递归 p1-steer 卡。// ponytail: 无 maxAttempts 重试循环——进程内单线程写路径无并发翻状态；
-   * coalesced_comment_ids 无上限，追评速率受人工输入限制；thread 级桶（multica 452）待执行器按线程并行时再补。
+   * 追评投递归 P1-7 supplement（卡 77a8bc15，routeCommentTriggers 分流）。// ponytail: 无 maxAttempts 重试循环——
+   * 进程内单线程写路径无并发翻状态；coalesced_comment_ids 无上限，追评速率受人工输入限制；thread 级桶（multica 452）待执行器按线程并行时再补。
    */
   function coalesce(rdb: Db, runId: string, commentId: string, content: string): void {
     const row = rdb.prepare('SELECT prompt, status, coalesced_comment_ids FROM agent_run WHERE id = ?')
@@ -517,7 +547,95 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     if (entry && row.status === 'queued') entry.prompt = prompt;
   }
 
-  return { dispatch, kill, coalesce, getRun, listRuns };
+  /** P1-7：回执变化 → 失效前端 supplements 查询（过滤 null，空列表不广播） */
+  function broadcastSupplementChanged(issueId: string, commentIds: Array<string | null>): void {
+    const ids = commentIds.filter((id): id is string => id !== null);
+    if (ids.length > 0) deps.broadcast({ type: 'supplement.changed', issue_id: issueId, comment_ids: ids });
+  }
+
+  /** run_supplement 行 → 回执（agent/cli 从承接 run 行带出） */
+  function receiptOf(row: { id: string; run_id: string; comment_id: string | null; cli: string; status: string; failure_reason: string | null; delivered_at: number | null }): RunSupplementReceipt {
+    return { id: row.id, comment_id: row.comment_id, task_id: row.run_id, agent: row.cli, status: row.status as RunSupplementReceipt['status'], failure_reason: row.failure_reason, delivered_at: row.delivered_at };
+  }
+
+  function listSupplements(rdb: Db, issueId: string): RunSupplementReceipt[] {
+    return (rdb.prepare(
+      `SELECT s.id, s.run_id, s.comment_id, r.cli, s.status, s.failure_reason, s.delivered_at
+       FROM run_supplement s JOIN agent_run r ON r.id = s.run_id
+       WHERE s.issue_id = ? ORDER BY s.created_at, s.id`,
+    ).all(issueId) as Array<Parameters<typeof receiptOf>[0]>).map(receiptOf);
+  }
+
+  /** P1-7（卡 77a8bc15）：运行中 run 收追加输入（steer）。可注入 → delivering 并异步投递（httpMutation
+   * 要求 mutate 同步返回，异步续体只落库 + 广播）；不支持 → pending 排队下一轮（multica 538 receipt 语义） */
+  function supplement(rdb: Db, runId: string, commentId: string | null, content: string): RunSupplementReceipt {
+    const run = getRun(rdb, runId);
+    if (!run) throw new NotFoundError(`run 不存在：${runId}`);
+    if (run.status !== 'running' && run.status !== 'dispatched') {
+      throw new ConflictError(`run 已结束（${run.status}），无法追加`);
+    }
+    const entry = running.get(runId);
+    const inject = entry?.handle?.supplement !== undefined ? entry.handle.supplement.bind(entry.handle) : null;
+    const now = Date.now();
+    const id = randomUUID();
+    // 能力落 run 行（'steer'=可注入 / 'after_run'=不支持已降级）
+    rdb.prepare(`UPDATE agent_run SET supplement_capability = ? WHERE id = ?`).run(inject === null ? 'after_run' : 'steer', runId);
+    rdb.prepare(
+      `INSERT INTO run_supplement (id, run_id, issue_id, comment_id, content, status, attempt_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'delivering', 1, ?, ?)`,
+    ).run(id, runId, run.issue_id, commentId, content, now, now);
+    if (inject === null) {
+      // after_run 降级：停在 pending，下一轮 run start 时并入 prompt 并置 delivered
+      rdb.prepare(`UPDATE run_supplement SET status = 'pending', updated_at = ? WHERE id = ?`).run(now, id);
+      broadcastSupplementChanged(run.issue_id, [commentId]);
+      return { id, comment_id: commentId, task_id: runId, agent: run.cli, status: 'pending', failure_reason: null, delivered_at: null };
+    }
+    broadcastSupplementChanged(run.issue_id, [commentId]);
+    void inject(content).then(
+      () => settleSupplement(rdb, id, 'delivered', null),
+      (err: unknown) => settleSupplement(rdb, id, 'failed', err instanceof Error ? err.message : String(err)),
+    );
+    return { id, comment_id: commentId, task_id: runId, agent: run.cli, status: 'delivering', failure_reason: null, delivered_at: null };
+  }
+
+  /** 投递结算：只收敛 delivering 行（run 终态先落 turn_ended 时迟到投递不覆盖 failed） */
+  function settleSupplement(rdb: Db, id: string, status: 'delivered' | 'failed', reason: string | null): void {
+    const now = Date.now();
+    const row = rdb.prepare(
+      `UPDATE run_supplement SET status = ?, failure_reason = ?, updated_at = ?, delivered_at = ? WHERE id = ? AND status = 'delivering' RETURNING issue_id, comment_id`,
+    ).get(status, reason, now, status === 'delivered' ? now : null, id) as { issue_id: string; comment_id: string | null } | undefined;
+    if (row) broadcastSupplementChanged(row.issue_id, [row.comment_id]);
+  }
+
+  /** P1-7：失败回执重投；run 已结束则拒绝（重投无承接轮） */
+  function retrySupplement(rdb: Db, issueId: string, supplementId: string): RunSupplementReceipt {
+    const row = rdb.prepare(
+      `SELECT s.*, r.cli FROM run_supplement s JOIN agent_run r ON r.id = s.run_id WHERE s.id = ? AND s.issue_id = ?`,
+    ).get(supplementId, issueId) as (Parameters<typeof receiptOf>[0] & { content: string }) | undefined;
+    if (!row) throw new NotFoundError(`回执不存在：${supplementId}`);
+    if (row.status !== 'failed') throw new ConflictError(`回执状态 ${row.status} 不可重投`);
+    const run = getRun(rdb, row.run_id);
+    if (!run || (run.status !== 'running' && run.status !== 'dispatched')) {
+      throw new ConflictError('run 已结束，无法重投');
+    }
+    const entry = running.get(row.run_id);
+    const inject = entry?.handle?.supplement !== undefined ? entry.handle.supplement.bind(entry.handle) : null;
+    const now = Date.now();
+    if (inject === null) {
+      rdb.prepare(`UPDATE run_supplement SET status = 'pending', failure_reason = NULL, attempt_count = attempt_count + 1, updated_at = ? WHERE id = ?`).run(now, row.id);
+      broadcastSupplementChanged(run.issue_id, [row.comment_id]);
+      return receiptOf({ ...row, status: 'pending', failure_reason: null, delivered_at: null });
+    }
+    rdb.prepare(`UPDATE run_supplement SET status = 'delivering', failure_reason = NULL, attempt_count = attempt_count + 1, updated_at = ? WHERE id = ?`).run(now, row.id);
+    broadcastSupplementChanged(run.issue_id, [row.comment_id]);
+    void inject(row.content).then(
+      () => settleSupplement(rdb, row.id, 'delivered', null),
+      (err: unknown) => settleSupplement(rdb, row.id, 'failed', err instanceof Error ? err.message : String(err)),
+    );
+    return receiptOf({ ...row, status: 'delivering', failure_reason: null, delivered_at: null });
+  }
+
+  return { dispatch, kill, coalesce, supplement, retrySupplement, listSupplements, getRun, listRuns };
 }
 
 function errorTextOf(result: TurnResult, executorError?: string): string | null {

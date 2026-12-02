@@ -46,6 +46,9 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
       ];
     case 'comment.delivery.changed':
       return [['comments', event.issue_id], ['pending-attachments', event.issue_id]];
+    case 'supplement.changed':
+      // P1-7（卡 77a8bc15）：steer 回执变化 → 刷新回执列表（SteerBadge 状态）
+      return [['supplements', event.issue_id]];
     case 'clis.changed':
       return [['clis']];
     case 'knowledge.changed':

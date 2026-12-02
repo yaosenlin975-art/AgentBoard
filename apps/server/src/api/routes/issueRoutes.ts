@@ -79,6 +79,7 @@ import {
   reopenSchema,
   pageQuerySchema, descriptionQuerySchema, commentQuerySchema, issueStatusSchema,
   dispatchSchema,
+  supplementSchema,
   triggerPreviewSchema,
 } from '../schemas.js';
 
@@ -691,6 +692,34 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
   router.post('/issues/:id/runs/:runId/kill', (req, res) => {
     const rdb = resolveRequestDb(req, String(req.params.id));
     res.json(taskQueue.kill(rdb, String(req.params.runId)));
+  });
+
+  // P1-7（卡 77a8bc15）：steer——运行中 run 收纯文本追加。run 非 running/dispatched → 409；
+  // 适配器不支持注入 → 回执 pending（after_run 排队下一轮）
+  router.post('/issues/:id/runs/:runId/supplements', (req, res) => {
+    const body = parseBody(supplementSchema, req.body);
+    const issueId = String(req.params.id);
+    const rdb = resolveRequestDb(req, issueId);
+    const run = taskQueue.getRun(rdb, String(req.params.runId));
+    if (!run || run.issue_id !== issueId) throw new NotFoundError('run 不存在');
+    if (body.comment_id !== undefined) {
+      const comment = rdb.prepare('SELECT id FROM issue_comment WHERE id = ? AND issue_id = ?').get(body.comment_id, issueId);
+      if (!comment) throw new NotFoundError('评论不存在');
+    }
+    res.json(taskQueue.supplement(rdb, run.id, body.comment_id ?? null, body.content));
+  });
+
+  // P1-7：steer 回执列表（前端 SteerBadge 按 comment_id 挂评论）
+  router.get('/issues/:id/supplements', (req, res) => {
+    const rdb = resolveRequestDb(req, String(req.params.id));
+    res.json({ supplements: taskQueue.listSupplements(rdb, String(req.params.id)) });
+  });
+
+  // P1-7：失败回执重投
+  router.post('/issues/:id/supplements/:supplementId/retry', (req, res) => {
+    const issueId = String(req.params.id);
+    const rdb = resolveRequestDb(req, issueId);
+    res.json(taskQueue.retrySupplement(rdb, issueId, String(req.params.supplementId)));
   });
 
   // P0-4（卡 f905a47e）：run 事件流增量拉取（WS 回放底稿）。

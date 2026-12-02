@@ -7,6 +7,7 @@ import { api, type AttachmentUploadResult } from '../../api/client';
 import { addIssueComment, listIssueComments } from '../../api/endpoints';
 import { useCommentTriggerPreview } from '../../use-comment-trigger-preview';
 import { CommentTriggerChips } from './comment-trigger-chips';
+import { SteerBadge } from './steer-badge';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
 import { ImageLightbox } from '../ui/ImageLightbox';
@@ -337,6 +338,7 @@ export function CommentThread({
               </span>
             </div>
             {c.content !== '' && <MarkdownView compact>{c.content}</MarkdownView>}
+            <SteerBadge issueId={issue.id} commentId={c.id} />
             {c.attachments && c.attachments.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-3">
                 {c.attachments.map((attachment) => (

@@ -68,6 +68,12 @@ export interface TurnHandle {
    * 仅支持提问回填的适配器实现该方法（如 codebuddy）；其余适配器可不实现，消费方须判空。
    */
   answer?(requestId: string, answer: string): Promise<void>;
+  /**
+   * 把追加输入（steer，P1-7 卡 77a8bc15）注入运行中的轮次。ACP 通道天然支持；
+   * 不支持的适配器不实现，消费方判空后降级 after_run（排队下一轮）。
+   * 轮次已结束或注入被拒绝时以 reject 返回明确错误（不抛同步异常）。
+   */
+  supplement?(text: string): Promise<void>;
   kill(): Promise<void>;
   result: Promise<TurnResult>;
 }

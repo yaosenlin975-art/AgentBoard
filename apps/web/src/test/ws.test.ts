@@ -170,6 +170,7 @@ const EVENT_FIXTURES = {
     comment: { id: 'c-1', issue_id: 'i-1', author: 'user', content: 'x', ts: 1 },
   },
   'comment.delivery.changed': { type: 'comment.delivery.changed', issue_id: 'i-1', comment_ids: [] },
+  'supplement.changed': { type: 'supplement.changed', issue_id: 'i-1', comment_ids: [] },
   'clis.changed': { type: 'clis.changed', clis: [] },
   'knowledge.changed': { type: 'knowledge.changed' },
   'decision.grace_started': {
@@ -263,8 +264,8 @@ describe('eventToQueryKeys 类型护栏', () => {
 
   it('夹具覆盖 ServerWsEvent 的全部 type（缺键由 satisfies 编译期拦截）', () => {
     // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice / team_update 移除后共 13 类；
-    // knowledge.changed 加入后 14 类；P0-4 task:* 事件族 6 类加入后 20 类
-    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(20);
+    // knowledge.changed 加入后 14 类；P0-4 task:* 事件族 6 类加入后 20 类；P1-7 supplement.changed 加入后 21 类
+    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(21);
   });
 
   it('task:* 事件族 → 失效该卡的 run 列表查询（P0-4 最小消费）', () => {

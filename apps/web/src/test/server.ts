@@ -35,6 +35,8 @@ export const server = setupServer(
   ),
   // P1-6（卡 4b436266）：发送前 trigger preview 默认无收件人（各测试按需覆盖）
   http.post('/api/issues/:id/comments/trigger-preview', () => HttpResponse.json({ recipients: [] })),
+  // P1-7（卡 77a8bc15）：steer 回执默认空（各测试按需覆盖）
+  http.get('/api/issues/:id/supplements', () => HttpResponse.json({ supplements: [] })),
   // 顶栏/设置弹窗版本号（各测试可覆盖）
   http.get('/api/version', () => HttpResponse.json({ name: 'agentboard-server', version: '0.1.0' })),
 );

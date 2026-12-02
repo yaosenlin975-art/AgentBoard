@@ -4,7 +4,7 @@
  * URL 与查询参数与迁移前逐字一致（id 为服务端 UUID，encodeURIComponent 前后恒等）。
  */
 import { api, type IssueAttachmentListPage } from './client';
-import type { Issue, IssueComment, IssueTreePage, Priority, TriggerPreviewRecipient } from '@agentboard/shared';
+import type { Issue, IssueComment, IssueTreePage, Priority, RunSupplementReceipt, TriggerPreviewRecipient } from '@agentboard/shared';
 import type { DependencyView } from '../lib/dependency';
 
 /** 智能创建草稿端点（smartDraft 用原生 fetch + 可注入 endpoint，故导出路径常量而非函数） */
@@ -114,6 +114,19 @@ export function previewIssueCommentTriggers(
   body: { content: string; agent_id?: string; parent_comment_id?: string },
 ): Promise<{ recipients: TriggerPreviewRecipient[] }> {
   return api.post<{ recipients: TriggerPreviewRecipient[] }>(`/api/issues/${issueId}/comments/trigger-preview`, body);
+}
+
+/** P1-7（卡 77a8bc15）：steer 回执列表（前端 SteerBadge 挂评论用） */
+export function listIssueSupplements(issueId: string): Promise<RunSupplementReceipt[]> {
+  return api.get<{ supplements: RunSupplementReceipt[] }>(`/api/issues/${issueId}/supplements`)
+    .then((res) => res.supplements);
+}
+
+/** P1-7：失败回执重投 */
+export function retryIssueSupplement(issueId: string, supplementId: string): Promise<RunSupplementReceipt> {
+  return api.post<RunSupplementReceipt>(
+    `/api/issues/${issueId}/supplements/${encodeURIComponent(supplementId)}/retry`,
+  );
 }
 
 /** 该卡全部 attached 附件（评论/会话关联去重、新附件在前） */

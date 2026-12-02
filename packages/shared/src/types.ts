@@ -223,10 +223,22 @@ export interface IssueComment { id: string; issue_id: string; author: CommentAut
 /** P1-5（卡 ae77b31b）：评论触发路由结果；coalesced=true = 合并进活跃 run 而非新建 run */
 export interface CommentTriggerRoute { cli: string; run_id: string; coalesced: boolean }
 /** P1-6（卡 4b436266）：单收件人动作（multica core/issues/run-steering.ts:65 RecipientAction）；
- * steer/restart 需执行器投递支持（p1-steer 卡），当前 preview/菜单不下发 */
+ * steer 投递见 P1-7（卡 77a8bc15）run_supplement */
 export type RecipientAction = 'steer' | 'after_run' | 'restart' | 'start' | 'skip';
 /** trigger-preview 单收件人：action 为当前状态默认动作；blocked_reason 存在 = 本次发送该收件人不会触发 */
 export interface TriggerPreviewRecipient { agent: string; action: RecipientAction; blocked_reason?: string }
+/** P1-7（卡 77a8bc15）：run 补充输入回执（steer receipt）；task_id = 承接追加输入的 run id */
+export interface RunSupplementReceipt {
+  id: string;
+  /** 回执挂靠的评论（无评论的 API 直调追加为 null，不进前端徽标） */
+  comment_id: string | null;
+  task_id: string;
+  /** 承接 run 的 cli（徽标文案「已加入 X 的运行」用） */
+  agent: string;
+  status: 'pending' | 'delivering' | 'delivered' | 'failed';
+  failure_reason: string | null;
+  delivered_at: number | null;
+}
 // RETIRE-CHAT：`Session` 接口随会话 API/视图下线（session 表行仍由历史库读写，形状见 db/repos）。
 /** AUDIT-SRV（F-04）：会话错误归类码（服务端按 CLI 输出/事件判定，历史 message 行仍带该列）。
  *  ITERATION_LIMIT / RESUME_OVERSIZED / RESUME_REJECTED：续接不安全或续接被拒（P0-2，见 taskQueue）。
@@ -319,6 +331,7 @@ export type WsEvent =
   | { type: 'issue.deleted'; issue_id: string; workspace_id: string }
   | { type: 'comment.added'; comment: IssueComment }
   | { type: 'comment.delivery.changed'; issue_id: string; comment_ids: string[] }
+  | { type: 'supplement.changed'; issue_id: string; comment_ids: string[] }
   | { type: 'clis.changed'; clis: CliInfo[] }
   /** 知识写端点（create/revise/action/rename/import）成功后广播；前端失效知识缓存前缀族 */
   | { type: 'knowledge.changed' }

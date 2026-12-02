@@ -270,6 +270,12 @@ export const dispatchSchema = z.object({
   fresh: z.boolean().optional(),
 });
 
+/** P1-7（卡 77a8bc15）：运行中 run 追加输入（steer）。content 必填；comment_id 可选（回执挂评论徽标用） */
+export const supplementSchema = z.object({
+  content: z.string().trim().min(1, 'content 不能为空').max(100_000),
+  comment_id: z.string().min(1).optional(),
+});
+
 export const doneSchema = z.object({
   agent_id: z.string().trim().min(1, 'agent_id 不能为空'),
   notes: issueText.optional(),

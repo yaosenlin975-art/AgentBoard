@@ -101,7 +101,14 @@ export function routeCommentTriggers(rdb: Db, db: Db, taskQueue: TaskQueue, issu
   for (const cli of clis) {
     const active = activeRunForCli(rdb, issueId, cli);
     if (active) {
-      taskQueue.coalesce(rdb, active.id, comment.id, comment.content);
+      if (active.status === 'queued') {
+        taskQueue.coalesce(rdb, active.id, comment.id, comment.content);
+      } else {
+        // P1-7（卡 77a8bc15）：dispatched/running → steer 投递（适配器不支持时降级 after_run 排队）；
+        // coalesce 仍记账追评 id（P1-5 契约不变），running 时不改 prompt
+        taskQueue.coalesce(rdb, active.id, comment.id, comment.content);
+        taskQueue.supplement(rdb, active.id, comment.id, comment.content);
+      }
       routes.push({ cli, run_id: active.id, coalesced: true });
     } else {
       const run = taskQueue.dispatch(rdb, { issueId, cli, prompt: comment.content, cwd });

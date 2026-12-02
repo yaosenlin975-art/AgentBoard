@@ -465,6 +465,14 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 - `GET /api/issues/:id/runs/:runId/events?after_seq=` | query：`after_seq?: number`（默认 0） | `{ events: TaskEvent[] }`，payload 为完整 TaskEvent JSON（含 per-session 单调 seq）；`json_extract(payload,'$.run_id')` 过滤同会话多 run。与 WS 帧逐字段一致，终端事件已强制落库，REST 回放不滞后 | 404 run 不存在 / run 不归属该 issue | runEvents.ts、issueRoutes.ts |
 - WS `task:*` 事件族：`task:queued / task:running / task:message / task:completed / task:failed / task:cancelled`，payload 含 `workspace_id / issue_id / run_id / session_id / seq`；web 端 ws.ts 按事件失效 `['runs', issueId]` 查询缓存 | shared types.ts:282 |
 
+### steer：运行中追加输入与回执（P1-7，77a8bc15）
+
+- `POST /api/issues/:id/runs/:runId/supplements` | body：`content: string 1-100000`、`comment_id?: UUID`（回执挂评论徽标用，须属该 issue） | `RunSupplementReceipt`：`{ id, comment_id, task_id（承接 run id）, agent（承接 run 的 cli）, status: 'pending'|'delivering'|'delivered'|'failed', failure_reason, delivered_at }`。适配器支持 `TurnHandle.supplement` → 回执 `delivering`，异步注入成功转 `delivered`、失败转 `failed`（带 failure_reason）；不支持 → 回执 `pending`（after_run 降级：排队下一轮 run，run start 时并入 prompt 并转 `delivered`）。run 行记 `supplement_capability`（`steer` / `after_run`） | 400 字段非法；404 run 不存在 / run 不归属该 issue / 评论不存在；409 run 已结束（非 running/dispatched） | taskQueue.supplement |
+- `GET /api/issues/:id/supplements` | — | `{ supplements: RunSupplementReceipt[] }` 按创建时间正序 | 404 任务不存在 | taskQueue.listSupplements |
+- `POST /api/issues/:id/supplements/:supplementId/retry` | — | `RunSupplementReceipt`：`failed` 回执重投（attempt_count+1）；非 failed 状态 409 | 404 回执不存在；409 状态不可重投 / run 已结束 | taskQueue.retrySupplement |
+- 评论 @cli 追评（run 为 dispatched/running）自动走本通道：回执 `comment_id` 指向该评论，前端 SteerBadge 渲染「已加入 X 的运行」；`pending` 显示等待下一轮，`failed` 显示失败原因 + 重投按钮。
+- WS `supplement.changed`：`{ issue_id, comment_ids }`；web 端 ws.ts 失效 `['supplements', issueId]` 查询缓存 | shared types.ts |
+
 ### 验收记录 CLI（ACCEPT-1，`kb accept`）
 
 ```

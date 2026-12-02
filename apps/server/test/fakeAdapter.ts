@@ -32,6 +32,12 @@ export class FakeAdapter implements AgentAdapter {
     control.emit({ type: 'text', delta: `回复${control.callIndex}` });
     control.finish(0, `fake-as-${control.callIndex}`);
   };
+  /** P1-7（卡 77a8bc15）：true 时 handle 带 supplement（可注入）；false 消费方降级 after_run */
+  supportsSupplement = false;
+  /** 已注入的 steer 内容（顺序即调用顺序） */
+  readonly injectCalls: string[] = [];
+  /** 非 null 时 supplement 注入以该原因 reject（模拟通道拒绝） */
+  injectError: string | null = null;
 
   async detect(): Promise<{ installed: boolean; version: string | null }> {
     return { installed: this.detectedInstalled, version: this.detectedVersion };
@@ -75,6 +81,12 @@ export class FakeAdapter implements AgentAdapter {
       },
       result,
     };
+    if (this.supportsSupplement) {
+      handle.supplement = async (text: string) => {
+        this.injectCalls.push(text);
+        if (this.injectError !== null) throw new Error(this.injectError);
+      };
+    }
     queueMicrotask(() => {
       try {
         const out = this.script(control);
