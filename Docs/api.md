@@ -456,6 +456,14 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 | `POST /api/issues/:id/comments` | body：`content: string`（可空，仅当有图片）、`workspace_id?`、`attachment_ids?: UUID[]`（唯一，最多 5；有图时 workspace_id 必填）、`agent_id?: string`。幂等 | `{ comment: IssueComment, woke: false, warning?: 'IMAGE_DELIVERY_UNVERIFIED' }`。RETIRE-CHAT：评论唤醒已下线，`woke` 恒 `false`（`WAKE_FAILED` 不再产生）；带图评论仍标 `IMAGE_DELIVERY_UNVERIFIED`。附件元数据带 `delivery_state`：pending、sending、unknown、delivered（历史列，无运行时投递方）。WS comment.added + issue.changed | 400 内容与图片同时空 / 字段非法；404 图片或任务不在指定空间；409 `ATTACHMENT_ALREADY_BOUND`；410 `ATTACHMENT_EXPIRED` | routes.ts |
 | `POST /api/issues/:id/comments/consume` | — | `{ comments: IssueComment[], new_comment_ids: string[] }`。含附件的首条待读评论在 `delivered_at` 为空时阻止游标前进；`new_comment_ids` 不含该图片评论及其后的评论，也不含当前占用者（`agent:<claimed_by>`）自身的评论（未占用时不过滤）。无图片阻塞时沿用原有恰好一次游标语义 | 404 任务不存在 | routes.ts |
 
+### run 队列（执行域，08c3cc81 / 29a24f3 / 1c1596d2 / b5ae94b）
+
+- `POST /api/issues/:id/dispatch` | body：`cli: 'dsh'|'codex'|'opencode'|'codebuddy'`、`prompt: string 1-100000`、`model?: string`、`workspace_id?: string`、`fresh?: boolean`（true=不续接历史 adapter session，忽略会话复用四件套） | `201 { run: AgentRunRow }`（status=queued，attempt=1，max_attempts=2），由常驻执行器泵到 running；完成回写 issue 评论（author=`agent:<cli>`）。同 (issue,cli) 串行，全局并发上限 4 / 每 CLI 上限 2。续接：非 fresh 时按 lastResumableSession 取该 (issue,cli) 最新可续接终态 run 的 adapter_session_id（毒化/退役/降级失败会话跳过）；瞬态失败（PROCESS_CRASH / PROVIDER_NETWORK / RATE_LIMITED）attempt<max_attempts 自动重试同 run 行（dsh 路径续接原会话），auth/quota/context 等终局失败不重试；续接不安全（RESUME_OVERSIZED / RESUME_REJECTED 等）降级 attempt+1 换新会话并落 system 评论。终局 failed 且无活跃 run、issue=进行中且无占用时回滚 待规划 + system 评论 | 400 字段非法；404 任务不存在；409 `WORKSPACE_PATH_MISSING` | schemas.ts:253、taskQueue.ts |
+- `GET /api/issues/:id/runs` | — | `{ runs: AgentRunRow[] }` 倒序；`result` 列解析为 `{ text, exit_code, adapter_session_id }` | 404 任务不存在 | taskQueue.listRuns |
+- `POST /api/issues/:id/runs/:runId/kill` | — | `{ run }`：queued→cancelled；running 杀子进程后由执行器落终态（零输出会话同时置 retired） | 404 run 不存在 | taskQueue.kill |
+- `GET /api/issues/:id/runs/:runId/events?after_seq=` | query：`after_seq?: number`（默认 0） | `{ events: TaskEvent[] }`，payload 为完整 TaskEvent JSON（含 per-session 单调 seq）；`json_extract(payload,'$.run_id')` 过滤同会话多 run。与 WS 帧逐字段一致，终端事件已强制落库，REST 回放不滞后 | 404 run 不存在 / run 不归属该 issue | runEvents.ts、issueRoutes.ts |
+- WS `task:*` 事件族：`task:queued / task:running / task:message / task:completed / task:failed / task:cancelled`，payload 含 `workspace_id / issue_id / run_id / session_id / seq`；web 端 ws.ts 按事件失效 `['runs', issueId]` 查询缓存 | shared types.ts:282 |
+
 ### 验收记录 CLI（ACCEPT-1，`kb accept`）
 
 ```
