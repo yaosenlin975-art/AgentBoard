@@ -222,8 +222,9 @@ export interface CommentAttachmentRecord { id: string; file_name: string; mime_t
 export interface IssueComment { id: string; issue_id: string; author: CommentAuthor; content: string; ts: number; attachments?: AttachmentMetadata[] }
 // RETIRE-CHAT：`Session` 接口随会话 API/视图下线（session 表行仍由历史库读写，形状见 db/repos）。
 /** AUDIT-SRV（F-04）：会话错误归类码（服务端按 CLI 输出/事件判定，历史 message 行仍带该列）。
- *  ITERATION_LIMIT / RESUME_OVERSIZED / RESUME_REJECTED：续接不安全或续接被拒（P0-2，见 taskQueue） */
-export type SessionErrorCode = 'QUOTA_EXCEEDED' | 'RATE_LIMITED' | 'AUTH_FAILED' | 'CONTEXT_OVERFLOW' | 'UNKNOWN_ERROR' | 'ITERATION_LIMIT' | 'RESUME_OVERSIZED' | 'RESUME_REJECTED';
+ *  ITERATION_LIMIT / RESUME_OVERSIZED / RESUME_REJECTED：续接不安全或续接被拒（P0-2，见 taskQueue）。
+ *  PROVIDER_NETWORK / PROCESS_CRASH：瞬态基础设施失败（P0-3 重试白名单，见 taskQueue.AUTO_RETRY_REASONS） */
+export type SessionErrorCode = 'QUOTA_EXCEEDED' | 'RATE_LIMITED' | 'AUTH_FAILED' | 'CONTEXT_OVERFLOW' | 'UNKNOWN_ERROR' | 'ITERATION_LIMIT' | 'RESUME_OVERSIZED' | 'RESUME_REJECTED' | 'PROVIDER_NETWORK' | 'PROCESS_CRASH';
 // RETIRE-CHAT：SessionTurnState / TurnStepState / TurnPlanStep / TurnApprovalInfo / ApprovalScope
 // 随轮次运行时下线（session_turn / approval_rule 历史行形状仍由 db/repos 内部定义）。
 /** CHAT-APP1（契约 #9）：`approval_rule.scope` 落库的两档；`once` 只批当前请求，不写规则 */
