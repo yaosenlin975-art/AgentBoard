@@ -36,6 +36,9 @@ const RESUME_OVERSIZED = /(thread\/resume\s+failed|resume\s+(?:request\s+)?(?:to
 // P0-2 续接被拒：后端找不到/拒绝恢复被续接的会话（判定口径要求文本里带 resume/session 语义，避免误伤普通 "not found"）
 const RESUME_REJECTED = /(resume\s+(?:failed|rejected)|(?:session|thread)(?:\s+\S+)?\s+(?:not\s+found|does\s*not\s+exist)|(?:unknown|invalid|no\s+such)\s+(?:session|thread)(?:\s+id)?|(?:session|thread)\s+id\s+(?:is\s+)?invalid|续接(?:会话)?失败|恢复会话失败|会话不存在)/i;
 
+// P0-3 自动重试：provider 中途断流/网络瞬态（multica agent_provider_network）
+const PROVIDER_NETWORK = /(connection\s+(?:closed|reset|refused|aborted|terminated)|econn(?:refused|reset|aborted)|fetch\s+failed|socket\s+hang\s+up|provider_network|网络(?:错误|异常|中断|连接失败))/i;
+
 /** 归类：强特征词优先于裸 429（额度失败文案里通常也带 429） */
 export function classifySessionError(text: string): SessionErrorSignal | null {
   const body = text.trim();
@@ -46,6 +49,7 @@ export function classifySessionError(text: string): SessionErrorSignal | null {
   if (ITERATION.test(body)) return { code: 'ITERATION_LIMIT', retryable: false };
   if (RESUME_OVERSIZED.test(body)) return { code: 'RESUME_OVERSIZED', retryable: false };
   if (RESUME_REJECTED.test(body)) return { code: 'RESUME_REJECTED', retryable: false };
+  if (PROVIDER_NETWORK.test(body)) return { code: 'PROVIDER_NETWORK', retryable: true };
   if (RATE.test(body)) return { code: 'RATE_LIMITED', retryable: true };
   if (HTTP_ERROR_LEAD.test(body)) return { code: 'UNKNOWN_ERROR', retryable: true };
   return null;

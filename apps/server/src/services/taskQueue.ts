@@ -27,9 +27,10 @@ import type { TurnHandle, TurnResult, UnifiedEvent } from '@agentboard/adapters'
 import type { IssueComment, ServerWsEvent } from '@agentboard/shared';
 import type { Db } from '../db/connection.js';
 import { getIssue } from '../db/repos/issue.js';
+import { addComment as insertCommentRow } from '../db/repos/comment.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 import { storeComment } from './comments.js';
-import { classifySessionError } from './messageSignals.js';
+import { classifySessionError, type SessionErrorSignal } from './messageSignals.js';
 import { createRunEventSink } from './runEvents.js';
 
 /**
@@ -64,6 +65,22 @@ export function shouldRetryWithFreshSession(priorSessionId: string | undefined, 
 }
 
 export const CONTEXT_BROKEN_COMMENT = '上下文已断：续接会话被拒绝，已改用新会话重跑一次（历史对话未带入）。';
+
+/**
+ * P0-3 自动重试白名单（multica retryableReasons 等价）：只有瞬态基础设施失败才自动重试，
+ * 鉴权/额度/配置/上下文溢出等终局失败不重试。UNKNOWN_ERROR（裸 Error:/5xx 前缀，语义不明）不在白名单，
+ * 保持终局由用户处置。
+ */
+export const AUTO_RETRY_REASONS: ReadonlySet<string> = new Set(['PROCESS_CRASH', 'PROVIDER_NETWORK', 'RATE_LIMITED']);
+
+/** 信号终止/崩溃的典型退出码（SIGABRT/SIGKILL/SIGSEGV）；负数 = turnRunner 对信号终止的归一 */
+const CRASH_EXIT_CODES = new Set([134, 137, 139]);
+
+/** P0-3 #2：进程退出码归类。文本归类未命中时按退出码判进程崩溃（瞬态）；其余退出码视为 agent 终局错误 */
+export function classifyProcessExit(exitCode: number): SessionErrorSignal | null {
+  if (exitCode < 0 || CRASH_EXIT_CODES.has(exitCode)) return { code: 'PROCESS_CRASH', retryable: true };
+  return null;
+}
 
 export interface TaskQueueDeps {
   getAdapter: (cliId: string) => import('@agentboard/adapters').AgentAdapter;
@@ -285,9 +302,21 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       return;
     }
     const status = cancelled ? 'cancelled' : failed ? 'failed' : 'completed';
+    // P0-3 失败归类：先按文本词表，未命中再按退出码判进程崩溃；都没有落 agent_error（终局）
+    const failureSignal = failed
+      ? classifySessionError([errorText, ...entry.errorEvents].join('\n')) ?? classifyProcessExit(result.exitCode)
+      : null;
+    // P0-3 自动重试：白名单瞬态失败且未达 max_attempts → 同 run attempt+1 重试（保留会话，multica MaybeRetryFailedTask）
+    if (failureSignal && AUTO_RETRY_REASONS.has(failureSignal.code)) {
+      const run = getRun(entry.rdb, entry.runId);
+      if (run && run.attempt < run.max_attempts) {
+        retryTransient(entry, result, errorText ?? '');
+        return;
+      }
+    }
     // 失败归类：命中词表落码（RESUME_UNSAFE_REASONS 成员供续接查询过滤），否则 agent_error
     const failureReason = cancelled ? 'manual' : failed
-      ? classifySessionError([errorText, ...entry.errorEvents].join('\n'))?.code ?? 'agent_error'
+      ? failureSignal?.code ?? 'agent_error'
       : null;
     const resultJson = JSON.stringify({ text: entry.text, exit_code: result.exitCode, adapter_session_id: result.adapterSessionId });
     let comment: IssueComment | undefined;
@@ -324,6 +353,7 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: entry.runId, session_id: entry.sessionId,
     });
     sink.flush();
+    if (status === 'failed') rollbackIssueOnFailure(entry, failureReason ?? 'agent_error');
     if (comment) {
       deps.broadcast({ type: 'comment.added', comment });
       const issue = getIssue(entry.rdb, entry.issueId);
@@ -358,6 +388,67 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     entry.tools = 0;
     entry.errorEvents = [];
     launch(entry);
+  }
+
+  /**
+   * P0-3 瞬态自动重试（multica MaybeRetryFailedTask）：白名单瞬态失败 → 同 run attempt+1 重跑，
+   * 保留 adapter 会话（崩溃/断流/限流不改写会话状态，续接安全，与降级重跑 retryFresh 相反）。
+   * 无退避延迟：进程内执行器立即重排（multica retryDelayForAttempt 暂缓，P0 不需要）。
+   */
+  function retryTransient(entry: QueueEntry, result: TurnResult, errorText: string): void {
+    const now = Date.now();
+    entry.rdb.prepare(
+      `UPDATE agent_run SET attempt = attempt + 1, last_heartbeat_at = ?, lease_expires_at = ? WHERE id = ?`,
+    ).run(now, now + leaseMs, entry.runId);
+    // 失败轮已产出的 adapter 会话照常落行（终态写本来会做），供本次重试续接与后续派发查询
+    if (result.adapterSessionId) {
+      entry.adapterSessionId = result.adapterSessionId;
+      entry.rdb.prepare(`UPDATE session SET adapter_session_id = ? WHERE id = ?`).run(result.adapterSessionId, entry.sessionId);
+    }
+    sink.append(entry.rdb, {
+      type: 'task:message', workspace_id: entry.workspaceId, issue_id: entry.issueId,
+      run_id: entry.runId, session_id: entry.sessionId, message: { type: 'error', message: errorText },
+    });
+    sink.append(entry.rdb, { type: 'task:running', workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: entry.runId, session_id: entry.sessionId });
+    sink.flush();
+    entry.text = '';
+    entry.tools = 0;
+    entry.errorEvents = [];
+    launch(entry);
+  }
+
+  /**
+   * P0-3 #3：终局失败且无活跃 run 时，无主「进行中」卡退回待规划（对齐 multica 失败回滚 issue 状态；
+   * 语义协调：被占用的卡不动——占用者的 claim/fail 流程管状态，自动回滚不抢占用者的卡）。
+   */
+  function rollbackIssueOnFailure(entry: QueueEntry, reason: string): void {
+    let comment: IssueComment | undefined;
+    try {
+      comment = entry.rdb.transaction(() => {
+        const active = entry.rdb.prepare(
+          `SELECT COUNT(*) AS n FROM agent_run WHERE issue_id = ? AND status IN ('queued','dispatched','running')`,
+        ).get(entry.issueId) as { n: number };
+        if (active.n > 0) return undefined;
+        const issue = getIssue(entry.rdb, entry.issueId);
+        if (!issue || issue.status !== '进行中' || issue.claimed_by !== null) return undefined;
+        entry.rdb.prepare(
+          `UPDATE issue SET status = '待规划', session_id = NULL, last_seen_comment_id = NULL,
+             updated_at = MAX(?, updated_at + 1) WHERE id = ? AND status = '进行中' AND claimed_by IS NULL`,
+        ).run(Date.now(), entry.issueId);
+        const inserted = insertCommentRow(entry.rdb, {
+          issue_id: entry.issueId, author: 'system',
+          content: `run 终局失败（${reason}）且无活跃 run：自动退回待规划。`,
+        });
+        return inserted;
+      }).immediate();
+    } catch {
+      // 任务已删除：回滚跳过
+    }
+    if (comment) {
+      deps.broadcast({ type: 'comment.added', comment });
+      const issue = getIssue(entry.rdb, entry.issueId);
+      if (issue) deps.broadcast({ type: 'issue.changed', issue });
+    }
   }
 
   function kill(rdb: Db, runId: string): { id: string; status: string } {
