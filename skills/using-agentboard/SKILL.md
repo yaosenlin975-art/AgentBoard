@@ -106,6 +106,7 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 
 - 创建成功后用 `kb knowledge show <page-id>` 核对标题、范围、slug 与 revision，再确认对应 Markdown 文件已存在且 ID 和 revision 一致。
 - 工作区卡位于 `<workspace>/.agentboard/Docs/<slug>.md`，公共卡位于 AgentBoard 的 `<configDir>/Docs/<slug>.md`。在当前聊天逐张发送 `[知识卡：标题](<实体文件绝对路径>)`，按宿主的本地文件链接格式填写路径。
+- 链接目标用 file URL：`file:///D:/…`（盘符后正斜杠；中文路径可原样或 percent-encode）。禁止裸 Windows 反斜杠绝对路径当 Markdown href——反斜杠被 Markdown/URL 解析吞掉，宿主报「加载文件失败 Location not found」。
 
 ## 执行与收尾
 

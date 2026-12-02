@@ -48,7 +48,7 @@ Get-Content body.md -Raw |
 
 - 正文和看板内用 `[[slug]]`；显示别名 `[[slug|别名]]`。
 - 跨改名或机器可读用 `knowledge:<uuid>`。
-- 聊天交付使用知识卡 Markdown 实体文件的绝对路径链接，按 `using-agentboard` 的「知识卡聊天交付」执行。
+- 聊天交付使用知识卡 Markdown 实体文件的 file URL 链接（`file:///D:/…`，正斜杠），按 `using-agentboard` 的「知识卡聊天交付」执行。
 
 ## 变更日志
 
