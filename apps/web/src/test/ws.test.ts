@@ -235,6 +235,20 @@ const EVENT_FIXTURES = {
     state: 'open',
     reason: 'grace_expired',
   },
+  'task:queued': { type: 'task:queued', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 1 },
+  'task:running': { type: 'task:running', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 2 },
+  'task:message': {
+    type: 'task:message',
+    workspace_id: 'ws-1',
+    issue_id: 'i-1',
+    run_id: 'r-1',
+    session_id: 's-1',
+    seq: 3,
+    message: { type: 'text', delta: '你好' },
+  },
+  'task:completed': { type: 'task:completed', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 4 },
+  'task:failed': { type: 'task:failed', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 5 },
+  'task:cancelled': { type: 'task:cancelled', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 6 },
 } satisfies Record<ServerWsEvent['type'], ServerWsEvent>;
 
 describe('eventToQueryKeys 类型护栏', () => {
@@ -249,7 +263,14 @@ describe('eventToQueryKeys 类型护栏', () => {
 
   it('夹具覆盖 ServerWsEvent 的全部 type（缺键由 satisfies 编译期拦截）', () => {
     // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice / team_update 移除后共 13 类；
-    // knowledge.changed 加入后 14 类
-    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(14);
+    // knowledge.changed 加入后 14 类；P0-4 task:* 事件族 6 类加入后 20 类
+    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(20);
+  });
+
+  it('task:* 事件族 → 失效该卡的 run 列表查询（P0-4 最小消费）', () => {
+    expect(eventToQueryKeys({ type: 'task:queued', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 1 }))
+      .toEqual([['runs', 'i-1']]);
+    expect(eventToQueryKeys({ type: 'task:completed', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 4 }))
+      .toEqual([['runs', 'i-1']]);
   });
 });

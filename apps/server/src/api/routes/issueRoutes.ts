@@ -664,6 +664,19 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     res.json(taskQueue.kill(rdb, String(req.params.runId)));
   });
 
+  // P0-4（卡 f905a47e）：run 事件流增量拉取（WS 回放底稿）。
+  // payload 为完整 TaskEvent JSON（含 seq），与 WS 帧逐字段一致；json_extract 按 run_id 过滤同会话多 run。
+  router.get('/issues/:id/runs/:runId/events', (req, res) => {
+    const rdb = resolveRequestDb(req, String(req.params.id));
+    const run = taskQueue.getRun(rdb, String(req.params.runId));
+    if (!run || run.issue_id !== String(req.params.id) || run.session_id === null) throw new NotFoundError('run 不存在');
+    const afterSeq = Number(req.query.after_seq ?? 0);
+    const rows = rdb.prepare(
+      `SELECT seq, type, payload FROM session_event WHERE session_id = ? AND seq > ? AND json_extract(payload, '$.run_id') = ? ORDER BY seq`,
+    ).all(run.session_id, Number.isFinite(afterSeq) ? afterSeq : 0, run.id) as Array<{ seq: number; type: string; payload: string }>;
+    res.json({ events: rows.map((row) => ({ seq: row.seq, type: row.type, payload: JSON.parse(row.payload) })) });
+  });
+
   // ---- 占用事务 ----
   // REST claim 仅占用登记（session_id=null），不建会话；派发场景走 POST /api/sessions
   router.post('/issues/:id/claim', async (req, res) => {

@@ -60,6 +60,14 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
       // DEC-3：决策事件已进入 `ServerWsEvent`（服务端可广播）；前端待决策视图/通知归 DEC-6/DEC-7 消费，
       // 当前无对应查询需失效，返回空列表。
       return [];
+    case 'task:queued':
+    case 'task:running':
+    case 'task:message':
+    case 'task:completed':
+    case 'task:failed':
+    case 'task:cancelled':
+      // P0-4：run 执行事件族最小消费——失效该卡的 run 列表查询；完整 WS→cache patch 体系归 P3-13
+      return [['runs', event.issue_id]];
     default:
       // 新增 `ServerWsEvent` 类型默认不做缓存失效，确实需要刷新查询的必须在上方显式加 case。
       // 本分支同时保证穷尽 switch 不因联合类型扩展而失去出口（TS2366 已复发两次：decision.*、session.paused/resumed）。

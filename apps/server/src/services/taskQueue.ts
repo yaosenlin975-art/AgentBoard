@@ -22,6 +22,7 @@ import type { Db } from '../db/connection.js';
 import { getIssue } from '../db/repos/issue.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 import { storeComment } from './comments.js';
+import { createRunEventSink } from './runEvents.js';
 
 export interface TaskQueueDeps {
   getAdapter: (cliId: string) => import('@agentboard/adapters').AgentAdapter;
@@ -72,6 +73,7 @@ interface QueueEntry {
   rdb: Db;
   runId: string;
   issueId: string;
+  workspaceId: string;
   cli: string;
   model?: string;
   prompt: string;
@@ -101,6 +103,8 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
   const pending: QueueEntry[] = [];
   const running = new Map<string, QueueEntry>();
   let heartbeatTimer: NodeJS.Timeout | null = null;
+  // P0-4（卡 f905a47e）：task:* 事件族写入器（session_event + WS 广播）
+  const sink = createRunEventSink(deps.broadcast);
 
   function rowToRun(row: Record<string, unknown>): AgentRunRow {
     return row as unknown as AgentRunRow;
@@ -119,18 +123,18 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     const now = Date.now();
     const runId = randomUUID();
     // 同 (issue, cli) 复用最近未归档会话（续接 adapter_session_id），无则新建
-    const sessionRow = rdb.transaction((): { sessionId: string; adapterSessionId: string | null } => {
+    const sessionRow = rdb.transaction((): { sessionId: string; adapterSessionId: string | null; workspaceId: string } => {
       const existing = rdb.prepare(
-        `SELECT id, adapter_session_id FROM session WHERE issue_id = ? AND cli = ? AND archived_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`,
-      ).get(input.issueId, input.cli) as { id: string; adapter_session_id: string | null } | undefined;
-      if (existing) return { sessionId: existing.id, adapterSessionId: existing.adapter_session_id };
+        `SELECT id, adapter_session_id, workspace_id FROM session WHERE issue_id = ? AND cli = ? AND archived_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`,
+      ).get(input.issueId, input.cli) as { id: string; adapter_session_id: string | null; workspace_id: string } | undefined;
+      if (existing) return { sessionId: existing.id, adapterSessionId: existing.adapter_session_id, workspaceId: existing.workspace_id };
       const issue = rdb.prepare('SELECT workspace_id FROM issue WHERE id = ?').get(input.issueId) as { workspace_id: string } | undefined;
       if (!issue) throw new Error(`任务不存在：${input.issueId}`);
       const sessionId = randomUUID();
       rdb.prepare(
         `INSERT INTO session (id, workspace_id, issue_id, cli, model, status, created_at) VALUES (?, ?, ?, ?, ?, '运行中', ?)`,
       ).run(sessionId, issue.workspace_id, input.issueId, input.cli, input.model ?? null, now);
-      return { sessionId, adapterSessionId: null };
+      return { sessionId, adapterSessionId: null, workspaceId: issue.workspace_id };
     }).immediate();
 
     rdb.transaction(() => {
@@ -140,8 +144,9 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       ).run(runId, input.issueId, sessionRow.sessionId, input.cli, input.model ?? null, input.prompt, input.cwd, now);
     }).immediate();
 
+    sink.append(rdb, { type: 'task:queued', workspace_id: sessionRow.workspaceId, issue_id: input.issueId, run_id: runId, session_id: sessionRow.sessionId });
     pending.push({
-      rdb, runId, issueId: input.issueId, cli: input.cli, model: input.model,
+      rdb, runId, issueId: input.issueId, workspaceId: sessionRow.workspaceId, cli: input.cli, model: input.model,
       prompt: input.prompt, cwd: input.cwd, sessionId: sessionRow.sessionId,
       adapterSessionId: sessionRow.adapterSessionId, killRequested: false, text: '', handle: null,
     });
@@ -186,6 +191,7 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     ).run(now, now + leaseMs, now, entry.runId);
     if (claimed.changes !== 1) return; // 已被 kill 或终态：跳过
     entry.rdb.prepare(`UPDATE agent_run SET status = 'running', started_at = ?, last_heartbeat_at = ? WHERE id = ?`).run(now, now, entry.runId);
+    sink.append(entry.rdb, { type: 'task:running', workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: entry.runId, session_id: entry.sessionId });
     running.set(entry.runId, entry);
     try {
       entry.handle = deps.getAdapter(entry.cli).runTurn({
@@ -200,6 +206,13 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     }
     entry.handle!.onEvent((event: UnifiedEvent) => {
       if (event.type === 'text') entry.text += event.delta;
+      // P0-4：流式事件 → task:message（text/thinking/tool/error 四类可序列化事件）
+      if (event.type === 'text' || event.type === 'thinking' || event.type === 'tool' || event.type === 'error') {
+        sink.append(entry.rdb, {
+          type: 'task:message', workspace_id: entry.workspaceId, issue_id: entry.issueId,
+          run_id: entry.runId, session_id: entry.sessionId, message: event,
+        });
+      }
     });
     entry.handle!.result.then(
       (result) => { running.delete(entry.runId); finalize(entry, result); },
@@ -240,6 +253,12 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     } catch {
       // 任务/会话行已被删除：run 状态尽力写回（事务内已回滚则保持 running 之外的状态不保证），评论跳过
     }
+    // P0-4：终态事件 append 后立即写尽缓冲（REST 回放不落后于 WS 帧）
+    sink.append(entry.rdb, {
+      type: status === 'completed' ? 'task:completed' : status === 'failed' ? 'task:failed' : 'task:cancelled',
+      workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: entry.runId, session_id: entry.sessionId,
+    });
+    sink.flush();
     if (comment) {
       deps.broadcast({ type: 'comment.added', comment });
       const issue = getIssue(entry.rdb, entry.issueId);
@@ -263,6 +282,8 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
         rdb.prepare(
           `UPDATE agent_run SET status = 'cancelled', completed_at = ?, last_heartbeat_at = ?, lease_expires_at = ?, failure_reason = 'manual' WHERE id = ? AND status IN ('queued','dispatched')`,
         ).run(now, now, now, runId);
+        sink.append(rdb, { type: 'task:cancelled', workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: runId, session_id: entry.sessionId });
+        sink.flush();
         pump();
         return { id: runId, status: 'cancelled' };
       }

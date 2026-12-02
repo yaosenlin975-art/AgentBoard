@@ -279,6 +279,32 @@ export interface CliInfo {
   streaming?: StreamingGranularity;
 }
 export interface ModelInfo { id: string; source: 'probed' | 'static' | 'manual' }
+
+/** P0-4（卡 f905a47e）：task:message 载荷 = 适配器 UnifiedEvent 的可序列化子集（不含 ask/end/streaming） */
+export interface TaskEventMessage {
+  type: 'text' | 'thinking' | 'tool' | 'error';
+  delta?: string;
+  name?: string;
+  input?: string;
+  message?: string;
+}
+
+/**
+ * P0-4：run 执行事件族。taskQueue 是唯一写入方：seq 按会话单调递增，
+ * 全量落 session_event（payload=完整事件 JSON），WS 帧与 REST after_seq 回放同 payload。
+ */
+export interface TaskEvent {
+  type: 'task:queued' | 'task:running' | 'task:message' | 'task:completed' | 'task:failed' | 'task:cancelled';
+  workspace_id: string;
+  issue_id: string;
+  run_id: string;
+  session_id: string;
+  /** 会话内单调递增；落库主键 (session_id, seq) 幂等去重 */
+  seq: number;
+  /** 仅 task:message 携带 */
+  message?: TaskEventMessage;
+}
+
 export type WsEvent =
   | { type: 'issue.changed'; issue: Issue }
   | { type: 'issue.deleted'; issue_id: string; workspace_id: string }
@@ -286,7 +312,8 @@ export type WsEvent =
   | { type: 'comment.delivery.changed'; issue_id: string; comment_ids: string[] }
   | { type: 'clis.changed'; clis: CliInfo[] }
   /** 知识写端点（create/revise/action/rename/import）成功后广播；前端失效知识缓存前缀族 */
-  | { type: 'knowledge.changed' };
+  | { type: 'knowledge.changed' }
+  | TaskEvent;
   // RETIRE-CHAT / 53f0fe3c：session.* / message.added / account.notice 事件随聊天与账号服务下线，
   // 已从本联合类型移除（服务端不再广播，前端不再有对应 case）。
 
