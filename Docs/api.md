@@ -569,6 +569,17 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 | `GET /api/knowledge/find-source` | `path`（必填，精确匹配 `sources[].locator` / `content_hash` / `source_id`）、`scope?`（默认 both，需 `workspace_id`） | 200 `{ path, items: [{ id, slug, title, scope, workspace_id, revision, status, link }] }` | 400 校验 | knowledgeRoutes.ts |
 | `GET /api/knowledge/reconcile` | query：`scope: common\|workspace\|both`、`workspace_id?`（`workspace`/`both` 必填，`common` 禁止）；未知 query 键 strip | 200 `{ scope, workspace_id, checked, valid, issues: [{ fileName, kind, detail, suggestion?, docs_dir }], stale_tmp: [{ name, docs_dir }], stale_locks: [{ name, docs_dir }], docs_dirs: string[], duration_ms }`。`kind` ∈ `front_matter` / `file_name_mismatch` / `duplicate_id` / `content_hash` / `missing_link_target`。`scope=both` 跨两目录合并 issues、计数相加 | 400 缺 `workspace_id` / `common` 带 `workspace_id`；404 工作区不存在 | knowledgeRoutes.ts |
 
+#### 普通项目文档只读来源索引（KB-DOC-SOURCES-S，`knowledge/sourceIndex.ts`）
+
+索引 `<workspacePath>/Docs/**/*.md`（普通项目文档；**不并入** `.agentboard/Docs` managed 知识页，互不写）。只收普通 `*.md`：跳过隐藏项、symlink/junction、非 `.md`；`mtime+size` 未变不重读；每次请求前差量刷新（索引非事实源）。只读：无写副作用，不提供 revise/rename/delete。`workspace_id` 必须对应真实工作区，Docs 根由服务端从工作区行推导，**不接受客户端传绝对路径**。
+
+`DocSource`：`{ id, workspace_id, rel_path, title, bytes, mtime_ms, content_hash }`——`id` = `sha256(rel_path)` 前 16 位十六进制（路径变才变，内容变不变）；`rel_path` 为 POSIX 相对路径；`title` = 正文首个 H1，无则文件名去 `.md`；`content_hash` = `sha256(文件内容)`。
+
+| 方法 路径 | 请求 | 响应 | 错误 | 源 |
+| --- | --- | --- | --- | --- |
+| `GET /api/knowledge/sources` | query：`workspace_id`（必填）、`q?`（可选；非空时按标题+正文检索，与 `/search` 同一套 trigram+bm25 相关度：≥3 码点 trigram，1–2 码点子串；空串/缺省 = 全量列表按 `rel_path` 排序）、`limit? 1-200`（默认 50）、`offset? 0-1000000`（默认 0）；未知 query 键 strip | `{ items: DocSource[], total, limit, offset }`；`total` 为检索/全量命中总数（分页前），`items` = `all.slice(offset, offset+limit)` | 400 校验失败；404 `WORKSPACE_NOT_FOUND`（工作区不存在） | knowledgeRoutes.ts |
+| `GET /api/knowledge/sources/detail` | query：`workspace_id`（必填）、`id`（必填，`/sources` 返回的 `id`） | `{ source: DocSource, body_md: string }`；`body_md` 为文件全文。读取前按 realpath 复核：候选路径与 realpath 目标都必须严格位于真实 Docs 根内、扩展名 `.md`、普通文件 | 400 校验失败；404 `WORKSPACE_NOT_FOUND`；404 `KNOWLEDGE_SOURCE_NOT_FOUND`（未知 `id`，或读取前文件被删除/替换为指向根外的 symlink/junction/非普通文件——统一 404，**不回显绝对路径**） | knowledgeRoutes.ts |
+
 > `link` 形状（show / search / resolve / 列表同源产出）：`{ id, scope, workspace_id, slug, ref: "knowledge:<uuid>", markdown: "[知识卡：标题](knowledge:<uuid>)", text }`。**新引用的输出口径是 `[[wikilink]]`（`kb knowledge link` 默认）**；`knowledge:<uuid>` 保留作稳定标识（改名不变）。
 
 **P2-04 兼容层与写语义（M5/M10/M11）**：

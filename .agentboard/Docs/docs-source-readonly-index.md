@@ -2,13 +2,13 @@
 id: 209ee67a-8ac5-405d-b51e-4ceeaf91291b
 slug: docs-source-readonly-index
 title: "普通项目文档只读索引（Docs/**.md）"
-revision: 3
+revision: 4
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: knowledge
 category: design
-landed: partial
+landed: landed
 sources:
   - source_id: "file:apps/server/src/knowledge/index.ts"
     source_type: file
@@ -80,22 +80,22 @@ evidence:
   - source_id: "url:fast-glob"
     locator: "https://github.com/mrmlnc/fast-glob"
     snapshot: "engines 要求 Node ^22.13.0 || >=24，与项目 engines.node>=20 不兼容。"
-content_hash: c69647d1c1bc3b053144d2114433673330437b5eaeedb3162866727067c0af44
+content_hash: 75b28a8e7249756413a286752c87730363301095d9b84d1c868709c70987e25b
 expires_at: null
 created_at: 1796141017473
-updated_at: 1796198049591
+updated_at: 1796210110939
 created_by: lead-goal40a30
-updated_by: kb-cli
+updated_by: webdev-settings-82cf
 change_note: ""
 ---
 
-# 普通项目文档只读索引（partial）
+# 普通项目文档只读索引
 
 ## 落地情况（2026-12-02）
 
 服务端与前端已落地（提交 173e2ca8、7d970e98）：`apps/server/src/knowledge/sourceIndex.ts` 扫描 Docs/**/*.md，按 mtime+size 差量刷新，id=rel_path sha256 前 16 位；`apps/server/src/knowledge/search.ts` 提取 trigramsOf/bm25Rank 共用；`apps/server/src/api/knowledgeRoutes.ts` 新增 `GET /api/knowledge/sources` 与 `/sources/detail`；`KnowledgePanel.tsx` 增加「项目文档」视图。详情读取前重跑 realpath 校验（sourceIndex.ts:129-146），未知 id 返回 404 `KNOWLEDGE_SOURCE_NOT_FOUND`，symlink 一律拒绝。验证：knowledgeSources.test.ts 5/5 通过，server build tsc exit0，web 测试绿。
 
-标记 partial 的原因：`Docs/api.md` 尚未更新两个新端点；Windows 环境无法创建 symlink，symlink 逃逸用例未在本机实测（其余安全用例已覆盖）。补齐后转 landed。
+原 partial 缺口已关闭（2026-12-02）：`Docs/api.md` §11 已补 `GET /api/knowledge/sources` 与 `/sources/detail` 完整契约（参数/返回/错误码，与 `knowledgeRoutes.ts:220-239` 一致）；symlink 逃逸用例（`knowledgeSources.test.ts` TOCTOU 回归）在本机真实执行通过（不再 skip），并新增 junction 目录逃逸用例（Windows 无需特权创建）覆盖「Docs 子目录被换成指向外部的链接目录」路径。无剩余缺口。
 
 ## 结论
 

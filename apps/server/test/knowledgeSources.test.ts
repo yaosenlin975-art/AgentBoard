@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -144,6 +144,32 @@ describe('knowledge sources REST (KB-DOC-SOURCES-S)', () => {
     const response = JSON.stringify(detail.body);
     expect(response).not.toContain('KNOWLEDGE_SOURCE_OUTSIDE_SECRET');
     expect(response).not.toContain(f.root);
+  });
+
+  // 目录逃逸口径：junction（Windows 无需特权）替代文件 symlink，覆盖「Docs 下子目录被换成指向外部的链接目录」。
+  // 与 symlink 用例的差异：symlink 把单个 .md 换成外部文件链接；junction 只能指向目录，
+  // 索引扫描时 isDirectory()=false → 整个目录不进索引（列表不可见），详情按 id 不可达 → 404。
+  it('rejects a Docs subdirectory replaced by an external junction (no symlink privilege needed)', async () => {
+    const externalDir = join(f.root, 'outside-dir');
+    mkdirSync(externalDir, { recursive: true });
+    writeFileSync(join(externalDir, 'leak.md'), '# 外部目录文件\n\nKNOWLEDGE_JUNCTION_SECRET\n', 'utf8');
+    // 先把 sub 挪出去，再在原位置建 junction（sub 在 beforeEach 里是真实目录）
+    const movedDir = join(f.root, 'moved-sub');
+    renameSync(join(docs, 'sub'), movedDir);
+    symlinkSync(externalDir, join(docs, 'sub'), 'junction');
+    const before = snapshot();
+    const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+    expect(list.status).toBe(200);
+    expect(list.body.items.map((item: { rel_path: string }) => item.rel_path)).toEqual(['guide.md']);
+    // 索引里已无 sub/notes.md；拿旧 id 打详情也是 404（链接目录内文件不进索引、详情不可达）
+    const stale = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: '0'.repeat(16) });
+    expect(stale.status).toBe(404);
+    expect(JSON.stringify(stale.body)).not.toContain(f.root);
+    expect(JSON.stringify(list.body)).not.toContain('KNOWLEDGE_JUNCTION_SECRET');
+    // 只读：索引不删不改任何文件
+    expect(existsSync(join(docs, 'sub'))).toBe(true);
+    expect(existsSync(movedDir)).toBe(true);
+    expect(snapshot()).toEqual(before);
   });
 
   it('delta-refreshes on content change while keeping the path-derived id stable', async () => {
