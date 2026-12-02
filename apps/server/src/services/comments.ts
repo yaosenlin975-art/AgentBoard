@@ -29,14 +29,14 @@ export async function addComment(
   return { comment, woke: false };
 }
 
-export function storeComment(db: Db, issueId: string, author: CommentAuthor, content: string, attachmentIds: string[] = [], fence?: number): { comment: IssueComment } {
+export function storeComment(db: Db, issueId: string, author: CommentAuthor, content: string, attachmentIds: string[] = [], fence?: number, parentCommentId?: string): { comment: IssueComment } {
   let comment: IssueComment | undefined;
   db.transaction(() => {
     const issue = getIssue(db, issueId);
     if (!issue) throw new NotFoundError('任务不存在');
     // BORROW-0.3：fence 软校验（缺席放行）；断言先于任何写入，旧 fence 409 STALE_FENCE 零写入
     assertFenceCurrent(db, issueId, fence);
-    const inserted = insertCommentRow(db, { issue_id: issueId, author, content });
+    const inserted = insertCommentRow(db, { issue_id: issueId, author, content, parent_comment_id: parentCommentId });
     if (attachmentIds.length > 0) bindAttachmentsToComment(db, issue.workspace_id, inserted.id, attachmentIds, Date.now());
     comment = bindCommentAttachments(db, issueId, inserted);
     db.prepare('UPDATE issue SET updated_at = ? WHERE id = ?').run(Date.now(), issueId);

@@ -12,6 +12,7 @@ import type { Request, Response } from 'express';
 import type { ZodType } from 'zod';
 import type { AgentAdapter } from '@agentboard/adapters';
 import { CLAIM_FENCE_HEADER } from '@agentboard/shared';
+import type { CommentTriggerRoute } from '@agentboard/shared';
 import type { KnowledgeHint, ServerWsEvent } from '@agentboard/shared';
 import { zhZodIssue } from '../zod.js';
 import type { Db } from '../../db/connection.js';
@@ -57,6 +58,7 @@ import { addRelation, listDependencies, removeDependency, unlockCommentsForDelet
 import { requireWorkspaceStatus, STATUS_KINDS } from '../../services/workspaceStatus.js';
 import { buildKnowledgeHint } from '../../services/knowledgeNudge.js';
 import { addComment, consumeComments, storeComment, type AddCommentResult } from '../../services/comments.js';
+import { routeCommentTriggers } from '../../services/commentTriggers.js';
 import { amendIdempotentResult, httpMutation, finishIdempotentEffect } from '../../services/idempotency.js';
 import { createDraftService, type DraftRunner } from '../../services/smartCreateDraft.js';
 import type { AgentRunRow, TaskQueue } from '../../services/taskQueue.js';
@@ -600,17 +602,20 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     const rdb = resolveRequestDb(req, String(req.params.id));
     if (workspaceId) requireIssueInWorkspace(rdb, req.params.id!, workspaceId);
     // 作者身份：body.agent_id 存在 → agent:<agent_id>（agent 写评论），否则 user
-    // RETIRE-CHAT：评论唤醒已下线，woke 恒 false；带图评论仍标 IMAGE_DELIVERY_UNVERIFIED（消费侧游标阻断口径不变）
+    // P1-5（卡 ae77b31b）：woke 保持 false（web 兼容），触发结果走新字段 triggers[]；
+    // 仅 user 作者触发（agent/system 评论不触发，防自激），路由见 services/commentTriggers.ts
     const author: string = body.agent_id ? `agent:${body.agent_id}` : 'user';
     const key = req.get('Idempotency-Key');
     if (key) {
       const outcome = httpMutation(rdb, req, () => {
-        const stored = storeComment(rdb, req.params.id!, author, body.content, attachmentIds, readFence(req, body));
+        const stored = storeComment(rdb, req.params.id!, author, body.content, attachmentIds, readFence(req, body), body.parent_comment_id);
+        const triggers = routeCommentTriggers(rdb, db, taskQueue, req.params.id!, stored.comment);
         return {
           comment: stored.comment,
           woke: false,
+          triggers,
           ...(attachmentIds.length > 0 ? { warning: 'IMAGE_DELIVERY_UNVERIFIED' } : {}),
-        } as AddCommentResult & { warning?: string };
+        } as AddCommentResult & { triggers: CommentTriggerRoute[]; warning?: string };
       }, author === 'user');
       if (outcome.replayed) { res.json(outcome.result); return; }
       finishIdempotentEffect(rdb, key, outcome.result);
@@ -618,14 +623,16 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
       broadcast({ type: 'issue.changed', issue: getIssue(rdb, req.params.id!)! });
       res.json(outcome.result); return;
     }
-    const stored = storeComment(rdb, req.params.id!, author, body.content, attachmentIds, readFence(req, body));
+    const stored = storeComment(rdb, req.params.id!, author, body.content, attachmentIds, readFence(req, body), body.parent_comment_id);
+    const triggers = routeCommentTriggers(rdb, db, taskQueue, req.params.id!, stored.comment);
     broadcast({ type: 'comment.added', comment: stored.comment });
     broadcast({ type: 'issue.changed', issue: getIssue(rdb, req.params.id!)! });
     res.json({
       comment: stored.comment,
       woke: false,
+      triggers,
       ...(attachmentIds.length > 0 ? { warning: 'IMAGE_DELIVERY_UNVERIFIED' } : {}),
-    });
+    } satisfies AddCommentResult & { triggers: CommentTriggerRoute[]; warning?: string });
   });
 
   // 留言消费（kb 占用场景）：事务内读全部评论 + 标注新评论 + 推进游标，恰好一次

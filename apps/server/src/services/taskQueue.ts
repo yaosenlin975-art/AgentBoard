@@ -121,13 +121,17 @@ export interface AgentRunRow {
   result: string | null;
   lease_expires_at: number | null;
   last_heartbeat_at: number | null;
+  /** P1-5（卡 ae77b31b）：触发本 run 的评论 id（评论触发路由写入；手动派发为 NULL） */
+  trigger_comment_id: string | null;
+  /** P1-5：活跃 run 期间合并的追评 id（JSON 数组文本；无追评为 NULL） */
+  coalesced_comment_ids: string | null;
   created_at: number;
   dispatched_at: number | null;
   started_at: number | null;
   completed_at: number | null;
 }
 
-const RUN_COLUMNS = 'id, issue_id, session_id, cli, model, prompt, cwd, status, attempt, max_attempts, failure_reason, error, result, lease_expires_at, last_heartbeat_at, created_at, dispatched_at, started_at, completed_at';
+const RUN_COLUMNS = 'id, issue_id, session_id, cli, model, prompt, cwd, status, attempt, max_attempts, failure_reason, error, result, lease_expires_at, last_heartbeat_at, trigger_comment_id, coalesced_comment_ids, created_at, dispatched_at, started_at, completed_at';
 
 interface QueueEntry {
   rdb: Db;
@@ -154,6 +158,8 @@ export interface TaskQueue {
   dispatch(rdb: Db, input: DispatchInput): AgentRunRow;
   /** 取消：queued/dispatched 直接置 cancelled；running 杀子进程，终态由 finalize 落列 */
   kill(rdb: Db, runId: string): { id: string; status: string };
+  /** P1-5（卡 ae77b31b）：活跃 run 合并追评（multica comment.go:2182 coalesce 的简化版） */
+  coalesce(rdb: Db, runId: string, commentId: string, content: string): void;
   getRun(rdb: Db, runId: string): AgentRunRow | undefined;
   listRuns(rdb: Db, issueId: string): AgentRunRow[];
 }
@@ -492,7 +498,26 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     heartbeatTimer.unref();
   }
 
-  return { dispatch, kill, getRun, listRuns };
+  /**
+   * P1-5（卡 ae77b31b）：活跃 run 合并追评（multica comment.go:2182 resolveCommentTriggerEnqueue 的简化版）。
+   * queued：追评并入 prompt（run 启动前 agent 可见）；dispatched/running：只记 coalesced_comment_ids，
+   * 追评内容投递归 p1-steer 卡。// ponytail: 无 maxAttempts 重试循环——进程内单线程写路径无并发翻状态；
+   * coalesced_comment_ids 无上限，追评速率受人工输入限制；thread 级桶（multica 452）待执行器按线程并行时再补。
+   */
+  function coalesce(rdb: Db, runId: string, commentId: string, content: string): void {
+    const row = rdb.prepare('SELECT prompt, status, coalesced_comment_ids FROM agent_run WHERE id = ?')
+      .get(runId) as { prompt: string; status: string; coalesced_comment_ids: string | null } | undefined;
+    if (!row) return; // run 已被删除：追评记账跳过
+    const ids: string[] = JSON.parse(row.coalesced_comment_ids ?? '[]');
+    ids.push(commentId);
+    const prompt = row.status === 'queued' ? `${row.prompt}\n\n---\n后续评论：\n${content}` : row.prompt;
+    rdb.prepare('UPDATE agent_run SET prompt = ?, coalesced_comment_ids = ? WHERE id = ?').run(prompt, JSON.stringify(ids), runId);
+    // 仍在 pending 队列的 run：同步内存 prompt（entry.prompt 在 start→launch 时才生效）
+    const entry = pending.find((p) => p.runId === runId);
+    if (entry && row.status === 'queued') entry.prompt = prompt;
+  }
+
+  return { dispatch, kill, coalesce, getRun, listRuns };
 }
 
 function errorTextOf(result: TurnResult, executorError?: string): string | null {

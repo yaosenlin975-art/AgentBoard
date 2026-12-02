@@ -60,6 +60,8 @@ import { migrateTeams } from './migrations/teams.js';
 import { migrateExpertPackage } from './migrations/expertPackage.js';
 // RUN-QUEUE：run 状态机（agent_run；纯追加表，幂等，放 expertPackage 之后）
 import { migrateAgentRun } from './migrations/agentRun.js';
+// P1-5（卡 ae77b31b）：评论线程列 + run 触发/追评列（纯加列，幂等；依赖 issue_comment/agent_run 已建）
+import { migrateCommentTrigger } from './migrations/commentTrigger.js';
 
 /**
  * DDL：新库直接按最新结构建表。
@@ -199,6 +201,8 @@ export function initSchema(db: Db): void {
   migrateExpertPackage(db);
   // RUN-QUEUE（卡 08c3cc81）：agent_run 状态机表（纯追加新表，幂等；无重建依赖）
   migrateAgentRun(db);
+  // P1-5（卡 ae77b31b）：评论触发路由列（纯加列，幂等；必须排在 agentRun 之后）
+  migrateCommentTrigger(db);
   // One transactional guard covers edits, comments, claims and session recovery paths.
   createIssueMonotonicTimeTrigger(db);
 }

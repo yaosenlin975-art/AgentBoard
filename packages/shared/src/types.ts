@@ -219,7 +219,9 @@ export interface DispatchAttachmentCandidate {
   delivery_state: 'pending' | 'unknown';
 }
 export interface CommentAttachmentRecord { id: string; file_name: string; mime_type: AttachmentMetadata['mime_type']; size_bytes: number; delivery_state: NonNullable<AttachmentMetadata['delivery_state']> }
-export interface IssueComment { id: string; issue_id: string; author: CommentAuthor; content: string; ts: number; attachments?: AttachmentMetadata[] }
+export interface IssueComment { id: string; issue_id: string; author: CommentAuthor; content: string; ts: number; attachments?: AttachmentMetadata[]; parent_comment_id?: string | null; thread_root_comment_id?: string | null }
+/** P1-5（卡 ae77b31b）：评论触发路由结果；coalesced=true = 合并进活跃 run 而非新建 run */
+export interface CommentTriggerRoute { cli: string; run_id: string; coalesced: boolean }
 // RETIRE-CHAT：`Session` 接口随会话 API/视图下线（session 表行仍由历史库读写，形状见 db/repos）。
 /** AUDIT-SRV（F-04）：会话错误归类码（服务端按 CLI 输出/事件判定，历史 message 行仍带该列）。
  *  ITERATION_LIMIT / RESUME_OVERSIZED / RESUME_REJECTED：续接不安全或续接被拒（P0-2，见 taskQueue）。

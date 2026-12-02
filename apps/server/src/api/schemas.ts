@@ -235,6 +235,8 @@ export const addCommentSchema = z.object({
   workspace_id: z.string().min(1).optional(),
   /** agent 经 kb comment 写评论时声明身份：有 → author='agent:<agent_id>'，无 → 'user' */
   agent_id: z.string().trim().min(1).optional(),
+  /** P1-5（卡 ae77b31b）：回复的父评论 id（触发路由的 thread-parent/conversation 回落依据） */
+  parent_comment_id: z.string().uuid().optional(),
   // BORROW-0.3：占用代次软校验（缺席放行）
   fence: z.number().int().min(0).optional(),
 }).refine((value) => value.content.trim() !== '' || (value.attachment_ids?.length ?? 0) > 0, { message: '评论文字与图片不能同时为空' })
