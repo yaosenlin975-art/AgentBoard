@@ -2,9 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MarkdownView } from '../../lib/markdown';
-import type { AttachmentMetadata, Issue } from '@agentboard/shared';
+import type { AttachmentMetadata, Issue, RecipientAction } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
 import { addIssueComment, listIssueComments } from '../../api/endpoints';
+import { useCommentTriggerPreview } from '../../use-comment-trigger-preview';
+import { CommentTriggerChips } from './comment-trigger-chips';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
 import { ImageLightbox } from '../ui/ImageLightbox';
@@ -110,6 +112,20 @@ function CommentAttachment({ attachment }: { attachment: AttachmentMetadata }) {
 const inputCls =
   'w-full rounded border border-neutral-300 px-2 py-1.5 text-sm outline-none focus:border-accent dark:border-neutral-700 dark:bg-neutral-800';
 
+/** /api/clis 行（web 裁剪版）；@ 候选弹层用 */
+interface CliInfo {
+  id: string;
+  installed: boolean;
+}
+
+/** 光标前缀处于「@词根」形态时返回词根（mention 弹层开启）；否则 null */
+function mentionQueryAt(textarea: HTMLTextAreaElement | null): string | null {
+  if (textarea === null) return null;
+  const upto = textarea.value.slice(0, textarea.selectionStart ?? textarea.value.length);
+  const match = /(?:^|[^\w@])@([A-Za-z][A-Za-z0-9_-]*)?$/.exec(upto);
+  return match === null ? null : (match[1] ?? '').toLowerCase();
+}
+
 export function CommentThread({
   issue,
   draft,
@@ -129,6 +145,11 @@ export function CommentThread({
   const [error, setError] = useState<string | null>(null);
   /** D3：默认只显示最新 2 条，点「查看全部 N 条」展开 */
   const [showAll, setShowAll] = useState(false);
+  /** P1-6：mention 候选弹层（非 null = 开启，值为 @ 后词根小写） */
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  /** P1-6：用户改选的收件人动作（agent → action）；agent 不在 preview 里时自动作废 */
+  const [chosenActions, setChosenActions] = useState<Record<string, RecipientAction>>({});
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nextLocalId = useRef(0);
   const attachmentsRef = useRef<PendingAttachment[]>([]);
@@ -142,6 +163,40 @@ export function CommentThread({
     queryKey: ['comments', issue.id],
     queryFn: () => listIssueComments(issue.id),
   });
+
+  // P1-6：@ 候选与发送前 preview（preview 在 hook 内 debounce 300ms，/note 或空草稿不查询）
+  const { data: clis } = useQuery({
+    queryKey: ['clis'],
+    queryFn: () => api.get<CliInfo[]>('/api/clis'),
+  });
+  const mentionCandidates = (clis ?? []).filter((cli) => cli.id.toLowerCase().startsWith(mentionQuery ?? '')).slice(0, 8);
+  const previewRecipients = useCommentTriggerPreview(issue.id, content);
+  useEffect(() => {
+    const valid = new Set((previewRecipients ?? []).map((r) => r.agent));
+    setChosenActions((current) => {
+      const next: Record<string, RecipientAction> = {};
+      for (const [agent, action] of Object.entries(current)) {
+        if (valid.has(agent)) next[agent] = action;
+      }
+      return next;
+    });
+  }, [previewRecipients]);
+  /** 改选 skip 的收件人（提交时随 suppress_agent_ids 发送） */
+  const suppressAgentIds = (previewRecipients ?? [])
+    .filter((r) => (chosenActions[r.agent] ?? r.action) === 'skip')
+    .map((r) => r.agent);
+
+  const updateMentionQuery = (): void => setMentionQuery(mentionQueryAt(textareaRef.current));
+
+  /** 选中候选：替换光标前 @词根 为 @cli + 空格 */
+  const applyMention = (cliId: string): void => {
+    const textarea = textareaRef.current;
+    const caret = textarea?.selectionStart ?? content.length;
+    const at = content.slice(0, caret).lastIndexOf('@');
+    if (at < 0) { setMentionQuery(null); return; }
+    setContent(`${content.slice(0, at)}@${cliId} ${content.slice(caret)}`);
+    setMentionQuery(null);
+  };
 
   /**
    * 展示顺序：时间正序（最早在最上，按用户意见）。只作用于渲染，不改接口与写入顺序。
@@ -166,12 +221,13 @@ export function CommentThread({
         : '留言待 agent 下次读取';
 
   const send = useMutation({
-    mutationFn: (input: { text: string; attachmentIds: string[] }) =>
+    mutationFn: (input: { text: string; attachmentIds: string[]; suppressAgentIds: string[] }) =>
       addIssueComment(issue.id, {
         content: input.text,
         ...(input.attachmentIds.length > 0
           ? { workspace_id: issue.workspace_id, attachment_ids: input.attachmentIds }
           : {}),
+        ...(input.suppressAgentIds.length > 0 ? { suppress_agent_ids: input.suppressAgentIds } : {}),
       }),
     onSuccess: (res) => {
       for (const item of attachmentsRef.current) URL.revokeObjectURL(item.previewUrl);
@@ -257,7 +313,7 @@ export function CommentThread({
     if (attachments.some((item) => item.status !== 'ready' || !item.attachmentId)) return;
     setError(null);
     setWokeResult(null);
-    send.mutate({ text, attachmentIds: attachments.map((item) => item.attachmentId!) });
+    send.mutate({ text, attachmentIds: attachments.map((item) => item.attachmentId!), suppressAgentIds });
   };
 
   const uploadPending = attachments.some((item) => item.status === 'uploading');
@@ -329,16 +385,21 @@ export function CommentThread({
         }}
       >
         <textarea
+          ref={textareaRef}
           data-testid="comment-input"
           aria-label="评论内容"
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={(e) => {
+            setContent(e.target.value);
+            updateMentionQuery();
+          }}
           onKeyDown={(event) => {
             // I-04：输入框内首按 Esc 只失焦（同时拦住冒泡，避免 useDismissable 直接关面板）；
             // 焦点离开后再按 Esc 才由面板的全局监听关闭。无候选列表时「清候选」等价于结束编辑。
             if (event.key === 'Escape') {
               event.stopPropagation();
-              event.currentTarget.blur();
+              if (mentionQuery !== null) setMentionQuery(null);
+              else event.currentTarget.blur();
             }
           }}
           onPaste={(event) => {
@@ -352,9 +413,29 @@ export function CommentThread({
             }
           }}
           rows={2}
-          placeholder="追加评论（markdown）"
+          placeholder="追加评论（markdown，@执行器 触发）"
           className={inputCls}
         />
+        {mentionQuery !== null && mentionCandidates.length > 0 && (
+          <ul
+            data-testid="mention-candidates"
+            aria-label="执行器候选"
+            className="flex flex-wrap gap-1 rounded border border-neutral-200 p-1.5 dark:border-neutral-700"
+          >
+            {mentionCandidates.map((cli) => (
+              <li key={cli.id}>
+                <button
+                  type="button"
+                  data-testid={`mention-candidate-${cli.id}`}
+                  onClick={() => applyMention(cli.id)}
+                  className="rounded border border-neutral-300 px-1.5 py-0.5 text-xs hover:border-accent hover:text-accent dark:border-neutral-700"
+                >
+                  @{cli.id}{cli.installed ? '' : '（未安装）'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
@@ -420,6 +501,11 @@ export function CommentThread({
             <span data-testid="comment-woke-result" className="text-xs text-neutral-500 dark:text-neutral-400">{wokeResult}</span>
           )}
           <span data-testid="comment-hint" className="text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>
+          <CommentTriggerChips
+            recipients={previewRecipients ?? []}
+            chosen={chosenActions}
+            onChoose={(agent, action) => setChosenActions((current) => ({ ...current, [agent]: action }))}
+          />
           <button
             type="button"
             data-testid="comment-send"

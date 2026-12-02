@@ -76,13 +76,22 @@ export function computeCommentTriggers(rdb: Db, input: { issueId: string; author
   return assigneeCli === null ? [] : [assigneeCli];
 }
 
+/** 活跃 run 查询（preview 与写路径共用，防 MUL-3375 式漂移）：最新一条 queued/dispatched/running */
+export function activeRunForCli(rdb: Db, issueId: string, cli: string): { id: string; status: string } | undefined {
+  return rdb.prepare(
+    `SELECT id, status FROM agent_run WHERE issue_id = ? AND cli = ? AND status IN ('queued','dispatched','running') ORDER BY created_at DESC, id DESC LIMIT 1`,
+  ).get(issueId, cli) as { id: string; status: string } | undefined;
+}
+
 /**
  * 触发→入队（评论创建路径调用，须在评论落库后）：命中 cli 有活跃 run 则合并追评，否则新建 run。
  * 工作区未绑定本地路径时跳过触发（评论照常落库）——与手动派发的 WORKSPACE_PATH_MISSING 不同，
  * 评论是主操作，不应因执行器前置条件失败。
+ * options.suppressClis：web 收件人菜单改选 skip 的 cli，本条评论不为其派发（P1-6 卡 4b436266）。
  */
-export function routeCommentTriggers(rdb: Db, db: Db, taskQueue: TaskQueue, issueId: string, comment: IssueComment): CommentTriggerRoute[] {
-  const clis = computeCommentTriggers(rdb, { issueId, author: comment.author, content: comment.content, parentCommentId: comment.parent_comment_id ?? undefined });
+export function routeCommentTriggers(rdb: Db, db: Db, taskQueue: TaskQueue, issueId: string, comment: IssueComment, options?: { suppressClis?: ReadonlySet<string> }): CommentTriggerRoute[] {
+  const clis = computeCommentTriggers(rdb, { issueId, author: comment.author, content: comment.content, parentCommentId: comment.parent_comment_id ?? undefined })
+    .filter((cli) => !options?.suppressClis?.has(cli));
   if (clis.length === 0) return [];
   const issue = getIssue(rdb, issueId);
   if (!issue) return [];
@@ -90,9 +99,7 @@ export function routeCommentTriggers(rdb: Db, db: Db, taskQueue: TaskQueue, issu
   if (cwd === '') return [];
   const routes: CommentTriggerRoute[] = [];
   for (const cli of clis) {
-    const active = rdb.prepare(
-      `SELECT id FROM agent_run WHERE issue_id = ? AND cli = ? AND status IN ('queued','dispatched','running') ORDER BY created_at DESC, id DESC LIMIT 1`,
-    ).get(issueId, cli) as { id: string } | undefined;
+    const active = activeRunForCli(rdb, issueId, cli);
     if (active) {
       taskQueue.coalesce(rdb, active.id, comment.id, comment.content);
       routes.push({ cli, run_id: active.id, coalesced: true });

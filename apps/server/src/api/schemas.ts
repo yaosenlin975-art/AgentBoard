@@ -237,10 +237,20 @@ export const addCommentSchema = z.object({
   agent_id: z.string().trim().min(1).optional(),
   /** P1-5（卡 ae77b31b）：回复的父评论 id（触发路由的 thread-parent/conversation 回落依据） */
   parent_comment_id: z.string().uuid().optional(),
+  /** P1-6（卡 4b436266）：收件人菜单改选 skip 的 cli（agent id），本条评论不为其派发 */
+  suppress_agent_ids: z.array(z.string().trim().min(1)).optional(),
   // BORROW-0.3：占用代次软校验（缺席放行）
   fence: z.number().int().min(0).optional(),
 }).refine((value) => value.content.trim() !== '' || (value.attachment_ids?.length ?? 0) > 0, { message: '评论文字与图片不能同时为空' })
   .refine((value) => new Set(value.attachment_ids ?? []).size === (value.attachment_ids ?? []).length, { message: 'attachment_ids 不能重复' });
+
+/** P1-6（卡 4b436266）：发送前 trigger preview——草稿文本经与写路径同一判定函数算收件人，不落库不派发 */
+export const triggerPreviewSchema = z.object({
+  content: issueText.refine((value) => value.trim() !== '', { message: '草稿内容不能为空' }),
+  workspace_id: z.string().min(1).optional(),
+  agent_id: z.string().trim().min(1).optional(),
+  parent_comment_id: z.string().uuid().optional(),
+});
 
 export const claimSchema = z.object({
   agent_id: z.string().trim().min(1, 'agent_id 不能为空'),

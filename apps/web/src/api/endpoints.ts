@@ -4,7 +4,7 @@
  * URL 与查询参数与迁移前逐字一致（id 为服务端 UUID，encodeURIComponent 前后恒等）。
  */
 import { api, type IssueAttachmentListPage } from './client';
-import type { Issue, IssueComment, IssueTreePage, Priority } from '@agentboard/shared';
+import type { Issue, IssueComment, IssueTreePage, Priority, TriggerPreviewRecipient } from '@agentboard/shared';
 import type { DependencyView } from '../lib/dependency';
 
 /** 智能创建草稿端点（smartDraft 用原生 fetch + 可注入 endpoint，故导出路径常量而非函数） */
@@ -21,11 +21,13 @@ export interface CreateIssueInput {
   parent_issue_id?: string | null;
 }
 
-/** 评论入参：content 必填；带附件时附 workspace_id + attachment_ids（服务端投递图片用） */
+/** 评论入参：content 必填；带附件时附 workspace_id + attachment_ids（服务端投递图片用）；
+ * suppress_agent_ids：收件人菜单改选 skip 的 cli，本条评论不为其派发（P1-6） */
 export interface IssueCommentInput {
   content: string;
   workspace_id?: string;
   attachment_ids?: string[];
+  suppress_agent_ids?: string[];
 }
 
 /** 全量拉取 workspace 的 issue（不带分页参数 = 覆盖整个 workspace） */
@@ -104,6 +106,14 @@ export function addIssueComment(
   body: IssueCommentInput,
 ): Promise<{ comment: IssueComment; woke: boolean; warning?: string }> {
   return api.post<{ comment: IssueComment; woke: boolean; warning?: string }>(`/api/issues/${issueId}/comments`, body);
+}
+
+/** P1-6（卡 4b436266）：发送前 trigger preview（与写路径同一判定函数，服务端实现） */
+export function previewIssueCommentTriggers(
+  issueId: string,
+  body: { content: string; agent_id?: string; parent_comment_id?: string },
+): Promise<{ recipients: TriggerPreviewRecipient[] }> {
+  return api.post<{ recipients: TriggerPreviewRecipient[] }>(`/api/issues/${issueId}/comments/trigger-preview`, body);
 }
 
 /** 该卡全部 attached 附件（评论/会话关联去重、新附件在前） */
