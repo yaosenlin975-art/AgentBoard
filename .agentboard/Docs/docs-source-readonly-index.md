@@ -2,13 +2,13 @@
 id: 209ee67a-8ac5-405d-b51e-4ceeaf91291b
 slug: docs-source-readonly-index
 title: "普通项目文档只读索引（Docs/**.md）"
-revision: 1
+revision: 3
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: knowledge
 category: design
-landed: proposed
+landed: partial
 sources:
   - source_id: "file:apps/server/src/knowledge/index.ts"
     source_type: file
@@ -80,16 +80,22 @@ evidence:
   - source_id: "url:fast-glob"
     locator: "https://github.com/mrmlnc/fast-glob"
     snapshot: "engines 要求 Node ^22.13.0 || >=24，与项目 engines.node>=20 不兼容。"
-content_hash: 804ecabb8b5f1e477f1bbaf34324e9aa3822f8e545c14c30e0994af0d8003bff
+content_hash: c69647d1c1bc3b053144d2114433673330437b5eaeedb3162866727067c0af44
 expires_at: null
 created_at: 1796141017473
-updated_at: 1796141017473
+updated_at: 1796198049591
 created_by: lead-goal40a30
-updated_by: lead-goal40a30
+updated_by: kb-cli
 change_note: ""
 ---
 
-# 普通项目文档只读索引（proposed）
+# 普通项目文档只读索引（partial）
+
+## 落地情况（2026-12-02）
+
+服务端与前端已落地（提交 173e2ca8、7d970e98）：`apps/server/src/knowledge/sourceIndex.ts` 扫描 Docs/**/*.md，按 mtime+size 差量刷新，id=rel_path sha256 前 16 位；`apps/server/src/knowledge/search.ts` 提取 trigramsOf/bm25Rank 共用；`apps/server/src/api/knowledgeRoutes.ts` 新增 `GET /api/knowledge/sources` 与 `/sources/detail`；`KnowledgePanel.tsx` 增加「项目文档」视图。详情读取前重跑 realpath 校验（sourceIndex.ts:129-146），未知 id 返回 404 `KNOWLEDGE_SOURCE_NOT_FOUND`，symlink 一律拒绝。验证：knowledgeSources.test.ts 5/5 通过，server build tsc exit0，web 测试绿。
+
+标记 partial 的原因：`Docs/api.md` 尚未更新两个新端点；Windows 环境无法创建 symlink，symlink 逃逸用例未在本机实测（其余安全用例已覆盖）。补齐后转 landed。
 
 ## 结论
 
@@ -173,4 +179,3 @@ content_hash  string    // sha256(文件字节)，用于刷新判定
 
 - 详情接口的 `id` 用内容哈希还是路径哈希：定稿为**路径哈希**（内容变化不应换 id）。
 - 搜索是否支持中文分词：沿用现有 trigram 口径，不额外做分词。
-
