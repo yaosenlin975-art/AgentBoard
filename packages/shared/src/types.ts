@@ -221,8 +221,9 @@ export interface DispatchAttachmentCandidate {
 export interface CommentAttachmentRecord { id: string; file_name: string; mime_type: AttachmentMetadata['mime_type']; size_bytes: number; delivery_state: NonNullable<AttachmentMetadata['delivery_state']> }
 export interface IssueComment { id: string; issue_id: string; author: CommentAuthor; content: string; ts: number; attachments?: AttachmentMetadata[] }
 // RETIRE-CHAT：`Session` 接口随会话 API/视图下线（session 表行仍由历史库读写，形状见 db/repos）。
-/** AUDIT-SRV（F-04）：会话错误归类码（服务端按 CLI 输出/事件判定，历史 message 行仍带该列） */
-export type SessionErrorCode = 'QUOTA_EXCEEDED' | 'RATE_LIMITED' | 'AUTH_FAILED' | 'CONTEXT_OVERFLOW' | 'UNKNOWN_ERROR';
+/** AUDIT-SRV（F-04）：会话错误归类码（服务端按 CLI 输出/事件判定，历史 message 行仍带该列）。
+ *  ITERATION_LIMIT / RESUME_OVERSIZED / RESUME_REJECTED：续接不安全或续接被拒（P0-2，见 taskQueue） */
+export type SessionErrorCode = 'QUOTA_EXCEEDED' | 'RATE_LIMITED' | 'AUTH_FAILED' | 'CONTEXT_OVERFLOW' | 'UNKNOWN_ERROR' | 'ITERATION_LIMIT' | 'RESUME_OVERSIZED' | 'RESUME_REJECTED';
 // RETIRE-CHAT：SessionTurnState / TurnStepState / TurnPlanStep / TurnApprovalInfo / ApprovalScope
 // 随轮次运行时下线（session_turn / approval_rule 历史行形状仍由 db/repos 内部定义）。
 /** CHAT-APP1（契约 #9）：`approval_rule.scope` 落库的两档；`once` 只批当前请求，不写规则 */

@@ -11,6 +11,13 @@
  *   跨进程抢占不需要）；attempt/max_attempts 默认 1/2，暂不自动重试。
  * - 完成回写：session.adapter_session_id 续接、message 落 user/assistant/error、
  *   issue 评论 author=agent:<cli>（复用 storeComment）+ WS 广播。
+ * - 会话复用四件套（P0-2，抄 multica GetLastTaskSession / resumeUnsafeFailureReason /
+ *   shouldRetryWithFreshSession / retired_session_id）：
+ *   1) 续接查询 lastResumableSession：每 (issue, cli) 取最新终态 run 所在会话的 adapter_session_id；
+ *   2) 毒化：最新终态 run 的 failure_reason 命中 RESUME_UNSAFE_REASONS 时不复用（会话行保留，换新 adapter 会话）；
+ *   3) 降级重跑：续接被拒且零工具输出 → 清 session 重跑一次并评论「上下文已断」；
+ *   4) 退役：取消且零输出的会话 session.retired_at 置位，后续派发新建会话行；
+ *   5) 派发默认续接；fresh 仅显式参数（dispatch.fresh）或上述降级重跑。
  *
  * 进程内单例语义：一个 createApp 一个执行器实例；重启后 queued run 不自动续跑
  * （单机进程内执行器，重启即视为中断，与 multica waiting_local_directory 语义不同源）。
@@ -22,7 +29,41 @@ import type { Db } from '../db/connection.js';
 import { getIssue } from '../db/repos/issue.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 import { storeComment } from './comments.js';
+import { classifySessionError } from './messageSignals.js';
 import { createRunEventSink } from './runEvents.js';
+
+/**
+ * 续接不安全词表（multica resumeUnsafeFailureReason 等价）：最新终态 run 以这些 reason 失败的会话
+ * 不再续接——迭代上限/上下文溢出/续接体过大的会话状态只会原样重放；续接被拒且未能降级重跑的会话同样不再续接。
+ * 额度/鉴权/限流是账号或瞬态问题，会话仍可续接。
+ */
+export const RESUME_UNSAFE_REASONS: ReadonlySet<string> = new Set(['ITERATION_LIMIT', 'CONTEXT_OVERFLOW', 'RESUME_OVERSIZED', 'RESUME_REJECTED']);
+
+/**
+ * GetLastTaskSession 等价：返回可续接的 adapter_session_id，无则 null。
+ * 只看每会话最新终态 run（旧的健康 run 不能复活已被毒化的会话）；跳过归档与退役（retired_at）会话。
+ */
+export function lastResumableSession(rdb: Db, issueId: string, cli: string): string | null {
+  const row = rdb.prepare(`
+    SELECT s.adapter_session_id FROM session s
+    WHERE s.issue_id = ? AND s.cli = ? AND s.archived_at IS NULL AND s.retired_at IS NULL
+      AND s.adapter_session_id IS NOT NULL
+      AND COALESCE((SELECT r.failure_reason FROM agent_run r
+                    WHERE r.session_id = s.id AND r.status IN ('completed','failed','cancelled')
+                    ORDER BY COALESCE(r.completed_at, r.started_at, r.dispatched_at, r.created_at) DESC LIMIT 1), '')
+          NOT IN (${[...RESUME_UNSAFE_REASONS].map(() => '?').join(',')})
+    ORDER BY s.created_at DESC, s.id DESC LIMIT 1`).get(issueId, cli, ...RESUME_UNSAFE_REASONS) as { adapter_session_id: string | null } | undefined;
+  return row?.adapter_session_id ?? null;
+}
+
+/** 降级重跑判定（multica shouldRetryWithFreshSession）：带续接会话、零工具输出、且续接被拒（含续接体过大） */
+export function shouldRetryWithFreshSession(priorSessionId: string | undefined, tools: number, errorText: string): boolean {
+  if (priorSessionId === undefined || tools > 0) return false;
+  const code = classifySessionError(errorText)?.code;
+  return code === 'RESUME_REJECTED' || code === 'RESUME_OVERSIZED';
+}
+
+export const CONTEXT_BROKEN_COMMENT = '上下文已断：续接会话被拒绝，已改用新会话重跑一次（历史对话未带入）。';
 
 export interface TaskQueueDeps {
   getAdapter: (cliId: string) => import('@agentboard/adapters').AgentAdapter;
@@ -42,6 +83,8 @@ export interface DispatchInput {
   prompt: string;
   /** 派发时快照的工作区本地路径（runTurn 的 cwd） */
   cwd: string;
+  /** 显式新会话：不续接该 (issue, cli) 的上次 adapter 会话 */
+  fresh?: boolean;
 }
 
 /** agent_run 行（migrations/agentRun.ts 全列） */
@@ -79,7 +122,11 @@ interface QueueEntry {
   prompt: string;
   cwd: string;
   sessionId: string;
-  adapterSessionId?: string | null;
+  fresh: boolean;
+  /** 本次 runTurn 实际传入的续接会话；undefined = 新会话 */
+  adapterSessionId?: string;
+  tools: number;
+  errorEvents: string[];
   killRequested: boolean;
   text: string;
   handle: TurnHandle | null;
@@ -122,19 +169,19 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
   function dispatch(rdb: Db, input: DispatchInput): AgentRunRow {
     const now = Date.now();
     const runId = randomUUID();
-    // 同 (issue, cli) 复用最近未归档会话（续接 adapter_session_id），无则新建
-    const sessionRow = rdb.transaction((): { sessionId: string; adapterSessionId: string | null; workspaceId: string } => {
+    // 同 (issue, cli) 复用最近未归档、未退役会话行；续接哪个 adapter 会话由 start 时按终态 run 决定
+    const sessionRow = rdb.transaction((): { sessionId: string; workspaceId: string } => {
       const existing = rdb.prepare(
-        `SELECT id, adapter_session_id, workspace_id FROM session WHERE issue_id = ? AND cli = ? AND archived_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`,
-      ).get(input.issueId, input.cli) as { id: string; adapter_session_id: string | null; workspace_id: string } | undefined;
-      if (existing) return { sessionId: existing.id, adapterSessionId: existing.adapter_session_id, workspaceId: existing.workspace_id };
+        `SELECT id, workspace_id FROM session WHERE issue_id = ? AND cli = ? AND archived_at IS NULL AND retired_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`,
+      ).get(input.issueId, input.cli) as { id: string; workspace_id: string } | undefined;
+      if (existing) return { sessionId: existing.id, workspaceId: existing.workspace_id };
       const issue = rdb.prepare('SELECT workspace_id FROM issue WHERE id = ?').get(input.issueId) as { workspace_id: string } | undefined;
       if (!issue) throw new Error(`任务不存在：${input.issueId}`);
       const sessionId = randomUUID();
       rdb.prepare(
         `INSERT INTO session (id, workspace_id, issue_id, cli, model, status, created_at) VALUES (?, ?, ?, ?, ?, '运行中', ?)`,
       ).run(sessionId, issue.workspace_id, input.issueId, input.cli, input.model ?? null, now);
-      return { sessionId, adapterSessionId: null, workspaceId: issue.workspace_id };
+      return { sessionId, workspaceId: issue.workspace_id };
     }).immediate();
 
     rdb.transaction(() => {
@@ -147,8 +194,8 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     sink.append(rdb, { type: 'task:queued', workspace_id: sessionRow.workspaceId, issue_id: input.issueId, run_id: runId, session_id: sessionRow.sessionId });
     pending.push({
       rdb, runId, issueId: input.issueId, workspaceId: sessionRow.workspaceId, cli: input.cli, model: input.model,
-      prompt: input.prompt, cwd: input.cwd, sessionId: sessionRow.sessionId,
-      adapterSessionId: sessionRow.adapterSessionId, killRequested: false, text: '', handle: null,
+      prompt: input.prompt, cwd: input.cwd, sessionId: sessionRow.sessionId, fresh: input.fresh === true,
+      tools: 0, errorEvents: [], killRequested: false, text: '', handle: null,
     });
     // 下一微任务泵：HTTP 响应仍携带 queued 快照，观察者能看到 queued→running 流转
     queueMicrotask(() => pump());
@@ -183,9 +230,9 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
 
   function start(entry: QueueEntry): void {
     const now = Date.now();
-    // 同链续接：start 时重读 session 的 adapter_session_id（前一 run 可能在排队期间完成并回写）
-    const latest = entry.rdb.prepare('SELECT adapter_session_id FROM session WHERE id = ?').get(entry.sessionId) as { adapter_session_id: string | null } | undefined;
-    if (latest && latest.adapter_session_id) entry.adapterSessionId = latest.adapter_session_id;
+    // 同链续接：start 时按终态 run 决定续接哪个 adapter 会话（前一 run 可能在排队期间完成并回写；
+    // 毒化/退役会话由 lastResumableSession 过滤）
+    if (!entry.fresh) entry.adapterSessionId = lastResumableSession(entry.rdb, entry.issueId, entry.cli) ?? undefined;
     const claimed = entry.rdb.prepare(
       `UPDATE agent_run SET status = 'dispatched', dispatched_at = ?, lease_expires_at = ?, last_heartbeat_at = ? WHERE id = ? AND status = 'queued'`,
     ).run(now, now + leaseMs, now, entry.runId);
@@ -193,12 +240,18 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     entry.rdb.prepare(`UPDATE agent_run SET status = 'running', started_at = ?, last_heartbeat_at = ? WHERE id = ?`).run(now, now, entry.runId);
     sink.append(entry.rdb, { type: 'task:running', workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: entry.runId, session_id: entry.sessionId });
     running.set(entry.runId, entry);
+    launch(entry);
+    ensureHeartbeat();
+  }
+
+  /** 起一次 adapter turn 并挂事件/结果回调（首次 start 与降级重跑共用） */
+  function launch(entry: QueueEntry): void {
     try {
       entry.handle = deps.getAdapter(entry.cli).runTurn({
         cwd: entry.cwd,
         prompt: entry.prompt,
         model: entry.model,
-        adapterSessionId: entry.adapterSessionId ?? undefined,
+        adapterSessionId: entry.adapterSessionId,
       });
     } catch (err) {
       finalize(entry, { exitCode: 1, adapterSessionId: null }, err instanceof Error ? err.message : String(err));
@@ -206,6 +259,8 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
     }
     entry.handle!.onEvent((event: UnifiedEvent) => {
       if (event.type === 'text') entry.text += event.delta;
+      if (event.type === 'tool') entry.tools++;
+      if (event.type === 'error') entry.errorEvents.push(event.message);
       // P0-4：流式事件 → task:message（text/thinking/tool/error 四类可序列化事件）
       if (event.type === 'text' || event.type === 'thinking' || event.type === 'tool' || event.type === 'error') {
         sink.append(entry.rdb, {
@@ -218,16 +273,22 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       (result) => { running.delete(entry.runId); finalize(entry, result); },
       (err: unknown) => { running.delete(entry.runId); finalize(entry, { exitCode: 1, adapterSessionId: null }, err instanceof Error ? err.message : String(err)); },
     );
-    ensureHeartbeat();
   }
 
   function finalize(entry: QueueEntry, result: TurnResult, executorError?: string): void {
     const now = Date.now();
     const cancelled = entry.killRequested;
     const failed = !cancelled && (executorError !== undefined || result.exitCode !== 0);
+    const errorText = failed ? errorTextOf(result, executorError) : null;
+    if (errorText !== null && shouldRetryWithFreshSession(entry.adapterSessionId, entry.tools, [errorText, ...entry.errorEvents].join('\n'))) {
+      retryFresh(entry, errorText);
+      return;
+    }
     const status = cancelled ? 'cancelled' : failed ? 'failed' : 'completed';
-    const errorText = failed ? executorError ?? ((result.stderrTail ?? []).join('\n').trim() || `退出码 ${result.exitCode}`) : null;
-    const failureReason = cancelled ? 'manual' : failed ? 'agent_error' : null;
+    // 失败归类：命中词表落码（RESUME_UNSAFE_REASONS 成员供续接查询过滤），否则 agent_error
+    const failureReason = cancelled ? 'manual' : failed
+      ? classifySessionError([errorText, ...entry.errorEvents].join('\n'))?.code ?? 'agent_error'
+      : null;
     const resultJson = JSON.stringify({ text: entry.text, exit_code: result.exitCode, adapter_session_id: result.adapterSessionId });
     let comment: IssueComment | undefined;
     try {
@@ -237,6 +298,10 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
         ).run(status, now, now, failureReason, errorText, resultJson, entry.runId);
         if (result.adapterSessionId) {
           entry.rdb.prepare(`UPDATE session SET adapter_session_id = ? WHERE id = ?`).run(result.adapterSessionId, entry.sessionId);
+        }
+        // 退役：取消且零输出（无文本、无工具）的会话永久退役，后续派发不再复用
+        if (cancelled && entry.text.trim().length === 0 && entry.tools === 0) {
+          entry.rdb.prepare(`UPDATE session SET retired_at = ? WHERE id = ?`).run(now, entry.sessionId);
         }
         entry.rdb.prepare(`INSERT INTO message (id, session_id, role, content, ts) VALUES (?, ?, 'user', ?, ?)`)
           .run(randomUUID(), entry.sessionId, entry.prompt, now);
@@ -265,6 +330,34 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       if (issue) deps.broadcast({ type: 'issue.changed', issue });
     }
     pump();
+  }
+
+  /**
+   * 降级重跑（P0-2 #3）：续接被拒且零工具输出 → 清 session 的 adapter 会话，同一 run 行 attempt+1 重跑一次，
+   * 并落评论告知上下文已断。重跑后 entry.adapterSessionId 为空，finalize 不会再次降级。
+   */
+  function retryFresh(entry: QueueEntry, errorText: string): void {
+    const now = Date.now();
+    entry.rdb.prepare(
+      `UPDATE agent_run SET attempt = attempt + 1, last_heartbeat_at = ?, lease_expires_at = ? WHERE id = ?`,
+    ).run(now, now + leaseMs, entry.runId);
+    entry.rdb.prepare(`UPDATE session SET adapter_session_id = NULL WHERE id = ?`).run(entry.sessionId);
+    sink.append(entry.rdb, {
+      type: 'task:message', workspace_id: entry.workspaceId, issue_id: entry.issueId,
+      run_id: entry.runId, session_id: entry.sessionId, message: { type: 'error', message: errorText },
+    });
+    sink.append(entry.rdb, { type: 'task:running', workspace_id: entry.workspaceId, issue_id: entry.issueId, run_id: entry.runId, session_id: entry.sessionId });
+    try {
+      const comment = storeComment(entry.rdb, entry.issueId, `agent:${entry.cli}`, CONTEXT_BROKEN_COMMENT).comment;
+      deps.broadcast({ type: 'comment.added', comment });
+    } catch {
+      // 任务已删除：评论跳过，重跑继续
+    }
+    entry.adapterSessionId = undefined;
+    entry.text = '';
+    entry.tools = 0;
+    entry.errorEvents = [];
+    launch(entry);
   }
 
   function kill(rdb: Db, runId: string): { id: string; status: string } {
@@ -309,6 +402,10 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
   }
 
   return { dispatch, kill, getRun, listRuns };
+}
+
+function errorTextOf(result: TurnResult, executorError?: string): string | null {
+  return executorError ?? ((result.stderrTail ?? []).join('\n').trim() || `退出码 ${result.exitCode}`);
 }
 
 function runComment(status: AgentRunRow['status'], text: string, errorText: string | null): string {

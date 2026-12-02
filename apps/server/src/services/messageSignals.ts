@@ -30,6 +30,11 @@ const CONTEXT = /(context\s*(?:length|window)|too\s*many\s*tokens|maximum\s*cont
 // 真正的 429 失败输出通常以 429 / Error 开头（HTTP_ERROR_LEAD）或带下方特征词。
 const RATE = /(rate\s*limit|too\s*many\s*requests|限流|请求过于频繁)/i;
 const HTTP_ERROR_LEAD = /^(?:429|401|403|5\d\d|Error|ERROR|error)[\s:：]/;
+// P0-2 续接毒化：迭代上限 / 续接体过大（上下文只会越滚越大，复用同一会话必复发）
+const ITERATION = /(iteration\s*limit|max(?:imum)?\s*(?:number\s*of\s*)?(?:steps|iterations|turns)|reached\s+(?:the\s+)?(?:step|iteration|tool)\s+(?:limit|cap)|迭代上限|达到最大迭代)/i;
+const RESUME_OVERSIZED = /(thread\/resume\s+failed|resume\s+(?:request\s+)?(?:too\s+(?:large|long)|oversized)|prompt\s+is\s+too\s+long|token\s+too\s+long|context_length_exceeded)/i;
+// P0-2 续接被拒：后端找不到/拒绝恢复被续接的会话（判定口径要求文本里带 resume/session 语义，避免误伤普通 "not found"）
+const RESUME_REJECTED = /(resume\s+(?:failed|rejected)|(?:session|thread)(?:\s+\S+)?\s+(?:not\s+found|does\s*not\s+exist)|(?:unknown|invalid|no\s+such)\s+(?:session|thread)(?:\s+id)?|(?:session|thread)\s+id\s+(?:is\s+)?invalid|续接(?:会话)?失败|恢复会话失败|会话不存在)/i;
 
 /** 归类：强特征词优先于裸 429（额度失败文案里通常也带 429） */
 export function classifySessionError(text: string): SessionErrorSignal | null {
@@ -38,6 +43,9 @@ export function classifySessionError(text: string): SessionErrorSignal | null {
   if (QUOTA.test(body)) return { code: 'QUOTA_EXCEEDED', retryable: false };
   if (AUTH.test(body)) return { code: 'AUTH_FAILED', retryable: false };
   if (CONTEXT.test(body)) return { code: 'CONTEXT_OVERFLOW', retryable: false };
+  if (ITERATION.test(body)) return { code: 'ITERATION_LIMIT', retryable: false };
+  if (RESUME_OVERSIZED.test(body)) return { code: 'RESUME_OVERSIZED', retryable: false };
+  if (RESUME_REJECTED.test(body)) return { code: 'RESUME_REJECTED', retryable: false };
   if (RATE.test(body)) return { code: 'RATE_LIMITED', retryable: true };
   if (HTTP_ERROR_LEAD.test(body)) return { code: 'UNKNOWN_ERROR', retryable: true };
   return null;

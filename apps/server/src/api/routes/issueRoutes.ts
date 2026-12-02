@@ -647,7 +647,7 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     // 派发时快照工作区本地路径为 runTurn 的 cwd（派发后路径变化不影响在途 run）
     const cwd = getWorkspace(db, issue.workspace_id)?.path ?? '';
     if (cwd === '') throw new ApiError(409, 'WORKSPACE_PATH_MISSING', '工作区未绑定本地路径，无法派发 run');
-    const run = taskQueue.dispatch(rdb, { issueId, cli: body.cli, model: body.model, prompt: body.prompt, cwd });
+    const run = taskQueue.dispatch(rdb, { issueId, cli: body.cli, model: body.model, prompt: body.prompt, cwd, fresh: body.fresh });
     res.status(201).json({ run });
   });
 
