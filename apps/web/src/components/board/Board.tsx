@@ -43,7 +43,9 @@ import { PlanningSortButton } from './PlanningSortButton';
 import { statusAccent, useWorkspaceStatuses } from '../../lib/workspaceStatuses';
 import {
   readDisplayOptions,
+  readStatusFilter,
   writeDisplayOptions,
+  writeStatusFilter,
   type DisplayOptions,
 } from '../../lib/displayOptions';
 import {
@@ -111,6 +113,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   const [planningSort, setPlanningSort] = useState<PlanningSort>(() => readPlanningSort());
   // BORROW-1.1：显示偏好（密度/分组）本地持久化；两段式选择状态
   const [displayOptions, setDisplayOptions] = useState<DisplayOptions>(() => readDisplayOptions());
+  const [statusFilter, setStatusFilter] = useState<string | null>(() => readStatusFilter());
   const [selectionActive, setSelectionActive] = useState(false);
   const [selectionScope, setSelectionScope] = useState<SelectionScope | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -170,8 +173,15 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     if (!onlyReleased || releasedBatch === null) return base;
     return base.filter((issue) => releasedBatch.ids.has(issue.id));
   }, [issues, filter, onlyReleased, releasedBatch]);
+  // HOME-01：首页圆环跳转的状态过滤——只留叶子卡，与 /api/systems/summary 的计数口径一致
+  const statusFilteredIssues = useMemo(() => {
+    if (statusFilter === null) return visibleIssues;
+    const all = issues ?? [];
+    const parentIds = new Set(all.map((issue) => issue.parent_issue_id).filter((id): id is string => id !== null));
+    return visibleIssues.filter((issue) => issue.status === statusFilter && !parentIds.has(issue.id));
+  }, [visibleIssues, statusFilter, issues]);
   // CR2-6：分组结果按引用缓存，无关状态变化（弹窗、选择态等）不再重建各列数组
-  const grouped = useMemo(() => groupByColumn(visibleIssues, columns), [visibleIssues, columns]);
+  const grouped = useMemo(() => groupByColumn(statusFilteredIssues, columns), [statusFilteredIssues, columns]);
   // 「待规划」列排序（SORT-PLAN）：纯函数排序 + 本地存储；其它列保持 sort_order 顺序
   const planningIssues = useMemo(
     () => sortPlanning(grouped['待规划'] ?? [], planningSort),
@@ -225,6 +235,11 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   const changeDisplayOptions = (next: DisplayOptions): void => {
     setDisplayOptions(next);
     writeDisplayOptions(next);
+  };
+  const changeStatusFilter = (next: string): void => {
+    const value = next === '' ? null : next;
+    setStatusFilter(value);
+    writeStatusFilter(value);
   };
   const startSelection = (): void => {
     setSelectionActive(true);
@@ -422,6 +437,22 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
       <TopBar
         controls={
           <>
+            {/* HOME-01：首页状态过滤（可清除；与计数口径同为叶子卡） */}
+            <select
+              aria-label="状态筛选"
+              data-testid="board-status-filter"
+              value={statusFilter ?? ''}
+              onChange={(event) => changeStatusFilter(event.target.value)}
+              className="h-[30px] shrink-0 rounded-lg border border-hairline bg-transparent px-1.5 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+            >
+              <option value="">全部状态</option>
+              {statusFilter !== null && !columns.includes(statusFilter) && (
+                <option value={statusFilter}>{statusFilter}</option>
+              )}
+              {columns.map((status) => (
+                <option key={status} value={status}>{status}</option>
+              ))}
+            </select>
             {/* BORROW-1.1：显示偏好（本地持久化） */}
             <select
               aria-label="显示密度"
@@ -547,6 +578,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
                 status={status}
                 issues={status === '待规划' ? planningIssues : (sortedByColumn[status] ?? grouped[status] ?? [])}
                 loading={issuesPending}
+                leafOnly={statusFilter !== null}
                 accent={statusAccent(statuses.byName.get(status)?.kind)}
                 density={displayOptions.density}
                 grouping={displayOptions.grouping}

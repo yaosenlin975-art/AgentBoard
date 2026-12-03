@@ -30,6 +30,8 @@ const ChangelogPanel = lazy(() =>
 );
 // GUIDE-1：教程（左栏第 7 个主入口，与其余六个平级）
 const GuideView = lazy(() => import('./components/guide/GuideView').then((m) => ({ default: m.GuideView })));
+// HOME-01：首页（跨工作区总览，左栏首位入口）
+const HomeView = lazy(() => import('./components/home/HomeView').then((m) => ({ default: m.HomeView })));
 
 /** 动态视图加载中的占位（每次切换视图时出现一次） */
 const viewLoading = (
@@ -86,7 +88,13 @@ export default function App() {
             <div className="relative flex min-h-0 flex-1">
               <main data-testid="main-content" className="min-w-0 flex-1 overflow-auto">
                 {/* G3：每个视图各包一层边界——单个视图抛错只坏这一块，左栏与其它入口不受影响 */}
-                {view === 'decisions' ? (
+                {view === 'home' ? (
+                  <ViewErrorBoundary view="home">
+                    <Suspense fallback={viewLoading}>
+                      <HomeView />
+                    </Suspense>
+                  </ViewErrorBoundary>
+                ) : view === 'decisions' ? (
                   <ViewErrorBoundary view="decisions">
                     <Suspense fallback={viewLoading}>
                       <DecisionsView />

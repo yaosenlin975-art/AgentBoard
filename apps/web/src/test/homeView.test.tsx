@@ -1,0 +1,211 @@
+/**
+ * HOME-01（卡 389129d5）：首页入口、跨工作区圆环、系统展开与状态过滤跳转。
+ * 统计口径由 /api/systems/summary 提供；前端只渲染，不重算。
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { HttpResponse, http, delay } from 'msw';
+import type { Issue, Workspace, WorkspaceSystemSummary } from '@agentboard/shared';
+import { HomeView } from '../components/home/HomeView';
+import { Board } from '../components/board/Board';
+import { useAppStore } from '../state/appStore';
+import { useNavStore } from '../state/navStore';
+import { readStatusFilter, writeStatusFilter } from '../lib/displayOptions';
+import { server } from './server';
+
+const wsA: Workspace = { id: 'ws-a', name: '工作区甲', path: '/a', created_at: 1, sort_order: 1 };
+const wsB: Workspace = { id: 'ws-b', name: '工作区乙', path: '/b', created_at: 2, sort_order: 2 };
+const wsArchived: Workspace = { id: 'ws-old', name: '已归档', path: '/old', created_at: 3, sort_order: 3, archived_at: 9 };
+
+const summaryA: WorkspaceSystemSummary = {
+  workspace_id: 'ws-a',
+  current_system_id: 'sys-a',
+  total: 10,
+  closed: 4,
+  deprecated: 1,
+  counts: { '待规划': 2, '进行中': 2, '已关闭': 4, '安全评审': 2 },
+  systems: [
+    { system_id: 'sys-a', name: '系统甲', sort_order: 1, total: 6, closed: 2, deprecated: 0, counts: {} },
+    { system_id: 'sys-b', name: '系统乙', sort_order: 2, total: 3, closed: 1, deprecated: 0, counts: {} },
+  ],
+  unassigned: { system_id: null, name: '未分系统', sort_order: Number.MAX_SAFE_INTEGER, total: 1, closed: 1, deprecated: 1, counts: {} },
+};
+const summaryB: WorkspaceSystemSummary = {
+  workspace_id: 'ws-b',
+  current_system_id: 'sys-b2',
+  total: 3,
+  closed: 1,
+  deprecated: 0,
+  counts: { '待规划': 2, '已关闭': 1 },
+  systems: [{ system_id: 'sys-b2', name: '系统B2', sort_order: 1, total: 3, closed: 1, deprecated: 0, counts: {} }],
+  unassigned: { system_id: null, name: '未分系统', sort_order: Number.MAX_SAFE_INTEGER, total: 0, closed: 0, deprecated: 0, counts: {} },
+};
+
+function renderWithQuery(node: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
+}
+
+function useFixtures(workspaces: Workspace[] = [wsA, wsB, wsArchived], items: WorkspaceSystemSummary[] = [summaryA, summaryB]) {
+  server.use(
+    http.get('/api/workspaces', () => HttpResponse.json(workspaces)),
+    http.get('/api/systems/summary', ({ request }) => {
+      const ids = new URL(request.url).searchParams.get('workspace_ids')?.split(',') ?? [];
+      return HttpResponse.json({ items: items.filter((item) => ids.includes(item.workspace_id)) });
+    }),
+  );
+}
+
+function makeIssue(id: string, title: string, status: string, parentId: string | null = null): Issue {
+  return {
+    id,
+    workspace_id: 'ws-a',
+    title,
+    description: '',
+    priority: '中',
+    labels: [],
+    status: status as Issue['status'],
+    sort_order: 0,
+    parent_issue_id: parentId,
+    created_at: 1,
+    updated_at: 1,
+    claimed_by: null,
+    claimed_at: null,
+    session_id: null,
+    comment_count: 0,
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  useAppStore.setState({ workspaceId: null });
+  useNavStore.setState({ view: 'home', drawer: null });
+});
+
+describe('HOME-01 首页总览', () => {
+  it('① 只展示活跃可访问工作区；圆环按真实状态分段（含自定义状态），圆心 closed/total，废弃不进分母', async () => {
+    useFixtures();
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-view');
+    expect(screen.getByTestId('home-workspace-count')).toHaveTextContent('活跃工作区 2');
+    expect(screen.getByTestId('home-workspace-card-ws-a')).toBeInTheDocument();
+    expect(screen.getByTestId('home-workspace-card-ws-b')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-workspace-card-ws-old')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-ring-center-ws-a')).toHaveTextContent('4 / 10');
+    for (const status of ['待规划', '进行中', '已关闭', '安全评审']) {
+      expect(screen.getByTestId(`home-ring-segment-ws-a-${status}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId('home-ring-segment-ws-a-已废弃')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-deprecated-ws-a')).toHaveTextContent('已废弃 1');
+  });
+
+  it('⑤ 切换首页当前查看区，展示该区自己的 current_system_id', async () => {
+    useFixtures();
+    renderWithQuery(<HomeView />);
+
+    await waitFor(() => expect(screen.getByTestId('home-current-system')).toHaveAttribute('data-system-id', 'sys-a'));
+    expect(screen.getByTestId('home-current-system')).toHaveTextContent('系统甲');
+    fireEvent.click(screen.getByTestId('home-workspace-activate-ws-b'));
+    await waitFor(() => expect(screen.getByTestId('home-current-system')).toHaveAttribute('data-system-id', 'sys-b2'));
+    expect(screen.getByTestId('home-current-system')).toHaveTextContent('系统B2');
+  });
+
+  it('③ 点圆环分段：切到对应工作区 + 同状态过滤 + 看板视图', async () => {
+    useFixtures();
+    renderWithQuery(<HomeView />);
+
+    const segment = await screen.findByTestId('home-ring-segment-ws-a-安全评审');
+    fireEvent.click(segment);
+    expect(useAppStore.getState().workspaceId).toBe('ws-a');
+    expect(readStatusFilter()).toBe('安全评审');
+    expect(useNavStore.getState().view).toBe('board');
+  });
+
+  it('⑥ 圆环分段可键盘触发（Enter）', async () => {
+    useFixtures();
+    renderWithQuery(<HomeView />);
+
+    const segment = await screen.findByTestId('home-ring-segment-ws-b-待规划');
+    fireEvent.keyDown(segment, { key: 'Tab' });
+    expect(useNavStore.getState().view).toBe('home');
+    fireEvent.keyDown(segment, { key: 'Enter' });
+    expect(useAppStore.getState().workspaceId).toBe('ws-b');
+    expect(readStatusFilter()).toBe('待规划');
+    expect(useNavStore.getState().view).toBe('board');
+  });
+
+  it('④ 展开某区显示 systems 与未分系统，数字与接口一致', async () => {
+    useFixtures();
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-ring-ws-a');
+    fireEvent.click(screen.getByTestId('home-systems-toggle-ws-a'));
+    const rows = await screen.findByTestId('home-systems-ws-a');
+    expect(rows.querySelector('[data-testid="home-system-ws-a-sys-a"]')).toMatchObject({
+      dataset: expect.objectContaining({ total: '6', closed: '2', deprecated: '0' }),
+    });
+    expect(rows.querySelector('[data-testid="home-system-ws-a-sys-b"]')).toHaveAttribute('data-total', '3');
+    expect(rows.querySelector('[data-testid="home-system-ws-a-unassigned"]')).toHaveAttribute('data-total', '1');
+  });
+
+  it('⑥ 空工作区与仅废弃工作区各有独立文案', async () => {
+    const empty: Workspace = { id: 'ws-empty', name: '空区', path: '/empty', created_at: 4 };
+    const onlyDeprecated: Workspace = { id: 'ws-dep', name: '废弃区', path: '/dep', created_at: 5 };
+    useFixtures([empty, onlyDeprecated], [
+      { ...summaryA, workspace_id: 'ws-empty', total: 0, closed: 0, deprecated: 0, counts: {} },
+      { ...summaryA, workspace_id: 'ws-dep', total: 0, closed: 0, deprecated: 2, counts: {} },
+    ]);
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-empty-ws-empty');
+    expect(screen.getByTestId('home-empty-ws-empty')).toHaveTextContent('暂无任务');
+    expect(screen.getByTestId('home-empty-ws-dep')).toHaveTextContent('无有效任务 · 已废弃 2');
+  });
+
+  it('⑥ 加载态与错误态可见，错误可重试', async () => {
+    server.use(
+      http.get('/api/workspaces', async () => {
+        await delay(60);
+        return HttpResponse.json([wsA]);
+      }),
+    );
+    const { unmount } = renderWithQuery(<HomeView />);
+    expect(screen.getByTestId('home-loading')).toBeInTheDocument();
+    unmount();
+
+    server.use(
+      http.get('/api/workspaces', () => HttpResponse.json({ error: { code: 'BOOM', message: '服务不可用' } }, { status: 500 })),
+    );
+    renderWithQuery(<HomeView />);
+    await screen.findByTestId('home-error');
+    expect(screen.getByTestId('home-retry')).toBeInTheDocument();
+  });
+});
+
+describe('HOME-01 看板状态过滤', () => {
+  it('③ 首页写入的状态过滤只显示同状态叶子卡，可清除；汇总父卡不计入', async () => {
+    writeStatusFilter('进行中');
+    useAppStore.setState({ workspaceId: 'ws-a' });
+    server.use(
+      http.get('/api/issues', () => HttpResponse.json([
+        makeIssue('parent', '父卡标题', '进行中'),
+        makeIssue('child', '子卡标题', '进行中', 'parent'),
+        makeIssue('other', '其它状态标题', '待规划'),
+      ])),
+      http.get('/api/workspaces/:id/statuses', () => HttpResponse.json([])),
+    );
+
+    renderWithQuery(<Board archived={false} allWorkspacesArchived={false} />);
+    const select = await screen.findByTestId('board-status-filter');
+    await waitFor(() => expect(select).toHaveValue('进行中'));
+    await waitFor(() => expect(screen.getByText('子卡标题')).toBeInTheDocument());
+    expect(screen.queryByText('父卡标题')).not.toBeInTheDocument();
+    expect(screen.queryByText('其它状态标题')).not.toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: '' } });
+    await waitFor(() => expect(screen.getByText('父卡标题')).toBeInTheDocument());
+    expect(readStatusFilter()).toBeNull();
+  });
+});

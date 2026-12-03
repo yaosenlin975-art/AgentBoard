@@ -37,6 +37,7 @@ export const Column = memo(function Column({
   onToggleSelect,
   onToggleSelectColumn,
   loading = false,
+  leafOnly = false,
 }: {
   /** 列名（STATUS-3-UI：内置五条 + 任意自定义状态） */
   status: string;
@@ -61,6 +62,8 @@ export const Column = memo(function Column({
    * PERF-9：真实加载中（React Query isPending）才为 true —— 渲染列骨架，不把 `[]` 当真空态。
    */
   loading?: boolean;
+  /** HOME-01：首页状态过滤只显示叶子卡，不补回本列祖先（与 /api/systems/summary 计数口径一致） */
+  leafOnly?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: columnDroppableId(status),
@@ -75,6 +78,7 @@ export const Column = memo(function Column({
 
   // 筛选时 Board 只传命中卡；补回本列祖先，保持缩进层级与「命中可见」同时成立。
   const displayIssues = useMemo(() => {
+    if (leafOnly) return [...issues];
     const result = [...issues];
     const ids = new Set(result.map((issue) => issue.id));
     for (const issue of issues) {
@@ -86,7 +90,7 @@ export const Column = memo(function Column({
       }
     }
     return result;
-  }, [issues, allIssues, status]);
+  }, [issues, allIssues, status, leafOnly]);
 
   const groups = groupIssuesForDisplay(displayIssues, grouping);
   // 选择态列头整列 toggle（BOARD-SEL-1）：只统计本列 id；空列不渲染（沿用空列隐藏附加控件的惯例）

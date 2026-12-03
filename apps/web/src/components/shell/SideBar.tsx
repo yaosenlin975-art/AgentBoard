@@ -25,6 +25,7 @@ import { useSidebarShortcut } from './useSidebarShortcut';
 import { DRAWER_ANCHOR_MIN_VIEWPORT } from '../../lib/drawerAnchor';
 
 const ENTRY_ICON: Record<NavView, string> = {
+  home: 'M3 11l9-8 9 8M5 10v10h14V10M9 20v-6h6v6',
   board: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   decisions: 'M12 3l7 4v10l-7 4-7-4V7zM5 7l7 4 7-4M12 11v10',
   knowledge: 'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5',
@@ -34,6 +35,7 @@ const ENTRY_ICON: Record<NavView, string> = {
 };
 
 const ENTRIES: Array<{ view: NavView; label: string }> = [
+  { view: 'home', label: '首页' },
   { view: 'board', label: '任务看板' },
   { view: 'decisions', label: '待决策' },
   { view: 'knowledge', label: '知识库' },

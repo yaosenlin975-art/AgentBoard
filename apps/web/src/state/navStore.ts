@@ -2,7 +2,7 @@
  * 导航状态（S1，设计稿 `Docs/designs/chat/2026-11-04-nav-sidebar-chat-view.md` §4）。
  *
  * 单一视图枚举替代 App 的 `layout + knowledgeOpen + logOpen` 三态组合：
- *   view ∈ { board, decisions, knowledge, log, guide }         —— 入口互斥（单值即互斥）
+ *   view ∈ { home, board, decisions, knowledge, log, guide }   —— 入口互斥（单值即互斥）
  *   drawer ∈ { settings } | null                             —— 右侧滑出设置面板
  *
  * DEC-6：`decisions` 是「待决策」视图（设计 v3 §3.7 方案 A，紧随看板、与任务同域）；
@@ -24,13 +24,13 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DRAWER_ANCHOR_MIN_VIEWPORT } from '../lib/drawerAnchor';
 
-export type NavView = 'board' | 'decisions' | 'knowledge' | 'log' | 'guide';
+export type NavView = 'home' | 'board' | 'decisions' | 'knowledge' | 'log' | 'guide';
 export type NavDrawer = 'settings';
 /** SIDEBAR-1：侧栏形态 —— 展开 176px / 收起 56px 图标栏 */
 export type SidebarMode = 'expanded' | 'collapsed';
 
 /** GUIDE-1：`guide` = 教程主入口 */
-export const NAV_VIEWS: readonly NavView[] = ['board', 'decisions', 'knowledge', 'log', 'guide'];
+export const NAV_VIEWS: readonly NavView[] = ['home', 'board', 'decisions', 'knowledge', 'log', 'guide'];
 export const NAV_DRAWERS: readonly NavDrawer[] = ['settings'];
 export const SIDEBAR_MODES: readonly SidebarMode[] = ['expanded', 'collapsed'];
 export const DEFAULT_NAV_VIEW: NavView = 'board';

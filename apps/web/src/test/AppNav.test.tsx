@@ -42,6 +42,7 @@ beforeEach(() => {
   });
   server.use(
     http.get('/api/workspaces', () => HttpResponse.json(workspaces)),
+    http.get('/api/systems/summary', () => HttpResponse.json({ items: [] })),
     http.get('/api/issues', () => HttpResponse.json([])),
     http.get('/api/sessions', () => HttpResponse.json([])),
     http.get('/api/clis', () => HttpResponse.json([])),
@@ -57,10 +58,10 @@ afterEach(() => {
 });
 
 describe('S2a 左栏导航（navStore 驱动）', () => {
-  it('默认渲染左栏：五入口 + 工作区名/路径 + 当前视图选中态', async () => {
+  it('默认渲染左栏：六入口 + 工作区名/路径 + 当前视图选中态', async () => {
     renderApp();
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    for (const view of ['board', 'decisions', 'knowledge', 'log', 'guide']) {
+    for (const view of ['home', 'board', 'decisions', 'knowledge', 'log', 'guide']) {
       expect(screen.getByTestId(`sidebar-entry-${view}`)).toBeInTheDocument();
     }
     expect(screen.queryByTestId('sidebar-entry-tree')).not.toBeInTheDocument();
@@ -74,6 +75,10 @@ describe('S2a 左栏导航（navStore 驱动）', () => {
 
   it('逐个点入口：navStore.view 跟着变，main 渲染对应视图', async () => {
     renderApp();
+
+    fireEvent.click(screen.getByTestId('sidebar-entry-home'));
+    expect(useNavStore.getState().view).toBe('home');
+    await waitFor(() => expect(screen.getByTestId('home-view')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('sidebar-entry-decisions'));
     expect(useNavStore.getState().view).toBe('decisions');

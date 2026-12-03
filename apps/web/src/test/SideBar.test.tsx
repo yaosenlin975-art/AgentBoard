@@ -77,7 +77,7 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     const testids = [...sidebar.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
     const idx = (id: string): number => testids.indexOf(id);
     const workspace = idx('sidebar-workspace');
-    const firstEntry = idx('sidebar-entry-board');
+    const firstEntry = idx('sidebar-entry-home');
     const lastEntry = idx('sidebar-entry-guide');
     const settings = idx('topbar-settings');
     const status = idx('sidebar-status');

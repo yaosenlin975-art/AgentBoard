@@ -50,9 +50,10 @@ beforeEach(() => {
 
 describe('视图枚举与守卫', () => {
   it('[0] 视图枚举固定，默认 board', () => {
-    expect(NAV_VIEWS).toEqual(['board', 'decisions', 'knowledge', 'log', 'guide']);
+    expect(NAV_VIEWS).toEqual(['home', 'board', 'decisions', 'knowledge', 'log', 'guide']);
     expect(useNavStore.getState().view).toBe('board');
     expect(DEFAULT_NAV_VIEW).toBe('board');
+    expect(isNavView('home')).toBe(true);
   });
 
   it('[0b] isNavView / isNavDrawer / normalizeNavView 的边界', () => {
@@ -160,8 +161,8 @@ describe('侧栏形态首次进入（SIDEBAR-2）', () => {
 });
 
 describe('视图互斥切换（单值即互斥）', () => {
-  it('[1-4] 从 board 切到四个其它视图', () => {
-    for (const view of ['decisions', 'knowledge', 'log', 'guide'] as const) {
+  it('[1-4] 从 board 切到五个其它视图（含首页）', () => {
+    for (const view of ['home', 'decisions', 'knowledge', 'log', 'guide'] as const) {
       useNavStore.getState().setView(view);
       expect(useNavStore.getState().view).toBe(view);
       expect(currentNavView()).toBe(view);
@@ -251,6 +252,15 @@ describe('持久化与兜底', () => {
     localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ state: { view: 'knowledge' }, version: 0 }));
     await useNavStore.persist.rehydrate();
     expect(useNavStore.getState().view).toBe('knowledge');
+  });
+
+  it('[13a] HOME-01：持久化的 home 视图可恢复，非法值回落 board（不白屏）', async () => {
+    localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ state: { view: 'home' }, version: 0 }));
+    await useNavStore.persist.rehydrate();
+    expect(useNavStore.getState().view).toBe('home');
+    localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ state: { view: 'home-v2' }, version: 0 }));
+    await useNavStore.persist.rehydrate();
+    expect(useNavStore.getState().view).toBe('board');
   });
 
   it('[14] 持久化里的非法视图回落 board', async () => {

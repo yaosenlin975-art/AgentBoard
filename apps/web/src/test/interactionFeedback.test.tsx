@@ -33,10 +33,10 @@ function renderSideBar(): void {
   );
 }
 
-describe('A2 入口点击反馈（SideBar 五入口）', () => {
-  it('五入口都有 transition-colors + reduced-motion 关闭 + data-active', () => {
+describe('A2 入口点击反馈（SideBar 六入口）', () => {
+  it('六入口都有 transition-colors + reduced-motion 关闭 + data-active', () => {
     renderSideBar();
-    for (const view of ['board', 'decisions', 'knowledge', 'log', 'guide']) {
+    for (const view of ['home', 'board', 'decisions', 'knowledge', 'log', 'guide']) {
       const btn = screen.getByTestId(`sidebar-entry-${view}`);
       expect(btn.className).toContain('transition-colors');
       expect(btn.className).toContain('motion-reduce:transition-none');

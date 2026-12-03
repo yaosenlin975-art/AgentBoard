@@ -128,9 +128,9 @@ beforeEach(() => {
 });
 
 describe('收起态 tooltip / 角标 / 当前项（SIDEBAR-3）', () => {
-  it('[T1] 五个入口都有 data-tip，数量进 tooltip；设置/状态行也有提示', async () => {
+  it('[T1] 六个入口都有 data-tip，数量进 tooltip；设置/状态行也有提示', async () => {
     renderSideBar();
-    for (const view of ['board', 'decisions', 'knowledge', 'log', 'guide']) {
+    for (const view of ['home', 'board', 'decisions', 'knowledge', 'log', 'guide']) {
       const li = screen.getByTestId(`sidebar-entry-${view}`).closest('li');
       expect(li).not.toBeNull();
       expect(li).toHaveAttribute('data-tip');

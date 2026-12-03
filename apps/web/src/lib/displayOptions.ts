@@ -35,6 +35,19 @@ export function parseDisplayOptions(raw: string | null): DisplayOptions {
   }
 }
 
+/** HOME-01：首页圆环带来的看板状态过滤，独立键，避免污染密度/分组与知识列表偏好 */
+const STATUS_FILTER_KEY = 'agentboard.board.statusFilter.v1';
+
+export function readStatusFilter(storage: Pick<Storage, 'getItem'> | null = globalThis.localStorage ?? null): string | null {
+  const raw = storage?.getItem(STATUS_FILTER_KEY) ?? '';
+  return raw === '' ? null : raw;
+}
+
+export function writeStatusFilter(value: string | null, storage: Pick<Storage, 'setItem' | 'removeItem'> | null = globalThis.localStorage ?? null): void {
+  if (value === null || value === '') storage?.removeItem(STATUS_FILTER_KEY);
+  else storage?.setItem(STATUS_FILTER_KEY, value);
+}
+
 export function readDisplayOptions(storage: Pick<Storage, 'getItem'> | null = globalThis.localStorage ?? null, key: string = STORAGE_KEY): DisplayOptions {
   return parseDisplayOptions(storage?.getItem(key) ?? null);
 }
