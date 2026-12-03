@@ -22,6 +22,9 @@ import { migrateIssueDependency } from './migrations/issueDependency.js';
 import { migrateIssueStatusModel } from './migrations/issueStatusModel.js';
 import { createIssueMonotonicTimeTrigger } from './migrations/taskHierarchy.js';
 import { migrateWorkspaceStatus } from './migrations/workspaceStatus.js';
+// HOME-SYS（卡 c698b9ca）：system 表 + issue.system_id + workspace.current_system_id；
+// 必须排在 migrateIssueStatusModel 之前（重建 issue 时 FK 目标表需已存在）
+import { migrateSystemScope } from './migrations/systemScope.js';
 import { migrateDraftAudit } from './migrations/draftAudit.js';
 import { migrateKnowledgeAttachment } from './migrations/knowledgeAttachment.js';
 import { migrateSessionMessageSignals } from './migrations/sessionMessage.js';
@@ -74,7 +77,16 @@ const DDL = `
 CREATE TABLE IF NOT EXISTS workspace (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
   -- DEC-1：工作区级默认宽限秒数；默认 180，区间 0–600（存量库由 migratePendingDecision 幂等补列）
-  decision_grace_seconds INTEGER NOT NULL DEFAULT 180 CHECK (decision_grace_seconds BETWEEN 0 AND 600));
+  decision_grace_seconds INTEGER NOT NULL DEFAULT 180 CHECK (decision_grace_seconds BETWEEN 0 AND 600),
+  -- HOME-SYS：当前系统（无 FK：下沉时 workspace 行先于 system 行写入，见 migrations/systemScope.ts）
+  current_system_id TEXT);
+-- HOME-SYS：工作区级系统（任务分组），同区名称唯一
+CREATE TABLE IF NOT EXISTS system (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_system_workspace_name ON system(workspace_id, name);
 CREATE TABLE IF NOT EXISTS issue (
   id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
   title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -86,6 +98,8 @@ CREATE TABLE IF NOT EXISTS issue (
   -- BORROW-0.2 占用租约：NULL 租约=不可抢占；fence 代次每次 claim 自增（校验属 B03）
   claim_lease_until INTEGER, claim_fence INTEGER NOT NULL DEFAULT 0, last_heartbeat_at INTEGER,
   parent_issue_id TEXT REFERENCES issue(id) ON DELETE RESTRICT,
+  -- HOME-SYS：任务单选归属；NULL = 未分系统
+  system_id TEXT REFERENCES system(id) ON DELETE SET NULL,
   due_date TEXT, due_time TEXT,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS issue_comment (
@@ -124,6 +138,9 @@ export function initSchema(db: Db): void {
   migrateIssueGitBaseline(db);
   pruneIssueGitBaselines(db);
   migrateTaskHierarchy(db);
+  // HOME-SYS（卡 c698b9ca）：system 表 + issue.system_id + workspace.current_system_id。
+  // 必须排在下面 issue 重建之前——重建表的 FK 目标表需已存在，system_id 由重建搬运保留。
+  migrateSystemScope(db);
   // STATUS-1：重建 issue（去 status CHECK + 加 due 列）必须在添加 parent_issue_id 之后，
   // 这样重建时能一并搬运该列；重建会带走表上的触发器，rename 后由迁移内部重建。
   migrateIssueStatusModel(db);

@@ -105,6 +105,8 @@ export interface LocalizeCounts {
   knowledge_link: number;
   knowledge_attachment: number;
   workspace_change_log: number;
+  /** HOME-SYS：工作区系统（随区下沉） */
+  system: number;
   rows_total: number;
   attachment_files: number;
   attachment_bytes: number;
@@ -150,6 +152,7 @@ export function countWorkspacePayload(
     knowledge_link: 0,
     knowledge_attachment: 0,
     workspace_change_log: count('SELECT COUNT(*) AS n FROM workspace_change_log WHERE origin_workspace_id = ?', workspace.id),
+    system: count('SELECT COUNT(*) AS n FROM system WHERE workspace_id = ?', workspace.id),
   };
   const attachmentsDir = deps.attachmentsDir ?? join(dirname(centerDb.name), 'attachments');
   const keys = collectWorkspaceAttachmentKeys(centerDb, workspace.id);

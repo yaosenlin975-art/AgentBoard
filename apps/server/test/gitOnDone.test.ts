@@ -98,7 +98,7 @@ describe('git on done', () => {
     expect(lastSubject()).toBe(`[${issueId.slice(0, 8)}] 派发链路收紧`);
     expect(businessFiles()).toEqual(['src/feature.ts']);
     expect(git(repo, ['status', '--porcelain'])).toContain('legacy-dirty.txt');
-    expect(comments(issueId).join('\n')).toContain('已自动提交 12 个文件');
+    expect(comments(issueId).join('\n')).toContain('已自动提交 13 个文件');
     expect(comments(issueId).join('\n')).toContain('已纳入本卡自动产物：.agentboard/.gitignore');
   });
 
@@ -225,7 +225,7 @@ describe('git on done', () => {
     // 乙卡文件留在工作树，不进本卡提交
     expect(git(repo, ['status', '--porcelain'])).toContain('b-card.txt');
     const note = comments(first).join('\n');
-    expect(note).toContain('已自动提交 12 个文件');
+    expect(note).toContain('已自动提交 13 个文件');
     expect(note).toContain('已纳入本卡自动产物');
     expect(note).toContain('未提交');
     expect(note).toContain('b-card.txt');
@@ -318,7 +318,7 @@ describe('git on done', () => {
     expect(git(repo, ['status', '--porcelain'])).toContain('b-card.txt');
 
     const note = comments(issueId).join('\n');
-    expect(note).toContain('已自动提交 12 个文件');
+    expect(note).toContain('已自动提交 13 个文件');
     expect(note).toContain('已纳入本卡自动产物');
     expect(note).toContain('卡外改动未提交');
     expect(note).toContain('b-card.txt');
@@ -564,6 +564,7 @@ describe('git on done', () => {
         '.agentboard/snapshot/issues.jsonl',
         '.agentboard/snapshot/manifest.json',
         '.agentboard/snapshot/sessions.jsonl',
+        '.agentboard/snapshot/systems.jsonl',
         '.agentboard/snapshot/workspace_change_log.jsonl',
         '.agentboard/snapshot/workspace_status.jsonl',
         'fail.ts',

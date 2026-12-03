@@ -205,6 +205,8 @@ export function deleteWorkspaceScopedRows(centerDb: Db, workspaceId: string): vo
   centerDb.prepare('DELETE FROM session WHERE workspace_id = ?').run(workspaceId);
   centerDb.prepare('DELETE FROM attachment WHERE workspace_id = ?').run(workspaceId);
   centerDb.prepare('DELETE FROM workspace_status WHERE workspace_id = ?').run(workspaceId);
+  // HOME-SYS：issue 已清空后再删系统（外键目标先行，避免 ON DELETE SET NULL 干扰计数）
+  centerDb.prepare('DELETE FROM system WHERE workspace_id = ?').run(workspaceId);
   centerDb.prepare('DELETE FROM issue_draft_audit WHERE workspace_id = ?').run(workspaceId);
   centerDb.prepare('DELETE FROM workspace_change_log WHERE origin_workspace_id = ?').run(workspaceId);
 }

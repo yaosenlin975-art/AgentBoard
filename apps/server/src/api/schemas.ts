@@ -192,6 +192,8 @@ export const createIssueSchema = z
     // TAG-CLEANUP-EXEC：请求边界统一规范化（拆空格/全角逗号、trim、去重），与 CLI parseLabels 同规则
   labels: z.array(z.string()).transform(normalizeLabels).optional(),
     parent_issue_id: z.string().min(1).nullable().optional(),
+    // HOME-SYS：归类到某系统；null=未分系统（同区校验在服务层）
+    system_id: z.string().min(1).nullable().optional(),
     due_date: dueDateSchema,
     due_time: dueTimeSchema,
     // 新建任务附图（NEW-ISSUE-IMAGE）：只接受已 staged 的附件 id，创建事务内绑定，最多 5 张
@@ -219,6 +221,8 @@ export const patchIssueSchema = z
     status: statusNameSchema.optional(),
     sort_order: z.number().int().optional(),
     parent_issue_id: z.string().min(1).nullable().optional(),
+    // HOME-SYS：归类 / 取消归类（null）；同区校验在服务层
+    system_id: z.string().min(1).nullable().optional(),
     due_date: dueDateSchema,
     due_time: dueTimeSchema,
     workspace_id: z.string().min(1).optional(),
@@ -227,7 +231,7 @@ export const patchIssueSchema = z
     // BORROW-0.3：占用代次软校验（缺席放行）；不参与「至少一个更新字段」判定
     fence: z.number().int().min(0).optional(),
   })
-  .refine((v) => ['title','description','priority','labels','status','sort_order','parent_issue_id','due_date','due_time'].some(k => Object.hasOwn(v, k)), { message: '至少提供一个更新字段' });
+  .refine((v) => ['title','description','priority','labels','status','sort_order','parent_issue_id','system_id','due_date','due_time'].some(k => Object.hasOwn(v, k)), { message: '至少提供一个更新字段' });
 
 export const addCommentSchema = z.object({
   content: issueText,

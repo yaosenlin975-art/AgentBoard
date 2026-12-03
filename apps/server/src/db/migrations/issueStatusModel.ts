@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { Db } from '../connection.js';
 import { createIssueHierarchyObjects, createIssueMonotonicTimeTrigger } from './taskHierarchy.js';
+import { ensureSystemTable } from './systemScope.js';
 
 /**
  * STATUS-1：重建 `issue` 表（设计 §3.3）。
@@ -25,6 +26,8 @@ export interface StatusModelMigrationResult {
 const TARGET_COLUMNS = [
   'id', 'workspace_id', 'title', 'description', 'priority', 'labels', 'status', 'sort_order',
   'claimed_by', 'claimed_at', 'session_id', 'last_seen_comment_id', 'parent_issue_id',
+  // HOME-SYS（卡 c698b9ca）：重建时保留系统归属（migrateSystemScope 先建 system 表）
+  'system_id',
   'due_date', 'due_time', 'created_at', 'updated_at',
 ] as const;
 
@@ -68,6 +71,8 @@ export function migrateIssueStatusModel(db: Db, now: number = Date.now()): Statu
   const insertList = copyColumns.join(', ');
   const rowCount = (db.prepare('SELECT COUNT(*) AS n FROM issue').get() as { n: number }).n;
 
+  // `issue_new.system_id` 的 FK 指向 system：单独调用本迁移（旧库升级脚本）时该表可能还不存在
+  ensureSystemTable(db);
   // PRAGMA foreign_keys 不能在事务内切换：先关（避免 drop/rename 期间子表 FK 报错），迁移完再开
   db.pragma('foreign_keys = OFF');
   try {
@@ -96,6 +101,7 @@ export function migrateIssueStatusModel(db: Db, now: number = Date.now()): Statu
           session_id TEXT,
           last_seen_comment_id TEXT,
           parent_issue_id TEXT REFERENCES issue(id) ON DELETE RESTRICT,
+          system_id TEXT REFERENCES system(id) ON DELETE SET NULL,
           due_date TEXT,
           due_time TEXT,
           created_at INTEGER NOT NULL,

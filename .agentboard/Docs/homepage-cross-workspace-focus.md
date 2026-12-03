@@ -2,13 +2,13 @@
 id: 20dc5cd1-5c08-49f8-95f5-4dd520717d24
 slug: homepage-cross-workspace-focus
 title: "首页：跨工作区总览与当前系统推进"
-revision: 1
+revision: 2
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: ui
 category: design
-landed: proposed
+landed: partial
 sources:
   - source_id: "import:d5642639928e"
     source_type: file
@@ -18,10 +18,10 @@ sources:
 evidence:
   - source_id: "import:d5642639928e"
     locator: "D:\\WorkSpaces\\任务看板\\Docs\\design-2026-12-03-homepage.md"
-content_hash: 04ac57ea9a0533f8f91484ff5c1d2325ebfb3ba36a99ebe101e7a375b5bcf488
+content_hash: f22e1030e7763386f0ef78ef1b33f26c84521e2def710c7c66ea0f781fe804c8
 expires_at: null
 created_at: 1796259619821
-updated_at: 1796259619821
+updated_at: 1796276781484
 created_by: kb-cli
 updated_by: kb-cli
 change_note: ""
@@ -29,7 +29,7 @@ change_note: ""
 
 # 首页：跨工作区总览与当前系统推进 · 设计
 
-- 状态：设计提案 v1（未实现、未拆实现卡、待用户批准）
+- 状态：v2（后端数据底座已落地 HOME-SYS；Web 首页与个人重点待实现）
 - 日期：2026-12-03
 - 作者：产品经理 许清楚
 - 范围：AgentBoard Web 侧边栏新增「首页」入口；新增系统归属与当前系统；个人重点；独立的待决策区域
@@ -176,3 +176,19 @@ change_note: ""
 - Plane Modules：项目内按共同目标聚合任务，展示完成数/总数。https://docs.plane.so/core-concepts/modules
 - ClickUp 个人重点：手动选取、排序、独立于任务优先级。https://help.clickup.com/hc/en-us/articles/18946599443095-Use-the-Priorities-card-in-My-Tasks
 - Asana Portfolio：跨项目状态与任务进度。https://help.asana.com/hc/en-us/articles/22897907224859-Portfolio-views
+
+
+## 11. 落地状态（HOME-SYS，2026-12-03）
+
+已实现（server + shared）：
+
+- 表：system(id, workspace_id, name, sort_order, is_current?, created_at, updated_at)，唯一索引 ux_system_workspace_name(workspace_id, name)；issue.system_id（可空，ON DELETE SET NULL）；workspace.current_system_id（可空，指向本区系统）。
+- 迁移：migrateSystemScope 幂等建表/加列；issueStatusModel 重建 issue 表前先 ensureSystemTable，旧库升级保留任务与既有归属。
+- API：GET/POST /api/workspaces/:workspaceId/systems、PATCH/DELETE /api/workspaces/:workspaceId/systems/:systemId、PUT /api/workspaces/:workspaceId/systems/current、GET /api/systems/summary?workspace_ids=a,b（见 Docs/api.md 系统章节）。
+- 任务：POST/PATCH /api/issues 接受 system_id（null=未分）；跨区引用返回 409 SYSTEM_WORKSPACE_MISMATCH。
+- 计数口径：叶子任务计一次；有子任务的父卡只进汇总不进分段；自定义 done 状态按 kind 计 closed；deprecated 单列且不进有效分母；未分系统独立成桶；工作区 	otal = 各系统 + 未分。
+- 下沉/回迁/快照：system 随工作区库下沉与回迁（LocalizeCounts.system）；快照新增 snapshot/systems.jsonl，旧快照缺该文件仍可导入。
+- 验证：pps/server/test/systemScope.test.ts（7 用例，真实 createApp HTTP）覆盖上述条目。
+
+未实现（后续卡）：Web 首页、当前系统切换 UI、个人重点、待决策聚合展示。
+

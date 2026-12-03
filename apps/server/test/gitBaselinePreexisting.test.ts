@@ -96,7 +96,7 @@ describe('git baseline pre-existing dirty files (GIT-BASELINE-BLIND)', () => {
     expect(status).not.toContain('x-card.txt');
 
     const note = comments(cardA).join('\n');
-    expect(note).toContain('已自动提交 12 个文件');
+    expect(note).toContain('已自动提交 13 个文件');
     expect(note).toContain('已纳入本卡自动产物：.agentboard/.gitignore');
     expect(note).toContain('claim 前就已修改');
     expect(note).toContain('x-card.txt');

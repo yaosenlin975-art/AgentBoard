@@ -21,6 +21,8 @@ interface IssueRow {
   claimed_at: number | null;
   session_id: string | null;
   parent_issue_id: string | null;
+  /** HOME-SYS：所属系统 id（NULL=未分系统；系统行与 issue 同库） */
+  system_id: string | null;
   /** 截止日期 / 时间（STATUS-1 新增列，可空） */
   due_date: string | null;
   due_time: string | null;
@@ -92,7 +94,7 @@ const DECISION_COLUMNS = `(SELECT d.state FROM issue_decision d WHERE d.issue_id
 /** PERF-4a：`fields=` 白名单（字段名与共享 Issue 同名；children_* 仅查询时才存在） */
 export const ISSUE_FIELD_NAMES = [
   'id', 'workspace_id', 'title', 'description', 'priority', 'labels', 'status', 'sort_order',
-  'parent_issue_id', 'claimed_by', 'claimed_at', 'session_id', 'due_date', 'due_time',
+  'parent_issue_id', 'system_id', 'claimed_by', 'claimed_at', 'session_id', 'due_date', 'due_time',
   'comment_count', 'blocked_by_count', 'blocked_by_open_count', 'resolved',
   'dependency_violation', 'decision_locked', 'open_decision_id', 'decision_grace_until',
   'decision_waiting_seconds', 'children_total', 'children_closed', 'created_at', 'updated_at',
@@ -111,7 +113,7 @@ export function isIssueFieldName(value: string): value is IssueFieldName {
  */
 export const DEFAULT_PAGE_FIELDS: readonly IssueFieldName[] = [
   'id', 'workspace_id', 'title', 'priority', 'labels', 'status', 'sort_order',
-  'claimed_by', 'claimed_at', 'session_id', 'parent_issue_id', 'due_date', 'due_time',
+  'claimed_by', 'claimed_at', 'session_id', 'parent_issue_id', 'system_id', 'due_date', 'due_time',
   'comment_count', 'dependency_violation', 'decision_locked', 'open_decision_id',
   'decision_grace_until', 'decision_waiting_seconds',
   'blocked_by_count', 'blocked_by_open_count', 'resolved',
@@ -128,6 +130,7 @@ const BASE_ISSUE_COLUMNS: ReadonlyArray<readonly [IssueFieldName, string]> = [
   ['status', 'i.status'],
   ['sort_order', 'i.sort_order'],
   ['parent_issue_id', 'i.parent_issue_id'],
+  ['system_id', 'i.system_id'],
   ['claimed_by', 'i.claimed_by'],
   ['claimed_at', 'i.claimed_at'],
   ['session_id', 'i.session_id'],
@@ -228,6 +231,7 @@ function rowToIssue(row: IssueRow): Issue {
     last_heartbeat_at: row.last_heartbeat_at,
     session_id: row.session_id,
     parent_issue_id: row.parent_issue_id,
+    system_id: row.system_id ?? null,
     due_date: row.due_date,
     due_time: row.due_time,
     comment_count: row.comment_count,
@@ -291,6 +295,8 @@ export interface CreateIssueInput {
   labels?: string[];
   sort_order?: number;
   parent_issue_id?: string | null;
+  /** HOME-SYS：建卡即归类到某系统；NULL/缺省=未分系统（合法性由服务层校验） */
+  system_id?: string | null;
   due_date?: string | null;
   due_time?: string | null;
   /** CREATE-STATUS：建卡初始状态，仅允许待规划 / 待验收；缺省待规划 */
@@ -302,8 +308,8 @@ export function createIssue(db: Db, input: CreateIssueInput): Issue {
   const now = Date.now();
   db.prepare(
     `INSERT INTO issue (id, workspace_id, title, description, priority, labels, status, sort_order,
-       claimed_by, claimed_at, session_id, parent_issue_id, due_date, due_time, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?)`,
+       claimed_by, claimed_at, session_id, parent_issue_id, system_id, due_date, due_time, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.workspace_id,
@@ -314,6 +320,7 @@ export function createIssue(db: Db, input: CreateIssueInput): Issue {
     input.status ?? '待规划',
     input.sort_order ?? 0,
     input.parent_issue_id ?? null,
+    input.system_id ?? null,
     input.due_date ?? null,
     input.due_time ?? null,
     now,
@@ -442,6 +449,8 @@ export type IssuePatch = Partial<{
   status: string;
   sort_order: number;
   parent_issue_id: string | null;
+  /** HOME-SYS：归类到某系统；null=未分系统（服务层校验同区） */
+  system_id: string | null;
   due_date: string | null;
   due_time: string | null;
 }>;
@@ -480,6 +489,10 @@ export function updateIssue(db: Db, id: string, patch: IssuePatch, guard?: { wor
   if (patch.parent_issue_id !== undefined) {
     sets.push('parent_issue_id = ?');
     params.push(patch.parent_issue_id);
+  }
+  if (patch.system_id !== undefined) {
+    sets.push('system_id = ?');
+    params.push(patch.system_id);
   }
   if (patch.due_date !== undefined) {
     sets.push('due_date = ?');

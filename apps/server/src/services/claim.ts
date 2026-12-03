@@ -420,7 +420,7 @@ export async function releaseIssue(db: Db, issueId: string, fence?: number): Pro
 }
 
 /** 服务层守卫：占用中的 issue 拒绝 status 变更，其余字段放行；BORROW-0.3 增 fence 软校验（写前断言，零写入） */
-const occupiedContentFields = ['title', 'description', 'priority', 'labels', 'sort_order', 'parent_issue_id', 'due_date', 'due_time'] as const;
+const occupiedContentFields = ['title', 'description', 'priority', 'labels', 'sort_order', 'parent_issue_id', 'system_id', 'due_date', 'due_time'] as const;
 
 export function assertOccupiedIssueContentOwner(issue: Issue, patch: IssueContentPatch): void {
   if (!issue.claimed_by) return;

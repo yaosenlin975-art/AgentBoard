@@ -26,7 +26,7 @@ import { readLocalizeState, LOCALIZE_STAGES } from '../src/services/workspaceLoc
 /** STORE-4e：真实迁移终态与 dry-run 统一的 counts 键集（同 workspaceLocalize.test.ts） */
 const AGGREGATE_COUNT_KEYS = ['rows_total', 'attachment_files', 'attachment_bytes', 'db_bytes', 'estimated_bytes'];
 const UNIFIED_COUNT_KEYS = [
-  'workspace_status', 'issue',
+  'workspace_status', 'issue', 'system',
   // CR2-1：决策三表与审批规则随区下沉
   'issue_decision', 'issue_decision_option', 'issue_decision_answer',
   'issue_comment', 'issue_dependency', 'issue_git_baseline', 'issue_draft_audit',

@@ -50,6 +50,8 @@ interface SnapshotTableSpec {
   table: string;
   /** 默认不导出：messages 需 --include-messages；attachments 需 --include-attachments */
   needs?: 'messages' | 'attachments';
+  /** HOME-SYS：后加的表可缺省，旧快照（导出时还没有该表）仍可导入 */
+  optional?: boolean;
 }
 
 /**
@@ -62,6 +64,8 @@ interface SnapshotTableSpec {
  * 「表不存在」报错。旧快照若含这四张表，需重新导出后再 validate/import。
  */
 const SNAPSHOT_TABLES: readonly SnapshotTableSpec[] = [
+  // HOME-SYS：system 必须先于 issue（issue.system_id 外键指向它）；旧快照没有该表，导入时按可缺省处理
+  { file: 'systems', table: 'system', optional: true },
   { file: 'issues', table: 'issue' },
   { file: 'issue_comments', table: 'issue_comment' },
   { file: 'issue_dependencies', table: 'issue_dependency' },
@@ -282,7 +286,7 @@ function countLines(content: string): number {
  */
 export function validateWorkspaceSnapshot(dir: string): SnapshotValidation {
   const manifest = readManifest(dir);
-  const required = SNAPSHOT_TABLES.filter(spec => spec.needs === undefined);
+  const required = SNAPSHOT_TABLES.filter(spec => spec.needs === undefined && spec.optional !== true);
   const seen = new Set<string>();
   const rows = new Map<string, Array<Record<string, unknown>>>();
 

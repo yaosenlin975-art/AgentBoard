@@ -37,6 +37,7 @@ import {
 } from '../../db/resolver.js';
 import { createChangelogRouter } from '../changelogRoutes.js';
 import { createWorkspaceStatusRouter } from '../workspaceStatusRoutes.js';
+import { createSystemRouter, createSystemSummariesAggregateRouter } from '../systemScopeRoutes.js';
 import { ApiError, NotFoundError, ValidationError } from '../../errors.js';
 import { releaseRunning } from '../../services/releaseRunning.js';
 import { AttachmentStore, MAX_IMAGE_BYTES, attachmentContentDisposition } from '../../services/attachments.js';
@@ -127,6 +128,13 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
   router.use('/workspaces/:workspaceId/changelog', createChangelogRouter({ db, dbForWorkspace }));
   // STATUS-2：工作区状态字典（列表/新建/删除+强制迁移）
   router.use('/workspaces/:workspaceId/statuses', createWorkspaceStatusRouter(deps.db));
+  // HOME-SYS：系统 CRUD / 当前系统 / 首页系统进度（system 行在工作区解析库，写闸门与其它工作区写同口径）
+  const assertSystemWritable = (workspaceId: string): void => {
+    assertWorkspaceDbWritable(workspaceResolverDeps, requireWorkspaceRow(workspaceId));
+  };
+  router.use('/workspaces/:workspaceId/systems', createSystemRouter({ db, dbForWorkspace, assertWritable: assertSystemWritable }));
+  // HOME-SYS：首页一次取多工作区系统进度
+  router.use('/systems/summary', createSystemSummariesAggregateRouter({ db, dbForWorkspace, assertWritable: assertSystemWritable }));
 
   // ---- workspaces ----
   /**

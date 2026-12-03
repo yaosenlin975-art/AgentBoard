@@ -138,6 +138,8 @@ export interface CheckinBatch {
 export interface Workspace {
   id: string; name: string; path: string; created_at: number; sort_order?: number;
   archived_at?: number | null;
+  /** HOME-SYS：当前系统 id；null = 未选。声明为可选，旧夹具不带该字段仍可编译 */
+  current_system_id?: string | null;
   /** STORE-7：服务端只读回显（客户端不能据此决定走哪个库） */
   db_mode?: 'center' | 'localizing' | 'localized' | 'failed' | string;
   /** 解析层判定后实际生效的库路径 */
@@ -149,6 +151,8 @@ export interface Issue {
   id: string; workspace_id: string; title: string; description: string;
   priority: Priority; labels: string[]; status: IssueStatus; sort_order: number;
   parent_issue_id: string | null;
+  /** HOME-SYS：任务所属系统 id；null = 未分系统（可选声明，旧夹具不带该字段仍可编译） */
+  system_id?: string | null;
   claimed_by: string | null; claimed_at: number | null; session_id: string | null;
   /**
    * BORROW-0.2 租约投影（034427fa）：占用到期时刻 epoch ms；null = 无租约语义（未占用或不可抢占）。
@@ -201,6 +205,30 @@ export type WorkspaceStatusKind = 'open' | 'started' | 'review' | 'done' | 'depr
 export interface WorkspaceStatus {
   id: string; workspace_id: string; name: string; kind: WorkspaceStatusKind;
   sort_order: number; is_builtin: number;
+}
+/** HOME-SYS：工作区级「系统」（任务分组；仅名称 + 排序，无描述/负责人） */
+export interface WorkspaceSystem {
+  id: string; workspace_id: string; name: string; sort_order: number;
+  created_at: number; updated_at: number;
+}
+/**
+ * HOME-SYS：首页系统进度（设计 §4.5 统计口径）。
+ * - 计数只含叶子卡（独立任务与末级子任务各计一次，汇总父卡不计）；
+ * - 已废弃（kind=deprecated）单列，排除出 `total` 与 `counts`（圆环与完成率分母）；
+ * - `closed` 只计 kind=done；`counts` 按真实状态名（含自定义状态）。
+ */
+export interface WorkspaceSystemProgress {
+  system_id: string | null; name: string; sort_order: number;
+  total: number; closed: number; deprecated: number;
+  counts: Record<string, number>;
+}
+export interface WorkspaceSystemSummary {
+  workspace_id: string; current_system_id: string | null;
+  total: number; closed: number; deprecated: number;
+  counts: Record<string, number>;
+  systems: WorkspaceSystemProgress[];
+  /** 未分系统（合计进工作区总数） */
+  unassigned: WorkspaceSystemProgress;
 }
 export interface IssueTreeItem extends Issue {
   child_count: number;

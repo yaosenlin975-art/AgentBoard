@@ -14,6 +14,7 @@ import { addComment } from '../db/repos/comment.js';
 import { bindAttachmentsToComment } from '../db/repos/attachment.js';
 import { ApiError, NotFoundError, ValidationError } from '../errors.js';
 import { requireWorkspaceStatus } from './workspaceStatus.js';
+import { requireSystemInWorkspace } from '../db/repos/system.js';
 
 /** 新建任务附图：staged 附件在创建事务内绑定到该任务的「附件评论」，失败整体回滚 */
 export interface CreateIssueWithAttachmentsInput extends CreateIssueInput {
@@ -24,6 +25,8 @@ export function createIssueInHierarchy(db: Db, input: CreateIssueWithAttachments
   const { attachment_ids: attachmentIds, ...issueInput } = input;
   return db.transaction(() => {
     if (issueInput.parent_issue_id) requireParentInWorkspace(db, issueInput.parent_issue_id, issueInput.workspace_id);
+    // HOME-SYS：归类目标必须是本区系统（跨区 409 / 不存在 404）；null 不校验
+    if (issueInput.system_id) requireSystemInWorkspace(db, issueInput.workspace_id, issueInput.system_id);
     const issue = createIssue(db, issueInput);
     if (attachmentIds !== undefined && attachmentIds.length > 0) {
       // 复用评论附件通道：附件只属于该 workspace/该任务，成功后 status=attached，可经 /api/issues/:id/attachments/:aid 私有下载
@@ -52,6 +55,10 @@ export function updateIssueInHierarchy(
       if (patch.parent_issue_id === issueId || isIssueDescendant(db, issueId, patch.parent_issue_id)) {
         throw new ValidationError('父任务不能是自身或其后代');
       }
+    }
+    // HOME-SYS：归类目标必须是本区系统（跨区 409 / 不存在 404）；null=取消归类不校验
+    if (patch.system_id !== undefined && patch.system_id !== null) {
+      requireSystemInWorkspace(db, current.workspace_id, patch.system_id);
     }
     // DEC-2：open 决策 = 锁，统一门禁在此（claim 之外的 PATCH/拖拽/状态流转都必经这里）。
     // 只锁 status；标题/描述/标签/截止/排序等非状态字段照常放行。grace 不是锁。

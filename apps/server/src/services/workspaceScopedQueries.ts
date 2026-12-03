@@ -21,6 +21,8 @@ export const COMMENT_ATTACHMENT_ROWS_SQL = 'SELECT ca.* FROM comment_attachment 
 
 export const LOCALIZE_COPY_ORDER = [
   'workspace_status',
+  // HOME-SYS：系统是 issue.system_id 的外键目标，必须先于 issue 写入
+  'system',
   'issue',
   'issue_decision',
   'issue_decision_option',
@@ -48,6 +50,8 @@ export interface WorkspaceTableQuery {
 
 export const WORKSPACE_TABLE_QUERIES: readonly WorkspaceTableQuery[] = [
   { table: 'workspace_status', sql: 'SELECT * FROM workspace_status WHERE workspace_id = ?', tables: ['workspace_status'] },
+  // HOME-SYS：系统归属用户数据（计入分叉），且是 issue.system_id 的外键目标，须先于 issue 写入
+  { table: 'system', sql: 'SELECT * FROM system WHERE workspace_id = ?', tables: ['system'] },
   { table: 'issue', sql: 'SELECT * FROM issue WHERE workspace_id = ?', tables: ['issue'] },
   // CR2-1：决策三表随区下沉 —— 否则 switch 时 issue 级联删除会把已回答决策与选项/答案一并抹掉，
   // 且 claim / PATCH 的决策锁判定读工作区库永远看不到中心库的在途决策（锁被绕过）。
