@@ -279,6 +279,7 @@ export function ReleaseRunningDialog({
           <button
             type="button"
             data-testid="release-submit"
+            data-modal-primary
             disabled={submitDisabled}
             onClick={() => void submit()}
             className="rounded bg-accent px-3 py-1 text-sm font-medium text-accent-ink disabled:cursor-not-allowed disabled:opacity-50"

@@ -286,7 +286,7 @@ export function KnowledgeImportDialog({
             )}
 
             <div className="flex items-center gap-2">
-              <button type="button" data-testid="kb-import-submit" disabled={busy || activeDrafts.length === 0} onClick={() => void submit()}
+              <button type="button" data-testid="kb-import-submit" data-modal-primary disabled={busy || activeDrafts.length === 0} onClick={() => void submit()}
                 className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-accent-ink disabled:opacity-40">
                 {busy ? '导入中…' : `确认导入${parsed.format === 'json' ? `（${activeDrafts.length} 页）` : ''}`}
               </button>

@@ -86,6 +86,24 @@ export function Modal({ open, title, onClose, children, scrollable = false, size
         onCloseRef.current();
         return;
       }
+      if (e.key === 'Enter') {
+        // 确认类弹窗统一回车提交：只有最顶层浮层响应；textarea/contenteditable 留给换行，
+        // button/a 留给浏览器原生语义（取消按钮回车仍走取消）。
+        if (!isTopOverlay(token)) return;
+        const target = e.target;
+        if (target instanceof HTMLElement) {
+          if (target.isContentEditable || target.tagName === 'TEXTAREA') return;
+          if (target.closest('button, a') !== null) return;
+        }
+        const root = dialogRef.current;
+        if (root === null) return;
+        const primary = root.querySelector<HTMLElement>('button[type="submit"]:not([disabled])')
+          ?? root.querySelector<HTMLElement>('[data-modal-primary]:not([disabled])');
+        if (primary === null) return;
+        e.preventDefault();
+        primary.click();
+        return;
+      }
       if (e.key !== 'Tab') return;
       const root = dialogRef.current;
       if (root === null) return;

@@ -75,6 +75,7 @@ export function RemoveWorkspaceDialog({
           </button>
           <button
             type="button"
+            data-modal-primary
             disabled={remove.isPending || confirmName.trim() !== workspace.name}
             onClick={() => remove.mutate()}
             className="min-w-[8.5rem] whitespace-nowrap rounded bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-40"
