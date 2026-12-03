@@ -22,6 +22,7 @@ import {
   patchChangeLog,
 } from '../db/repos/workspaceChangeLog.js';
 import { httpMutation } from '../services/idempotency.js';
+import { parseIdPrefix } from '../services/idPrefix.js';
 import { applyLegacyChangelog, previewLegacyChangelog, verifyLegacyChangelogRetire } from '../services/changelogImport.js';
 import {
   changeLogCreateSchema,
@@ -64,7 +65,8 @@ export function createChangelogRouter(deps: ChangelogRouterDeps): Router {
   router.get('/', (req, res) => {
     const workspaceId = requireWorkspace((req.params as Record<string, string>).workspaceId);
     const query = parse(changeLogQuerySchema, req.query);
-    res.json(listActiveChangeLogs(db, workspaceId, query));
+    const idPrefix = parseIdPrefix(query.id_prefix);
+    res.json(listActiveChangeLogs(db, workspaceId, { ...query, ...(idPrefix === undefined ? {} : { id_prefix: idPrefix }) }));
   });
 
   router.post('/', (req, res) => {

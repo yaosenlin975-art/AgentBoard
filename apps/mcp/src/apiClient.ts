@@ -18,6 +18,10 @@ const SAFE_MESSAGES: Record<string, string> = {
   KNOWLEDGE_NOT_FOUND: 'The knowledge page does not exist in this scope.',
   KNOWLEDGE_REVISION_CONFLICT: 'The knowledge page changed; read it again before updating.',
   KNOWLEDGE_UNAVAILABLE: 'The local AgentBoard knowledge API is unavailable.',
+  KNOWLEDGE_REF_AMBIGUOUS: 'The knowledge page reference is ambiguous; pass a longer prefix or the full UUID.',
+  KNOWLEDGE_DELETED: 'The knowledge page was deleted and can no longer be read.',
+  KNOWLEDGE_INVALID: 'The knowledge page exists but its stored data is invalid.',
+  KNOWLEDGE_SCOPE_FORBIDDEN: 'The knowledge page belongs to another scope or workspace.',
   KNOWLEDGE_RESULT_TOO_LARGE: 'The knowledge response exceeds the 40,000-character limit; reduce the requested text or page sizes and continue with the returned offsets.',
   INVALID_ARGUMENT: 'The knowledge scope or input is invalid.',
   IDEMPOTENCY_KEY_REUSED: 'request_id was already used for a different operation.',
@@ -57,6 +61,11 @@ function safeCode(code: unknown, status: number, conflictCode?: string, notFound
   if (status === 404 && typeof code !== 'string') return notFoundCode ?? 'TASK_NOT_FOUND';
   if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,60}$/.test(code)) return code;
   return 'UPSTREAM_ERROR';
+}
+
+/** 旧服务端不认 id_prefix：400（参数被拒）或 404（端点不存在）→ 调用方回落整区扫描 */
+export function isUnsupportedIdPrefixError(error: unknown): boolean {
+  return error instanceof McpError && (error.httpStatus === 400 || error.httpStatus === 404);
 }
 
 function definitelyNotSent(error: unknown): boolean {
@@ -134,7 +143,7 @@ export class AgentBoardApiClient {
         const code = safeCode(error.code, response.status, conflictCode, notFoundCode);
         const message = SAFE_MESSAGES[code] ?? SAFE_MESSAGES.UPSTREAM_ERROR!;
         if (code === 'OPERATION_UNKNOWN') throw new McpError(code, message, true, 'unknown');
-        throw new McpError(code, message, response.status >= 500, undefined, safeDetails(code, error.details));
+        throw new McpError(code, message, response.status >= 500, undefined, safeDetails(code, error.details), response.status);
       }
       return payload as T;
     } catch (error) {

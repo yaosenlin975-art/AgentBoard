@@ -19,6 +19,7 @@ import {
   type CreateDecisionInput,
 } from '../services/decision.js';
 import { extendDecisionGrace } from '../services/decisionGrace.js';
+import { parseIdPrefix } from '../services/idPrefix.js';
 import { assertFenceCurrent } from '../services/claim.js';
 import { getRole, listWorkspacesForActor, type WorkspaceRole } from '../db/repos/workspaceMember.js';
 import {
@@ -129,6 +130,7 @@ const listQuerySchema = z.object({
   /** PERM-2：逗号分隔的多区查询；逐区校验，无权限的区直接跳过 */
   workspace_ids: z.string().optional(),
   issue_id: z.string().optional(),
+  id_prefix: z.string().optional(),
   state: z.enum(['grace', 'open', 'answered', 'withdrawn']).optional(),
   /** DEC-8 卡面口径 `stale=1`；兼容 DEC-3/CLI 已有的 `stale=true` */
   stale: z.enum(['true', 'false', '1', '0']).optional(),
@@ -381,6 +383,7 @@ export function createDecisionRouter(deps: DecisionRouterDeps): Router {
     const states = query.state === undefined ? undefined : [query.state];
     const limit = query.limit === undefined ? undefined : Number(query.limit);
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit <= 0)) throw new ValidationError('limit 不合法');
+    const idPrefix = parseIdPrefix(query.id_prefix);
 
     // PERM-2：单区（兼容旧 Web/CLI）→ 需 viewer；scope=accessible → 只聚合有成员关系的区；
     // workspace_ids=a,b → 逐区校验并跳过无权限区（不整体 403，避免一个区拖垮整页）。
@@ -420,6 +423,7 @@ export function createDecisionRouter(deps: DecisionRouterDeps): Router {
         items: listDecisions(rdb, {
           workspace_ids: [workspaceId],
           ...(query.issue_id === undefined ? {} : { issue_id: query.issue_id }),
+          ...(idPrefix === undefined ? {} : { id_prefix: idPrefix }),
           ...(states === undefined ? {} : { states }),
           ...(staleBefore === undefined ? {} : { stale_before: staleBefore }),
           ...(limit === undefined ? {} : { limit }),

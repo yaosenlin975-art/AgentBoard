@@ -12,7 +12,8 @@ export class McpError extends Error {
     message: string,
     readonly retryable = false,
     readonly operationState?: 'unknown',
-    readonly details?: { current_updated_at?: number; current_revision?: number },
+    readonly details?: { current_updated_at?: number; current_revision?: number; candidates?: string[] },
+    readonly httpStatus?: number,
   ) {
     super(message);
     this.name = 'McpError';

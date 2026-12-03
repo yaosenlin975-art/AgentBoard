@@ -65,6 +65,7 @@ import { createDraftService, type DraftRunner } from '../../services/smartCreate
 import type { AgentRunRow, TaskQueue } from '../../services/taskQueue.js';
 import { AttachmentStore, attachmentContentDisposition } from '../../services/attachments.js';
 import { closeIssue, reopenIssue } from '../../services/issueTransitions.js';
+import { parseIdPrefix } from '../../services/idPrefix.js';
 import {
   addCommentSchema,
   claimSchema,
@@ -389,7 +390,8 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     // OPT-01：kind 集合 / 未占用过滤（缺省查询参数时行为与旧版一致）
     const kinds = parseKindsFilter(req.query.kinds);
     const unclaimed = parseUnclaimedFilter(req.query.unclaimed);
-    const filters = { ...(kinds === undefined ? {} : { kinds }), ...(unclaimed === true ? { unclaimed } : {}) };
+    const idPrefix = parseIdPrefix(req.query.id_prefix);
+    const filters = { ...(kinds === undefined ? {} : { kinds }), ...(unclaimed === true ? { unclaimed } : {}), ...(idPrefix === undefined ? {} : { id_prefix: idPrefix }) };
     const archivedDispatch = req.query.dispatchable === 'true' && workspace.archived_at != null;
     if (paginated) {
       const page = parseBody(pageQuerySchema, req.query);

@@ -345,10 +345,15 @@ export function getIssue(db: Db, id: string, workspaceId?: string): Issue | null
 export interface IssueListFilters {
   kinds?: readonly string[];
   unclaimed?: boolean;
+  id_prefix?: string;
 }
 
 /** 把列表过滤条件追加进 WHERE（kinds 用占位符，调用方按同样顺序推参数） */
 function appendIssueListFilters(where: string[], params: unknown[], filters: IssueListFilters | undefined): void {
+  if (filters?.id_prefix !== undefined) {
+    where.push('lower(i.id) LIKE ?');
+    params.push(`${filters.id_prefix}%`);
+  }
   if (filters?.kinds !== undefined && filters.kinds.length > 0) {
     where.push(`EXISTS (SELECT 1 FROM workspace_status ws
       WHERE ws.workspace_id = i.workspace_id AND ws.name = i.status AND ws.kind IN (${filters.kinds.map(() => '?').join(',')}))`);

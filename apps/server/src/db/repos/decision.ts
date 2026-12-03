@@ -148,6 +148,7 @@ export interface DecisionListFilter {
   /** PERM-2：多区查询（`scope=accessible` / `workspace_ids=a,b`）；空数组表示不返回任何行 */
   workspace_ids?: string[];
   issue_id?: string;
+  id_prefix?: string;
   states?: DecisionState[];
   /** 仅返回 locked_at <= stale_before 的 open 决策（DEC-8 超时分组复用） */
   stale_before?: number;
@@ -278,6 +279,10 @@ export function listDecisions(db: Db, filter: DecisionListFilter = {}): Decision
   if (filter.issue_id !== undefined) {
     where.push('d.issue_id=?');
     params.push(filter.issue_id);
+  }
+  if (filter.id_prefix !== undefined) {
+    where.push('lower(d.id) LIKE ?');
+    params.push(`${filter.id_prefix}%`);
   }
   if (states.length > 0) {
     where.push(`d.state IN (${states.map(() => '?').join(',')})`);

@@ -125,6 +125,7 @@ export const changeLogQuerySchema = z
     offset: offsetQuery,
     change_type: changeLogTypeSchema.optional(),
     q: z.string().max(200).optional(),
+    id_prefix: z.string().optional(),
   })
   .strict();
 

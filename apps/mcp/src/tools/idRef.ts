@@ -12,6 +12,7 @@
  * - 带连字符的完整 UUID 不匹配 HEX_REF，同样透传
  * - 1-35 位十六进制但 <8 位 → 本地拒绝，不发请求
  */
+import { isUnsupportedIdPrefixError } from '../apiClient.js';
 import { McpError } from '../config.js';
 
 /** 与 CLI `MIN_ISSUE_PREFIX` 同口径 */
@@ -37,13 +38,23 @@ export function assertPrefixLength(raw: string, fieldName: string): void {
   );
 }
 
+/** 优先服务端过滤；旧服务端拒绝 id_prefix（400/404）时回落一次整区扫描。 */
+export async function withIdPrefixFallback<T>(primary: () => Promise<T[]>, legacy: () => Promise<T[]>): Promise<T[]> {
+  try {
+    return await primary();
+  } catch (error) {
+    if (isUnsupportedIdPrefixError(error)) return legacy();
+    throw error;
+  }
+}
+
 export interface ResolveIdByRefOptions<T> {
   /** 调用方参数名，用于错误措辞（`task_id` / `decision_id`） */
   fieldName: string;
   /** 资源的 404 错误码（`TASK_NOT_FOUND` / `DECISION_NOT_FOUND`） */
   notFoundCode: string;
-  /** 拉取该范围内的全部候选（分页由调用方负责） */
-  listAll: () => Promise<T[]>;
+  /** 拉取候选；prefix 为已校验的短前缀，调用方负责服务端过滤与旧服务端回落 */
+  listAll: (prefix: string) => Promise<T[]>;
   idOf: (item: T) => string;
   /** 描述单个候选，用于歧义时的候选清单 */
   describe?: (item: T) => string;
@@ -59,8 +70,8 @@ export async function resolveIdByRef<T>(ref: string, options: ResolveIdByRefOpti
   if (!isShortIdRef(raw) || raw.length >= FULL_UUID_LENGTH) return raw;
   assertPrefixLength(raw, options.fieldName);
 
-  const items = await options.listAll();
   const lowered = raw.toLowerCase();
+  const items = await options.listAll(lowered);
   const hits = items.filter(item => options.idOf(item).toLowerCase().startsWith(lowered));
   if (hits.length === 1) return options.idOf(hits[0]!);
   if (hits.length > 1) {

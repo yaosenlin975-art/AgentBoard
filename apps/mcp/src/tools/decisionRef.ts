@@ -10,7 +10,7 @@
  * 若返回条数等于 limit 说明可能被截断，继续翻倍重试到上限为止。
  */
 import type { AgentBoardApiClient } from '../apiClient.js';
-import { resolveIdByRef, assertPrefixLength } from './idRef.js';
+import { resolveIdByRef, assertPrefixLength, withIdPrefixFallback } from './idRef.js';
 
 interface DecisionRow { id: string; state?: string; question?: string }
 
@@ -18,7 +18,18 @@ const LIST_LIMIT = 100;
 /** 决策列表单次最多拉多少（足够覆盖单工作区在飞决策；超出则前缀解析对极老决策失效） */
 const MAX_SCAN = 1000;
 
-async function listAllDecisionIds(api: AgentBoardApiClient, workspaceId: string): Promise<DecisionRow[]> {
+function toDecisionRow(raw: Record<string, unknown>): DecisionRow | null {
+  const id = typeof raw.id === 'string' ? raw.id : '';
+  if (id === '') return null;
+  return {
+    id,
+    ...(typeof raw.state === 'string' ? { state: raw.state } : {}),
+    ...(typeof raw.question === 'string' ? { question: raw.question } : {}),
+  };
+}
+
+/** 旧服务端无 id_prefix：逐档翻倍整区扫描（输出与过滤查询一致） */
+async function scanAllDecisionIds(api: AgentBoardApiClient, workspaceId: string): Promise<DecisionRow[]> {
   const out: DecisionRow[] = [];
   let limit = LIST_LIMIT;
   for (;;) {
@@ -28,18 +39,24 @@ async function listAllDecisionIds(api: AgentBoardApiClient, workspaceId: string)
     });
     out.length = 0;
     for (const raw of page.decisions) {
-      const id = typeof raw.id === 'string' ? raw.id : '';
-      if (id === '') continue;
-      out.push({
-        id,
-        ...(typeof raw.state === 'string' ? { state: raw.state } : {}),
-        ...(typeof raw.question === 'string' ? { question: raw.question } : {}),
-      });
+      const row = toDecisionRow(raw);
+      if (row !== null) out.push(row);
     }
     // 未打满 → 已拿到全部；打满且还没到上限 → 翻倍再试
     if (page.decisions.length < limit || limit >= MAX_SCAN) return out;
     limit = Math.min(limit * 2, MAX_SCAN);
   }
+}
+
+async function listMatchingDecisionIds(api: AgentBoardApiClient, workspaceId: string, prefix: string): Promise<DecisionRow[]> {
+  return withIdPrefixFallback(async () => {
+    const page = await api.get<{ decisions: Array<Record<string, unknown>> }>('/decisions', {
+      workspace_id: workspaceId,
+      id_prefix: prefix,
+      limit: LIST_LIMIT,
+    });
+    return page.decisions.map(toDecisionRow).filter((row): row is DecisionRow => row !== null);
+  }, () => scanAllDecisionIds(api, workspaceId));
 }
 
 /**
@@ -64,7 +81,7 @@ export async function resolveDecisionId(
   return resolveIdByRef<DecisionRow>(ref, {
     fieldName: 'decision_id',
     notFoundCode: 'DECISION_NOT_FOUND',
-    listAll: () => listAllDecisionIds(api, workspaceId),
+    listAll: (prefix) => listMatchingDecisionIds(api, workspaceId, prefix),
     idOf: item => item.id,
     describe: item => `${item.id}${item.state === undefined ? '' : ` · ${item.state}`}${item.question === undefined ? '' : ` · ${item.question}`}`,
   });

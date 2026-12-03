@@ -5,6 +5,7 @@ import type { McpConfig } from '../config.js';
 import { requireAgentId, resolveWorkspaceId } from '../config.js';
 import { AgentBoardApiClient } from '../apiClient.js';
 import { registerBoardTool } from './register.js';
+import { resolveIdByRef, withIdPrefixFallback } from './idRef.js';
 import { changeTypeField, requestIdField, workspaceField } from './schemaText.js';
 
 type JsonObject = Record<string, unknown>;
@@ -35,6 +36,31 @@ function summarizeEntry(entry: JsonObject): JsonObject {
     issue_id: entry.issue_id ?? null,
     ...body,
   };
+}
+
+async function resolveChangelogId(api: AgentBoardApiClient, workspaceId: string, ref: string): Promise<string> {
+  const path = `/workspaces/${encodeURIComponent(workspaceId)}/changelog`;
+  return resolveIdByRef<JsonObject>(ref, {
+    fieldName: 'changelog_id',
+    notFoundCode: 'CHANGELOG_NOT_FOUND',
+    listAll: (prefix) => withIdPrefixFallback(async () => {
+      const page = await api.get<{ items: JsonObject[] }>(path, { limit: 100, id_prefix: prefix }, 'WORKSPACE_NOT_FOUND');
+      return page.items ?? [];
+    }, async () => {
+      const out: JsonObject[] = [];
+      let offset = 0;
+      for (;;) {
+        const page = await api.get<{ items: JsonObject[]; next_offset: number | null }>(path, { limit: 100, offset }, 'WORKSPACE_NOT_FOUND');
+        const items = page.items ?? [];
+        out.push(...items);
+        if (page.next_offset === null || items.length === 0) break;
+        offset = page.next_offset;
+      }
+      return out;
+    }),
+    idOf: item => String(item.id ?? ''),
+    describe: item => `${String(item.id ?? '')}${item.title === undefined ? '' : ` · ${String(item.title)}`}`,
+  });
 }
 
 export function registerChangelogTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
@@ -74,8 +100,9 @@ export function registerChangelogTools(server: McpServer, config: McpConfig, api
     }).strict(),
   }, async ({ workspace_id, changelog_id, body_offset, body_max_chars }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    const resolvedId = await resolveChangelogId(api, workspaceId, changelog_id);
     const entry = await api.get<JsonObject>(
-      `/workspaces/${encodeURIComponent(workspaceId)}/changelog/${encodeURIComponent(changelog_id)}`,
+      `/workspaces/${encodeURIComponent(workspaceId)}/changelog/${encodeURIComponent(resolvedId)}`,
       {},
       'CHANGELOG_NOT_FOUND',
     );

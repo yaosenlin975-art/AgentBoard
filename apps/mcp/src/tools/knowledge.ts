@@ -8,6 +8,7 @@ import { AgentBoardApiClient } from '../apiClient.js';
 import { mcpToolResultFits, mcpToolSuccess, MCP_TOOL_RESULT_LIMIT } from './result.js';
 import { registerBoardTool } from './register.js';
 import { requestIdField } from './schemaText.js';
+import { assertPrefixLength, isShortIdRef } from './idRef.js';
 
 const MAX_TOOL_RESULT_CHARS = MCP_TOOL_RESULT_LIMIT - 500;
 const MAX_HISTORY = 50;
@@ -18,7 +19,7 @@ const scopeFields = {
     .describe('Workspace UUID.'),
 };
 const pageIdField = {
-  page_id: z.string().trim().min(1).describe('Full UUID.'),
+  page_id: z.string().trim().min(1).describe('Full UUID or 8+ hex prefix.'),
 };
 const snapshotSchema = z.string().refine((value) => value.trim().length > 0 && Buffer.byteLength(value, 'utf8') <= 2048, 'Evidence snapshot must be non-empty and at most 2 KiB.');
 const sourceSchema = z.object({
@@ -126,6 +127,34 @@ function searchScope(config: McpConfig, scope: 'workspace' | 'common' | 'both', 
     return { scope: 'common' };
   }
   return { scope, workspace_id: resolveWorkspaceId(config, workspaceId, 'knowledge') };
+}
+
+/** 短前缀先走服务端 /knowledge/resolve 四态；完整 UUID 与非十六进制引用零成本透传。 */
+async function resolveKnowledgeId(api: AgentBoardApiClient, rawRef: string, scope: KnowledgeScope): Promise<string> {
+  const raw = rawRef.trim();
+  if (!isShortIdRef(raw)) return raw;
+  assertPrefixLength(raw, 'page_id');
+  const query = scope.scope === 'common'
+    ? { ref: raw, scope: 'common' }
+    : { ref: raw, scope: 'workspace', workspace_id: scope.workspace_id };
+  try {
+    const result = await api.get<{ id: string }>('/knowledge/resolve', query, 'KNOWLEDGE_NOT_FOUND');
+    return result.id;
+  } catch (error) {
+    if (error instanceof McpError && error.code === 'KNOWLEDGE_REF_AMBIGUOUS') {
+      const candidates = error.details?.candidates ?? [];
+      const listed = candidates.slice(0, 10);
+      const more = candidates.length > listed.length ? ` (and ${candidates.length - listed.length} more)` : '';
+      throw new McpError(
+        'INVALID_ARGUMENT',
+        `page_id prefix "${raw}" is ambiguous: ${candidates.length} matches${more}. Candidates: ${listed.join(' | ')}. Pass a longer prefix or the full UUID.`,
+        undefined,
+        undefined,
+        { candidates },
+      );
+    }
+    throw error;
+  }
 }
 
 function pageArray<T>(items: T[], offset: number, limit: number): { items: T[]; next_offset: number | null; total: number } {
@@ -259,12 +288,13 @@ async function readKnowledge(
   const scopeQuery = scope.scope === 'common'
     ? { scope: 'common' }
     : { scope: 'workspace', workspace_id: scope.workspace_id };
-  const page = await api.get<KnowledgePage>(`/knowledge/pages/${encodeURIComponent(input.page_id)}`, scopeQuery, 'KNOWLEDGE_UNAVAILABLE');
+  const pageId = await resolveKnowledgeId(api, input.page_id, scope);
+  const page = await api.get<KnowledgePage>(`/knowledge/pages/${encodeURIComponent(pageId)}`, scopeQuery, 'KNOWLEDGE_UNAVAILABLE');
   let revisions: KnowledgeRevision[] = [];
   let apiNextOffset: number | null = null;
   if (input.include_history) {
     const history = await api.get<{ items: KnowledgeRevision[]; next_offset: number | null }>(
-      `/knowledge/pages/${encodeURIComponent(input.page_id)}/revisions`,
+      `/knowledge/pages/${encodeURIComponent(pageId)}/revisions`,
       { ...scopeQuery, offset: input.history_offset, limit: input.history_limit },
       'KNOWLEDGE_UNAVAILABLE',
     );
@@ -454,7 +484,8 @@ export function registerKnowledgeTools(server: McpServer, config: McpConfig, api
   }), async ({ scope: rawScope, workspace_id, page_id, expected_revision, change_note, request_id, ...patch }) => {
     const scope = knowledgeScope(config, rawScope, workspace_id);
     const actor = requireAgentId(config);
-    const page = await api.mutate<KnowledgePage>('PUT', `/knowledge/pages/${encodeURIComponent(page_id)}`, {
+    const resolvedId = await resolveKnowledgeId(api, page_id, scope);
+    const page = await api.mutate<KnowledgePage>('PUT', `/knowledge/pages/${encodeURIComponent(resolvedId)}`, {
       ...scope, ...patch, expected_revision, actor, ...(change_note !== undefined ? { change_note } : {}),
     }, request_id, 'KNOWLEDGE_REVISION_CONFLICT', 'KNOWLEDGE_UNAVAILABLE');
     return mutationSummary(page);
@@ -470,7 +501,8 @@ export function registerKnowledgeTools(server: McpServer, config: McpConfig, api
     }).strict(), async ({ scope: rawScope, workspace_id, page_id, expected_revision, request_id }) => {
       const scope = knowledgeScope(config, rawScope, workspace_id);
       const actor = requireAgentId(config);
-      const page = await api.mutate<KnowledgePage>('POST', `/knowledge/pages/${encodeURIComponent(page_id)}/actions`, {
+      const resolvedId = await resolveKnowledgeId(api, page_id, scope);
+      const page = await api.mutate<KnowledgePage>('POST', `/knowledge/pages/${encodeURIComponent(resolvedId)}/actions`, {
         ...scope, action, expected_revision, actor,
       }, request_id, 'KNOWLEDGE_REVISION_CONFLICT', 'KNOWLEDGE_UNAVAILABLE');
       return mutationSummary(page);

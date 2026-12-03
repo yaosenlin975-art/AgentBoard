@@ -12,6 +12,7 @@ export interface ChangeLogQuery {
   offset: number;
   change_type?: WorkspaceChangeType;
   q?: string;
+  id_prefix?: string;
 }
 
 export interface CreateChangeLogInput {
@@ -45,6 +46,10 @@ function buildFilter(scopeSql: string, query: ChangeLogQuery): { sql: string; pa
   validatePage(query.limit, query.offset);
   const params: Record<string, unknown> = { limit: query.limit + 1, offset: query.offset };
   let sql = scopeSql;
+  if (query.id_prefix !== undefined) {
+    sql += ' AND lower(id) LIKE @id_prefix';
+    params.id_prefix = `${query.id_prefix}%`;
+  }
   if (query.change_type !== undefined) {
     if (!CHANGE_TYPES.includes(query.change_type)) throw new ValidationError('change_type 不合法');
     sql += ' AND change_type=@change_type';
