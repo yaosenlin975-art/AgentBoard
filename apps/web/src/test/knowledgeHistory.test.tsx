@@ -232,6 +232,8 @@ describe('KB-DIFF-W 版本 diff 展开', () => {
     expect(screen.getByTestId('revision-diff-stats-2')).toHaveTextContent('+1 / −1 行');
     expect(panel.querySelector('[data-kind="del"]')?.textContent).toBe('-line-5');
     expect(panel.querySelector('[data-kind="add"]')?.textContent).toBe('+line-CHANGED');
+    // 整块高亮路径生效：命中时行内容包在高亮 span 里，回退纯文本时不套 span
+    expect(panel.querySelector('[data-kind="del"] > span')).not.toBeNull();
     // 3 行上下文 + 折叠行（变更在第 6 行，前面 5 行未变 → 折叠 2 行）
     expect(panel.textContent).toContain('… 共 2 行未变 …');
     const sameLines = panel.querySelectorAll('[data-kind="same"]');

@@ -9,6 +9,7 @@
  * 但组行是列表中的一行而非区块，故独立实现最小壳。
  */
 import { useState } from 'react';
+import { redactSecrets } from '../../lib/redact';
 import {
   buildSteps,
   groupSteps,
@@ -32,7 +33,7 @@ function formatDuration(ms: number | undefined): string | null {
 
 function CallLine({ step }: { step: CallStep }) {
   const duration = formatDuration(step.durationMs);
-  const input = step.call?.input ?? '';
+  const input = redactSecrets(step.call?.input ?? '');
   const shortInput = input.length > 80 ? `${input.slice(0, 80)}…` : input;
   return (
     <div className="flex items-baseline gap-1.5 text-[11.5px] text-ink-2">
@@ -106,7 +107,7 @@ export function TranscriptSteps({ items, testId = 'transcript-steps' }: Transcri
         if (row.kind === 'error') {
           return (
             <div key={`error-${row.seq}`} data-testid={`${testId}-row`} className="text-[11.5px] text-red-600 dark:text-red-400">
-              {row.item.message ?? '错误'}
+              {redactSecrets(row.item.message ?? '错误')}
             </div>
           );
         }
@@ -116,7 +117,7 @@ export function TranscriptSteps({ items, testId = 'transcript-steps' }: Transcri
             data-testid={`${testId}-row`}
             className="whitespace-pre-wrap text-[11.5px] text-ink-2"
           >
-            {row.item.delta ?? ''}
+            {redactSecrets(row.item.delta ?? '')}
           </div>
         );
       })}

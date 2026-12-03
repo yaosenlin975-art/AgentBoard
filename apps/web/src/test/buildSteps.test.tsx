@@ -180,4 +180,16 @@ describe('TranscriptSteps 组件', () => {
     render(<TranscriptSteps items={[]} />);
     expect(screen.getByTestId('transcript-steps-empty')).toHaveTextContent('暂无执行步骤');
   });
+
+  it('thinking 与工具入参展示前脱敏，原文不出现在 DOM 里', () => {
+    const token = `sk-${'a'.repeat(20)}`;
+    const items: TranscriptItem[] = [
+      { seq: 1, type: 'thinking', delta: `读到密钥 ${token}` },
+      toolCall(2, 'bash', 'c1', 1000, `{"command":"curl -H 'Authorization: Bearer ${token}'"}`),
+    ];
+    render(<TranscriptSteps items={items} />);
+    const text = screen.getByTestId('transcript-steps').textContent ?? '';
+    expect(text).not.toContain(token);
+    expect(text).toContain('[REDACTED');
+  });
 });

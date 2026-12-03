@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { KnowledgePage, KnowledgeRevision } from '@agentboard/shared';
 import { api } from '../../api/client';
@@ -9,6 +9,7 @@ import { Badge, type BadgeTone } from '../ui/Badge';
 import { BUTTON_DANGER, BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_CLASS } from '../ui/buttonStyles';
 import { downloadKnowledgeMarkdown } from '../../lib/knowledgeExport';
 import { diffLines, DIFF_LARGE_CHARS } from '../../lib/textDiff';
+import { highlightToLines } from '../../lib/diffHighlight';
 import {
   CATEGORY_STYLES,
   normalizeCategory,
@@ -791,33 +792,44 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
                     {!loading && !failed && result.hunks.length === 0 && (
                       <p data-testid={`revision-diff-empty-${r.revision}`} className="text-[11px] text-ink-3">两版内容相同</p>
                     )}
-                    {!loading && !failed && result.hunks.map((hunk, hunkIndex) => (
-                      <div key={hunkIndex}>
-                        {hunk.skippedBefore > 0 && (
-                          <p data-testid={`revision-diff-collapsed-${r.revision}-${hunkIndex}`} className="my-0.5 text-[11px] text-ink-3">
-                            … 共 {hunk.skippedBefore} 行未变 …
-                          </p>
-                        )}
-                        <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5">
-                          {hunk.lines.map((line, lineIndex) => (
-                            <div
-                              key={lineIndex}
-                              data-kind={line.kind}
-                              className={
-                                line.kind === 'add'
-                                  ? 'border-l-2 border-accent bg-accent-soft pl-1 text-ink'
-                                  : line.kind === 'del'
-                                    ? 'border-l-2 border-transparent pl-1 text-ink-3 line-through'
-                                    : 'border-l-2 border-transparent pl-1 text-ink-2'
-                              }
-                            >
-                              {line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}
-                              {line.text}
-                            </div>
-                          ))}
-                        </pre>
-                      </div>
-                    ))}
+                    {!loading && !failed && result.hunks.map((hunk, hunkIndex) => {
+                      // 整块高亮再拆行：跨行 token（围栏代码块等）才不会在行边界断掉。
+                      // 行数对不上说明引擎输出与 diff 行错位，退回纯文本，宁可不高亮也不错位。
+                      const highlighted = highlightToLines(hunk.lines.map((line) => line.text).join('\n'));
+                      const lines = highlighted && highlighted.length === hunk.lines.length ? highlighted : null;
+                      return (
+                        <div key={hunkIndex}>
+                          {hunk.skippedBefore > 0 && (
+                            <p data-testid={`revision-diff-collapsed-${r.revision}-${hunkIndex}`} className="my-0.5 text-[11px] text-ink-3">
+                              … 共 {hunk.skippedBefore} 行未变 …
+                            </p>
+                          )}
+                          <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5">
+                            {hunk.lines.map((line, lineIndex) => (
+                              <div
+                                key={lineIndex}
+                                data-kind={line.kind}
+                                className={
+                                  line.kind === 'add'
+                                    ? 'border-l-2 border-accent bg-accent-soft pl-1 text-ink'
+                                    : line.kind === 'del'
+                                      ? 'border-l-2 border-transparent pl-1 text-ink-3 line-through'
+                                      : 'border-l-2 border-transparent pl-1 text-ink-2'
+                                }
+                              >
+                                {line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}
+                                {lines === null ? (
+                                  line.text
+                                ) : (
+                                  // hljs 输出的 HTML 已转义全部文本，只会多出 .hljs-* span。
+                                  <span dangerouslySetInnerHTML={{ __html: lines[lineIndex] ?? '' }} />
+                                )}
+                              </div>
+                            ))}
+                          </pre>
+                        </div>
+                      );
+                    })}
                     {result.truncated && !force && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <span className="text-[11px] text-ink-3">
