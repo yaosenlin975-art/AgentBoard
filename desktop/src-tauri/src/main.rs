@@ -1738,6 +1738,17 @@ fn main() {
         // DEC-7：系统通知插件。Tauri v2 的插件必须在 builder 上注册，仅给 capabilities 权限不够；
         // 权限范围见 capabilities/decision-notifications.json（只覆盖 main 窗口与 127.0.0.1:8787）。
         .plugin(tauri_plugin_notification::init())
+        // capture-1：全局热键插件。alt+t 在 setup 里注册；前端查询/注销权限见
+        // capabilities/capture-shortcut.json。截图逻辑在 capture-2 接入回调。
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|_app, shortcut, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        diagnostics::info(format!("capture 热键触发：{shortcut}（截图逻辑待 capture-2）"));
+                    }
+                })
+                .build(),
+        )
         // DESKTOP-AUTOSTART：自启状态读写命令（设置页调用）。
         // 这里只负责把命令挂进 handler；本应用定义了 capability（ACL manifest），应用自定义命令
         // 默认被拒（实测「autostart_status not allowed. Plugin not found」），放行靠
@@ -1866,6 +1877,25 @@ fn main() {
             build_main_window(app.handle(), WebviewUrl::App("index.html".into()), false)?;
 
             start_server(app.handle().clone());
+
+            // capture-1：抓屏/OCR 基础设施可用性日志（只记录，不截图、不识别）。
+            match xcap::Monitor::all() {
+                Ok(monitors) => diagnostics::info(format!("capture 显示器数量 {}", monitors.len())),
+                Err(error) => diagnostics::warn(format!("capture 枚举显示器失败：{error}")),
+            }
+            diagnostics::info(format!(
+                "capture OCR available={} max_dim={}",
+                native_ocr::is_available(),
+                native_ocr::max_image_dimension()
+            ));
+            // capture-1：注册 alt+t（用户已确认的快捷键）。回调只打日志；失败不致命，
+            // 热键被其他进程占用时壳其余功能照常。
+            {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                if let Err(error) = app.global_shortcut().register("alt+t") {
+                    diagnostics::warn(format!("capture 注册 alt+t 失败：{error}"));
+                }
+            }
 
             // E1：Dock 角标轮询（仅 mac 起线程）：服务未就绪时线程内部自行退避重试。
             spawn_dock_badge_poller(app.handle().clone());
@@ -2448,5 +2478,32 @@ mod tests {
     #[test]
     fn notification_poller_is_enabled_on_desktop_platforms() {
         assert!(super::notification_poller_supported());
+    }
+
+    // capture-1：native-ocr 可用性冒烟。只验证引擎探测与固定 RGBA 输入不 panic；
+    // 中文识别质量与 CJK 后处理属 capture-5，不在这里断言文本内容。
+    #[test]
+    fn native_ocr_probe_and_fixed_rgba_do_not_panic() {
+        let available = native_ocr::is_available();
+        let max_dim = native_ocr::max_image_dimension();
+        if available {
+            assert!(max_dim > 0);
+        } else {
+            assert_eq!(max_dim, 0);
+        }
+        // 240x60 白底 + 一条黑横线（无文字）：调用链必须走通，Ok/Err 都合法，panic 不合法。
+        let (w, h) = (240u32, 60u32);
+        let mut px = vec![255u8; (w * h * 4) as usize];
+        for y in 25..35 {
+            for x in 20..220 {
+                let i = ((y * w + x) * 4) as usize;
+                px[i] = 0;
+                px[i + 1] = 0;
+                px[i + 2] = 0;
+            }
+        }
+        let _ = native_ocr::recognize_rgba(&px, w, h);
+        // 尺寸不匹配必须报 InvalidImage 而不是 panic（信任边界：外部传入的位图）。
+        assert!(native_ocr::recognize_rgba(&px[..16], w, h).is_err());
     }
 }

@@ -1,0 +1,7 @@
+# capture-1：本机 crates.io TLS 握手失败（[35] SSL connect error），仓库内统一走 rsproxy 稀疏镜像。
+# 只影响依赖下载源，不改任何构建行为；离线替代方案见 README「cargo 镜像与离线构建」。
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"

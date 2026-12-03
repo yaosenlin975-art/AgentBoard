@@ -28,3 +28,9 @@ tauri-plugin-single-instance = "2"
 # DEC-7：系统通知（Windows Toast）。权限在 capabilities/decision-notifications.json 里给
 # `notification:default`；前端只用壳注入的 IPC 通道，不给 apps/** 增加运行时依赖。
 tauri-plugin-notification = "2"
+# capture-1（截屏 OCR 捕获待办）：抓屏 / 全局热键 / 系统原生 OCR 三个基础依赖。
+# 本卡只做接线与可用性验证；截图逻辑在 capture-2、OCR 业务调用在 capture-5。
+xcap = "=0.9.11"
+# 必须锁 2.x：3.0.0-alpha 是 Tauri 3 线，本项目是 tauri 2。
+tauri-plugin-global-shortcut = "=2.4.1"
+native-ocr = "=0.2.1"

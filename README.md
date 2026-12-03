@@ -60,6 +60,14 @@ nohup node apps/server/dist/index.js > server.log 2>&1 &
 
 **托盘「退出」与 LaunchAgent 托管的口径（B11）**：桌面壳退出只停「壳自己拉起的 server」；启动时端口已健康（如 LaunchAgent 开机拉起、或手动先起的服务）则为附着态，退出只断开不停服，服务 pid 不变。LaunchAgent 托管下壳启动若遇端口未就绪，先给 launchd 15s 宽限再回落自拉（避免与 launchd 抢端口/单例锁）。自拉场景退出停服后，若 plist 设了 `KeepAlive=true`（仓库 `kb autostart` 默认 `KeepAlive=false`，不会复活），launchd 会按其语义再拉起——这是自启配置行为，不是拉锯；要彻底停服并取消自启：`kb autostart uninstall`，或临时停当前实例 `launchctl bootout gui/$(id -u) com.agentboard.server`。
 
+### cargo 镜像与离线构建（capture-1）
+
+桌面壳（`desktop/src-tauri`）的 Rust 依赖统一走仓库内 `.cargo/config.toml` 配置的 rsproxy 稀疏镜像（`sparse+https://rsproxy.cn/index/`）：部分网络环境直连 crates.io 会 TLS 握手失败（`[35] SSL connect error`），镜像只改下载源、不改构建行为。该文件随仓库跟踪，clone 即生效，无需用户级配置。
+
+- 备选镜像（同样验证可用，替换 `[source.rsproxy-sparse]` 的 `registry` 即可）：`sparse+https://mirrors.ustc.edu.cn/crates.io-index/`、`sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/`。
+- 离线替代：本机 `~/.cargo/registry` 已有解包 crate 缓存时，`cargo build --offline --manifest-path desktop/src-tauri/Cargo.toml` 可完全断网构建；缓存不足的机器先联网跑一次 `cargo build` 补齐。
+- rustup 组件（rustfmt/clippy）下载失败时同样可设 `RUSTUP_DIST_SERVER=https://rsproxy.cn` 后 `rustup component add rustfmt clippy`。
+
 ### 桌面壳打包与分发（macOS）
 
 桌面壳是 Tauri v2 工程（`desktop/src-tauri`），macOS 打包统一走 `scripts/desktop/build-macos.mjs`。先明确手上产物属于哪条路径：

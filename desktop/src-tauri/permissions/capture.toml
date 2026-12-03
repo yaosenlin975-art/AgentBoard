@@ -1,0 +1,5 @@
+# capture-1：截屏捕获壳侧命令的 ACL 占位。
+# Tauri v2 在应用定义了 capability（ACL manifest）后，自定义命令默认被拒：
+# 必须在这里生成 allow-* 权限，并在 capability 的 permissions 里显式引用（先例见 autostart.toml）。
+# capture_start / capture_confirm / capture_cancel / ocr_text 命令本体在 capture-2/4/5 落地，
+# 届时在此追加对应 [[permission]]；本卡只有热键回调日志，没有可放行的命令。

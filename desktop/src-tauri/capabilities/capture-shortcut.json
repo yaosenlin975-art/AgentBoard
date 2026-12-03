@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture-shortcut",
+  "description": "capture-1：全局热键 alt+t（截屏 OCR 捕获入口）。注册在壳侧 Rust 完成，这里放行前端查询/注销所需的插件权限；只覆盖 main 窗口与其服务页。",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": [
+    "global-shortcut:allow-is-registered",
+    "global-shortcut:allow-unregister",
+    "global-shortcut:allow-unregister-all"
+  ]
+}
