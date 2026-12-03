@@ -76,6 +76,8 @@ export function DetailPanel() {
   const descTextareaRef = useRef<HTMLTextAreaElement>(null);
   const descFileInputRef = useRef<HTMLInputElement>(null);
   const descUploadSeq = useRef(0);
+  /** P3-15：滚动区元素，plumb 给 CommentThread 作 Virtuoso customScrollParent */
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const [descPendingImages, setDescPendingImages] = useState<
     Array<{ id: number; name: string; status: 'uploading' | 'error'; error?: string }>
   >([]);
@@ -324,7 +326,7 @@ export function DetailPanel() {
       {titleSlot !== null && createPortal(titleBlock, titleSlot)}
 
       {/* 滚动区：右侧留 16px（> 15px 经典滚动条宽度），避免滚动条压住标题与首个字段 */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3 pl-3 pr-4">
+      <div ref={timelineScrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3 pl-3 pr-4">
         {/* 字段区 */}
         <section aria-label="字段" className="space-y-2">
           {/* 无顶栏槽位（独立渲染 DetailPanel）时标题回落正文顶部 */}
@@ -479,7 +481,7 @@ export function DetailPanel() {
         <RunsSidebar issueId={issue.id} />
 
         {/* 评论：D3 起默认只显示最新 2 条，可「查看全部」 */}
-        <CommentThread issue={issue} draft={commentDraft} onDraftChange={updateDraft} />
+        <CommentThread issue={issue} draft={commentDraft} onDraftChange={updateDraft} scrollParentRef={timelineScrollRef} />
 
         {/* D3 折叠区：附件 / 原始 JSON / 审计证据（关联会话已随聊天移除 W2 删除） */}
         <FoldSection title="附件" testId="fold-attachments">

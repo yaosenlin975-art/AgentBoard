@@ -42,3 +42,24 @@ if (typeof window.PointerEvent !== 'function') {
     value: PointerEventPolyfill,
   });
 }
+
+// jsdom 未实现 ResizeObserver（react-virtuoso 测量需要）；异步触发避免在挂载中间 setState
+if (typeof window.ResizeObserver !== 'function') {
+  class ResizeObserverPolyfill {
+    private callback: ResizeObserverCallback;
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+    observe(target: Element): void {
+      const entry = { target, contentRect: target.getBoundingClientRect() } as ResizeObserverEntry;
+      window.setTimeout(() => this.callback([entry], this as unknown as ResizeObserver), 0);
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  Object.defineProperty(window, 'ResizeObserver', {
+    writable: true,
+    configurable: true,
+    value: ResizeObserverPolyfill,
+  });
+}

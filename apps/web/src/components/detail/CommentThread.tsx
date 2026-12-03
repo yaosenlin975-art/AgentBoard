@@ -1,6 +1,7 @@
 /** 评论时间线与图片附件草稿；图片交付未验证时，服务端会保留评论为待读。 */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MarkdownView } from '../../lib/markdown';
 import type { AttachmentMetadata, Issue, RecipientAction } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
@@ -9,12 +10,14 @@ import type { AgentRunRow } from '../../api/runs';
 import { useCommentTriggerPreview } from '../../use-comment-trigger-preview';
 import { attachmentIdsFromText } from '../../lib/imageDraft';
 import { ACTIVITY_VISIBLE_LIMIT, buildTimeline, RUN_STATUS_LABEL, type TimelineItem } from '../../lib/commentRuns';
+import { deepLinkCommentId, timelineIndexOf, useLandingOverscan } from '../../lib/commentScroll';
 import { InlineRunCard } from './InlineRunCard';
 import { CommentTriggerChips } from './comment-trigger-chips';
 import { SteerBadge } from './steer-badge';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
 import { ImageLightbox } from '../ui/ImageLightbox';
+import { VirtuosoSeed } from '../ui/VirtuosoSeed';
 
 const MAX_ATTACHMENTS = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -173,15 +176,32 @@ function mentionQueryAt(textarea: HTMLTextAreaElement | null): string | null {
   return match === null ? null : (match[1] ?? '').toLowerCase();
 }
 
+/** Virtuoso 列表容器：保持 ol 语义与行间距（Virtuoso 默认渲染 div）。 */
+const OlList = forwardRef<HTMLOListElement, React.ComponentPropsWithoutRef<'ol'>>(function VirtuosoOl(props, ref) {
+  return <ol ref={ref} className="space-y-2" {...props} />;
+});
+
+/** 时间线行的稳定 key 与深链 id 投影。 */
+function timelineIdOf(item: TimelineItem): string | null {
+  if (item.kind === 'comment') return item.comment.id;
+  if (item.kind === 'run') return item.run.id;
+  return 'activity-group';
+}
+
+const computeTimelineKey = (index: number, item: TimelineItem): string => timelineIdOf(item) ?? String(index);
+
 export function CommentThread({
   issue,
   draft,
   onDraftChange,
+  scrollParentRef,
 }: {
   issue: Issue;
   /** 受控草稿（DetailPanel 持有并落 localStorage，关闭前可被「预填验收评论」写入） */
   draft?: string;
   onDraftChange?: (value: string) => void;
+  /** P3-15：DetailPanel 滚动容器，Virtuoso customScrollParent 用 */
+  scrollParentRef?: RefObject<HTMLDivElement | null>;
 }) {
   const queryClient = useQueryClient();
   const [localContent, setLocalContent] = useState('');
@@ -190,8 +210,6 @@ export function CommentThread({
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [wokeResult, setWokeResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** D3：默认只显示最新 2 条，点「查看全部 N 条」展开 */
-  const [showAll, setShowAll] = useState(false);
   /** P1-6：mention 候选弹层（非 null = 开启，值为 @ 后词根小写） */
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   /** P1-6：用户改选的收件人动作（agent → action）；agent 不在 preview 里时自动作废 */
@@ -278,6 +296,9 @@ export function CommentThread({
     () => buildTimeline(orderedComments, cachedRuns ?? []),
     [orderedComments, cachedRuns],
   );
+  // P3-15：深链 #comment-<id>。有目标时强制展开全部，否则默认折叠态渲染不到目标行
+  const focusId = useMemo(() => deepLinkCommentId(window.location.hash), []);
+  const [showAll, setShowAll] = useState(focusId !== null);
   // D3：默认只渲染最新 2 条评论（按正序切尾），展开后显示全部；run 卡与活动块不受折叠影响
   const visibleTimeline = useMemo(() => {
     if (showAll) return timeline;
@@ -287,6 +308,21 @@ export function CommentThread({
     const keep = new Set(commentIndexes.slice(-2));
     return timeline.filter((item: TimelineItem, index: number) => item.kind !== 'comment' || keep.has(index));
   }, [timeline, showAll]);
+
+  // P3-15：虚拟化。滚动容器由 DetailPanel plumb；拿到前先平铺首帧种子（VirtuosoSeed）
+  const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
+  const virtuosoRef = useRef<VirtuosoHandle>(null);
+  useEffect(() => {
+    setScrollParent(scrollParentRef?.current ?? null);
+  }, [scrollParentRef]);
+  const focusIndex = focusId !== null ? timelineIndexOf(timeline, focusId, timelineIdOf) : -1;
+  const landing = focusIndex >= 0;
+  const overscan = useLandingOverscan(landing);
+  useEffect(() => {
+    if (focusIndex < 0 || scrollParent === null) return;
+    // Virtuoso 内部会等条目测量完成后再执行滚动（未测量时排队），无回跳
+    virtuosoRef.current?.scrollToIndex({ index: focusIndex, align: 'start' });
+  }, [focusIndex, scrollParent]);
   const hint =
     claimedBy === null
       ? '仅留言'
@@ -394,52 +430,71 @@ export function CommentThread({
   const uploadFailed = attachments.some((item) => item.status === 'error');
   const canSend = (content.trim() !== '' || attachments.length > 0) && !uploadPending && !uploadFailed && !send.isPending;
 
+  /** 时间线行渲染（种子帧与 Virtuoso 共用同一渲染路径，无第二套实现可漂移） */
+  const renderTimelineItem = (_index: number, item: TimelineItem): ReactNode => {
+    if (item.kind === 'comment') {
+      const c = item.comment;
+      return (
+        <li
+          data-testid={`comment-${c.id}`}
+          className="rounded border border-neutral-200 px-2.5 py-2 text-sm dark:border-neutral-800"
+        >
+          <div className="mb-1 flex items-center gap-2">
+            <span data-testid={`comment-author-${c.id}`}><AuthorBadge author={c.author} /></span>
+            <span className="text-xs text-neutral-400 dark:text-neutral-500">
+              {new Date(c.ts).toLocaleString()}
+            </span>
+          </div>
+          {c.content !== '' && <MarkdownView compact>{c.content}</MarkdownView>}
+          <SteerBadge issueId={issue.id} commentId={c.id} />
+          {c.attachments && c.attachments.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-3">
+              {c.attachments.map((attachment) => (
+                <CommentAttachment key={attachment.id} attachment={attachment} />
+              ))}
+            </div>
+          )}
+        </li>
+      );
+    }
+    if (item.kind === 'run') {
+      return (
+        <li className="list-none">
+          <InlineRunCard issueId={issue.id} run={item.run} />
+        </li>
+      );
+    }
+    return <ActivityGroup runs={item.runs} />;
+  };
+
   return (
     <section data-testid="detail-comments" aria-label="评论区" className="space-y-2">
       <h3 className="text-sm font-semibold">评论</h3>
-      <ol className="space-y-2">
-        {visibleTimeline.map((item) => {
-          if (item.kind === 'comment') {
-            const c = item.comment;
-            return (
-              <li
-                key={c.id}
-                data-testid={`comment-${c.id}`}
-                className="rounded border border-neutral-200 px-2.5 py-2 text-sm dark:border-neutral-800"
-              >
-                <div className="mb-1 flex items-center gap-2">
-                  <span data-testid={`comment-author-${c.id}`}><AuthorBadge author={c.author} /></span>
-                  <span className="text-xs text-neutral-400 dark:text-neutral-500">
-                    {new Date(c.ts).toLocaleString()}
-                  </span>
-                </div>
-                {c.content !== '' && <MarkdownView compact>{c.content}</MarkdownView>}
-                <SteerBadge issueId={issue.id} commentId={c.id} />
-                {c.attachments && c.attachments.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-3">
-                    {c.attachments.map((attachment) => (
-                      <CommentAttachment key={attachment.id} attachment={attachment} />
-                    ))}
-                  </div>
-                )}
-              </li>
-            );
-          }
-          if (item.kind === 'run') {
-            return (
-              <li key={item.run.id} className="list-none">
-                <InlineRunCard issueId={issue.id} run={item.run} />
-              </li>
-            );
-          }
-          return <ActivityGroup key="activity-group" runs={item.runs} />;
-        })}
-        {orderedComments.length === 0 && timeline.length === 0 && (
+      {visibleTimeline.length === 0 ? (
+        <ol className="space-y-2">
           <li data-testid="comments-empty" className="list-none">
             <EmptyState compact title="暂无评论" hint="留言会实时送达占用者与验收人" />
           </li>
-        )}
-      </ol>
+        </ol>
+      ) : scrollParent === null ? (
+        /* P3-15：首帧种子——滚动容器未就绪时平铺真实行切片，防白闪 */
+        <ol className="space-y-2" data-testid="comment-timeline-seed">
+          <VirtuosoSeed data={visibleTimeline} itemContent={renderTimelineItem} computeItemKey={computeTimelineKey} />
+        </ol>
+      ) : (
+        <Virtuoso
+          ref={virtuosoRef}
+          data={visibleTimeline}
+          customScrollParent={scrollParent}
+          initialItemCount={Math.min(visibleTimeline.length, 30)}
+          initialTopMostItemIndex={Math.max(0, focusIndex)}
+          itemContent={renderTimelineItem}
+          computeItemKey={computeTimelineKey}
+          increaseViewportBy={{ top: overscan, bottom: overscan }}
+          components={{ List: OlList }}
+          className="space-y-2"
+        />
+      )}
 
       {orderedComments.length > 2 && (
         <div className="flex items-center justify-between gap-2">
@@ -608,5 +663,6 @@ export function CommentThread({
     </section>
   );
 }
+
 
 
