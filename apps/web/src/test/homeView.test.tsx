@@ -54,10 +54,16 @@ function useFixtures(workspaces: Workspace[] = [wsA, wsB, wsArchived], items: Wo
       const ids = new URL(request.url).searchParams.get('workspace_ids')?.split(',') ?? [];
       return HttpResponse.json({ items: items.filter((item) => ids.includes(item.workspace_id)) });
     }),
+    http.get('/api/issues', () => HttpResponse.json([])),
+    http.get('/api/decisions', () => HttpResponse.json({
+      decisions: [],
+      counts: { grace: 0, open: 0, stale_open: 0, answered_recent: 0 },
+    })),
+    http.get('/api/workspaces/:id/statuses', () => HttpResponse.json([])),
   );
 }
 
-function makeIssue(id: string, title: string, status: string, parentId: string | null = null): Issue {
+function makeIssue(id: string, title: string, status: string, parentId: string | null = null, systemId: string | null = null, blockedByOpenCount = 0): Issue {
   return {
     id,
     workspace_id: 'ws-a',
@@ -68,12 +74,46 @@ function makeIssue(id: string, title: string, status: string, parentId: string |
     status: status as Issue['status'],
     sort_order: 0,
     parent_issue_id: parentId,
+    system_id: systemId,
+    blocked_by_open_count: blockedByOpenCount,
     created_at: 1,
     updated_at: 1,
     claimed_by: null,
     claimed_at: null,
     session_id: null,
     comment_count: 0,
+  };
+}
+
+function makeDecision(id: string, issueId: string, question: string) {
+  return {
+    id,
+    workspace_id: 'ws-a',
+    issue_id: issueId,
+    question,
+    context_md: '',
+    trigger: 'blocked',
+    state: 'open' as const,
+    created_by: 'agent:test',
+    grace_seconds: 0,
+    grace_until: 0,
+    locked_at: null,
+    stop_requested_at: null,
+    stop_ack_at: null,
+    answer_revision: 0,
+    created_at: 1,
+    answered_at: null,
+    withdrawn_at: null,
+    withdrawn_by: null,
+    withdrawn_reason: null,
+    issue_title: '',
+    issue_status: '进行中',
+    issue_priority: '中' as const,
+    option_count: 0,
+    options: [],
+    blocked_downstream_count: 0,
+    remaining_grace_seconds: null,
+    waiting_seconds: 0,
   };
 }
 
@@ -184,8 +224,92 @@ describe('HOME-01 首页总览', () => {
   });
 });
 
-describe('HOME-01 看板状态过滤', () => {
-  it('③ 首页写入的状态过滤只显示同状态叶子卡，可清除；汇总父卡不计入', async () => {
+describe('HOME-02 当前系统推进与系统管理', () => {
+  it('① owner 可管理系统并切换当前系统，只读区不可', async () => {
+    const ownerWs: Workspace = { ...wsA, can_manage: true };
+    const readOnlyWs: Workspace = { ...wsB, can_manage: false };
+    useFixtures([ownerWs, readOnlyWs], [summaryA, summaryB]);
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-system-panel-ws-a');
+    expect(screen.getByTestId('home-system-manage-ws-a')).toBeInTheDocument();
+    expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('sys-a');
+    fireEvent.click(screen.getByTestId('home-workspace-activate-ws-b'));
+    await screen.findByTestId('home-system-panel-ws-b');
+    expect(screen.queryByTestId('home-system-manage-ws-b')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-system-select-ws-b')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-system-panel-ws-b')).toHaveTextContent('系统B2');
+  });
+
+  it('② 首次未设置当前系统时提示选择，且不渲染推进分组', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [{ ...summaryA, current_system_id: null }]);
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-system-prompt-ws-a');
+    expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('');
+    expect(screen.queryByTestId('home-action-group-ws-a-decisions')).not.toBeInTheDocument();
+  });
+
+  it('③ 当前系统全部关闭时保留当前系统并提示完成', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [{
+      ...summaryA,
+      current_system_id: 'sys-a',
+      systems: [{ ...summaryA.systems[0]!, total: 1, closed: 1 }],
+    }]);
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-system-complete-ws-a');
+    expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('sys-a');
+  });
+
+  it('④ 当前系统按决策/待验收/进行中/可开工分组，待验收有未关闭子卡时标注', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [summaryA]);
+    const issues = [
+      makeIssue('review-parent', '父卡标题', '待验收', null, 'sys-a'),
+      makeIssue('review-child', '子卡标题', '待规划', 'review-parent', 'sys-a'),
+      makeIssue('started', '进行中卡', '进行中', null, 'sys-a', 2),
+      makeIssue('open', '待规划卡', '待规划', null, 'sys-a'),
+      makeIssue('unassigned', '未分卡', '待规划', null, null),
+    ];
+    server.use(
+      http.get('/api/issues', () => HttpResponse.json(issues)),
+      http.get('/api/decisions', () => HttpResponse.json({
+        decisions: [makeDecision('dec-1', 'review-parent', '要不要继续？')],
+        counts: { grace: 0, open: 1, stale_open: 0, answered_recent: 0 },
+      })),
+    );
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-action-group-ws-a-decisions');
+    await waitFor(() => expect(screen.getByTestId('home-action-group-ws-a-decisions')).toHaveTextContent('要不要继续？'));
+    expect(screen.getByTestId('home-action-group-ws-a-review')).toHaveTextContent('父卡标题');
+    expect(screen.getByTestId('home-action-group-ws-a-review')).toHaveTextContent('子任务未全部关闭');
+    expect(screen.getByTestId('home-action-group-ws-a-started')).toHaveTextContent('进行中卡');
+    expect(screen.getByTestId('home-action-group-ws-a-started')).toHaveTextContent('阻塞');
+    expect(screen.getByTestId('home-action-group-ws-a-open')).toHaveTextContent('待规划卡');
+    expect(screen.getByTestId('home-assign-ws-a-unassigned')).toBeInTheDocument();
+  });
+
+  it('⑤ 未分系统任务可归类到系统', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [summaryA]);
+    let patched: unknown = null;
+    server.use(
+      http.get('/api/issues', () => HttpResponse.json([makeIssue('unassigned', '未分卡', '待规划')])),
+      http.patch('/api/issues/unassigned', async ({ request }) => {
+        patched = await request.json();
+        return HttpResponse.json({});
+      }),
+    );
+    renderWithQuery(<HomeView />);
+
+    const select = await screen.findByTestId('home-assign-ws-a-unassigned');
+    fireEvent.change(select, { target: { value: 'sys-a' } });
+    await waitFor(() => expect(patched).toEqual({ system_id: 'sys-a' }));
+    await waitFor(() => expect(select).toHaveValue('sys-a'));
+  });
+});
+
+describe('HOME-01 看板状态过滤', () => {  it('③ 首页写入的状态过滤只显示同状态叶子卡，可清除；汇总父卡不计入', async () => {
     writeStatusFilter('进行中');
     useAppStore.setState({ workspaceId: 'ws-a' });
     server.use(

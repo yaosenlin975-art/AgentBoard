@@ -56,6 +56,7 @@ import { exportDashboardSnapshot, WORKSPACE_SNAPSHOT_COMMIT_PATHS } from '../../
 import { getTaskKnowledge } from '../../services/taskKnowledge.js';
 import { addRelation, listDependencies, removeDependency, unlockCommentsForDeletedBlocker } from '../../services/dependency.js';
 import { requireWorkspaceStatus, STATUS_KINDS } from '../../services/workspaceStatus.js';
+import { assertWorkspaceRole, resolveActor } from '../../services/permission.js';
 import { buildKnowledgeHint } from '../../services/knowledgeNudge.js';
 import { addComment, consumeComments, storeComment, type AddCommentResult } from '../../services/comments.js';
 import { activeRunForCli, computeCommentTriggers, routeCommentTriggers } from '../../services/commentTriggers.js';
@@ -432,6 +433,8 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
       assertWorkspaceDbWritable(workspaceResolverDeps, requireWorkspaceRow(req.body.workspace_id));
     }
     const body = parseBody(createIssueSchema, req.body);
+    // HOME-02：system_id 归类属工作区管理动作；仅带 system_id 的请求要求 owner
+    if (body.system_id !== undefined) assertWorkspaceRole(db, body.workspace_id, resolveActor(req), 'owner');
     const rdb = dbForWorkspace(body.workspace_id);
     const outcome = db.transaction(() => mutation(rdb, req, () => {
       assertWorkspaceDispatchable(db, body.workspace_id);
@@ -461,6 +464,10 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     const body = parseBody(patchIssueSchema, req.body);
     const { workspace_id, expected_updated_at, fence, agent_id, ...patch } = body;
     if (expected_updated_at !== undefined && !workspace_id) throw new ValidationError('CAS 必须提供 workspace_id');
+    // HOME-02：任务归类（含清空）是管理动作；成员/只读身份不能改 system_id
+    if (patch.system_id !== undefined) {
+      assertWorkspaceRole(db, requireIssueRouted(String(req.params.id)).value.workspace_id, resolveActor(req), 'owner');
+    }
     const rdb = resolveRequestDb(req, String(req.params.id));
     const outcome = mutation(rdb, req, (routedDb) => {
       const guardedPatch = expected_updated_at !== undefined ? patch : { ...patch, agent_id };

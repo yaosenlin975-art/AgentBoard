@@ -14,6 +14,7 @@
  * 写路径与其它工作区写操作同门禁（`assertWritable`）；system / issue / workspace 行都在该工作区解析库。
  */
 import { Router } from 'express';
+import type { Request } from 'express';
 import { z } from 'zod';
 import type { Db } from '../db/connection.js';
 import type { WorkspaceSystemSummary } from '@agentboard/shared';
@@ -26,6 +27,7 @@ import {
   updateSystem,
 } from '../db/repos/system.js';
 import { computeSystemSummary } from '../services/systemSummary.js';
+import { assertWorkspaceRole, resolveActor } from '../services/permission.js';
 import { NotFoundError, ValidationError } from '../errors.js';
 
 const MAX_SUMMARY_WORKSPACES = 200;
@@ -85,6 +87,10 @@ export function createSystemRouter(deps: SystemScopeRouterDeps): Router {
   const { db, dbForWorkspace, assertWritable } = deps;
   const router = Router({ mergeParams: true });
   const workspaceIdOf = (params: Record<string, string>) => String(params.workspaceId);
+  // HOME-02：系统管理属工作区管理动作，owner-only（member/viewer → 403 ROLE_FORBIDDEN）
+  const requireOwner = (workspaceId: string, req: Request): void => {
+    assertWorkspaceRole(db, workspaceId, resolveActor(req), 'owner');
+  };
 
   router.get('/', (req, res) => {
     const workspaceId = requireWorkspace(db, workspaceIdOf(req.params as Record<string, string>), typeof req.query.workspace_id === 'string' ? req.query.workspace_id : undefined);
@@ -94,6 +100,7 @@ export function createSystemRouter(deps: SystemScopeRouterDeps): Router {
   router.post('/', (req, res) => {
     const body = parseBody(createSystemSchema, req.body);
     const workspaceId = requireWorkspace(db, workspaceIdOf(req.params as Record<string, string>), body.workspace_id);
+    requireOwner(workspaceId, req);
     assertWritable(workspaceId);
     res.status(201).json(createSystem(dbForWorkspace(workspaceId), {
       workspace_id: workspaceId,
@@ -111,6 +118,7 @@ export function createSystemRouter(deps: SystemScopeRouterDeps): Router {
   router.put('/current', (req, res) => {
     const body = parseBody(currentSystemSchema, req.body);
     const workspaceId = requireWorkspace(db, workspaceIdOf(req.params as Record<string, string>), body.workspace_id);
+    requireOwner(workspaceId, req);
     assertWritable(workspaceId);
     res.json(setCurrentSystem(dbForWorkspace(workspaceId), workspaceId, body.system_id));
   });
@@ -118,6 +126,7 @@ export function createSystemRouter(deps: SystemScopeRouterDeps): Router {
   router.patch('/:systemId', (req, res) => {
     const body = parseBody(updateSystemSchema, req.body);
     const workspaceId = requireWorkspace(db, workspaceIdOf(req.params as Record<string, string>), body.workspace_id);
+    requireOwner(workspaceId, req);
     assertWritable(workspaceId);
     res.json(updateSystem(dbForWorkspace(workspaceId), String((req.params as Record<string, string>).systemId), {
       name: body.name,
@@ -127,6 +136,7 @@ export function createSystemRouter(deps: SystemScopeRouterDeps): Router {
 
   router.delete('/:systemId', (req, res) => {
     const workspaceId = requireWorkspace(db, workspaceIdOf(req.params as Record<string, string>), typeof req.query.workspace_id === 'string' ? req.query.workspace_id : undefined);
+    requireOwner(workspaceId, req);
     assertWritable(workspaceId);
     res.json(deleteSystem(dbForWorkspace(workspaceId), String((req.params as Record<string, string>).systemId)));
   });

@@ -12,6 +12,7 @@ import { writeStatusFilter } from '../../lib/displayOptions';
 import { EmptyState } from '../ui/EmptyState';
 import { ErrorState } from '../ui/ErrorState';
 import { Skeleton } from '../ui/Skeleton';
+import { HomeSystemPanel } from './HomeSystemPanel';
 
 const RADIUS = 42;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -201,6 +202,17 @@ function WorkspaceCard({ workspace, summary, active, expanded, onActivate, onTog
             );
           })}
         </ul>
+      )}
+      {active && summary !== undefined && (
+        <HomeSystemPanel
+          workspaceId={workspace.id}
+          summary={summary}
+          canManage={workspace.can_manage === true}
+          onOpenIssue={(issueId) => {
+            useAppStore.getState().selectWorkspace(workspace.id);
+            useNavStore.getState().focusIssue(issueId);
+          }}
+        />
       )}
     </article>
   );

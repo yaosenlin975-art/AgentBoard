@@ -140,6 +140,8 @@ export interface Workspace {
   archived_at?: number | null;
   /** HOME-SYS：当前系统 id；null = 未选。声明为可选，旧夹具不带该字段仍可编译 */
   current_system_id?: string | null;
+  /** HOME-02：是否具备工作区系统管理权（owner）；仅 /api/workspaces 响应投影，缺省 false */
+  can_manage?: boolean;
   /** STORE-7：服务端只读回显（客户端不能据此决定走哪个库） */
   db_mode?: 'center' | 'localizing' | 'localized' | 'failed' | string;
   /** 解析层判定后实际生效的库路径 */

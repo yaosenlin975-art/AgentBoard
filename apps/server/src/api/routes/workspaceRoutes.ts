@@ -21,6 +21,7 @@ import {
   updateWorkspace,
 } from '../../db/repos/workspace.js';
 import { listActiveApprovalRules, revokeApprovalRule } from '../../db/repos/approvalRule.js';
+import { getRole } from '../../db/repos/workspaceMember.js';
 import { removeEntityLocatorByWorkspace } from '../../db/repos/entityLocator.js';
 import {
   WORKSPACE_DB_MODES,
@@ -53,6 +54,7 @@ import { deleteWorkspaceWithLegacyKnowledge } from '../../services/workspaceKnow
 import { archiveWorkspaceState, rollbackWorkspaceArchive } from '../../services/workspaceArchive.js';
 import { computeSnapshotLag } from '../../services/workspaceSnapshotLag.js';
 import { appendServerLog } from '../../services/serverLog.js';
+import { resolveActor } from '../../services/permission.js';
 import { httpMutation } from '../../services/idempotency.js';
 import {
   createWorkspaceSchema,
@@ -141,22 +143,22 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
    * STORE-1（M1）：工作区行带上「服务端判定结果」——`db_mode`（中心期望状态）、`db_path`（判定后实际会用的库）、
    * `db_target`/`db_reason`（排障用）。判定输入只有「中心行 + 文件 + 库内 meta」，**不接受客户端传参决定走库**。
    */
-  const withWorkspaceDb = <T extends { id: string; path: string }>(row: T) => {
+  const withWorkspaceDb = <T extends { id: string; path: string }>(row: T, actorId: string) => {
     const dbModeRaw = (row as T & { db_mode?: string | null }).db_mode ?? 'center';
     const centerDbMode = (WORKSPACE_DB_MODES as readonly string[]).includes(dbModeRaw) ? (dbModeRaw as (typeof WORKSPACE_DB_MODES)[number]) : 'center';
     // PERF-1（F2）：判定读 meta 走常驻只读句柄（readWorkspaceMetaCached）——列表不再每工作区每请求开库
     const decision = decideWorkspaceDb({ workspaceId: row.id, workspacePath: row.path, centerDbMode, centerDbPath: db.name, readMeta: readWorkspaceMetaCached, ...(isWorkspaceDbDisabled() ? { disabled: true } : {}) });
     // STORE-7：snapshot_lag 只读提示（快照是派生物；无 manifest → null）
     const snapshotLag = computeSnapshotLag({ workspaceId: row.id, workspacePath: row.path, effectiveDbPath: decision.dbPath, centerDb: db });
-    return { ...row, db_mode: centerDbMode, db_path: decision.dbPath, db_target: decision.target, db_reason: decision.reason, snapshot_lag: snapshotLag };
+    return { ...row, db_mode: centerDbMode, db_path: decision.dbPath, db_target: decision.target, db_reason: decision.reason, snapshot_lag: snapshotLag, can_manage: getRole(db, row.id, actorId) === 'owner' };
   };
   router.get('/workspaces', (req, res) => {
     const includeArchived = parseBody(workspaceListQuerySchema, req.query).include_archived === 'true';
     if (req.query.limit !== undefined || req.query.offset !== undefined) {
       const page = parseBody(pageQuerySchema, req.query);
       const result = listWorkspacesPage(db, page.limit, page.offset, includeArchived);
-      res.json({ ...result, items: result.items.map(withWorkspaceDb) });
-    } else res.json(listWorkspaces(db, includeArchived).map(withWorkspaceDb));
+      res.json({ ...result, items: result.items.map(row => withWorkspaceDb(row, resolveActor(req))) });
+    } else res.json(listWorkspaces(db, includeArchived).map(row => withWorkspaceDb(row, resolveActor(req))));
   });
 
   /**
@@ -189,7 +191,7 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
   router.patch('/workspaces/:id', (req, res) => {
     const change = parseBody(updateWorkspaceSchema, req.body);
     const updated = updateWorkspace(db, req.params.id!, change);
-    res.json(withWorkspaceDb(updated));
+    res.json(withWorkspaceDb(updated, resolveActor(req)));
   });
 
   router.delete('/workspaces/:id', async (req, res) => {
