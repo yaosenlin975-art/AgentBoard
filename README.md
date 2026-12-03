@@ -67,6 +67,7 @@ nohup node apps/server/dist/index.js > server.log 2>&1 &
 - 备选镜像（同样验证可用，替换 `[source.rsproxy-sparse]` 的 `registry` 即可）：`sparse+https://mirrors.ustc.edu.cn/crates.io-index/`、`sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/`。
 - 离线替代：本机 `~/.cargo/registry` 已有解包 crate 缓存时，`cargo build --offline --manifest-path desktop/src-tauri/Cargo.toml` 可完全断网构建；缓存不足的机器先联网跑一次 `cargo build` 补齐。
 - rustup 组件（rustfmt/clippy）下载失败时同样可设 `RUSTUP_DIST_SERVER=https://rsproxy.cn` 后 `rustup component add rustfmt clippy`。
+- 要新增任何 registry 依赖（含 `[target.'cfg(...)'.dependencies]` 里的平台专用 crate）前，先在缓存里查：`~/.cargo/registry/src` 没有、`.cargo/config.toml` 指向的镜像也拉不到时，`cargo build` 会以 `failed to load source for dependency ... download of config.json failed` 失败，且失败发生在解析阶段——Windows 日常构建也会一起被挡住。此时先确认镜像可达（`Invoke-WebRequest https://rsproxy.cn/index/config.json` 应返回 200），再决定是等网络还是改成不引入新依赖的实现。
 
 ### 桌面壳打包与分发（macOS）
 

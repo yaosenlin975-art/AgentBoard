@@ -513,6 +513,12 @@ pub fn start(app: &tauri::AppHandle) {
         let state_ref = app.state::<CaptureState>();
         let _creating = state_ref.creating.lock().expect("capture creating lock");
         teardown();
+        // capture-6：mac 未授予屏幕录制时抓屏会拿到空图，先拦一道并给引导文案。
+        if let Some(error) = crate::screen_access::preflight_or_error() {
+            diagnostics::error(format!("capture 授权未就绪，放弃本次抓屏：{error}"));
+            emit_capture_error(&app, &error);
+            return;
+        }
         let t0 = Instant::now();
         let (screen, bitmap, hdc) = match grab_virtual_screen() {
             Ok(v) => v,
@@ -656,6 +662,24 @@ pub fn probe_pick(x: i32, y: i32, w: i32, h: i32) {
     match normalized_selection(x, y, x + w, y + h) {
         Some(rect) => finish(rect),
         None => diagnostics::warn("capture 探针选区小于 MIN_SELECTION，未确认"),
+    }
+}
+
+/// 截屏开始前的失败态：复用 capture-5 的 `capture://ocr-ready` 的 `{ error }` 契约，
+/// 浮窗既有的 `capture-error` 区域直接展示，Web 侧不需要新增事件。
+/// 浮窗还没建时先建出来（用户就是要在里面看到这条提示）。
+fn emit_capture_error(app: &tauri::AppHandle, error: &str) {
+    use tauri::{Emitter, Manager};
+    match app.get_webview_window(CAPTURE_WINDOW) {
+        Some(window) => {
+            if let Err(emit_error) = window.emit(crate::ocr::OCR_EVENT, serde_json::json!({ "error": error })) {
+                diagnostics::error(format!("capture 授权错误事件发送失败：{emit_error}"));
+            }
+        }
+        None => {
+            diagnostics::warn("capture 浮窗未建，授权错误只落日志");
+            open_capture_window();
+        }
     }
 }
 

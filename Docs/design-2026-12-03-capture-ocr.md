@@ -56,10 +56,18 @@ OCR 文本后处理（去 CJK 间空格）放壳层，因为它是引擎特性�
 
 ## 6 权限与平台差异
 
-- macOS：屏幕录制 TCC 授权（首次触发时必须给引导态）；Vision 需 `objc2-vision 0.3.2`；`minimumSystemVersion ≥ 10.15`。
+- macOS：屏幕录制 TCC 授权（首次触发时必须给引导态）；Vision 走 native-ocr 内部；`minimumSystemVersion ≥ 10.15`。
 - Windows：无特殊授权。
 - 全局热键 `alt+t`：Win 用 `RegisterHotKey`、mac 用 Carbon，都不需要辅助功能授权。
+
+**实现与设计的差异（capture-6 落地，以实际为准）**：
+
+- 授权检测不用 `objc2-core-graphics`：该 crate 经 `objc2-quartz-core → objc2-metal` 把 Metal 全家桶拖进依赖解析（本机 cargo TLS 握手不稳，解析直接失败），只为两个 C 函数不值得。改为 `screen_access.rs` 里 `extern "C"` 直接声明 `CGPreflightScreenCaptureAccess` / `CGRequestScreenCaptureAccess`，`build.rs` 在 `CARGO_CFG_TARGET_OS == "macos"` 时补 `cargo:rustc-link-lib=framework=CoreGraphics`。
+- 壳侧也不直接依赖 `objc2-vision`：OCR 走 Vision 由 `native-ocr` 内部完成，壳侧显式声明只会平白把 `objc2-av-foundation` 等解析拉进来。mac 侧 target 依赖因此只剩 `png`。
+- 授权失败态复用 capture-5 的 `capture://ocr-ready` 的 `{ error }` payload，不新增事件；浮窗不存在时先建窗再发，用户能看见提示。
+- 多屏/Retina 换算抽到 `capture_geom.rs`（纯函数 + 单测，Windows 上即可验证公式）；mac 侧窗口与抓屏接线仍需 mac 真机。
 - 多显示器：每个显示器分别抓，冻结窗口按显示器分别创建。
+
 
 ## 7 依赖增量
 
@@ -67,7 +75,8 @@ OCR 文本后处理（去 CJK 间空格）放壳层，因为它是引擎特性�
 |---|---|---|---|
 | `xcap` | 0.9.11 | Apache-2.0 | 传递依赖全部已在 Cargo.lock |
 | `tauri-plugin-global-shortcut` | 2.4.1 | Apache-2.0 OR MIT | 新增插件 + capability |
-| `native-ocr` | 0.2.1 | MIT | Windows 用已锁的 `windows 0.62.2`；mac 新增 `objc2-vision 0.3.2` |
+| `native-ocr` | 0.2.1 | MIT | Windows 用已锁的 `windows 0.62.2`；mac 侧 Vision 由其内部依赖完成 |
+| `png`（mac target） | 0.18 | MIT OR Apache-2.0 | 已在 lock 内，无新增下载 |
 
 ## 8 拆卡
 

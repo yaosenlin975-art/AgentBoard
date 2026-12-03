@@ -16,6 +16,8 @@
 
 mod autostart;
 mod capture;
+mod capture_geom;
+mod screen_access;
 mod diagnostics;
 mod ocr;
 mod server_process;

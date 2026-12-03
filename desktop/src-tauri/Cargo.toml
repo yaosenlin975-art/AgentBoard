@@ -44,6 +44,17 @@ windows = { version = "0.62", features = [
 ] }
 png = "0.18"
 
+# capture-6（macOS）：屏幕录制 TCC 授权检测走 CGPreflightScreenCaptureAccess /
+# CGRequestScreenCaptureAccess（10.15+ 官方 API，正是为此场景提供）。
+# png 在 mac 侧也要（选区同走 png 编码），所以单独列一份，不进 windows 段。
+# objc2-vision 供 OCR 走 Apple Vision（native-ocr 内部已依赖，这里显式声明是因为
+# 后续若要在壳侧直接调用 VNRecognizeTextRequest 需直接依赖，属 design §7 的增量）。
+[target.'cfg(target_os = "macos")'.dependencies]
+# png 在 mac 侧也要（选区同走 png 编码），所以单独列一份，不进 windows 段。
+# 不在壳侧直接依赖 objc2-vision / objc2-core-graphics：两者都会把 Metal 全家桶拉进解析，
+# 而 OCR 走 Vision 由 native-ocr 内部完成，TCC 检测用 extern "C" + build_vc 的框架链接。
+png = "0.18"
+
 # debug 构建的第三方依赖也开优化：image/png 编码在 dev 默认 opt-level=0 下全屏要 2.5s+，
 # 开 O2 后降到几十毫秒（验收 1 的 300ms 目标）。只影响 [profile.dev.package]，不动 release。
 [profile.dev.package."*"]
