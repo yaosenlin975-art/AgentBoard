@@ -726,7 +726,8 @@ fn build_capture_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, 
         ),
     )
     .title("AgentBoard 截图生成任务")
-    .inner_size(520.0, 640.0)
+    // 高度按 CaptureWindow 实测内容定：640 会裁掉底部「生成任务」按钮，720 完整露出。
+    .inner_size(520.0, 720.0)
     .decorations(true)
     .resizable(true)
     .maximizable(false)
