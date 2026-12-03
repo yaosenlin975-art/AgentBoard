@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { CommanderError, type Command } from 'commander';
-import { request, CliHttpError } from '../api.js';
+import { request, CliHttpError, verifyKnowledgeStoredText } from '../api.js';
 import { escapeAgentField, type AgentField, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { writeListJson, writeObjectJson } from '../json.js';
 import { writeStderr, type Ctx } from '../io.js';
@@ -90,10 +90,23 @@ function outputReceipt(ctx: Ctx, data: unknown): void {
     page.status === undefined ? undefined : `status=${String(page.status)}`,
   ]);
 }
+/** 写响应回执里的页面 id（兼容服务端响应根对象与 {page} 包裹两种形态） */
+function knowledgePageId(data: unknown): string {
+  const response = data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+  const page = response.page !== null && typeof response.page === 'object' && !Array.isArray(response.page)
+    ? response.page as Record<string, unknown>
+    : response;
+  const id = page.id ?? page.page_id;
+  return typeof id === 'string' ? id : '';
+}
 /**
  * P2-04（方向 B §7.2）：文件事实源下「写文件成败即命令成败」，每页 git 快照（page_commit）与
  * 「快照没进 git 即失败」语义随 BORROW-5.1 退役——CLI 不再读 page_commit 字段。
  */
+/** MOJI-GUARD：知识页 create/revise 写完回读正文，失败顶层 exit 1；不自动重试、不自动删除。 */
+async function verifyKnowledgeWrite(ctx: Ctx, data: unknown, scope: { scope: string; workspace_id?: string }, bodyMd: string): Promise<void> {
+  await verifyKnowledgeStoredText(ctx.base, knowledgePageId(data), scope, bodyMd);
+}
 /** KB-CLI-3a（CLI-06）：详情文本渲染单点（show --history 复用，页后追加逐条 rev 行） */
 function renderPageDetail(data: unknown): string {
   const p = data as Record<string, unknown>;
@@ -876,7 +889,10 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       const ctx = context();
       const missing: string[] = [];
       if (!opts.stdin) missing.push('--stdin：正文（最小例：Get-Content body.md -Raw -Encoding UTF8 | kb knowledge create --scope common --title "标题" --slug some-slug --domain knowledge --stdin --sources-file sources.json --evidence-file evidence.json --category design）');      if (opts.sources === undefined && opts.sourcesFile === undefined) missing.push('--sources-file sources.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","source_type":"file","locator":"Docs/api.md"}]（file 来源的 captured_at/content_hash 由 CLI 自动补；也可用 --sources \'<同一 JSON>\'）');      if (opts.evidence === undefined && opts.evidenceFile === undefined) missing.push('--evidence-file evidence.json：文件内容是最小数组 [{"source_id":"file:Docs/api.md","locator":"Docs/api.md:1-20"}]（也可用 --evidence \'<同一 JSON>\'）');      if (missing.length > 0) fail(`create 缺少必填项（逐项补齐后重跑）：\n  - ${missing.join('\n  - ')}\n完整字段说明：kb knowledge create --help`);
-      const data = await request(ctx.base, 'POST', '/api/knowledge/pages', { ...await scopeFor(ctx, opts), ...await content(ctx, opts), title: opts.title, slug: opts.slug });
+      const scope = await scopeFor(ctx, opts);
+      const payload = { ...scope, ...await content(ctx, opts), title: opts.title, slug: opts.slug };
+      const data = await request(ctx.base, 'POST', '/api/knowledge/pages', payload);
+      if (typeof payload.body_md === 'string') await verifyKnowledgeWrite(ctx, data, scope, payload.body_md);
       outputReceipt(ctx, data);
     });
   // C3：revise 也走统一 resolve（此前 --scope 是必填且不 resolve，≥8 位前缀一律 404）
@@ -893,7 +909,9 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
       } catch (error) {
         resolveFailure(ctx, error, id, 'agentboard.knowledge.revise');
       }
-      const data = await request(ctx.base, 'PUT', `/api/knowledge/pages/${encodeURIComponent(pageId)}`, { ...scope, ...await content(ctx, opts), ...(opts.title !== undefined ? { title: opts.title } : {}), expected_revision: Number(opts.expectedRevision) });
+      const payload = { ...scope, ...await content(ctx, opts), ...(opts.title !== undefined ? { title: opts.title } : {}), expected_revision: Number(opts.expectedRevision) };
+      const data = await request(ctx.base, 'PUT', `/api/knowledge/pages/${encodeURIComponent(pageId)}`, payload);
+      if (typeof payload.body_md === 'string') await verifyKnowledgeWrite(ctx, data, scope, payload.body_md);
       outputReceipt(ctx, data);
     });
   // C4：--scope 可省略（与 show 同一 resolve 路径）；--expected-revision 改为手动校验——

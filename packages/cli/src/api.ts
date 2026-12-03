@@ -402,3 +402,21 @@ export async function verifyCommentStoredText(base: string, issueId: string, com
   }
   assertStoredTexts(`评论 ${commentId}`, [{ field: '评论内容', sent, stored: pieces.join('') }]);
 }
+
+/** 知识页 create / revise 写入后回读正文：只比对本次提交的 body_md。 */
+export async function verifyKnowledgeStoredText(
+  base: string,
+  pageId: string,
+  scope: { scope: string; workspace_id?: string },
+  sentBodyMd: string,
+): Promise<void> {
+  const params = new URLSearchParams({ scope: scope.scope });
+  if (scope.workspace_id !== undefined) params.set('workspace_id', scope.workspace_id);
+  let stored: { body_md?: string };
+  try {
+    stored = await request<{ body_md?: string }>(base, 'GET', `/api/knowledge/pages/${encodeURIComponent(pageId)}?${params.toString()}`);
+  } catch (err) {
+    throw readbackFailure(err, `知识页 ${pageId}`);
+  }
+  assertStoredTexts(`知识页 ${pageId}`, [{ field: '正文', sent: sentBodyMd, stored: stored.body_md ?? '' }]);
+}

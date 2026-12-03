@@ -8,6 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/index.js';
 const page = { id: 'p', scope: 'common', revision: 1, title: '缓存', body_md: '正文', sources: [{ source_id: 's' }], evidence: [{ locator: 'issue:1' }] };
 function io(stdin = '正文') { const out: string[] = []; const err: string[] = []; return { out, err, write: (s: string) => out.push(s), writeErr: (s: string) => err.push(s), readStdin: async () => stdin }; }
+/** MOJI-GUARD：每次请求给新的 Response（避免同一个 Response 被 POST/GET 各读一次时 Body unusable），写回执回显提交的 body_md */
+function echoFetch(pageLike: Record<string, unknown>, workspaces?: unknown) {
+  let lastBody = pageLike.body_md;
+  return vi.fn(async (url: unknown, init?: RequestInit) => {
+    if (String(url).includes('/api/workspaces')) return new Response(JSON.stringify(workspaces ?? []));
+    if (init?.body !== undefined) {
+      const sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+      if (typeof sent.body_md === 'string') lastBody = sent.body_md;
+    }
+    return new Response(JSON.stringify({ ...pageLike, body_md: lastBody }));
+  });
+}
 beforeEach(() => vi.stubEnv('KB_OUTPUT', 'legacy'));
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -63,8 +75,9 @@ describe('knowledge CLI', () => {
     expect(JSON.parse(stream.out.join('')).items[0]).toMatchObject({ scope: 'common', revision: 1, sources: page.sources, evidence: page.evidence });
   });
   it('create reads UTF8 stdin with explicit scope', async () => {
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io('中文\n多行');
-    expect(await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 'cache', '--title', '缓存', '--stdin', '--sources', JSON.stringify([{ source_id: 'file:README.md', source_type: 'file', locator: 'README.md', captured_at: 1763000000000, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'file:README.md', locator: 'issue:1' }])], stream)).toBe(0);
+    const fetch = echoFetch(page); vi.stubGlobal('fetch', fetch); const stream = io('中文\n多行');
+    const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 'cache', '--title', '缓存', '--stdin', '--sources', JSON.stringify([{ source_id: 'file:README.md', source_type: 'file', locator: 'README.md', captured_at: 1763000000000, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'file:README.md', locator: 'issue:1' }])], stream);
+    expect(code).toBe(0);
     expect(JSON.parse(fetch.mock.calls[0]![1].body)).toMatchObject({ scope: 'common', body_md: '中文\n多行' });
     expect(stream.out.join('')).toContain('缓存');
   });
@@ -108,7 +121,7 @@ describe('knowledge CLI', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kb-cli6-'));
     const file = join(dir, 'src.md');
     writeFileSync(file, '来源正文', 'utf8');
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io();
+    const fetch = echoFetch(page); vi.stubGlobal('fetch', fetch); const stream = io();
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'file:src.md', source_type: 'file', locator: file }]), '--evidence', JSON.stringify([{ source_id: 'file:src.md', locator: 'src.md:1-1' }])], stream);
     expect(code).toBe(0);
     const body = JSON.parse(fetch.mock.calls[0]![1].body);
@@ -123,7 +136,7 @@ describe('knowledge CLI', () => {
     const dir = mkdtempSync(join(tmpdir(), 'kb-cli6-'));
     const file = join(dir, 'src.md');
     writeFileSync(file, '来源正文', 'utf8');
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io();
+    const fetch = echoFetch(page); vi.stubGlobal('fetch', fetch); const stream = io();
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'file:src.md', source_type: 'file', locator: file, captured_at: 123, content_hash: 'f'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'file:src.md', locator: 'src.md:1-1' }])], stream);
     expect(code).toBe(0);
     expect(JSON.parse(fetch.mock.calls[0]![1].body).sources[0]).toMatchObject({ captured_at: 123, content_hash: 'f'.repeat(64) });
@@ -163,7 +176,7 @@ describe('knowledge CLI', () => {
     const evidence = join(dir, 'evidence.json');
     writeFileSync(sources, JSON.stringify([{ source_id: 'file:README.md', source_type: 'file', locator: 'README.md', captured_at: 1, content_hash: 'b'.repeat(64) }]), 'utf8');
     writeFileSync(evidence, JSON.stringify([{ source_id: 'file:README.md', locator: 'file:1-20' }]), 'utf8');
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io('正文');
+    const fetch = echoFetch(page); vi.stubGlobal('fetch', fetch); const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources-file', sources, '--evidence-file', evidence], stream);
     expect(code).toBe(0);
     const body = JSON.parse(fetch.mock.calls[0]![1].body);
@@ -291,24 +304,26 @@ describe('knowledge CLI：C category/landed', () => {
   const ws = { id: 'w1', name: '项目', path: 'D:/project', created_at: 1 };
 
   it('create 传 --category/--landed 时进请求体', async () => {
-    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes('/api/workspaces') ? [ws] : page)));
+    const fetch = echoFetch(page, [ws]);
     vi.stubGlobal('fetch', fetch);
     const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'workspace', '--workspace', 'w1', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'a', source_type: 'file', locator: 'x', captured_at: 1, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'a', locator: 'x' }]), '--category', 'design', '--landed', 'partial'], stream);
     expect(code).toBe(0);
-    const body = JSON.parse(String((fetch.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>;
+    const writeCall = fetch.mock.calls.find(([, init]) => init?.body !== undefined)!;
+    const body = JSON.parse(String(writeCall[1]?.body)) as Record<string, unknown>;
     expect(body.category).toBe('design');
     expect(body.landed).toBe('partial');
   });
 
   it('KB-LANDED：open 分类也接受 --landed（不再被客户端拦截）', async () => {
     const openPage = { ...page, category: 'open', landed: 'partial' };
-    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes('/api/workspaces') ? [ws] : openPage)));
+    const fetch = echoFetch(openPage, [ws]);
     vi.stubGlobal('fetch', fetch);
     const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'workspace', '--workspace', 'w1', '--slug', 's', '--title', 't', '--stdin', '--sources', JSON.stringify([{ source_id: 'a', source_type: 'file', locator: 'x', captured_at: 1, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'a', locator: 'x' }]), '--category', 'open', '--landed', 'partial'], stream);
     expect(code).toBe(0);
-    const body = JSON.parse(String((fetch.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>;
+    const writeCall = fetch.mock.calls.find(([, init]) => init?.body !== undefined)!;
+    const body = JSON.parse(String(writeCall[1]?.body)) as Record<string, unknown>;
     expect(body.category).toBe('open');
     expect(body.landed).toBe('partial');
   });
@@ -493,7 +508,7 @@ describe('knowledge CLI：show 省略 scope / find-source / create-revise link�
 
   it('create 文本输出在标题后补 link 行', async () => {
     const created = { ...pageWs, link: { ref: 'knowledge:p-ws' } };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(created)))); const stream = io('正文');
+    vi.stubGlobal('fetch', echoFetch(created)); const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', '标题', '--stdin', '--sources', JSON.stringify([{ source_id: 'file:README.md', source_type: 'file', locator: 'README.md', captured_at: 1, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 'file:README.md', locator: 'file:1-20' }])], stream);
     expect(code).toBe(0);
     expect(stream.out.join('')).toContain('link: knowledge:p-ws');
@@ -644,7 +659,7 @@ describe('KB-CREATE-ERGO：JSON 文件 BOM、--hash-from-file、domain/scope 说
     const evidence = join(dir, 'evidence.json');
     writeFileSync(sources, `${BOM}${JSON.stringify([{ ...sourceRow, content_hash: 'a'.repeat(64) }])}`, 'utf8');
     writeFileSync(evidence, `${BOM}${JSON.stringify([{ source_id: 'file:README.md', locator: 'README.md:1-20' }])}`, 'utf8');
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io('正文');
+    const fetch = echoFetch(page); vi.stubGlobal('fetch', fetch); const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources-file', sources, '--evidence-file', evidence], stream);
     expect(code).toBe(0);
     expect(stream.err.join('')).toContain('检测到 UTF-8 BOM，已剥离');
@@ -664,7 +679,7 @@ describe('KB-CREATE-ERGO：JSON 文件 BOM、--hash-from-file、domain/scope 说
     const evidence = join(dir, 'evidence.json');
     writeFileSync(evidence, JSON.stringify([{ source_id: 'file:README.md', locator: 'README.md:1-20' }]), 'utf8');
     const expected = createHash('sha256').update(readFileSync(target)).digest('hex');
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(page))); vi.stubGlobal('fetch', fetch); const stream = io('正文');
+    const fetch = echoFetch(page); vi.stubGlobal('fetch', fetch); const stream = io('正文');
     const code = await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 's', '--title', 't', '--stdin', '--sources-file', sources, '--evidence-file', evidence, '--hash-from-file', `file:README.md=${target}`], stream);
     expect(code).toBe(0);
     const body = JSON.parse(fetch.mock.calls[0]![1].body);
@@ -843,7 +858,7 @@ describe('knowledge CLI：agent-v1', () => {
 
   it('create/revise/action/rename/reconcile/export/import 只输出紧凑回执', async () => {
     const page = { id: 'p1', slug: 'cache', scope: 'common', revision: 4, title: '缓存', status: 'active', body_md: 'long body', link_info: { text: 'large' } };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(page))));
+    vi.stubGlobal('fetch', echoFetch(page));
     const created = io();
     expect(await main(['node', 'kb', 'knowledge', 'create', '--scope', 'common', '--slug', 'cache', '--title', '缓存', '--stdin', '--sources', JSON.stringify([{ source_id: 's', source_type: 'file', locator: 'README.md', captured_at: 1, content_hash: 'a'.repeat(64) }]), '--evidence', JSON.stringify([{ source_id: 's', locator: 'README.md:1' }])], created)).toBe(0);
     expect(created.out.join('')).toBe('PAGE | p1 | cache | rev=4 | status=active\n');
