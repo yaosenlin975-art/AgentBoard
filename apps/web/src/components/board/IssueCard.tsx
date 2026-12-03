@@ -14,6 +14,7 @@ import { dependencyBadge } from '../../lib/dependency';
 import { GRAB_CURSOR, GRABBING_CURSOR } from '../../lib/cursor';
 import { DecisionMark } from '../decisions/DecisionMark';
 import { usePanelStore } from '../../state/panelStore';
+import { AgentPresence } from '../ui/AgentPresence';
 
 /**
  * UNSLOP：左缘 3px 是「状态轨」（签名细节），优先级退到文本层。
@@ -84,7 +85,10 @@ function IssueCardContents({ issue }: { issue: Issue }) {
         <DecisionMark issue={issue} />
         {claimed && (
           <Badge tone="neutral" title={leaseExpired ? '租约已过期，可被其他 agent 抢占' : '占用中'}>
-            <span data-testid={`claimed-badge-${issue.id}`}>{leaseExpired ? `占用过期 · ${claimedCli(claimedBy)}` : claimedCli(claimedBy)}</span>
+            <span data-testid={`claimed-badge-${issue.id}`} className="inline-flex items-center gap-1">
+              {claimedBy.startsWith('agent:') && <AgentPresence cliId={claimedCli(claimedBy)} />}
+              {leaseExpired ? `占用过期 · ${claimedCli(claimedBy)}` : claimedCli(claimedBy)}
+            </span>
           </Badge>
         )}
         {issue.comment_count > 0 && (

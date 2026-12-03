@@ -15,6 +15,7 @@ import type { Issue, IssueStatus, Priority } from '@agentboard/shared';
 import { formatDueShort, isOverdue, overdueDays } from '../../lib/planningSort';
 import { ISSUE_STATUSES, patchIssueStatus } from '../../lib/issueStatus';
 import { isClosed, useWorkspaceStatuses } from '../../lib/workspaceStatuses';
+import { AgentPresence } from '../ui/AgentPresence';
 
 type ChipKey = 'status' | 'priority' | 'due' | 'owner';
 
@@ -281,6 +282,9 @@ export function MetaRow({
           </span>
           {claimedBy === null ? '未领取' : `${ownerName(claimedBy)} · ${silent}`}
         </button>
+        {claimedBy !== null && claimedBy.startsWith('agent:') && (
+          <AgentPresence cliId={ownerName(claimedBy)} issueId={issue.id} />
+        )}
       </span>
 
       {open === 'status' && (
