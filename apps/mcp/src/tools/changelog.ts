@@ -4,7 +4,7 @@ import { z } from 'zod/v4';
 import type { McpConfig } from '../config.js';
 import { requireAgentId, resolveWorkspaceId } from '../config.js';
 import { AgentBoardApiClient } from '../apiClient.js';
-import { mcpToolFailure, mcpToolSuccess } from './result.js';
+import { registerBoardTool } from './register.js';
 import { changeTypeField, requestIdField, workspaceField } from './schemaText.js';
 
 type JsonObject = Record<string, unknown>;
@@ -38,82 +38,64 @@ function summarizeEntry(entry: JsonObject): JsonObject {
 }
 
 export function registerChangelogTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
-  const register = (
-    name: string,
-    description: string,
-    inputSchema: z.ZodTypeAny,
-    run: (input: any) => Promise<unknown>,
-    readOnly = true,
-  ) => {
-    const handler = async (input: any) => {
-      try {
-        return mcpToolSuccess(await run(input), `${name} succeeded.`);
-      } catch (error) {
-        return mcpToolFailure(error);
-      }
-    };
-    const meta = { description, inputSchema, annotations: { readOnlyHint: readOnly } };
-    server.registerTool(name, meta, handler);
-  };
-
-  register(
-    'list_changelog',
-    'List change-log entries with 300-character body previews.',
-    z.object({
+  registerBoardTool(server, {
+    name: 'list_changelog',
+    description: 'List change-log entries with 300-character body previews.',
+    inputSchema: z.object({
       ...workspaceField,
       limit: z.number().int().min(1).max(100).default(20).describe('Max entries, 1-100 (default 20).'),
       offset: z.number().int().min(0).default(0).describe('Zero-based row offset (default 0).'),
       change_type: changeTypeSchema.optional(),
       q: z.string().trim().max(200).optional().describe('Optional case-insensitive substring filter over title and body.'),
     }).strict(),
-    async ({ workspace_id, limit, offset, change_type, q }) => {
-      const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-      const page = await api.get<{ items: JsonObject[]; next_offset: number | null }>(
-        `/workspaces/${encodeURIComponent(workspaceId)}/changelog`,
-        { limit, offset, ...(change_type === undefined ? {} : { change_type }), ...(q === undefined ? {} : { q }) },
-        'WORKSPACE_NOT_FOUND',
-      );
-      return {
-        workspace_id: workspaceId,
-        items: (page.items ?? []).map(summarizeEntry),
-        next_offset: page.next_offset ?? null,
-      };
-    },
-  );
+  }, async ({ workspace_id, limit, offset, change_type, q }) => {
+    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    const page = await api.get<{ items: JsonObject[]; next_offset: number | null }>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/changelog`,
+      { limit, offset, ...(change_type === undefined ? {} : { change_type }), ...(q === undefined ? {} : { q }) },
+      'WORKSPACE_NOT_FOUND',
+    );
+    return {
+      workspace_id: workspaceId,
+      items: (page.items ?? []).map(summarizeEntry),
+      next_offset: page.next_offset ?? null,
+    };
+  });
 
-  register(
-    'get_changelog',
-    'Read one change-log entry and a bounded body window.',
-    z.object({
+  registerBoardTool(server, {
+    name: 'get_changelog',
+    description: 'Read one change-log entry and a bounded body window.',
+    inputSchema: z.object({
       ...workspaceField,
       changelog_id: z.string().trim().min(1).describe('Change-log entry UUID from list_changelog.'),
       body_offset: z.number().int().min(0).default(0).describe('Character offset into body_md (default 0).'),
       body_max_chars: z.number().int().min(1).max(20000).default(12000)
         .describe('Max body characters, 1-20000 (default 12000). Continue from next_offset_chars.'),
     }).strict(),
-    async ({ workspace_id, changelog_id, body_offset, body_max_chars }) => {
-      const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-      const entry = await api.get<JsonObject>(
-        `/workspaces/${encodeURIComponent(workspaceId)}/changelog/${encodeURIComponent(changelog_id)}`,
-        {},
-        'CHANGELOG_NOT_FOUND',
-      );
-      const window = textWindow(String(entry.body_md ?? ''), body_offset, body_max_chars);
-      return {
-        entry: {
-          ...entry,
-          body_md: window.content,
-          body_truncated: window.truncated,
-          next_offset_chars: window.next_offset_chars,
-        },
-      };
-    },
-  );
+  }, async ({ workspace_id, changelog_id, body_offset, body_max_chars }) => {
+    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    const entry = await api.get<JsonObject>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/changelog/${encodeURIComponent(changelog_id)}`,
+      {},
+      'CHANGELOG_NOT_FOUND',
+    );
+    const window = textWindow(String(entry.body_md ?? ''), body_offset, body_max_chars);
+    return {
+      entry: {
+        ...entry,
+        body_md: window.content,
+        body_truncated: window.truncated,
+        next_offset_chars: window.next_offset_chars,
+      },
+    };
+  });
 
-  register(
-    'create_changelog',
-    'Append a change-log entry; pass issue_id to satisfy that task changelog gate.',
-    z.object({
+  registerBoardTool(server, {
+    name: 'create_changelog',
+    description: 'Append a change-log entry; pass issue_id to satisfy that task changelog gate.',
+    readOnly: false,
+    mutation: true,
+    inputSchema: z.object({
       ...workspaceField,
       ...requestIdField,
       title: z.string().trim().min(1).max(200).describe('Entry title, one line.'),
@@ -125,26 +107,24 @@ export function registerChangelogTools(server: McpServer, config: McpConfig, api
       issue_id: z.string().uuid().optional()
         .describe('Task UUID this entry belongs to. Set it so complete_task can pass the changelog gate for that task.'),
     }).strict(),
-    async ({ workspace_id, request_id, title, body_md, change_type, occurred_at, issue_id }) => {
-      const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-      const actor = requireAgentId(config);
-      const entry = await api.mutate<JsonObject>(
-        'POST',
-        `/workspaces/${encodeURIComponent(workspaceId)}/changelog`,
-        {
-          title,
-          body_md,
-          change_type,
-          actor,
-          ...(occurred_at === undefined ? {} : { occurred_at }),
-          ...(issue_id === undefined ? {} : { issue_id }),
-        },
-        request_id,
-        undefined,
-        'WORKSPACE_NOT_FOUND',
-      );
-      return { entry: summarizeEntry(entry) };
-    },
-    false,
-  );
+  }, async ({ workspace_id, request_id, title, body_md, change_type, occurred_at, issue_id }) => {
+    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    const actor = requireAgentId(config);
+    const entry = await api.mutate<JsonObject>(
+      'POST',
+      `/workspaces/${encodeURIComponent(workspaceId)}/changelog`,
+      {
+        title,
+        body_md,
+        change_type,
+        actor,
+        ...(occurred_at === undefined ? {} : { occurred_at }),
+        ...(issue_id === undefined ? {} : { issue_id }),
+      },
+      request_id,
+      undefined,
+      'WORKSPACE_NOT_FOUND',
+    );
+    return { entry: summarizeEntry(entry) };
+  });
 }

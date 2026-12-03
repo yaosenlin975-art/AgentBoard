@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { textWindow, type Issue, type IssueComment, type IssueTreePage, type KnowledgeHint, type PageResult, type TaskPreview, type Workspace } from '@agentboard/shared';
+import { type Issue, type IssueComment, type IssueTreePage, type KnowledgeHint, type PageResult, type TaskPreview, type Workspace } from '@agentboard/shared';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpConfig } from '../config.js';
-import { McpError, requireAgentId, resolveWorkspaceId } from '../config.js';
+import { McpError, requireAgentId } from '../config.js';
 import { AgentBoardApiClient } from '../apiClient.js';
-import { mcpToolSuccess } from './result.js';
 import { registerBoardTool } from './register.js';
+import { resolveTaskContext, resolveWorkspaceContext } from './context.js';
 import {
   compactTask,
   fenceField,
@@ -17,7 +17,6 @@ import {
   taskStatusField,
   workspaceField,
 } from './schemaText.js';
-import { resolveTaskId } from './taskRef.js';
 
 const prioritySchema = priorityField;
 /**
@@ -126,59 +125,9 @@ function isBlankDescription(text: string | undefined): boolean {
   return stripped === '';
 }
 
-function boundedMutationData(data: unknown): unknown {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
-  const result = { ...data as Record<string, unknown> };
-  if (typeof result.description === 'string') {
-    const window = textWindow(result.description);
-    result.description = window.content;
-    result.description_truncated = window.truncated;
-    result.next_description_offset_chars = window.next_offset_chars;
-  }
-  if (result.comment && typeof result.comment === 'object' && !Array.isArray(result.comment)) {
-    const comment = { ...result.comment as Record<string, unknown> };
-    if (typeof comment.content === 'string') {
-      const window = textWindow(comment.content);
-      comment.content = window.content;
-      comment.truncated = window.truncated;
-      comment.next_content_offset_chars = window.next_offset_chars;
-    }
-    result.comment = comment;
-  }
-  return result;
-}
-
 function derivedRequestId(base: string, purpose: string): string {
   const hex = createHash('sha256').update(`${base}:${purpose}`).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
-
-/** Write receipts expose only state needed for the next decision. */
-function compactMutationReceipt(data: unknown): Record<string, unknown> {
-  const source = data && typeof data === 'object' ? data as Record<string, unknown> : {};
-  // Non-task mutations (delete/accept/workspace lifecycle) keep their own compact result shape.
-  if (source.id === undefined || source.archived_at !== undefined || source.archived_reason !== undefined) return source;
-  const keys = [
-    'id', 'workspace_id', 'title', 'status', 'priority', 'parent_issue_id',
-    'claimed_by', 'claimed_at', 'claim_fence', 'updated_at',
-    'git_commit', 'knowledge_hint', 'comment', 'claim', 'changelog', 'skipped',
-  ];
-  const result = Object.fromEntries(keys.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
-  if (result.comment && typeof result.comment === 'object' && !Array.isArray(result.comment)) {
-    const comment = result.comment as Record<string, unknown>;
-    const window = textWindow(typeof comment.content === 'string' ? comment.content : '', 0, 12000);
-    result.comment = {
-      id: comment.id,
-      issue_id: comment.issue_id,
-      author: comment.author,
-      ts: comment.ts,
-      content: window.content,
-      truncated: window.truncated,
-      next_content_offset_chars: window.next_offset_chars,
-      ...(comment.attachments ? { attachments: comment.attachments } : {}),
-    };
-  }
-  return result;
 }
 
 function compactComments(page: PageResult<{ id: string; author: string; ts: number; snippet: string; has_more: boolean; attachments?: IssueComment['attachments'] }>) {
@@ -232,16 +181,14 @@ async function completeForFinish(
 
 export function registerTaskTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
   // ponytail: SDK schemas validate inputs; this wrapper keeps every tool's result and error shape identical.
-  // CR2-8：注册样板收敛到 registerBoardTool；这里只剩写工具的结果裁剪（boundedMutationData）
+  // CR2-8：注册样板收敛到 registerBoardTool；写工具回执裁剪由 spec.mutation 统一承担
   const register = (name: string, description: string, inputSchema: z.ZodObject<any>, run: (input: any) => Promise<unknown>, readOnly = true) =>
     registerBoardTool(server, {
       name,
       description,
       inputSchema,
       readOnly,
-      ...(readOnly
-        ? {}
-        : { onResult: (data: unknown, summary: string) => mcpToolSuccess(compactMutationReceipt(boundedMutationData(data)), summary) }),
+      ...(readOnly ? {} : { mutation: true }),
     }, run);
 
   register('list_workspaces', 'List active workspaces; set include_archived to include archived rows. Paths are omitted.', z.object({
@@ -290,7 +237,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       message: 'kinds/unclaimed/unfinished/all_status apply to the flat list only; drop them in tree mode.',
     }),
   async ({ workspace_id, status, kinds, unclaimed, unfinished, all_status, tree, parent_issue_id, cursor, limit, offset }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    const { workspaceId } = resolveWorkspaceContext(config, workspace_id);
     if (tree) {
       const page = await api.get<IssueTreePage>('/issues/tree', {
         workspace: workspaceId,
@@ -329,8 +276,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     description_max_chars: z.number().int().min(1).max(40000).default(12000)
       .describe('Max description chars, 1-40000 (default 12000).'),
   }).strict(), async ({ workspace_id, task_id, description_offset_chars, description_max_chars }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.get<TaskPreview>(`/issues/${encodeURIComponent(taskId)}`, {
       workspace_id: workspaceId,
       description_offset_chars,
@@ -343,8 +289,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...taskIdField,
     ...pageFields,
   }).strict(), async ({ workspace_id, task_id, limit, offset }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const page = await api.get<PageResult<{ id: string; author: string; ts: number; snippet: string; has_more: boolean; attachments?: IssueComment['attachments'] }>>(
       `/issues/${encodeURIComponent(taskId)}/comments`, { workspace_id: workspaceId, limit, offset },
     );
@@ -360,8 +305,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     content_max_chars: z.number().int().min(1).max(40000).default(12000)
       .describe('Maximum comment characters to return, 1-40000 (default 12000).'),
   }).strict(), async ({ workspace_id, task_id, comment_id, content_offset_chars, content_max_chars }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const comment = await api.get<IssueComment & { truncated: boolean; next_content_offset_chars: number | null }>(
       `/issues/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(comment_id)}`,
       { workspace_id: workspaceId, content_offset_chars, content_max_chars },
@@ -392,8 +336,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       .describe('Parent task UUID to nest this task under; omit or null for a root task.'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, title, description, allow_empty, priority, labels, parent_issue_id, request_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const agentId = requireAgentId(config);
+    const { workspaceId, agentId } = resolveWorkspaceContext(config, workspace_id);
     if (allow_empty !== true && isBlankDescription(description)) {
       throw new Error('描述不能为空：请写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）；批量建卡或纯父卡可传 allow_empty=true 跳过空面校验');
     }
@@ -423,9 +366,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
   }).strict().refine((input) => ['title', 'description', 'priority', 'labels', 'sort_order', 'parent_issue_id'].some((key) => input[key as keyof typeof input] !== undefined), {
     message: 'At least one task field must be provided.',
   }), async ({ workspace_id, task_id, expected_updated_at, request_id, fence, ...patch }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<Issue>('PATCH', `/issues/${encodeURIComponent(taskId)}`, {
       workspace_id: workspaceId, agent_id: agentId, expected_updated_at, ...patch,
     }, request_id, undefined, undefined, fence);
@@ -436,9 +377,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...taskIdField,
     ...requestIdField,
   }).strict(), async ({ workspace_id, task_id, request_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<Issue & { claim_fence: number }>('POST', `/issues/${encodeURIComponent(taskId)}/claim`, {
       workspace_id: workspaceId, agent_id: agentId, knowledge_enabled: false,
     }, request_id, 'TASK_CLAIMED');
@@ -451,8 +390,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       .describe('Recent comments to include, 0-20 (default 5).'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, task_id, comments, request_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const claimed = await claimForWork(api, config, workspaceId, taskId, request_id);
     // A post-claim read failure leaves the task claimed; return the error instead of fabricating a package.
     const task = await api.get<TaskPreview>(`/issues/${encodeURIComponent(taskId)}`, {
@@ -486,9 +424,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, request_id, fence }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<Issue & { comment: IssueComment | null }>('POST', `/issues/${encodeURIComponent(taskId)}/release`, {
       workspace_id: workspaceId, agent_id: agentId,
     }, request_id, undefined, undefined, fence);
@@ -502,9 +438,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     fence: z.number().int().min(0).optional()
       .describe('Claim fence/epoch from claim_task; stale fence → 409 STALE_FENCE. Omit to skip the check.'),
   }).strict(), async ({ workspace_id, task_id, content, request_id, fence }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<{ comment: IssueComment; woke: boolean }>('POST', `/issues/${encodeURIComponent(taskId)}/comments`, {
       workspace_id: workspaceId, content, agent_id: agentId,
     }, request_id, undefined, undefined, fence);
@@ -526,8 +460,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, notes, scope, changelog_id, skip_changelog, board_only, request_id, fence }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return completeForFinish(api, config, workspaceId, taskId, {
       notes, scope, changelog_id, skip_changelog, board_only, request_id, fence,
     });
@@ -559,9 +492,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     if (no_changelog !== true && (changelog_title === undefined || changelog_title.trim() === '')) {
       throw new McpError('VALIDATION_ERROR', 'finish_task requires changelog_title unless no_changelog=true.');
     }
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     let changelogId: string | undefined;
     if (no_changelog !== true) {
       const rawChangelogBody = changelog_body ?? notes;
@@ -604,8 +535,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...workspaceField,
     ...taskIdField,
   }).strict(), async ({ workspace_id, task_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     await api.delete(`/issues/${encodeURIComponent(taskId)}`, 'TASK_CONFLICT', 'TASK_NOT_FOUND');
     return { deleted: true, task_id: taskId };
   }, false);
@@ -618,9 +548,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, reason, request_id, fence }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<Issue & { comment: IssueComment | null }>('POST', `/issues/${encodeURIComponent(taskId)}/fail`, {
       workspace_id: workspaceId, agent_id: agentId, reason,
     }, request_id, undefined, undefined, fence);
@@ -632,9 +560,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, request_id, fence }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<Issue>('POST', `/issues/${encodeURIComponent(taskId)}/close`, {
       workspace_id: workspaceId, agent_id: agentId,
     }, request_id, 'INVALID_TRANSITION', 'TASK_NOT_FOUND', fence);
@@ -648,34 +574,19 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       .describe('Target status to reopen into; must be a status defined in this workspace. Defaults to 待规划.'),
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, request_id, status, fence }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<Issue>('POST', `/issues/${encodeURIComponent(taskId)}/reopen`, {
       workspace_id: workspaceId, agent_id: agentId, ...(status === undefined ? {} : { status }),
     }, request_id, 'INVALID_TRANSITION', 'TASK_NOT_FOUND', fence);
   }, false);
 
-  const registerTaskMutation = (
-    name: string,
-    description: string,
-    inputSchema: z.ZodObject<any>,
-    run: (input: any) => Promise<unknown>,
-  ) => registerBoardTool(server, {
-    name,
-    description,
-    inputSchema,
-    readOnly: false,
-    onResult: (data: unknown, summary: string) => mcpToolSuccess(compactMutationReceipt(boundedMutationData(data)), summary),
-  }, run);
-
-  registerTaskMutation('archive_workspace', 'Archive a workspace while preserving its tasks and data. Unfinished tasks or localizing state require a non-empty reason.', z.object({
+  register('archive_workspace', 'Archive a workspace while preserving its tasks and data. Unfinished tasks or localizing state require a non-empty reason.', z.object({
     ...workspaceField,
     reason: z.string().trim().min(1).max(500).optional()
       .describe('Optional archive note.'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, reason, request_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    const { workspaceId } = resolveWorkspaceContext(config, workspace_id);
     requireAgentId(config);
     const updated = await api.mutate<Workspace & { archived_reason?: string | null }>(
       'PATCH',
@@ -686,13 +597,13 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       'WORKSPACE_NOT_FOUND',
     );
     return { id: updated.id, name: updated.name, archived_at: updated.archived_at, archived_reason: updated.archived_reason ?? null };
-  });
+  }, false);
 
-  registerTaskMutation('restore_workspace', 'Restore an archived workspace with its original UUID, path, order, tasks, and data.', z.object({
+  register('restore_workspace', 'Restore an archived workspace with its original UUID, path, order, tasks, and data.', z.object({
     ...workspaceField,
     ...requestIdField,
   }).strict(), async ({ workspace_id, request_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
+    const { workspaceId } = resolveWorkspaceContext(config, workspace_id);
     requireAgentId(config);
     const updated = await api.mutate<Workspace>(
       'PATCH',
@@ -703,9 +614,9 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       'WORKSPACE_NOT_FOUND',
     );
     return { id: updated.id, name: updated.name, archived_at: updated.archived_at };
-  });
+  }, false);
 
-  registerTaskMutation('accept_task', 'Record a structured acceptance verdict on a task waiting for review (待验收); status does not change.', z.object({
+  register('accept_task', 'Record a structured acceptance verdict on a task waiting for review (待验收); status does not change.', z.object({
     ...workspaceField,
     ...taskIdField,
     verdict: z.enum(['pass', 'fail']).default('pass').describe('Acceptance verdict: pass or fail (default pass).'),
@@ -715,9 +626,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, verdict, note, reviewer, request_id, fence }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
-    const agentId = requireAgentId(config);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const issue = await api.get<Issue>(`/issues/${encodeURIComponent(taskId)}`, {}, 'TASK_NOT_FOUND');
     if (issue.workspace_id !== workspaceId) throw new McpError('WORKSPACE_BOUND', 'The task belongs to a different workspace.');
     if (issue.status !== '待验收') {
@@ -729,5 +638,5 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       workspace_id: workspaceId, content, agent_id: agentId,
     }, request_id, undefined, undefined, fence);
     return { task_id: taskId, verdict, reviewer: reviewer ?? agentId, comment: response.comment };
-  });
+  }, false);
 }

@@ -7,11 +7,12 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { Issue } from '@agentboard/shared';
 import { z } from 'zod/v4';
 import type { McpConfig } from '../config.js';
-import { McpError, requireAgentId, resolveWorkspaceId } from '../config.js';
+import { McpError, requireAgentId } from '../config.js';
 import { AgentBoardApiClient } from '../apiClient.js';
 import { registerBoardTool } from './register.js';
 import { requestIdField, taskIdField, workspaceField } from './schemaText.js';
 import { resolveTaskId } from './taskRef.js';
+import { resolveTaskContext } from './context.js';
 
 const issueIdField = {
   task_id: taskIdField.task_id.describe('Blocked task UUID.'),
@@ -34,8 +35,7 @@ export function registerDependencyTools(server: McpServer, config: McpConfig, ap
       ...issueIdField,
     }).strict(),
   }, async ({ workspace_id, task_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const view = await api.get<DependencyView>(`/issues/${encodeURIComponent(taskId)}/dependencies`, { workspace_id: workspaceId });
     return { ...view, workspace_id: workspaceId };
   });
@@ -51,8 +51,7 @@ export function registerDependencyTools(server: McpServer, config: McpConfig, ap
     }).strict(),
     readOnly: false,
   }, async ({ workspace_id, task_id, blocker_task_id, request_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const blockerTaskId = await resolveTaskId(api, workspaceId, blocker_task_id);
     try {
       const view = await api.mutate<DependencyView>('POST', `/issues/${encodeURIComponent(taskId)}/dependencies`, {
@@ -82,8 +81,7 @@ export function registerDependencyTools(server: McpServer, config: McpConfig, ap
     }).strict(),
     readOnly: false,
   }, async ({ workspace_id, task_id, blocker_task_id }) => {
-    const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
-    const taskId = await resolveTaskId(api, workspaceId, task_id);
+    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const blockerTaskId = await resolveTaskId(api, workspaceId, blocker_task_id);
     // DELETE 的 workspace_id 走 query（服务端 `/api/issues/:id` 中间件从 query/body 取并校验归属）
     await api.delete(

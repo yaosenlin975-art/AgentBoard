@@ -296,6 +296,8 @@ async function readKnowledge(
     if (!found) throw new McpError('KNOWLEDGE_RESULT_TOO_LARGE', 'Page metadata and the requested source/evidence windows exceed the 40,000-character limit. Reduce sources_limit or evidence_limit and continue from their offsets.');
   }
 
+  // 死路径：服务端 GET /knowledge/pages/:id/revisions 恒返回空列表（apps/server/src/api/knowledgeRoutes.ts:388-391
+  // 「§8 #5 放弃单页历史」），真实环境 revisions 永远为空；保留此拟合分支与 include_history 参数是契约要求。
   if (input.include_history && revisions.length) {
     let accepted = 0;
     for (let count = 1; count <= revisions.length; count++) {
