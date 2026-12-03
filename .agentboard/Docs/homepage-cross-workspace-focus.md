@@ -2,13 +2,13 @@
 id: 20dc5cd1-5c08-49f8-95f5-4dd520717d24
 slug: homepage-cross-workspace-focus
 title: "首页：跨工作区总览与当前系统推进"
-revision: 2
+revision: 3
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: ui
 category: design
-landed: partial
+landed: landed
 sources:
   - source_id: "import:d5642639928e"
     source_type: file
@@ -18,10 +18,10 @@ sources:
 evidence:
   - source_id: "import:d5642639928e"
     locator: "D:\\WorkSpaces\\任务看板\\Docs\\design-2026-12-03-homepage.md"
-content_hash: f22e1030e7763386f0ef78ef1b33f26c84521e2def710c7c66ea0f781fe804c8
+content_hash: d4779d0e16db876c39f6095a0dd40c249d3e13cab4c4214469e97add636f7f67
 expires_at: null
 created_at: 1796259619821
-updated_at: 1796276781484
+updated_at: 1796303729890
 created_by: kb-cli
 updated_by: kb-cli
 change_note: ""
@@ -29,7 +29,7 @@ change_note: ""
 
 # 首页：跨工作区总览与当前系统推进 · 设计
 
-- 状态：v2（后端数据底座已落地 HOME-SYS；Web 首页与个人重点待实现）
+- 状态：v3（首页总览、当前系统、待决策与个人重点均已实现）
 - 日期：2026-12-03
 - 作者：产品经理 许清楚
 - 范围：AgentBoard Web 侧边栏新增「首页」入口；新增系统归属与当前系统；个人重点；独立的待决策区域
@@ -166,8 +166,8 @@ change_note: ""
 
 ## 9. 未决项
 
-- U1 当前系统是否需要「所有成员可见」以外的权限细分（如仅 owner 可切换）。当前建议：工作区管理权限者可切换。
-- U2 个人重点的用户键在多用户、多 agent 场景下如何确定（身份头缺省为 `user`）。由架构师决定。
+- U1 已定：当前系统与系统管理仅 workspace owner 可写，member/viewer 只读（HOME-02）。
+- U2 已定：沿用 `X-AgentBoard-Actor` + `resolveActor`，缺省 `user`（HOME-FOCUS）。
 - U3 系统是否需要描述、负责人、目标日期。首版建议只做名称与排序。
 - U4 「已验证」是否要成为独立阶段。首版不做，待验证依据与记录时点明确后另议。
 
@@ -190,5 +190,11 @@ change_note: ""
 - 下沉/回迁/快照：system 随工作区库下沉与回迁（LocalizeCounts.system）；快照新增 snapshot/systems.jsonl，旧快照缺该文件仍可导入。
 - 验证：pps/server/test/systemScope.test.ts（7 用例，真实 createApp HTTP）覆盖上述条目。
 
-未实现（后续卡）：Web 首页、当前系统切换 UI、个人重点、待决策聚合展示。
+## 12. 落地状态（HOME-02 / HOME-FOCUS，2026-12-03）
+
+- Web 首页：`apps/web/src/components/home/HomeView.tsx` 渲染跨区总览；当前系统面板在活跃工作区卡内提供选择/清除/管理，`GET /api/workspaces` 返回 `can_manage`，server 系统写路由仅 owner 可写。
+- 待决策：`apps/web/src/components/home/HomeFocusSections.tsx` 复用 `useDecisionLists(null,'all')` 展示 accessible 活跃区 grace+open；按 `issue_system_id === current_system_id` 置顶并标阻塞；首页无回答入口，决策仍走既有人类回答端点。
+- 个人重点：`user_focus_issue(user_key, issue_id, sort_order)`；REST 为 GET/POST/DELETE `/api/home/focus`、GET `/api/home/focus/candidates`、PUT `/api/home/focus/order`；按 actor 隔离，关闭/废弃/失权后退出，不改 issue priority。
+- 验证：server `test/homeFocus.test.ts` 5 passed；web `homeView + decisionNotify + decisionsPermission + decisionsView` 117 passed；真实 server + Vite + Playwright UI 通过，含 actor:nobody 反向 403。
+
 

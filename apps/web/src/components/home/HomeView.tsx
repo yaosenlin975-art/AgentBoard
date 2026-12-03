@@ -13,6 +13,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { ErrorState } from '../ui/ErrorState';
 import { Skeleton } from '../ui/Skeleton';
 import { HomeSystemPanel } from './HomeSystemPanel';
+import { HomeFocusSections } from './HomeFocusSections';
 
 const RADIUS = 42;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -299,6 +300,7 @@ export function HomeView() {
         <h1 className="text-base font-semibold text-ink">首页</h1>
         <span data-testid="home-workspace-count" className="text-xs text-ink-3">活跃工作区 {workspaces.length}</span>
       </header>
+      <HomeFocusSections activeWorkspaceId={activeId} summary={activeId === null ? undefined : summaries.get(activeId)} />
       {workspaces.length === 0 ? (
         <EmptyState testId="home-empty" title="暂无可访问的工作区" hint="创建或加入一个工作区后再来看总览" />
       ) : (

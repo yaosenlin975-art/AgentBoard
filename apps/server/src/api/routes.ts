@@ -17,6 +17,7 @@ import { createSettingsRouter } from './routes/settingsRoutes.js';
 import { createSystemMiscRouter } from './routes/systemMiscRoutes.js';
 import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
 import { createDecisionRouter } from './decisionRoutes.js';
+import { createHomeFocusRouter } from './homeFocusRoutes.js';
 import type { DraftRunner } from '../services/smartCreateDraft.js';
 import { createTaskQueue, type TaskQueue } from '../services/taskQueue.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -322,6 +323,12 @@ export function createRouter(deps: RouterDeps): Router {
     dbForWorkspace,
     locateIssueDb: (issueId) => locateIssueRouted(issueId)?.db ?? null,
     locateDecisionDb,
+  }));
+  // HOME-FOCUS：跨区个人重点（焦点关系在中心库，任务投影按实体定位；必须在 /issues/:id 之前挂载）
+  router.use('/home/focus', createHomeFocusRouter({
+    db,
+    dbForWorkspace,
+    locateIssue: (issueId) => locateIssueRouted(issueId),
   }));
 
   // ---- issues 域（CR-10a 自本文件纯搬迁到 routes/issueRoutes.ts）----

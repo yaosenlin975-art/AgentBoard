@@ -126,6 +126,8 @@ export interface DecisionListItem extends DecisionRow {
   issue_status: string;
   /** 由 issue join 派生（DEC-V4-API-LIST）：队列排序用 */
   issue_priority: Priority;
+  /** HOME-FOCUS：issue 所属系统 id；首页把当前系统的决策排前 */
+  issue_system_id?: string | null;
   /** PERM-2：跨区视图展示用（ws join 派生） */
   workspace_name: string;
   /** PERM-2：能力投影用；当前答案的回答者，未回答为 null */
@@ -289,7 +291,7 @@ export function listDecisions(db: Db, filter: DecisionListFilter = {}): Decision
   params.push(limit);
   const rows = db
     .prepare(
-      `SELECT d.*, i.title AS issue_title, i.status AS issue_status, i.priority AS issue_priority,
+      `SELECT d.*, i.title AS issue_title, i.status AS issue_status, i.priority AS issue_priority, i.system_id AS issue_system_id,
          w.name AS workspace_name,
          (SELECT a.answered_by FROM issue_decision_answer a WHERE a.id=d.current_answer_id) AS current_answer_by,
          (SELECT COUNT(*) FROM issue_decision_option o WHERE o.decision_id=d.id) AS option_count,
@@ -306,6 +308,7 @@ export function listDecisions(db: Db, filter: DecisionListFilter = {}): Decision
       issue_title: string;
       issue_status: string;
       issue_priority: Priority;
+      issue_system_id: string | null;
       workspace_name: string;
       current_answer_by: string | null;
       option_count: number;

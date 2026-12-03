@@ -2,17 +2,19 @@
  * HOME-01（卡 389129d5）：首页入口、跨工作区圆环、系统展开与状态过滤跳转。
  * 统计口径由 /api/systems/summary 提供；前端只渲染，不重算。
  */
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http, delay } from 'msw';
-import type { Issue, Workspace, WorkspaceSystemSummary } from '@agentboard/shared';
+import type { HomeFocusCandidate, HomeFocusItem, Issue, Workspace, WorkspaceSystemSummary } from '@agentboard/shared';
+import type { DecisionListItemDto } from '../components/decisions/types';
 import { HomeView } from '../components/home/HomeView';
 import { Board } from '../components/board/Board';
 import { useAppStore } from '../state/appStore';
 import { useNavStore } from '../state/navStore';
 import { readStatusFilter, writeStatusFilter } from '../lib/displayOptions';
 import { server } from './server';
+import { emitWsEvent } from '../api/wsBus';
 
 const wsA: Workspace = { id: 'ws-a', name: '工作区甲', path: '/a', created_at: 1, sort_order: 1 };
 const wsB: Workspace = { id: 'ws-b', name: '工作区乙', path: '/b', created_at: 2, sort_order: 2 };
@@ -60,6 +62,8 @@ function useFixtures(workspaces: Workspace[] = [wsA, wsB, wsArchived], items: Wo
       counts: { grace: 0, open: 0, stale_open: 0, answered_recent: 0 },
     })),
     http.get('/api/workspaces/:id/statuses', () => HttpResponse.json([])),
+    http.get('/api/home/focus', () => HttpResponse.json({ items: [] })),
+    http.get('/api/home/focus/candidates', () => HttpResponse.json({ items: [] })),
   );
 }
 
@@ -85,7 +89,7 @@ function makeIssue(id: string, title: string, status: string, parentId: string |
   };
 }
 
-function makeDecision(id: string, issueId: string, question: string) {
+function makeDecision(id: string, issueId: string, question: string, overrides: Partial<DecisionListItemDto> = {}): DecisionListItemDto {
   return {
     id,
     workspace_id: 'ws-a',
@@ -114,6 +118,7 @@ function makeDecision(id: string, issueId: string, question: string) {
     blocked_downstream_count: 0,
     remaining_grace_seconds: null,
     waiting_seconds: 0,
+    ...overrides,
   };
 }
 
@@ -306,6 +311,100 @@ describe('HOME-02 当前系统推进与系统管理', () => {
     fireEvent.change(select, { target: { value: 'sys-a' } });
     await waitFor(() => expect(patched).toEqual({ system_id: 'sys-a' }));
     await waitFor(() => expect(select).toHaveValue('sys-a'));
+  });
+});
+
+describe('HOME-FOCUS 首页待决策与重点', () => {
+  it('① 跨区待决策常驻展示；阻塞当前系统者排前；点击深链到待决策，不提供回答入口', async () => {
+    useFixtures();
+    server.use(http.get('/api/decisions', () => HttpResponse.json({
+      decisions: [
+        makeDecision('dec-other', 'other', '其它区问题', {
+          workspace_id: 'ws-b', workspace_name: '工作区乙', issue_title: '其它区任务', issue_system_id: null, created_at: 1,
+        }),
+        makeDecision('dec-current', 'current', '当前系统问题', {
+          issue_title: '当前系统任务', issue_system_id: 'sys-a', created_at: 2,
+        }),
+      ],
+      counts: { grace: 0, open: 2, stale_open: 0, answered_recent: 0 },
+    })));
+    const focusDecision = vi.spyOn(useNavStore.getState(), 'focusDecision');
+    renderWithQuery(<HomeView />);
+
+    const list = await screen.findByTestId('home-decision-list');
+    const rows = await within(list).findAllByTestId(/^home-decision-/);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAttribute('data-testid', 'home-decision-dec-current');
+    expect(rows[0]).toHaveAttribute('data-blocks-current-system', 'true');
+    expect(rows[1]).toHaveAttribute('data-testid', 'home-decision-dec-other');
+    expect(screen.getByTestId('home-decision-count')).toHaveTextContent('2');
+    expect(screen.queryByTestId('home-decision-answer-dec-current')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('home-decision-dec-current'));
+    expect(focusDecision).toHaveBeenCalledWith('dec-current');
+    focusDecision.mockRestore();
+  });
+
+  it('② 重点可添加、上移、移除；修改走专用接口且不改任务 priority', async () => {
+    useFixtures();
+    let focus: HomeFocusItem[] = [
+      { issue_id: 'i1', workspace_id: 'ws-a', workspace_name: '工作区甲', title: '重点一', status: '进行中', system_id: 'sys-a', system_name: '系统甲', priority: '中', sort_order: 1, created_at: 1 },
+      { issue_id: 'i2', workspace_id: 'ws-a', workspace_name: '工作区甲', title: '重点二', status: '待规划', system_id: null, system_name: null, priority: '中', sort_order: 2, created_at: 2 },
+    ];
+    let candidate: HomeFocusCandidate = { issue_id: 'i3', workspace_id: 'ws-b', workspace_name: '工作区乙', title: '候选卡', status: '待规划', system_id: null, system_name: null, priority: '高' };
+    let posted: unknown = null;
+    let removedId = '';
+    let order: string[] = [];
+    server.use(
+      http.get('/api/home/focus', () => HttpResponse.json({ items: focus })),
+      http.get('/api/home/focus/candidates', () => HttpResponse.json({ items: [candidate] })),
+      http.post('/api/home/focus', async ({ request }) => {
+        posted = await request.json();
+        focus = [...focus, { ...candidate, sort_order: focus.length + 1, created_at: 3 }];
+        return HttpResponse.json({ item: focus.at(-1) }, { status: 201 });
+      }),
+      http.put('/api/home/focus/order', async ({ request }) => {
+        const body = await request.json() as { issue_ids: string[] };
+        order = body.issue_ids;
+        focus = body.issue_ids.map((issueId) => focus.find((item) => item.issue_id === issueId)!);
+        return HttpResponse.json({ items: focus });
+      }),
+      http.delete('/api/home/focus/:issueId', ({ params }) => {
+        removedId = String(params.issueId);
+        focus = focus.filter((item) => item.issue_id !== removedId);
+        return HttpResponse.json({ issue_id: removedId });
+      }),
+    );
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-focus-item-i1');
+    expect(screen.getByTestId('home-focus-count')).toHaveTextContent('2');
+
+    fireEvent.click(screen.getByTestId('home-focus-up-i2'));
+    await waitFor(() => expect(order).toEqual(['i2', 'i1']));
+    await waitFor(() => expect(within(screen.getByTestId('home-focus-list')).getAllByTestId(/^home-focus-item-/)[0]).toHaveAttribute('data-testid', 'home-focus-item-i2'));
+
+    fireEvent.change(screen.getByTestId('home-focus-add-select'), { target: { value: 'i3' } });
+    await waitFor(() => expect(posted).toEqual({ issue_id: 'i3' }));
+    await waitFor(() => expect(screen.getByTestId('home-focus-item-i3')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('home-focus-remove-i1'));
+    await waitFor(() => expect(removedId).toBe('i1'));
+    await waitFor(() => expect(screen.queryByTestId('home-focus-item-i1')).not.toBeInTheDocument());
+    expect(screen.getByTestId('home-focus-count')).toHaveTextContent('2');
+  });
+
+  it('③ 任务关闭事件后重点由服务端重读并退出', async () => {
+    useFixtures();
+    let focus = [{ issue_id: 'i1', workspace_id: 'ws-a', workspace_name: '工作区甲', title: '重点一', status: '进行中', system_id: 'sys-a', system_name: '系统甲', priority: '中' as const, sort_order: 1, created_at: 1, updated_at: 1 }];
+    server.use(http.get('/api/home/focus', () => HttpResponse.json({ items: focus })));
+    renderWithQuery(<HomeView />);
+    await screen.findByTestId('home-focus-item-i1');
+
+    focus = [];
+    emitWsEvent({ type: 'issue.changed', issue: makeIssue('i1', '重点一', '已关闭') });
+    await waitFor(() => expect(screen.queryByTestId('home-focus-item-i1')).not.toBeInTheDocument());
+    expect(screen.getByTestId('home-focus-empty')).toBeInTheDocument();
   });
 });
 

@@ -2,7 +2,7 @@
   "format": "agentboard.workspace-snapshot/1",
   "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
   "schema_version": 1,
-  "exported_at": "2026-12-03T12:49:09.738Z",
+  "exported_at": "2026-12-03T13:16:36.857Z",
   "generator_version": "agentboard-server/1",
   "source_db": "C:\\Users\\31633\\AppData\\Roaming\\AgentBoard\\agentboard.db",
   "included_tables": [
@@ -20,13 +20,13 @@
       "file": "issues",
       "table": "issue",
       "rows": 1171,
-      "sha256": "afb05c9617ffbc2477772427a1f025b64ff3996ffd4a798bb33a7c6cb872f8e2"
+      "sha256": "1ceeb796e623efafbed7af10452f9117131c71fd795ddb421b520c258146a4c0"
     },
     {
       "file": "issue_comments",
       "table": "issue_comment",
-      "rows": 4726,
-      "sha256": "7b50f85a98d2d7dc3b568aacf259d3a70e0bc51c74eaaa0e74649308418eccce"
+      "rows": 4731,
+      "sha256": "3ed8a45a699527b5f326a40bef05799b131049f5bd945b71a50fadc9dd258654"
     },
     {
       "file": "issue_dependencies",
@@ -38,7 +38,7 @@
       "file": "issue_git_baseline",
       "table": "issue_git_baseline",
       "rows": 3,
-      "sha256": "e9c88ca9b89a4ff1561c36fe5bfb1fbbf3d9a44a2612d36a393b63ef08322b68"
+      "sha256": "2f456304e754201f7e250f3c39dad8c5457a5df4da5307abdf6f8a091de7a323"
     },
     {
       "file": "issue_draft_audit",
@@ -55,8 +55,8 @@
     {
       "file": "workspace_change_log",
       "table": "workspace_change_log",
-      "rows": 665,
-      "sha256": "cd999ab4e2e0dd8569c535534dd4fb4982d26d85ecc70319bb444a3c2c104610"
+      "rows": 666,
+      "sha256": "904d2a4a4161639c5f12995b1c6894f11d6721243c7885da367224b5bfd02a9e"
     },
     {
       "file": "sessions",
