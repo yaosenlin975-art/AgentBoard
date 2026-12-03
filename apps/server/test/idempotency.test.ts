@@ -43,7 +43,8 @@ describe('idempotent mutations', () => {
     const first = await request(app).post(`/api/issues/${issue.id}/comments`).set('Idempotency-Key', key).send(body);
     const repeat = await request(app).post(`/api/issues/${issue.id}/comments`).set('Idempotency-Key', key).send(body);
     expect(first.status).toBe(200); expect(first.body.woke).toBe(false); expect(repeat.body).toEqual(first.body);
-    expect(t.db.prepare('SELECT COUNT(*) AS n FROM issue_comment WHERE issue_id=?').get(issue.id)).toEqual({ n: 1 });
+    // 只数本条用户评论：卡被 codex 占用时 assignee 回落会派发 run，run 失败另落一条 agent 评论（本用例范围外）
+    expect(t.db.prepare("SELECT COUNT(*) AS n FROM issue_comment WHERE issue_id=? AND author='user'").get(issue.id)).toEqual({ n: 1 });
   });
   it('knowledge create/revise replays without a duplicate revision', async () => {
     const body = { domain: 'knowledge', scope: 'common', slug: 'cache', title: 'cache', body_md: 'body', actor: 'codex', sources: [{ source_id: 's', source_type: 'agent', locator: 'issue:1', captured_at: 1, content_hash: '0123456789abcdef'.repeat(4), snapshot: 'captured fixture evidence' }], evidence: [{ source_id: 's', locator: 'issue:1' }] };
