@@ -152,6 +152,27 @@ describe('connectWs 失效去重（PERF-8）', () => {
     expect(keys.filter((k) => k === JSON.stringify(['issues', 'ws-1']))).toHaveLength(2);
     dispose();
   });
+
+  it('在线 task 批处理直接 patch；首次连接不失效，断线重连全量失效', async () => {
+    vi.useFakeTimers();
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue(undefined as never);
+    qc.setQueryData(['run-events', 'r-1'], []);
+    const dispose = connectWs({ queryClient: qc });
+    FakeWebSocket.instances[0]!.onopen?.();
+    expect(spy).not.toHaveBeenCalled();
+    emit({ type: 'task:message', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 5, message: { type: 'text', delta: 'new' } });
+    emit({ type: 'task:message', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 3, message: { type: 'text', delta: 'old' } });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(spy).not.toHaveBeenCalled();
+    expect(qc.getQueryData<Array<{ seq: number }>>(['run-events', 'r-1'])!.map((item) => item.seq)).toEqual([3, 5]);
+    FakeWebSocket.instances[0]!.onclose?.();
+    await vi.advanceTimersByTimeAsync(2000);
+    FakeWebSocket.instances[1]!.onopen?.();
+    expect(spy).toHaveBeenCalledWith();
+    dispose();
+    vi.useRealTimers();
+  });
 });
 
 /**
@@ -268,10 +289,10 @@ describe('eventToQueryKeys 类型护栏', () => {
     expect(Object.keys(EVENT_FIXTURES)).toHaveLength(21);
   });
 
-  it('task:* 事件族 → 失效该卡的 run 列表查询（P0-4 最小消费）', () => {
+  it('task:* 事件族由 WS 直接写缓存，不再失效重取', () => {
     expect(eventToQueryKeys({ type: 'task:queued', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 1 }))
-      .toEqual([['runs', 'i-1']]);
+      .toEqual([]);
     expect(eventToQueryKeys({ type: 'task:completed', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 4 }))
-      .toEqual([['runs', 'i-1']]);
+      .toEqual([]);
   });
 });

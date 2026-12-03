@@ -5,8 +5,16 @@
 import type { ServerWsEvent } from '@agentboard/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import type { WsStatus } from '../state/appStore';
+import { patchServerEvent } from './ws-updaters';
 
 export const RECONNECT_MS = 2000;
+
+/**
+ * P3-13：task:* 帧的 patch 批处理窗口。首帧立即写缓存（不阻塞渲染），
+ * 窗口内的后续帧合并成一次 flush；帧本身经 mergeTaskEvents 按 seq 折叠，
+ * 批处理只减少 setQueryData 调度次数，不改变合并语义。
+ */
+export const TASK_BATCH_MS = 150;
 
 /**
  * PERF-8：同一 query key 在该窗口内的重复失效合并为一次。
@@ -69,8 +77,9 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
     case 'task:completed':
     case 'task:failed':
     case 'task:cancelled':
-      // P0-4：run 执行事件族最小消费——失效该卡的 run 列表查询；完整 WS→cache patch 体系归 P3-13
-      return [['runs', event.issue_id]];
+      // P3-13：run 执行事件族直接 patch 缓存（handleEvent 走 150ms 批处理），
+      // 不再失效重取；防乱序合并与状态投影归 ws-updaters。
+      return [];
     default:
       // 新增 `ServerWsEvent` 类型默认不做缓存失效，确实需要刷新查询的必须在上方显式加 case。
       // 本分支同时保证穷尽 switch 不因联合类型扩展而失去出口（TS2366 已复发两次：decision.*、session.paused/resumed）。
@@ -94,6 +103,18 @@ export function connectWs(options: ConnectWsOptions): () => void {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   /** PERF-8：key → 上次失效时间戳；400ms 内的重复失效直接跳过 */
   const lastInvalidatedAt = new Map<string, number>();
+  /** P3-13：task:* 帧 150ms 批处理缓冲与计时器 */
+  let taskBuffer: ServerWsEvent[] = [];
+  let taskTimer: ReturnType<typeof setTimeout> | null = null;
+  /** P3-13：是否成功连接过；断线后的重连成功需全量失效补回丢失帧 */
+  let everConnected = false;
+
+  const flushTaskBuffer = (): void => {
+    taskTimer = null;
+    const batch = taskBuffer;
+    taskBuffer = [];
+    for (const event of batch) patchServerEvent(queryClient, event);
+  };
 
   const shouldInvalidate = (key: unknown[]): boolean => {
     const id = JSON.stringify(key);
@@ -111,6 +132,15 @@ export function connectWs(options: ConnectWsOptions): () => void {
 
   const handleEvent = (event: ServerWsEvent): void => {
     onEvent?.(event);
+    // P3-13：task:* 帧直接 patch 缓存（不再失效重取），150ms 批处理合并 flush；
+    // eventToQueryKeys 对 task 返回 []，此处无需再走失效路径。
+    if (event.type.startsWith('task:')) {
+      taskBuffer.push(event);
+      if (taskTimer === null) taskTimer = setTimeout(flushTaskBuffer, TASK_BATCH_MS);
+      return;
+    }
+    // 其余事件：先直接 patch（界面立即更新），再对 patch 覆盖不到的 key 失效兜底
+    patchServerEvent(queryClient, event);
     for (const key of eventToQueryKeys(event)) {
       if (!shouldInvalidate(key)) continue;
       void queryClient.invalidateQueries({ queryKey: key });
@@ -140,7 +170,13 @@ export function connectWs(options: ConnectWsOptions): () => void {
       reconnectTimer = setTimeout(open, RECONNECT_MS);
       return;
     }
-    ws.onopen = () => onStatus?.('open');
+    ws.onopen = () => {
+      onStatus?.('open');
+      // P3-13：断线期间丢失的帧无法增量补回 → 重连成功即全量失效；
+      // 首次连接不算重连，不触发失效。
+      if (everConnected) void queryClient.invalidateQueries();
+      everConnected = true;
+    };
     ws.onmessage = (ev) => handleMessage(ev.data);
     // onerror 后必然跟随 onclose，重连统一在 onclose 处理
     ws.onclose = () => {
@@ -154,6 +190,7 @@ export function connectWs(options: ConnectWsOptions): () => void {
   return () => {
     closedByUs = true;
     if (reconnectTimer !== null) clearTimeout(reconnectTimer);
+    if (taskTimer !== null) { clearTimeout(taskTimer); taskTimer = null; }
     ws?.close();
   };
 }

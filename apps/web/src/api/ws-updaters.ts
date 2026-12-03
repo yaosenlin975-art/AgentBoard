@@ -1,0 +1,107 @@
+/**
+ * P3-13：WS 帧 → TanStack Query 缓存直接 patch（domain 层）。
+ *
+ * 与 ws.ts 的批处理/重连生命周期分离：本模块只做「事件 → 缓存写入」。
+ * task:* 帧经 mergeTaskEvents 按 seq 折叠进 `['run-events', runId]`，
+ * 并把 run 状态投影进 `['runs', issueId]`；issue/comment/clis 有完整载荷
+ * 的事件同步写对应缓存，界面立即更新。ws.ts 仍对无完整载荷的 key 兜底失效。
+ */
+import type { QueryClient } from '@tanstack/react-query';
+import type { Issue, IssueComment, ServerWsEvent, TaskEvent } from '@agentboard/shared';
+import type { AgentRunRow } from './runs';
+import { mergeTaskEvents } from './runs';
+export { mergeTaskEvents } from './runs';
+
+/** run 状态推进秩：只允许向前（乱序 task:queued 不得把 running 拉回 queued，终态不可逆） */
+const STATUS_RANK: Record<AgentRunRow['status'], number> = {
+  queued: 0, dispatched: 1, running: 2, completed: 3, failed: 3, cancelled: 3,
+};
+
+const RUN_STATUS_BY_TASK: Record<Exclude<TaskEvent['type'], 'task:message'>, AgentRunRow['status']> = {
+  'task:queued': 'queued',
+  'task:running': 'running',
+  'task:completed': 'completed',
+  'task:failed': 'failed',
+  'task:cancelled': 'cancelled',
+};
+
+function patchRunEvents(qc: QueryClient, runId: string, event: TaskEvent): void {
+  qc.setQueryData(['run-events', runId], (existing: readonly TaskEvent[] | undefined) =>
+    existing ? mergeTaskEvents(existing, event) : [event]);
+}
+
+function patchRuns(qc: QueryClient, issueId: string, event: TaskEvent): void {
+  if (event.type === 'task:message') return;
+  const status = RUN_STATUS_BY_TASK[event.type];
+  qc.setQueryData(['runs', issueId], (existing: readonly AgentRunRow[] | undefined) => {
+    if (!existing) return existing;
+    let changed = false;
+    const next = existing.map((run) => {
+      if (run.id !== event.run_id || STATUS_RANK[status] <= STATUS_RANK[run.status]) return run;
+      changed = true;
+      const terminal = status === 'completed' || status === 'failed' || status === 'cancelled';
+      return { ...run, status, completed_at: terminal ? (run.completed_at ?? Date.now()) : run.completed_at };
+    });
+    return changed ? next : existing;
+  });
+}
+
+/** issue 缓存守卫：updated_at 更旧的服务端帧（乱序/回放）不覆盖较新缓存 */
+function patchIssue(qc: QueryClient, issue: Issue): void {
+  qc.setQueryData(['issue', issue.id], (existing: Issue | undefined) => {
+    if (existing && issue.updated_at < existing.updated_at) return existing;
+    return issue;
+  });
+  qc.setQueryData(['issues', issue.workspace_id], (existing: readonly Issue[] | undefined) => {
+    if (!existing) return existing;
+    const current = existing.find((item) => item.id === issue.id);
+    if (!current || issue.updated_at < current.updated_at) return existing;
+    return existing.map((item) => (item.id === issue.id ? issue : item));
+  });
+}
+
+function patchComment(qc: QueryClient, comment: IssueComment): void {
+  qc.setQueryData(['comments', comment.issue_id], (existing: readonly IssueComment[] | undefined) => {
+    if (!existing) return existing;
+    if (existing.some((item) => item.id === comment.id)) return existing;
+    return [...existing, comment].sort((a, b) => a.ts - b.ts);
+  });
+  qc.setQueryData(['issue', comment.issue_id], (existing: Issue | undefined) => {
+    if (!existing) return existing;
+    return { ...existing, comment_count: (existing.comment_count ?? 0) + 1 };
+  });
+}
+
+/**
+ * 将 WS 帧直接写入 query cache。返回 void：ws.ts 仍按 eventToQueryKeys 对
+ * 无完整载荷的 key 做失效兜底（附件回执、知识、决策、依赖区）。
+ */
+export function patchServerEvent(qc: QueryClient, event: ServerWsEvent): void {
+  switch (event.type) {
+    case 'task:queued':
+    case 'task:running':
+    case 'task:message':
+    case 'task:completed':
+    case 'task:failed':
+    case 'task:cancelled':
+      patchRunEvents(qc, event.run_id, event);
+      patchRuns(qc, event.issue_id, event);
+      return;
+    case 'issue.changed':
+      patchIssue(qc, event.issue);
+      return;
+    case 'issue.deleted':
+      qc.setQueryData(['issue', event.issue_id], () => undefined);
+      return;
+    case 'comment.added':
+      patchComment(qc, event.comment);
+      return;
+    case 'clis.changed':
+      qc.setQueryData(['clis'], () => event.clis);
+      return;
+    default:
+      // 其余事件（附件回执、知识、决策、supplement）无完整载荷或无需直接写缓存，
+      // 由 ws.ts 按 eventToQueryKeys 失效兜底。
+      return;
+  }
+}

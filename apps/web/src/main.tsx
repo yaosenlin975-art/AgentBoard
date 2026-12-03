@@ -46,7 +46,8 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
-      staleTime: 15_000,
+      // P3-13：WS 是唯一正常新鲜度来源，缓存永不过期；断线重连由 connectWs 全量失效兜底
+      staleTime: Infinity,
     },
   },
 });

@@ -1,0 +1,99 @@
+import { QueryClient } from '@tanstack/react-query';
+import { describe, expect, it } from 'vitest';
+import type { Issue, TaskEvent } from '@agentboard/shared';
+import { patchServerEvent } from '../api/ws-updaters';
+import { runsQueryOptions, runEventsQueryOptions, mergeTaskEvents, type AgentRunRow } from '../api/runs';
+
+const event = (seq: number, message = `message-${seq}`): TaskEvent => ({
+  type: 'task:message', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq,
+  message: { type: 'text', delta: message },
+});
+
+const issue = (id: string, title: string, updated_at: number): Issue => ({
+  id, workspace_id: 'ws-1', title, description: '', status: '待规划', priority: '中', labels: [],
+  sort_order: 0, parent_issue_id: null, claimed_by: null, claimed_at: null, session_id: null,
+  comment_count: 0, created_at: updated_at, updated_at,
+});
+
+const run = (status: AgentRunRow['status']): AgentRunRow => ({
+  id: 'r-1', issue_id: 'i-1', session_id: 's-1', cli: 'codex', model: null, prompt: 'task', cwd: null,
+  status, attempt: 1, max_attempts: 1, failure_reason: null, error: null, result: null,
+  lease_expires_at: null, last_heartbeat_at: null, trigger_comment_id: null, coalesced_comment_ids: null,
+  supplement_capability: null, created_at: 1, dispatched_at: null, started_at: null, completed_at: null,
+});
+
+describe('WS cache patch ordering', () => {
+  it('folds a late seq=3 without rolling back seq=5; duplicate seq keeps the reference', () => {
+    const qc = new QueryClient();
+    const key = ['run-events', 'r-1'] as const;
+    const before = [event(1), event(5)];
+    qc.setQueryData(key, before);
+    patchServerEvent(qc, event(3));
+    const cached = qc.getQueryData<TaskEvent[]>(key)!;
+    expect(cached.map((item) => item.seq)).toEqual([1, 3, 5]);
+    expect(cached[2]).toBe(before[1]);
+    expect(mergeTaskEvents(before, event(3)).map((item) => item.seq)).toEqual([1, 3, 5]);
+    expect(mergeTaskEvents(before, event(5))).toBe(before);
+    expect(mergeTaskEvents(before, event(2)).map((item) => item.seq)).toEqual([1, 2, 5]);
+  });
+
+  it('patches board and detail issue caches and rejects older timestamps', () => {
+    const qc = new QueryClient();
+    const initial = issue('i-1', 'old', 5);
+    const next = { ...initial, title: 'new', updated_at: 6 };
+    qc.setQueryData(['issue', 'i-1'], initial);
+    qc.setQueryData(['issues', 'ws-1'], [initial]);
+    patchServerEvent(qc, { type: 'issue.changed', issue: next });
+    expect(qc.getQueryData<Issue[]>(['issues', 'ws-1'])![0]).toEqual(next);
+    expect(qc.getQueryData(['issue', 'i-1'])).toEqual(next);
+    // structuralSharing 会复制对象，引用稳定性只能相对缓存断言：旧帧不得触发缓存替换（否则订阅者重渲染）
+    const cachedIssue = qc.getQueryData(['issue', 'i-1']);
+    const cachedList = qc.getQueryData<Issue[]>(['issues', 'ws-1']);
+    patchServerEvent(qc, { type: 'issue.changed', issue: initial });
+    expect(qc.getQueryData(['issue', 'i-1'])).toBe(cachedIssue);
+    expect(qc.getQueryData(['issues', 'ws-1'])).toBe(cachedList);
+  });
+
+  it('patches full CLI and comment payloads without refetching', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['clis'], []);
+    qc.setQueryData(['comments', 'i-1'], []);
+    patchServerEvent(qc, { type: 'clis.changed', clis: [{ id: 'codex', displayName: 'Codex', installed: true, version: '1', supportsModelSelection: true }] });
+    expect(qc.getQueryData(['clis'])).toHaveLength(1);
+    patchServerEvent(qc, { type: 'comment.added', comment: { id: 'c-1', issue_id: 'i-1', author: 'user', content: 'hello', ts: 1 } });
+    expect(qc.getQueryData(['comments', 'i-1'])).toHaveLength(1);
+  });
+
+  it('unions REST backfill with realtime events and lets the server win conflicts', async () => {
+    const qc = new QueryClient();
+    const query = runEventsQueryOptions('i-1', 'r-1', () => Promise.resolve([
+      { ...event(2), message: { type: 'text', delta: 'server-authoritative' } },
+    ]));
+    qc.setQueryData(query.queryKey, [event(5), event(1)]);
+    await qc.fetchQuery(query);
+    const merged = qc.getQueryData<TaskEvent[]>(query.queryKey)!;
+    expect(merged.map((item) => item.seq)).toEqual([1, 2, 5]);
+    expect(merged[1]!.message?.delta).toBe('server-authoritative');
+    expect(mergeTaskEvents(merged, event(5))).toBe(merged);
+  });
+
+  it('maps run terminal states from task events into the run cache', () => {
+    const qc = new QueryClient();
+    const original = [run('queued')];
+    qc.setQueryData(['runs', 'i-1'], original);
+    patchServerEvent(qc, { ...event(2), type: 'task:running' });
+    expect(qc.getQueryData<AgentRunRow[]>(['runs', 'i-1'])![0]!.status).toBe('running');
+    patchServerEvent(qc, { ...event(1), type: 'task:queued' });
+    expect(qc.getQueryData<AgentRunRow[]>(['runs', 'i-1'])![0]!.status).toBe('running');
+    patchServerEvent(qc, { ...event(3), type: 'task:completed' });
+    expect(qc.getQueryData<AgentRunRow[]>(['runs', 'i-1'])![0]!.status).toBe('completed');
+  });
+
+  it('preserves live events while a REST query merges a stale run list', async () => {
+    const qc = new QueryClient();
+    const query = runsQueryOptions('i-1', () => Promise.resolve([run('queued')]));
+    qc.setQueryData(query.queryKey, [{ ...run('running'), id: 'r-live' }, run('running')]);
+    await qc.fetchQuery(query);
+    expect(qc.getQueryData<AgentRunRow[]>(query.queryKey)!.map((item) => item.status)).toEqual(['running', 'queued']);
+  });
+});
