@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "capture-window",
-  "description": "capture-4：/capture 浮窗读选区与自关闭的 IPC",
+  "description": "capture-4/5：/capture 浮窗读选区、自关闭与 OCR 引擎探活",
   "windows": ["capture"],
   "remote": {
     "urls": ["http://127.0.0.1:*"]
@@ -9,6 +9,7 @@
   "permissions": [
     "core:default",
     "allow-capture-selection",
-    "allow-capture-close"
+    "allow-capture-close",
+    "allow-ocr-available"
   ]
 }

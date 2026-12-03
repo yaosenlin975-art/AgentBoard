@@ -364,7 +364,13 @@ fn finish(rect: VirtualRect) {
                 "capture 选区 PNG 就绪：{} 字节（rect {rect:?}）",
                 url.len()
             ));
-            *LAST_SELECTION.lock().unwrap() = Some(url);
+            *LAST_SELECTION.lock().unwrap() = Some(url.clone());
+            // capture-5：选区 PNG 就绪即异步识别，结果经 capture://ocr-ready 推给浮窗。
+            if let Some(app) = APP_HANDLE.lock().unwrap().clone() {
+                crate::ocr::spawn_recognition(app, url);
+            } else {
+                diagnostics::error("OCR 未启动：无 AppHandle");
+            }
         }
         Err(error) => {
             diagnostics::error(format!("capture 选区裁切失败：{error}"));
@@ -433,7 +439,7 @@ fn crop_selection_png(rect: VirtualRect) -> Result<String, String> {
 }
 
 /// 标准 base64（PNG data URL 用）；std 无实现，避免为一个函数引依赖。
-fn base64_encode(bytes: &[u8]) -> String {
+pub fn base64_encode(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

@@ -1,7 +1,7 @@
-# capture-1/2/4：截屏捕获壳侧命令的 ACL。
+﻿# capture-1/2/4/5：截屏捕获壳侧命令的 ACL。
 # Tauri v2 在应用定义了 capability（ACL manifest）后，自定义命令默认被拒：
 # 必须在这里生成 allow-* 权限，并在 capability 的 permissions 里显式引用（先例见 autostart.toml）。
-# ocr_text 命令本体在 capture-5 落地，届时在此追加对应 [[permission]]。
+# OCR 识别结果经 capture://ocr-ready 事件推送（emit 由壳发起），不走命令。
 
 [[permission]]
 identifier = "allow-capture-start"
@@ -17,3 +17,8 @@ commands.allow = ["capture_selection"]
 identifier = "allow-capture-close"
 description = "允许 capture 浮窗关闭自己并清掉选区状态"
 commands.allow = ["capture_close"]
+
+[[permission]]
+identifier = "allow-ocr-available"
+description = "允许 capture 浮窗探活 OCR 引擎（available=false 时禁用识别入口）"
+commands.allow = ["ocr_available"]
