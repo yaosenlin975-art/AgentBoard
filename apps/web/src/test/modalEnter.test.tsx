@@ -23,7 +23,7 @@ function renderWithQuery(node: ReactNode) {
 }
 
 describe('Modal 回车确认', () => {
-  it('归档弹窗：焦点在说明文字上按 Enter 即归档（原 bug 路径）', async () => {
+  it('归档弹窗：真实默认焦点在主按钮，Enter 即归档（原 bug 路径）', async () => {
     useAppStore.setState({ workspaceId: null });
     const patched: { id: string; body: unknown }[] = [];
     server.use(
@@ -42,14 +42,15 @@ describe('Modal 回车确认', () => {
 
     await user.click(await screen.findByTestId('workspace-card-menu-ws-1'));
     await user.click(screen.getByRole('menuitem', { name: '归档…' }));
-    const dialog = screen.getByRole('dialog', { name: '归档工作区' });
-    const description = dialog.querySelector('p') as HTMLParagraphElement;
-    description.tabIndex = -1;
-    description.focus();
-    expect(document.activeElement).toBe(description);
+    const focused = document.activeElement as HTMLElement | null;
+    console.log(`DEFAULT_FOCUS=${focused?.tagName ?? 'NONE'}|${focused?.textContent?.trim() ?? ''}`);
+    expect(focused).toBe(screen.getByRole('button', { name: '归档' }));
+    expect(focused).not.toBe(screen.getByRole('button', { name: '取消' }));
+    expect(screen.getByRole('dialog', { name: '归档工作区' })).toBeInTheDocument();
 
-    fireEvent.keyDown(description, { key: 'Enter' });
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(patched).toEqual([{ id: 'ws-1', body: { archived: true } }]));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '归档工作区' })).not.toBeInTheDocument());
   });
 
   it('textarea 里的 Enter 只换行，不提交', () => {
@@ -112,5 +113,31 @@ describe('Modal 回车确认', () => {
     fireEvent.keyDown(document, { key: 'Enter' });
     expect(inner).toHaveBeenCalledTimes(1);
     expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('有输入字段时焦点仍落在首字段', () => {
+    render(
+      <Modal open title="新建" onClose={vi.fn()}>
+        <form onSubmit={(event) => event.preventDefault()}>
+          <input aria-label="名称" />
+          <button type="submit">保存</button>
+        </form>
+      </Modal>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('名称'));
+  });
+
+  it('主按钮 disabled 时不聚焦它，退回现有逻辑且不抛错', () => {
+    render(
+      <Modal open title="归档" onClose={vi.fn()}>
+        <form onSubmit={(event) => event.preventDefault()}>
+          <p>说明文字</p>
+          <button type="button">取消</button>
+          <button type="submit" disabled>归档</button>
+        </form>
+      </Modal>,
+    );
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: '归档' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '取消' }));
   });
 });

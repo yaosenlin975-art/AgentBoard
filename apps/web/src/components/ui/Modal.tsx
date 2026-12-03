@@ -74,9 +74,15 @@ export function Modal({ open, title, onClose, children, scrollable = false, size
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
     if (dialog !== null) {
-      // 首字段优先：跳过头部「关闭」按钮，聚焦内容区第一个可 Tab 元素
+      // 有输入字段：跳过头部「关闭」按钮，聚焦内容区第一个可 Tab 元素（首字段）。
+      // 无输入字段（radio/checkbox 不算：ReleaseRunningDialog 打开就是选范围后确认）：
+      // 聚焦主操作按钮，否则归档弹窗默认落在「取消」上，回车会关掉弹窗。
+      const hasInput = dialog.querySelector('input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]), textarea, select, [contenteditable="true"]') !== null;
+      const primary = hasInput ? null
+        : dialog.querySelector<HTMLElement>('button[type="submit"]:not([disabled])')
+          ?? dialog.querySelector<HTMLElement>('[data-modal-primary]:not([disabled])');
       const items = tabbablesIn(dialog);
-      const target = items.find((el) => !el.hasAttribute('data-modal-close')) ?? items[0];
+      const target = primary ?? items.find((el) => !el.hasAttribute('data-modal-close')) ?? items[0];
       target?.focus();
     }
     const onKey = (e: KeyboardEvent) => {
