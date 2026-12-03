@@ -1264,6 +1264,10 @@ describe('DetailPanel 删除二次确认', () => {
     await userEvent.click(await screen.findByTestId('actionbar-more'));
     await userEvent.click(screen.getByTestId('delete-btn'));
     expect(screen.getByTestId('delete-confirm-text')).toBeInTheDocument();
+    // 360cd3ea：菜单内确认区必须纵向堆叠，横排 + flex-wrap 会把说明与两个按钮挤成错位换行
+    const box = screen.getByTestId('delete-confirm-box');
+    expect(box.className).toContain('flex-col');
+    expect(box.className).not.toContain('flex-wrap');
     await userEvent.click(screen.getByTestId('delete-cancel'));
     expect(screen.queryByTestId('delete-confirm-text')).not.toBeInTheDocument();
 

@@ -195,7 +195,12 @@ export function ActionBar({
                 </>
               )}
               {!claimed && confirming === 'delete' && (
-                <div className="flex flex-wrap items-center gap-1.5 p-1">
+                // 菜单内空间只有 min-w-[168px]：说明与两个按钮横排必然换行错位，
+                // 改为纵向堆叠（说明一行、确认与取消各占一行），拆除 360cd3ea 的错位换行
+                <div
+                  data-testid="delete-confirm-box"
+                  className="flex w-full flex-col items-stretch gap-1.5 p-1"
+                >
                   <ConfirmInline
                     message={
                       directChildCount > 0
