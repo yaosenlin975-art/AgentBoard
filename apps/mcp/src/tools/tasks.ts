@@ -191,10 +191,10 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       ...(readOnly ? {} : { mutation: true }),
     }, run);
 
-  register('list_workspaces', 'List active workspaces; set include_archived to include archived rows. Paths are omitted.', z.object({
+  register('list_workspaces', 'List workspaces; include_archived adds archived rows. Paths omitted.', z.object({
     ...pageFields,
     include_archived: z.boolean().optional()
-      .describe('Include archived workspaces and return archived_at for each row (default false).'),
+      .describe('Archived rows.'),
   }).strict(), async ({ limit, offset, include_archived }) => {
     const page = await api.get<PageResult<Workspace>>('/workspaces', {
       limit,
@@ -209,23 +209,23 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     };
   });
 
-  register('list_tasks', 'List compact task rows or one task-tree level; descriptions are omitted. Defaults to unfinished unclaimed rows; pass all_status for every row.', z.object({
+  register('list_tasks', 'List compact task rows or one tree level; descriptions omitted. Default: unfinished unclaimed.', z.object({
     ...workspaceField,
     status: statusSchema.optional(),
     kinds: z.array(z.enum(['open', 'started', 'review', 'done', 'deprecated', 'blocked'])).min(1).optional()
-      .describe('Status kinds to include (open/started/review/done/deprecated/blocked); default keeps open,started,review,blocked.'),
+      .describe('Status kinds.'),
     unclaimed: z.boolean().optional()
-      .describe('Only rows with no owner; default true unless all_status or status is given.'),
+      .describe('Unowned rows.'),
     unfinished: z.boolean().optional()
-      .describe('Default true: only unfinished rows (ignored when all_status or status is given).'),
+      .describe('Unfinished only.'),
     all_status: z.boolean().default(false)
-      .describe('True lists every status with no derived filters (pre-FETCHC-2 behavior).'),
+      .describe('All statuses.'),
     tree: z.boolean().default(false)
-      .describe('Use task-tree cursor pagination (default false).'),
+      .describe('Tree pagination.'),
     parent_issue_id: z.string().trim().min(1).nullable().optional()
-      .describe('Tree mode parent UUID; null lists roots.'),
+      .describe('Tree mode'),
     cursor: z.string().min(1).max(4096).optional()
-      .describe('Tree mode cursor from next_cursor.'),
+      .describe('Tree cursor.'),
     ...pageFields,
   }).strict()
     .refine((input) => input.tree || (input.parent_issue_id === undefined && input.cursor === undefined), {
@@ -268,13 +268,13 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     return { ...page, items: page.items.map(item => compactTask(omitTaskDescription(item))), workspace_id: workspaceId };
   });
 
-  register('get_task', 'Read one task and a bounded description window.', z.object({
+  register('get_task', 'Read one task with a bounded description window.', z.object({
     ...workspaceField,
     ...taskIdField,
     description_offset_chars: z.number().int().min(0).default(0)
-      .describe('Description character offset (default 0).'),
+      .describe('Desc offset.'),
     description_max_chars: z.number().int().min(1).max(40000).default(12000)
-      .describe('Max description chars, 1-40000 (default 12000).'),
+      .describe('Max desc chars.'),
   }).strict(), async ({ workspace_id, task_id, description_offset_chars, description_max_chars }) => {
     const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.get<TaskPreview>(`/issues/${encodeURIComponent(taskId)}`, {
@@ -296,14 +296,14 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     return { ...compactComments(page), workspace_id: workspaceId };
   });
 
-  register('get_task_comment', 'Read a comment body window without changing comment read state.', z.object({
+  register('get_task_comment', 'Read a comment body window without changing read state.', z.object({
     ...workspaceField,
     ...taskIdField,
-    comment_id: z.string().trim().min(1).describe('Comment UUID under the given task.'),
+    comment_id: z.string().trim().min(1).describe('Comment UUID.'),
     content_offset_chars: z.number().int().min(0).default(0)
-      .describe('Character offset into the comment body (default 0); continue from next_content_offset_chars.'),
+      .describe('Comment body.'),
     content_max_chars: z.number().int().min(1).max(40000).default(12000)
-      .describe('Maximum comment characters to return, 1-40000 (default 12000).'),
+      .describe('Max comment chars.'),
   }).strict(), async ({ workspace_id, task_id, comment_id, content_offset_chars, content_max_chars }) => {
     const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const comment = await api.get<IssueComment & { truncated: boolean; next_content_offset_chars: number | null }>(
@@ -324,16 +324,16 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
 
   register('create_task', 'Create a task in one effective workspace.', z.object({
     ...workspaceField,
-    title: z.string().trim().min(1).describe('Task title shown on the board (1 line).'),
+    title: z.string().trim().min(1).describe('Task title.'),
     description: z.string().optional()
-      .describe('Task body in Markdown. Should state 目标 / 范围 / 验收 / 边界; blank bodies are rejected unless allow_empty=true.'),
+      .describe('Task body.'),
     allow_empty: z.boolean().optional()
-      .describe('Set true to skip the blank-description check (batch-created cards or pure parent cards).'),
+      .describe('Skip blank check.'),
     priority: prioritySchema.default('中'),
     labels: z.array(z.string()).default([])
-      .describe('Label list, up to 4. Use short domain words (web / server / cli / 知识库 / 缺陷); no dates, no spaces.'),
+      .describe('≤4 labels.'),
     parent_issue_id: z.string().trim().min(1).nullable().optional()
-      .describe('Parent task UUID to nest this task under; omit or null for a root task.'),
+      .describe('Parent task.'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, title, description, allow_empty, priority, labels, parent_issue_id, request_id }) => {
     const { workspaceId, agentId } = resolveWorkspaceContext(config, workspace_id);
@@ -347,21 +347,21 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     return issue;
   }, false);
 
-  register('update_task', 'Update task fields with the expected task timestamp.', z.object({
+  register('update_task', 'Update task fields; expected_updated_at is the CAS guard.', z.object({
     ...workspaceField,
     ...taskIdField,
     expected_updated_at: z.number().int().nonnegative()
-      .describe('CAS guard: updated_at of the task as you last read it (epoch milliseconds). If the task changed since, the write fails with a conflict — re-read with get_task and retry.'),
+      .describe('CAS timestamp.'),
     // BORROW-0.3：占用代次软校验（缺席放行；旧 fence → 409 STALE_FENCE）
     fence: z.number().int().min(0).optional()
-      .describe('Claim fence/epoch from claim_task. If another agent re-claimed the task since, the write fails with 409 STALE_FENCE. Omit to skip the check.'),
-    title: z.string().trim().min(1).optional().describe('New task title.'),
-    description: z.string().optional().describe('New task body (Markdown); replaces the current description.'),
+      .describe('Claim fence.'),
+    title: z.string().trim().min(1).optional().describe('New task title'),
+    description: z.string().optional().describe('Task body.'),
     priority: prioritySchema.optional(),
-    labels: z.array(z.string()).optional().describe('New label list (replaces all labels); up to 4 short domain words.'),
-    sort_order: z.number().int().optional().describe('Manual ordering key among siblings; lower sorts first.'),
+    labels: z.array(z.string()).optional().describe('New labels.'),
+    sort_order: z.number().int().optional().describe('Order key.'),
     parent_issue_id: z.string().trim().min(1).nullable().optional()
-      .describe('Move the task under this parent UUID; null moves it back to root.'),
+      .describe('Move under parent.'),
     ...requestIdField,
   }).strict().refine((input) => ['title', 'description', 'priority', 'labels', 'sort_order', 'parent_issue_id'].some((key) => input[key as keyof typeof input] !== undefined), {
     message: 'At least one task field must be provided.',
@@ -383,11 +383,11 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     }, request_id, 'TASK_CLAIMED');
   }, false);
 
-  register('start_task', 'Atomically claim a task and return its bounded work package (task, description, blockers, recent comments).', z.object({
+  register('start_task', 'Atomically claim and return task, description, blockers, recent comments.', z.object({
     ...workspaceField,
     ...taskIdField,
     comments: z.number().int().min(0).max(20).default(5)
-      .describe('Recent comments to include, 0-20 (default 5).'),
+      .describe('Recent comments.'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, task_id, comments, request_id }) => {
     const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
@@ -430,13 +430,13 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     }, request_id, undefined, undefined, fence);
   }, false);
 
-  register('add_task_comment', 'Add a task comment under the configured agent audit label.', z.object({
+  register('add_task_comment', 'Add a task comment under the agent audit label.', z.object({
     ...workspaceField,
     ...taskIdField,
-    content: z.string().min(1).describe('Comment body (Markdown plain text). Long text is fine — it is stored whole.'),
+    content: z.string().min(1).describe('Comment body.'),
     ...requestIdField,
     fence: z.number().int().min(0).optional()
-      .describe('Claim fence/epoch from claim_task; stale fence → 409 STALE_FENCE. Omit to skip the check.'),
+      .describe('Claim fence.'),
   }).strict(), async ({ workspace_id, task_id, content, request_id, fence }) => {
     const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     return api.mutate<{ comment: IssueComment; woke: boolean }>('POST', `/issues/${encodeURIComponent(taskId)}/comments`, {
@@ -444,19 +444,19 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     }, request_id, undefined, undefined, fence);
   }, false);
 
-  register('complete_task', 'Complete a task. Provide a card changelog, changelog_id, or skip_changelog=true.', z.object({
+  register('complete_task', 'Complete a task with a changelog, changelog_id, or skip_changelog=true.', z.object({
     ...workspaceField,
     ...taskIdField,
     notes: z.string().default('')
-      .describe('Completion notes: what changed, verification commands and results, knowledge page / changelog ids. Prefer a short self-contained summary.'),
+      .describe('Notes.'),
     scope: z.array(z.string().min(1)).optional()
-      .describe('Repo-relative business files or directory prefixes this task changed (e.g. ["apps/server/src", "README.md"]). The .agentboard dashboard snapshot is committed too. Omit for a board-only task: only the dashboard snapshot is committed. Pass ["."] only when you intentionally include all dirty files.'),
+      .describe('Changed paths.'),
     changelog_id: z.string().uuid().optional()
-      .describe('UUID of an EXISTING change-log entry of this workspace that covers this task. Not the same as CLI --close-record (that CREATES a new entry); use this to reference one you already created via create_changelog. Takes precedence over the issue_id auto-match.'),
+      .describe('Changelog UUID.'),
     skip_changelog: z.boolean().optional()
-      .describe('Set true only when this task has no user-visible change (pure internal refactor / board-only operation). Without a changelog and without this flag the server rejects the call with 400 CHANGELOG_ACK_REQUIRED.'),
+      .describe('Internal change only.'),
     board_only: z.boolean().optional()
-      .describe('Set true for board-only tasks: commits only the .agentboard dashboard snapshot and no business files. Mutually exclusive with scope.'),
+      .describe('Board-only.'),
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, notes, scope, changelog_id, skip_changelog, board_only, request_id, fence }) => {
@@ -466,23 +466,23 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     });
   }, false);
 
-  register('finish_task', 'Create a card changelog (unless skipped), then complete the task and return commit/gate status.', z.object({
+  register('finish_task', 'Create changelog (unless skipped), complete task, return commit status.', z.object({
     ...workspaceField,
     ...taskIdField,
     notes: z.string().default('')
-      .describe('Completion notes: changes, verification, knowledge/changelog ids.'),
+      .describe('Notes.'),
     scope: z.array(z.string().min(1)).optional()
-      .describe('Repo-relative files/directories to commit; omit for board-only snapshot.'),
+      .describe('Commit paths.'),
     changelog_title: z.string().trim().min(1).max(200).optional()
-      .describe('New change-log title; required unless no_changelog=true.'),
+      .describe('Changelog title.'),
     change_type: z.enum(['新增', '修复', '调整']).default('调整')
-      .describe('New change-log type (default 调整).'),
+      .describe('Changelog type.'),
     changelog_body: z.string().min(1).max(100000).optional()
-      .describe('New change-log body; defaults to notes.'),
+      .describe('Changelog body.'),
     no_changelog: z.boolean().optional()
-      .describe('Set true only when this task has no user-visible change.'),
+      .describe('Internal change only.'),
     board_only: z.boolean().optional()
-      .describe('Commit only the dashboard snapshot; mutually exclusive with scope.'),
+      .describe('Snapshot only.'),
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, notes, scope, changelog_title, change_type, changelog_body, no_changelog, board_only, request_id, fence }) => {
@@ -531,7 +531,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     };
   }, false);
 
-  register('delete_task', 'Permanently delete a task. Irreversible; rejected while the task is claimed or when it still has child tasks. This is a DELETE call and takes no request_id (idempotency key).', z.object({
+  register('delete_task', 'Delete a task. Irreversible; rejected while claimed or with children. No request_id.', z.object({
     ...workspaceField,
     ...taskIdField,
   }).strict(), async ({ workspace_id, task_id }) => {
@@ -544,7 +544,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...workspaceField,
     ...taskIdField,
     reason: z.string().trim().min(1)
-      .describe('Why the task could not be finished; required. Be specific (blocked by what, what was verified).'),
+      .describe('Failure reason.'),
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, reason, request_id, fence }) => {
@@ -554,7 +554,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     }, request_id, undefined, undefined, fence);
   }, false);
 
-  register('close_task', 'Close a task that is in review (待验收). Rejected while the task is claimed or while any descendant task is still open.', z.object({
+  register('close_task', 'Close a task in 待验收; rejected while claimed or with open descendants.', z.object({
     ...workspaceField,
     ...taskIdField,
     ...requestIdField,
@@ -566,12 +566,12 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     }, request_id, 'INVALID_TRANSITION', 'TASK_NOT_FOUND', fence);
   }, false);
 
-  register('reopen_task', 'Reopen a closed or deprecated task into the given workspace status (default 待规划). Rejected while the task is claimed.', z.object({
+  register('reopen_task', 'Reopen a closed/deprecated task into a status (default 待规划); not while claimed.', z.object({
     ...workspaceField,
     ...taskIdField,
     ...requestIdField,
     status: z.string().trim().min(1).optional()
-      .describe('Target status to reopen into; must be a status defined in this workspace. Defaults to 待规划.'),
+      .describe('Target status.'),
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, request_id, status, fence }) => {
     const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
@@ -580,10 +580,10 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     }, request_id, 'INVALID_TRANSITION', 'TASK_NOT_FOUND', fence);
   }, false);
 
-  register('archive_workspace', 'Archive a workspace while preserving its tasks and data. Unfinished tasks or localizing state require a non-empty reason.', z.object({
+  register('archive_workspace', 'Archive a workspace, preserving tasks/data. Unfinished tasks need a reason.', z.object({
     ...workspaceField,
     reason: z.string().trim().min(1).max(500).optional()
-      .describe('Optional archive note.'),
+      .describe('Archive note.'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, reason, request_id }) => {
     const { workspaceId } = resolveWorkspaceContext(config, workspace_id);
@@ -599,7 +599,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     return { id: updated.id, name: updated.name, archived_at: updated.archived_at, archived_reason: updated.archived_reason ?? null };
   }, false);
 
-  register('restore_workspace', 'Restore an archived workspace with its original UUID, path, order, tasks, and data.', z.object({
+  register('restore_workspace', 'Restore an archived workspace with UUID, path, order and data.', z.object({
     ...workspaceField,
     ...requestIdField,
   }).strict(), async ({ workspace_id, request_id }) => {
@@ -616,13 +616,13 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     return { id: updated.id, name: updated.name, archived_at: updated.archived_at };
   }, false);
 
-  register('accept_task', 'Record a structured acceptance verdict on a task waiting for review (待验收); status does not change.', z.object({
+  register('accept_task', 'Record an acceptance verdict on a 待验收 task; status does not change.', z.object({
     ...workspaceField,
     ...taskIdField,
-    verdict: z.enum(['pass', 'fail']).default('pass').describe('Acceptance verdict: pass or fail (default pass).'),
-    note: z.string().default('').describe('Optional reviewer note appended to the 【验收记录】 comment.'),
+    verdict: z.enum(['pass', 'fail']).default('pass').describe('pass | fail.'),
+    note: z.string().default('').describe('Reviewer note.'),
     reviewer: z.string().trim().min(1).optional()
-      .describe('Reviewer label recorded in the comment; defaults to the configured agent id.'),
+      .describe('Reviewer label.'),
     ...requestIdField,
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, verdict, note, reviewer, request_id, fence }) => {

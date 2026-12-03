@@ -13,7 +13,7 @@ import { AgentBoardApiClient } from '../apiClient.js';
 import { registerBoardTool } from './register.js';
 import { requestIdField, workspaceField } from './schemaText.js';
 const kindSchema = z.enum(['open', 'started', 'review', 'done', 'deprecated', 'blocked'])
-  .describe('Behaviour class of the status: open / started / review / done / deprecated / blocked.');
+  .describe('Status kind.');
 
 export function registerStatusTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
   registerBoardTool(server, {
@@ -30,14 +30,14 @@ export function registerStatusTools(server: McpServer, config: McpConfig, api: A
 
   registerBoardTool(server, {
     name: 'add_status',
-    description: 'Add a custom status; builtin names are rejected.',
+    description: 'Add a custom status; builtin names rejected.',
     inputSchema: z.object({
       ...workspaceField,
       name: z.string().trim().min(1).max(50)
-        .describe('Status name shown on the board, up to 50 chars, e.g. 等评审. Must be unique in this workspace.'),
+        .describe('Status name.'),
       kind: kindSchema.default('open'),
       sort_order: z.number().int().optional()
-        .describe('Position in the status list; lower shows first. Omit to append.'),
+        .describe('Sort position.'),
       ...requestIdField,
     }).strict(),
     readOnly: false,
@@ -51,13 +51,13 @@ export function registerStatusTools(server: McpServer, config: McpConfig, api: A
 
   registerBoardTool(server, {
     name: 'remove_status',
-    description: 'Remove a custom status and migrate its tasks in the same transaction.',
+    description: 'Remove a custom status and migrate its tasks in one transaction.',
     inputSchema: z.object({
       ...workspaceField,
       status_id: z.string().trim().min(1)
-        .describe('Status id (or its name) to remove. Builtin statuses are rejected with WORKSPACE_STATUS_BUILTIN.'),
+        .describe('Status id/name.'),
       migrate_to: z.string().trim().min(1)
-        .describe('Status name that receives every task currently in status_id, applied in the same transaction. Required.'),
+        .describe('Target status.'),
     }).strict(),
     readOnly: false,
   }, async ({ workspace_id, status_id, migrate_to }) => {

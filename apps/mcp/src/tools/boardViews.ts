@@ -105,11 +105,11 @@ function assembleStats(workspaceId: string, counts: WorkspaceIssueCounts, rows: 
 export function registerBoardViewTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
   registerBoardTool(server, {
     name: 'next_tasks',
-    description: 'List resumable/unclaimed tasks (in-progress with no owner, or planned) with parent, blockers, blocked and sibling ids; does not claim.',
+    description: 'List resumable/unclaimed tasks with parent/blockers/siblings; does not claim.',
     inputSchema: z.object({
       ...workspaceField,
       limit: z.number().int().min(1).default(NEXT_DEFAULT_LIMIT)
-        .describe(`Maximum number of dispatchable tasks to return (default ${NEXT_DEFAULT_LIMIT}).`),
+        .describe('Max tasks.'),
     }).strict(),
   }, async ({ workspace_id, limit }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'collab');
@@ -126,7 +126,7 @@ export function registerBoardViewTools(server: McpServer, config: McpConfig, api
 
   registerBoardTool(server, {
     name: 'workspace_stats',
-    description: 'Summarize status counts, unclaimed open tasks, blocked tasks and total tasks.',
+    description: 'Summarize status counts, unclaimed open, blocked and total tasks.',
     inputSchema: z.object({ ...workspaceField }).strict(),
   }, async ({ workspace_id }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'stats');

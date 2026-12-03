@@ -15,11 +15,11 @@ import { resolveTaskId } from './taskRef.js';
 import { resolveTaskContext } from './context.js';
 
 const issueIdField = {
-  task_id: taskIdField.task_id.describe('Blocked task UUID.'),
+  task_id: taskIdField.task_id.describe('Blocked task.'),
 };
 const blockerIdField = {
   blocker_task_id: z.string().trim().min(1)
-    .describe('Blocker task UUID; it must finish before task_id can be claimed.'),
+    .describe('Blocker task.'),
 };
 
 /** 依赖视图（与 `Docs/api.md` §6 依赖段同构；由服务端算好 resolved） */
@@ -42,7 +42,7 @@ export function registerDependencyTools(server: McpServer, config: McpConfig, ap
 
   registerBoardTool(server, {
     name: 'add_dependency',
-    description: 'Add a blocker edge; claimed tasks must be released first.',
+    description: 'Add a blocker edge; release claimed tasks first.',
     inputSchema: z.object({
       ...workspaceField,
       ...issueIdField,

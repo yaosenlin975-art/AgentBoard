@@ -10,14 +10,14 @@ import { resolveTaskId } from './taskRef.js';
 import { resolveDecisionId } from './decisionRef.js';
 
 const ownedTaskIdField = {
-  task_id: taskIdField.task_id.describe('Task UUID you own and are blocked on.'),
+  task_id: taskIdField.task_id.describe('Owned task.'),
 };
 const decisionIdField = {
   decision_id: z.string().trim().min(1)
-    .describe('Decision UUID (36-char full id), or a unique hex id prefix of at least 8 characters. Prefix resolution needs a bound workspace (AGENTBOARD_WORKSPACE_ID or workspace_id); while unbound the value is sent as-is. An ambiguous prefix returns the matching candidates; a shorter prefix is rejected.'),
+    .describe('UUID or ≥8-char.'),
 };
 const decisionStateSchema = z.enum(['grace', 'open', 'answered', 'withdrawn'])
-  .describe('Decision state: grace (waiting window) / open (locked) / answered / withdrawn.');
+  .describe('Decision state.');
 
 type JsonObject = Record<string, unknown>;
 
@@ -100,16 +100,16 @@ function agentCapabilities(config: McpConfig, raw: unknown): unknown {
 export function registerDecisionTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
   registerBoardTool(server, {
     name: 'list_decisions',
-    description: 'List pending decisions in one workspace with state/issue filters and counts. Use get_decision for full context and answer revisions.',
+    description: 'List pending decisions with state/issue filters and counts.',
     inputSchema: z.object({
       ...workspaceField,
       issue_id: z.string().trim().min(1).optional()
-        .describe('Only decisions raised on this task UUID.'),
+        .describe('Task decisions.'),
       state: decisionStateSchema.optional(),
       stale: z.boolean().optional()
-        .describe('Set true to list only decisions waiting longer than 72 hours.'),
+        .describe('Older than 72h.'),
       limit: z.number().int().min(1).max(100).default(50)
-        .describe('Maximum decisions to return, 1-100 (default 50).'),
+        .describe('Max decisions.'),
     }).strict(),
   }, async ({ workspace_id, issue_id, state, stale, limit }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
@@ -136,7 +136,7 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
 
   registerBoardTool(server, {
     name: 'get_decision',
-    description: 'Read one decision with options, answer revisions, checkpoint and remaining grace. Text fields are windowed.',
+    description: 'Read one decision with options, answers, checkpoint and grace.',
     inputSchema: z.object(decisionIdField).strict(),
   }, async ({ decision_id }) => {
     const decisionId = await resolveDecisionId(api, config.workspaceId ?? null, decision_id);
@@ -152,7 +152,7 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
 
   registerBoardTool(server, {
     name: 'stop_check',
-    description: 'Check whether the agent was asked to stop on a task. Read-only; it does not acknowledge the stop signal.',
+    description: 'Check for a stop signal; does not acknowledge it.',
     inputSchema: z.object(ownedTaskIdField).strict(),
   }, async ({ task_id }) => {
     const workspaceId = resolveWorkspaceId(config, undefined, 'collab');
@@ -164,33 +164,33 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
     server,
     {
       name: 'ask_decision',
-      description: 'Create a pending decision (ask the user) on a running task owned by the configured agent. Does not wait for an answer; revisit with get_decision or stop_check. grace_seconds=0 locks immediately.',
+      description: 'Create a pending decision on a running task; does not wait. grace_seconds=0 locks.',
       inputSchema: z.object({
         ...ownedTaskIdField,
         ...requestIdField,
         question: z.string().trim().min(1)
-          .describe('The single question you need a human to decide, phrased so one option is clearly pickable.'),
+          .describe('Decision question.'),
         options: z.array(
           z.object({
             label: z.string().trim().min(1)
-              .describe('Short option name shown to the human, e.g. "改用方案 B".'),
+              .describe('Option label.'),
             consequence: z.string().trim().min(1)
-              .describe('What happens if this option is chosen — concrete effect on scope, data or schedule.'),
+              .describe('Consequence.'),
             is_default: z.boolean().optional()
-              .describe('Mark at most one option as the default taken when on_expire=unlock_default.'),
+              .describe('Default option.'),
           }).strict(),
         ).min(2)
-          .describe('At least 2 mutually exclusive options. Shape: [{"label":"方案 A","consequence":"…"},{"label":"方案 B","consequence":"…"}]. Not an array of strings.'),
+          .describe('≥2 options.'),
         context_md: z.string().optional()
-          .describe('Markdown context the human needs to decide (what was tried, why it is blocked). Keep it short.'),
+          .describe('Decision context.'),
         trigger: z.enum(['blocked', 'scope_change', 'irreversible', 'missing_input']).optional()
-          .describe('Why you are asking: blocked / scope_change / irreversible / missing_input.'),
+          .describe('Trigger enum.'),
         grace_seconds: z.number().int().min(0).max(600).optional()
-          .describe('How long the task stays claimable while waiting. 0 locks immediately; default 180; max 600.'),
+          .describe('Wait sec; 0 locks.'),
         checkpoint: z.unknown().optional()
-          .describe('Optional resume state, e.g. {"tool":"…","completed":["…"],"pending":["…"],"next_step":"…"} so the next agent can continue after unlock.'),
+          .describe('Resume state.'),
         on_expire: z.enum(['stay_locked', 'unlock_default']).optional()
-          .describe('After grace expires: stay_locked keeps the task blocked, unlock_default applies the option marked is_default.'),
+          .describe('Expiry action.'),
         ...fenceField,
       }).strict(),
       readOnly: false,
@@ -231,18 +231,18 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
     server,
     {
       name: 'answer_decision',
-      description: 'Answer a pending decision. Only a human may answer: with AGENTBOARD_AGENT_ID configured this tool is rejected (DECISION_HUMAN_ONLY) — the agent must wait or withdraw the decision instead. Revising an existing answer requires expected_revision (CAS).',
+      description: 'Answer a pending decision. Humans only (DECISION_HUMAN_ONLY with AGENTBOARD_AGENT_ID). Revising needs expected_revision.',
       inputSchema: z.object({
         ...decisionIdField,
         ...requestIdField,
         option: z.union([z.number().int().min(1), z.string().trim().min(1)]).optional()
-          .describe('Pick an option: 1-based ordinal (number or numeric string) or the exact option label. Provide exactly one of option / text.'),
+          .describe('Ordinal or label.'),
         text: z.string().min(1).optional()
-          .describe('Free-text answer, used when no listed option fits. Provide exactly one of option / text.'),
+          .describe('Free-text answer.'),
         expected_revision: z.number().int().min(0).optional()
-          .describe('CAS guard for revise=true: answer_revision you last read. Mismatch → conflict, re-read with get_decision.'),
+          .describe('CAS answer rev.'),
         revise: z.boolean().optional()
-          .describe('Set true to overwrite an existing answer; requires expected_revision.'),
+          .describe('Overwrite answer.'),
       }).strict(),
       readOnly: false,
     },
@@ -297,14 +297,14 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
     server,
     {
       name: 'extend_decision_grace',
-      description: 'Extend the grace window of a decision that is still in grace. 1-300 seconds per call; original grace plus extensions cannot exceed 600 seconds. Not available after the decision locks.',
+      description: 'Extend grace, 1-300s per call (total ≤600s); not after lock.',
       inputSchema: z.object({
         ...decisionIdField,
         ...requestIdField,
         seconds: z.number().int().min(1).max(300).default(60)
-          .describe('Additional grace seconds, 1-300 (default 60). Original grace plus all extensions cannot exceed 600.'),
+          .describe('Grace 1-300s.'),
         by: z.string().trim().min(1).optional()
-          .describe('Audit actor recorded for the extension; defaults to the configured agent id.'),
+          .describe('Audit actor.'),
         ...fenceField,
         ...workspaceField,
       }).strict(),
@@ -335,14 +335,14 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
     server,
     {
       name: 'withdraw_decision',
-      description: 'Withdraw a pending decision with a required reason. The audit actor defaults to AGENTBOARD_AGENT_ID; the workspace owner permission is granted by the local server identity.',
+      description: 'Withdraw a pending decision with a required reason; releases lock and bumps fence.',
       inputSchema: z.object({
         ...decisionIdField,
         ...requestIdField,
         reason: z.string().trim().min(1)
-          .describe('Why the question is withdrawn (recorded in the audit trail). Withdrawing releases the decision lock and bumps the claim fence — claim again afterwards.'),
+          .describe('Reason required.'),
         by: z.string().trim().min(1).optional()
-          .describe('Audit actor recorded for the withdrawal; defaults to the configured agent id.'),
+          .describe('Audit actor.'),
       }).strict(),
       readOnly: false,
     },

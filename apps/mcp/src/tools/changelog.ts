@@ -40,13 +40,13 @@ function summarizeEntry(entry: JsonObject): JsonObject {
 export function registerChangelogTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
   registerBoardTool(server, {
     name: 'list_changelog',
-    description: 'List change-log entries with 300-character body previews.',
+    description: 'List change-log entries with body previews.',
     inputSchema: z.object({
       ...workspaceField,
-      limit: z.number().int().min(1).max(100).default(20).describe('Max entries, 1-100 (default 20).'),
-      offset: z.number().int().min(0).default(0).describe('Zero-based row offset (default 0).'),
+      limit: z.number().int().min(1).max(100).default(20).describe('Max entries.'),
+      offset: z.number().int().min(0).default(0).describe('Row offset.'),
       change_type: changeTypeSchema.optional(),
-      q: z.string().trim().max(200).optional().describe('Optional case-insensitive substring filter over title and body.'),
+      q: z.string().trim().max(200).optional().describe('Substring filter.'),
     }).strict(),
   }, async ({ workspace_id, limit, offset, change_type, q }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
@@ -64,13 +64,13 @@ export function registerChangelogTools(server: McpServer, config: McpConfig, api
 
   registerBoardTool(server, {
     name: 'get_changelog',
-    description: 'Read one change-log entry and a bounded body window.',
+    description: 'Read one change-log entry with a bounded body window.',
     inputSchema: z.object({
       ...workspaceField,
-      changelog_id: z.string().trim().min(1).describe('Change-log entry UUID from list_changelog.'),
-      body_offset: z.number().int().min(0).default(0).describe('Character offset into body_md (default 0).'),
+      changelog_id: z.string().trim().min(1).describe('Changelog UUID.'),
+      body_offset: z.number().int().min(0).default(0).describe('Body offset.'),
       body_max_chars: z.number().int().min(1).max(20000).default(12000)
-        .describe('Max body characters, 1-20000 (default 12000). Continue from next_offset_chars.'),
+        .describe('Max body chars.'),
     }).strict(),
   }, async ({ workspace_id, changelog_id, body_offset, body_max_chars }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
@@ -92,20 +92,20 @@ export function registerChangelogTools(server: McpServer, config: McpConfig, api
 
   registerBoardTool(server, {
     name: 'create_changelog',
-    description: 'Append a change-log entry; pass issue_id to satisfy that task changelog gate.',
+    description: 'Append a change-log entry; issue_id satisfies the task changelog gate.',
     readOnly: false,
     mutation: true,
     inputSchema: z.object({
       ...workspaceField,
       ...requestIdField,
-      title: z.string().trim().min(1).max(200).describe('Entry title, one line.'),
+      title: z.string().trim().min(1).max(200).describe('Entry title.'),
       body_md: z.string().min(1).max(100000)
-        .describe('Entry body in Markdown: what changed and why, from the user\'s point of view.'),
+        .describe('Entry body.'),
       change_type: changeTypeSchema.default('新增'),
       occurred_at: z.number().int().nonnegative().optional()
-        .describe('When the change happened, epoch milliseconds (defaults to now).'),
+        .describe('Change ms.'),
       issue_id: z.string().uuid().optional()
-        .describe('Task UUID this entry belongs to. Set it so complete_task can pass the changelog gate for that task.'),
+        .describe('Task UUID.'),
     }).strict(),
   }, async ({ workspace_id, request_id, title, body_md, change_type, occurred_at, issue_id }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
