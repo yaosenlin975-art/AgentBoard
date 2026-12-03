@@ -79,8 +79,8 @@ function patchRuns(qc: QueryClient, issueId: string, event: TaskEvent): void {
   });
 }
 
-/** issue 缓存守卫：updated_at 更旧的服务端帧（乱序/回放）不覆盖较新缓存 */
-function patchIssue(qc: QueryClient, issue: Issue): void {
+/** issue 缓存写入（updated_at 守卫：更旧的服务端帧不覆盖较新缓存） */
+function writeIssue(qc: QueryClient, issue: Issue): void {
   qc.setQueryData(['issue', issue.id], (existing: Issue | undefined) => {
     if (existing && issue.updated_at < existing.updated_at) return existing;
     return issue;
@@ -91,6 +91,40 @@ function patchIssue(qc: QueryClient, issue: Issue): void {
     if (!current || issue.updated_at < current.updated_at) return existing;
     return existing.map((item) => (item.id === issue.id ? issue : item));
   });
+}
+
+/**
+ * P3-14（卡 8005fefa）：拖拽沉降冻结层。
+ * 拖拽开始 → 沉降（PATCH 结算）期间，WS issue.changed 不写 `['issues', wsId]` 列表缓存
+ * （否则服务端旧 sort_order 会打翻本地乐观移动）；载荷挂起，release 后按序回放完成
+ * reconcile（服务端为准）。release 幂等引用计数：连续两次拖拽共享同一队列，最后一次 release 回放。
+ */
+const frozenIssues = new Map<string, { queue: Issue[]; count: number }>();
+
+/** ws.ts 失效兜底的分流闸：冻结期 `['issues', wsId]` 不失效重取（重取同样会打翻乐观顺序） */
+export function isIssueListFrozen(key: unknown[]): boolean {
+  return key[0] === 'issues' && typeof key[1] === 'string' && frozenIssues.has(key[1]);
+}
+
+export function freezeIssueCache(qc: QueryClient, workspaceId: string): () => void {
+  const entry = frozenIssues.get(workspaceId) ?? { queue: [] as Issue[], count: 0 };
+  entry.count += 1;
+  frozenIssues.set(workspaceId, entry);
+  return () => {
+    entry.count -= 1;
+    if (entry.count > 0) return;
+    frozenIssues.delete(workspaceId);
+    for (const issue of entry.queue) writeIssue(qc, issue);
+  };
+}
+
+function patchIssue(qc: QueryClient, issue: Issue): void {
+  const frozen = frozenIssues.get(issue.workspace_id);
+  if (frozen !== undefined) {
+    frozen.queue.push(issue);
+    return;
+  }
+  writeIssue(qc, issue);
 }
 
 function patchComment(qc: QueryClient, comment: IssueComment): void {

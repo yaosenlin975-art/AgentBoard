@@ -5,7 +5,7 @@
 import type { ServerWsEvent } from '@agentboard/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import type { WsStatus } from '../state/appStore';
-import { patchServerEvent } from './ws-updaters';
+import { isIssueListFrozen, patchServerEvent } from './ws-updaters';
 
 export const RECONNECT_MS = 2000;
 
@@ -139,9 +139,11 @@ export function connectWs(options: ConnectWsOptions): () => void {
       if (taskTimer === null) taskTimer = setTimeout(flushTaskBuffer, TASK_BATCH_MS);
       return;
     }
-    // 其余事件：先直接 patch（界面立即更新），再对 patch 覆盖不到的 key 失效兜底
+    // 其余事件：先直接 patch（界面立即更新），再对 patch 覆盖不到的 key 失效兜底。
+    // P3-14：拖拽沉降冻结期跳过 `['issues', wsId]` 失效（挂起的帧在 release 时回放）。
     patchServerEvent(queryClient, event);
     for (const key of eventToQueryKeys(event)) {
+      if (isIssueListFrozen(key)) continue;
       if (!shouldInvalidate(key)) continue;
       void queryClient.invalidateQueries({ queryKey: key });
     }

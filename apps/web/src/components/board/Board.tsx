@@ -3,7 +3,7 @@
  * 拖放经 resolveDrop 结算 → 乐观更新 → PATCH（跨列带 status，列内只带 sort_order）；
  * PATCH 失败（如 409 占用冲突）回滚缓存并提示。
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
@@ -19,6 +19,7 @@ import {
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import type { Issue } from '@agentboard/shared';
 import { listIssues as listIssuesApi, patchIssue as patchIssueApi } from '../../api/endpoints';
+import { freezeIssueCache } from '../../api/ws-updaters';
 import { NO_SELECTED_LABELS, useAppStore } from '../../state/appStore';
 import { commitDrop, detectDropCollision, groupByColumn, resolveDrop } from '../../lib/dnd';
 import { mapWithConcurrency } from '../../lib/promisePool';
@@ -86,6 +87,9 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
+  // P3-14：拖拽沉降冻结的 release（拖拽开始取，结算/取消/卸载时释放）
+  const dragFreezeRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { dragFreezeRef.current?.(); }, []);
   // 新建任务弹窗（NEW-ISSUE-PLUS）：入口只在待规划列头，不再放顶栏
   const [newIssueOpen, setNewIssueOpen] = useState(false);
   useEffect(() => {
@@ -387,20 +391,35 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     if (!issue) return;
     const width = event.active.rect.current.initial?.width;
     setActiveDrag({ issue, ...(width && width > 0 ? { width } : {}) });
+    // P3-14：拖拽期间冻结 issue 缓存，WS issue.changed 挂起，防止打翻即将产生的乐观移动
+    if (workspaceId !== null) dragFreezeRef.current = freezeIssueCache(queryClient, workspaceId);
+  };
+
+  /** P3-14：释放冻结（挂起的 WS 帧回放，服务端顺序 reconcile） */
+  const releaseDragFreeze = (): void => {
+    dragFreezeRef.current?.();
+    dragFreezeRef.current = null;
   };
 
   const handleDragEnd = (event: DragEndEvent): void => {
     setActiveDrag(null);
     const { active, over } = event;
-    if (!over || !issues) return;
+    if (!over || !issues) {
+      releaseDragFreeze();
+      return;
+    }
     const drop = resolveDrop(issues, String(active.id), String(over.id), columns);
-    if (!drop) return;
+    if (!drop) {
+      releaseDragFreeze();
+      return;
+    }
     commitDrop({
       queryClient,
       queryKey: ['issues', workspaceId],
       drop,
       patchIssue: (id, patch) => patchIssueApi(id, patch),
       onError: (err) => setError(err instanceof Error ? err.message : '移动失败，请重试'),
+      onSettled: releaseDragFreeze,
     });
   };
 
@@ -554,7 +573,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
           collisionDetection={detectDropCollision}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => setActiveDrag(null)}
+          onDragCancel={() => { setActiveDrag(null); releaseDragFreeze(); }}
         >
           {/* 列容器（BOARD-COLS / AUDIT-BOARD I-05）：grid 自适应，列数取当前列数组长度（不写死 4）。
               每列 minmax(240px, 1fr)：1440 宽下五列不横向滚动；列少时 1fr 撑满容器、右侧不留白；

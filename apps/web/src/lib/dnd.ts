@@ -129,10 +129,12 @@ export interface CommitDropOptions {
   drop: DropPatch;
   patchIssue: (id: string, patch: DropPatch['patch']) => Promise<Issue>;
   onError?: (error: unknown) => void;
+  /** P3-14：PATCH 结算（成败皆触发）后回调，用于释放拖拽沉降冻结 */
+  onSettled?: () => void;
 }
 
 /** 乐观更新缓存 → PATCH；成功用服务端响应覆盖，失败回滚 + invalidate */
-export function commitDrop({ queryClient, queryKey, drop, patchIssue, onError }: CommitDropOptions): void {
+export function commitDrop({ queryClient, queryKey, drop, patchIssue, onError, onSettled }: CommitDropOptions): void {
   const previous = queryClient.getQueryData<Issue[]>(queryKey);
   queryClient.setQueryData<Issue[]>(queryKey, (old) =>
     old?.map((i) => (i.id === drop.id ? ({ ...i, ...drop.patch } as Issue) : i)) ?? old,
@@ -142,11 +144,13 @@ export function commitDrop({ queryClient, queryKey, drop, patchIssue, onError }:
       queryClient.setQueryData<Issue[]>(queryKey, (old) =>
         old?.map((i) => (i.id === updated.id ? updated : i)) ?? old,
       );
+      onSettled?.();
     })
     .catch((error) => {
       queryClient.setQueryData(queryKey, previous);
       void queryClient.invalidateQueries({ queryKey });
       onError?.(error);
+      onSettled?.();
     });
 }
 
