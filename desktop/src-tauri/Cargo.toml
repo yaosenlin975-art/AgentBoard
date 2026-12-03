@@ -28,15 +28,21 @@ tauri-plugin-single-instance = "2"
 # DEC-7：系统通知（Windows Toast）。权限在 capabilities/decision-notifications.json 里给
 # `notification:default`；前端只用壳注入的 IPC 通道，不给 apps/** 增加运行时依赖。
 tauri-plugin-notification = "2"
-# capture-1（截屏 OCR 捕获待办）：抓屏 / 全局热键 / 系统原生 OCR 三个基础依赖。
+# capture-1（截屏 OCR 捕获待办）：全局热键 / 系统原生 OCR 两个基础依赖。
 # 本卡只做接线与可用性验证；截图逻辑在 capture-2、OCR 业务调用在 capture-5。
-xcap = "=0.9.11"
 # 必须锁 2.x：3.0.0-alpha 是 Tauri 3 线，本项目是 tauri 2。
 tauri-plugin-global-shortcut = "=2.4.1"
 native-ocr = "=0.2.1"
-# capture-2：冻结位图 PNG → base64 data URL 注入页面。Cargo.lock 已有 0.23.1（传递依赖），
-# 显式声明是因为 Rust 不允许直接使用传递依赖；零新增 crate。
-base64 = "0.23"
+# capture-2：抓屏走 GDI（SETUNA2 同款）+ 原生 Win32 分层覆盖层窗口，不用 xcap/WebView2。
+# windows 0.62.2 与 png 0.18.1 均已在 Cargo.lock（native-ocr / 传递依赖），零新增 crate。
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
+png = "0.18"
 
 # debug 构建的第三方依赖也开优化：image/png 编码在 dev 默认 opt-level=0 下全屏要 2.5s+，
 # 开 O2 后降到几十毫秒（验收 1 的 300ms 目标）。只影响 [profile.dev.package]，不动 release。

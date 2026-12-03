@@ -7,6 +7,7 @@
     "urls": ["http://127.0.0.1:*"]
   },
   "permissions": [
+    "allow-capture-start",
     "global-shortcut:allow-is-registered",
     "global-shortcut:allow-unregister",
     "global-shortcut:allow-unregister-all"

@@ -1746,7 +1746,7 @@ fn main() {
         // DEC-7：系统通知插件。Tauri v2 的插件必须在 builder 上注册，仅给 capabilities 权限不够；
         // 权限范围见 capabilities/decision-notifications.json（只覆盖 main 窗口与 127.0.0.1:8787）。
         .plugin(tauri_plugin_notification::init())
-        // capture-1/2：全局热键插件。alt+t 在 setup 里注册；回调触发截屏冻结层（capture-2）。
+        // capture-1/2：全局热键插件。alt+t 在 setup 里注册；回调触发截屏覆盖层（capture-2，GDI+原生 Win32）。
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -1767,10 +1767,7 @@ fn main() {
             autostart::autostart_set,
             open_widget_issue,
             set_widget_compact,
-            capture::capture_start,
-            capture::capture_confirm,
-            capture::capture_cancel,
-            capture::capture_frame_ready
+            capture::capture_start
         ])
         .setup(|app| {
             // D14：先初始化日志，后面的启动序列才有地方落盘。
@@ -1893,11 +1890,7 @@ fn main() {
             // capture-2：截屏会话状态（冻结位图 + 建窗锁）。
             app.manage(capture::CaptureState::default());
 
-            // capture-1：抓屏/OCR 基础设施可用性日志（只记录，不截图、不识别）。
-            match xcap::Monitor::all() {
-                Ok(monitors) => diagnostics::info(format!("capture 显示器数量 {}", monitors.len())),
-                Err(error) => diagnostics::warn(format!("capture 枚举显示器失败：{error}")),
-            }
+            // capture-1：OCR 基础设施可用性日志（只记录，不识别）。
             diagnostics::info(format!(
                 "capture OCR available={} max_dim={}",
                 native_ocr::is_available(),
@@ -1956,11 +1949,10 @@ fn main() {
             // （与 Esc 同一入口），验证清理路径。本环境 SendInput/SendKeys 被拒，无法注入 GUI 按键。
             if let Some(delay_ms) = arg_value("--probe-cancel-ms").and_then(|v| v.parse::<u64>().ok())
             {
-                let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(delay_ms));
                     diagnostics::info("capture 探针取消（--probe-cancel-ms，与 Esc 同一入口）");
-                    capture::teardown(&handle);
+                    capture::teardown();
                 });
             }
 

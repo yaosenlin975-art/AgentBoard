@@ -5,20 +5,5 @@
 
 [[permission]]
 identifier = "allow-capture-start"
-description = "允许触发截屏冻结层（热键回调与前端 invoke 同一实现）"
+description = "允许触发截屏原生覆盖层（热键回调与前端 invoke 同一实现）"
 commands.allow = ["capture_start"]
-
-[[permission]]
-identifier = "allow-capture-confirm"
-description = "允许确认选区并回传裁切像素"
-commands.allow = ["capture_confirm"]
-
-[[permission]]
-identifier = "allow-capture-cancel"
-description = "允许取消截屏并清理冻结窗口"
-commands.allow = ["capture_cancel"]
-
-[[permission]]
-identifier = "allow-capture-frame-ready"
-description = "冻结页收到位图后回报（验收计时用）"
-commands.allow = ["capture_frame_ready"]
