@@ -5,8 +5,11 @@ import { MarkdownView } from '../../lib/markdown';
 import type { AttachmentMetadata, Issue, RecipientAction } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
 import { addIssueComment, listIssueComments } from '../../api/endpoints';
+import type { AgentRunRow } from '../../api/runs';
 import { useCommentTriggerPreview } from '../../use-comment-trigger-preview';
 import { attachmentIdsFromText } from '../../lib/imageDraft';
+import { ACTIVITY_VISIBLE_LIMIT, buildTimeline, RUN_STATUS_LABEL, type TimelineItem } from '../../lib/commentRuns';
+import { InlineRunCard } from './InlineRunCard';
 import { CommentTriggerChips } from './comment-trigger-chips';
 import { SteerBadge } from './steer-badge';
 import { Badge } from '../ui/Badge';
@@ -40,6 +43,48 @@ function AuthorBadge({ author }: { author: string }) {
   if (author === 'user') return <Badge tone="blue" title="用户">user</Badge>;
   if (author.startsWith('agent:')) return <Badge tone="purple" title={author}>{authorCli(author)}</Badge>;
   return <Badge tone="gray" title="系统">system</Badge>;
+}
+
+/**
+ * P2-10：终态/已让位 run 的活动块。失败信息由 agent 作者 system 评论承载（MUL-7692：
+ * 不重复渲染 run 错误块），行内只列状态与时间。
+ */
+function ActivityGroup({ runs }: { runs: AgentRunRow[] }) {
+  const [expanded, setExpanded] = useState(true);
+  const visible = expanded ? runs.slice(0, ACTIVITY_VISIBLE_LIMIT) : [];
+  return (
+    <li className="list-none">
+      <div data-testid="activity-group" className="rounded border border-neutral-200 px-2.5 py-2 text-sm dark:border-neutral-800">
+        <button
+          type="button"
+          data-testid="activity-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="text-xs font-medium text-ink-2 underline underline-offset-2"
+        >
+          历史执行 {runs.length} 条
+        </button>
+        {expanded && (
+          <ul className="mt-1.5 space-y-1">
+            {visible.map((run) => (
+              <li
+                key={run.id}
+                data-testid={`activity-row-${run.id}`}
+                className="flex flex-wrap items-center gap-2 text-xs text-ink-2"
+              >
+                <span className="font-medium">{RUN_STATUS_LABEL[run.status]}</span>
+                <span>{run.cli || 'agent'}</span>
+                <span className="text-neutral-400 dark:text-neutral-500">{new Date(run.created_at).toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {expanded && runs.length > ACTIVITY_VISIBLE_LIMIT && (
+          <p className="mt-1 text-[10.5px] text-ink-3">仅显示最近 {ACTIVITY_VISIBLE_LIMIT} 条</p>
+        )}
+      </div>
+    </li>
+  );
 }
 
 function getImageMimeType(file: File): AttachmentUploadResult['mime_type'] | null {
@@ -223,8 +268,25 @@ export function CommentThread({
   }, [comments, bodyAttachmentIds]);
 
   const claimedBy = issue.claimed_by;
-  // D3：默认只渲染最新 2 条（按正序切尾），展开后显示全部
-  const visibleComments = showAll ? orderedComments : orderedComments.slice(-2);
+  // P2-10：runs 只读缓存（WS patch 侧写入，enabled:false 不发请求）
+  const { data: cachedRuns } = useQuery<AgentRunRow[]>({
+    queryKey: ['runs', issue.id] as const,
+    queryFn: () => [],
+    enabled: false,
+  });
+  const timeline = useMemo(
+    () => buildTimeline(orderedComments, cachedRuns ?? []),
+    [orderedComments, cachedRuns],
+  );
+  // D3：默认只渲染最新 2 条评论（按正序切尾），展开后显示全部；run 卡与活动块不受折叠影响
+  const visibleTimeline = useMemo(() => {
+    if (showAll) return timeline;
+    const commentIndexes = timeline
+      .map((item: TimelineItem, index: number) => (item.kind === 'comment' ? index : -1))
+      .filter((index: number) => index >= 0);
+    const keep = new Set(commentIndexes.slice(-2));
+    return timeline.filter((item: TimelineItem, index: number) => item.kind !== 'comment' || keep.has(index));
+  }, [timeline, showAll]);
   const hint =
     claimedBy === null
       ? '仅留言'
@@ -336,30 +398,43 @@ export function CommentThread({
     <section data-testid="detail-comments" aria-label="评论区" className="space-y-2">
       <h3 className="text-sm font-semibold">评论</h3>
       <ol className="space-y-2">
-        {visibleComments.map((c) => (
-          <li
-            key={c.id}
-            data-testid={`comment-${c.id}`}
-            className="rounded border border-neutral-200 px-2.5 py-2 text-sm dark:border-neutral-800"
-          >
-            <div className="mb-1 flex items-center gap-2">
-              <span data-testid={`comment-author-${c.id}`}><AuthorBadge author={c.author} /></span>
-              <span className="text-xs text-neutral-400 dark:text-neutral-500">
-                {new Date(c.ts).toLocaleString()}
-              </span>
-            </div>
-            {c.content !== '' && <MarkdownView compact>{c.content}</MarkdownView>}
-            <SteerBadge issueId={issue.id} commentId={c.id} />
-            {c.attachments && c.attachments.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-3">
-                {c.attachments.map((attachment) => (
-                  <CommentAttachment key={attachment.id} attachment={attachment} />
-                ))}
-              </div>
-            )}
-          </li>
-        ))}
-        {orderedComments.length === 0 && (
+        {visibleTimeline.map((item) => {
+          if (item.kind === 'comment') {
+            const c = item.comment;
+            return (
+              <li
+                key={c.id}
+                data-testid={`comment-${c.id}`}
+                className="rounded border border-neutral-200 px-2.5 py-2 text-sm dark:border-neutral-800"
+              >
+                <div className="mb-1 flex items-center gap-2">
+                  <span data-testid={`comment-author-${c.id}`}><AuthorBadge author={c.author} /></span>
+                  <span className="text-xs text-neutral-400 dark:text-neutral-500">
+                    {new Date(c.ts).toLocaleString()}
+                  </span>
+                </div>
+                {c.content !== '' && <MarkdownView compact>{c.content}</MarkdownView>}
+                <SteerBadge issueId={issue.id} commentId={c.id} />
+                {c.attachments && c.attachments.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    {c.attachments.map((attachment) => (
+                      <CommentAttachment key={attachment.id} attachment={attachment} />
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          }
+          if (item.kind === 'run') {
+            return (
+              <li key={item.run.id} className="list-none">
+                <InlineRunCard issueId={issue.id} run={item.run} />
+              </li>
+            );
+          }
+          return <ActivityGroup key="activity-group" runs={item.runs} />;
+        })}
+        {orderedComments.length === 0 && timeline.length === 0 && (
           <li data-testid="comments-empty" className="list-none">
             <EmptyState compact title="暂无评论" hint="留言会实时送达占用者与验收人" />
           </li>

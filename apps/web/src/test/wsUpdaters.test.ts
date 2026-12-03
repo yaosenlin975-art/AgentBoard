@@ -96,4 +96,22 @@ describe('WS cache patch ordering', () => {
     await qc.fetchQuery(query);
     expect(qc.getQueryData<AgentRunRow[]>(query.queryKey)!.map((item) => item.status)).toEqual(['running', 'queued']);
   });
+
+  it('P2-10（5b7e70e9）：空缓存下 task:queued/running 先建 stub 行，终态不建；REST 并集回填完整字段', async () => {
+    const qc = new QueryClient();
+    patchServerEvent(qc, { ...event(1), type: 'task:queued' });
+    const stubs = qc.getQueryData<AgentRunRow[]>(['runs', 'i-1'])!;
+    expect(stubs).toHaveLength(1);
+    expect(stubs[0]).toMatchObject({ id: 'r-1', status: 'queued', cli: '' });
+    patchServerEvent(qc, { ...event(2), type: 'task:running' });
+    expect(qc.getQueryData<AgentRunRow[]>(['runs', 'i-1'])![0]!.status).toBe('running');
+
+    const backfill = runsQueryOptions('i-1', () => Promise.resolve([{ ...run('running'), cli: 'codex', prompt: 'task' }]));
+    await qc.fetchQuery(backfill);
+    expect(qc.getQueryData<AgentRunRow[]>(['runs', 'i-1'])![0]).toMatchObject({ cli: 'codex', prompt: 'task' });
+
+    const empty = new QueryClient();
+    patchServerEvent(empty, { ...event(1), type: 'task:failed' });
+    expect(empty.getQueryData(['runs', 'i-1'])).toBeUndefined();
+  });
 });

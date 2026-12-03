@@ -31,6 +31,7 @@ import { usePanelStore } from '../../state/panelStore';
 import { ActionBar } from './ActionBar';
 import { AttachmentsSection } from './AttachmentsSection';
 import { CommentThread } from './CommentThread';
+import { RunsSidebar } from './RunsSidebar';
 import { LabelChipsEditor } from './LabelChipsEditor';
 import { readCommentDraft, writeCommentDraft } from '../../lib/commentDraft';
 import { DependencySection } from './DependencySection';
@@ -473,6 +474,9 @@ export function DetailPanel() {
 
         {/* 依赖：D3 起默认只占一行摘要，点开后才显示三组明细与添加入口 */}
         <DependencySection issue={issue} />
+
+        {/* P2-10：执行日志侧栏（cache-only）；全史只在 RunsDialog 打开时拉取 */}
+        <RunsSidebar issueId={issue.id} />
 
         {/* 评论：D3 起默认只显示最新 2 条，可「查看全部」 */}
         <CommentThread issue={issue} draft={commentDraft} onDraftChange={updateDraft} />

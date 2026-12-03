@@ -4,7 +4,8 @@
  * URL 与查询参数与迁移前逐字一致（id 为服务端 UUID，encodeURIComponent 前后恒等）。
  */
 import { api, type IssueAttachmentListPage } from './client';
-import type { Issue, IssueComment, IssueTreePage, Priority, RunSupplementReceipt, TriggerPreviewRecipient } from '@agentboard/shared';
+import type { Issue, IssueComment, IssueTreePage, Priority, RunSupplementReceipt, TaskEvent, TriggerPreviewRecipient } from '@agentboard/shared';
+import type { AgentRunRow, RunEventsResponse, RunListResponse } from './runs';
 import type { DependencyView } from '../lib/dependency';
 
 /** 智能创建草稿端点（smartDraft 用原生 fetch + 可注入 endpoint，故导出路径常量而非函数） */
@@ -120,6 +121,17 @@ export function previewIssueCommentTriggers(
 export function listIssueSupplements(issueId: string): Promise<RunSupplementReceipt[]> {
   return api.get<{ supplements: RunSupplementReceipt[] }>(`/api/issues/${issueId}/supplements`)
     .then((res) => res.supplements);
+}
+
+/** P2-10（卡 5b7e70e9）：该卡全部 run（服务端创建倒序） */
+export function listIssueRuns(issueId: string): Promise<AgentRunRow[]> {
+  return api.get<RunListResponse>(`/api/issues/${issueId}/runs`).then((res) => res.runs);
+}
+
+/** P2-10：单个 run 的事件（payload 为完整 TaskEvent，seq 升序） */
+export function listIssueRunEvents(issueId: string, runId: string): Promise<TaskEvent[]> {
+  return api.get<RunEventsResponse>(`/api/issues/${issueId}/runs/${encodeURIComponent(runId)}/events`)
+    .then((res) => res.events.map((frame) => frame.payload));
 }
 
 /** P1-7：失败回执重投 */

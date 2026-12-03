@@ -30,11 +30,44 @@ function patchRunEvents(qc: QueryClient, runId: string, event: TaskEvent): void 
     existing ? mergeTaskEvents(existing, event) : [event]);
 }
 
+/** P2-10（卡 5b7e70e9）：空缓存下 WS 帧先建 stub 行（queued/running 才建；REST 并集回填完整字段） */
+function stubRunFromEvent(event: TaskEvent, status: AgentRunRow['status']): AgentRunRow {
+  const now = event.created_at ?? Date.now();
+  return {
+    id: event.run_id,
+    issue_id: event.issue_id,
+    session_id: event.session_id,
+    cli: '',
+    model: null,
+    prompt: '',
+    cwd: null,
+    status,
+    attempt: 1,
+    max_attempts: 1,
+    failure_reason: null,
+    error: null,
+    result: null,
+    lease_expires_at: null,
+    last_heartbeat_at: null,
+    trigger_comment_id: null,
+    coalesced_comment_ids: null,
+    supplement_capability: null,
+    created_at: now,
+    dispatched_at: status === 'dispatched' ? now : null,
+    started_at: status === 'running' ? now : null,
+    completed_at: null,
+  };
+}
+
 function patchRuns(qc: QueryClient, issueId: string, event: TaskEvent): void {
   if (event.type === 'task:message') return;
   const status = RUN_STATUS_BY_TASK[event.type];
   qc.setQueryData(['runs', issueId], (existing: readonly AgentRunRow[] | undefined) => {
-    if (!existing) return existing;
+    if (!existing) {
+      return status === 'queued' || status === 'running' || status === 'dispatched'
+        ? [stubRunFromEvent(event, status)]
+        : existing;
+    }
     let changed = false;
     const next = existing.map((run) => {
       if (run.id !== event.run_id || STATUS_RANK[status] <= STATUS_RANK[run.status]) return run;
