@@ -287,6 +287,16 @@ export function CopyPathButton({ path }: { path: string }) {
 /** 服务端 opened_with → 中文提示（未知值兜成「本机程序」，不猜具体程序） */
 const OPENED_LABEL: Record<string, string> = { vscode: 'VS Code', explorer: '资源管理器', system_default: '默认程序' };
 
+/**
+ * 成功文案。只有 code -g 能跳行（vscode）；explorer / 默认程序只能定位到文件，
+ * 带行号的证据必须说明没跳到行，否则用户以为行号丢了。
+ */
+function openedNote(openedWith: string, line: number | null): string {
+  const via = OPENED_LABEL[openedWith] ?? '本机程序';
+  if (line === null || openedWith === 'vscode') return `已在${via}打开`;
+  return `已在${via}打开（未跳到第 ${line} 行：该打开方式不支持定位到行）`;
+}
+
 interface OpenFileResponse {
   ok: boolean;
   opened_with: string;
@@ -297,7 +307,8 @@ interface OpenFileResponse {
 type OpenState =
   | { kind: 'idle' }
   | { kind: 'opening' }
-  | { kind: 'opened'; via: string }
+  /** 成功提示自带文案并常驻：用户点完常切走再回来，闪 1.5 秒就复原会被当成「点了没反应」 */
+  | { kind: 'opened'; note: string }
   /** 降级：打开失败 → 已把路径写进剪贴板，带服务端原因 */
   | { kind: 'copied'; reason: string }
   /** 最坏形态：既打不开也复制不了，必须让用户看到原因 */
@@ -332,7 +343,7 @@ export function OpenPathButton({ workspaceId, target, copyPath }: { workspaceId:
     : state.kind === 'opened' ? '已打开'
       : state.kind === 'copied' ? '已复制路径'
         : state.kind === 'failed' ? '打开失败' : '打开';
-  const note = state.kind === 'opened' ? `已在${state.via}打开`
+  const note = state.kind === 'opened' ? state.note
     : state.kind === 'copied' ? `已复制路径（${state.reason}）`
       : state.kind === 'failed' ? `未能打开：${state.reason}` : '';
   return <>
@@ -349,8 +360,8 @@ export function OpenPathButton({ workspaceId, target, copyPath }: { workspaceId:
           path: target.path,
           ...(target.line === null ? {} : { line: target.line }),
         }).then((result) => {
-          setState({ kind: 'opened', via: OPENED_LABEL[result.opened_with] ?? '本机程序' });
-          reset();
+          // 打开成功不自动复位：opened 常驻到下次点击，否则用户切回来看到按钮已复原，等同「没反应」
+          setState({ kind: 'opened', note: openedNote(result.opened_with, target.line) });
         }, (cause: unknown) => {
           degrade(cause instanceof Error ? cause.message : String(cause));
         });
