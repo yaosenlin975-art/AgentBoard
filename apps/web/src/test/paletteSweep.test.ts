@@ -18,7 +18,6 @@ const LEGACY = /(?<![\w:-])(?:bg|text|border|divide|ring|outline|decoration)-(?:
 
 describe('旧色板已收敛到令牌（读源码）', () => {
   const files = [
-    'apps/web/src/components/board/IssueTreeView.tsx',
     'apps/web/src/components/board/PlanningSortButton.tsx',
     'apps/web/src/components/changelog/ArchivedChangelogPanel.tsx',
     'apps/web/src/components/changelog/ChangelogEntryForm.tsx',
@@ -37,14 +36,6 @@ describe('旧色板已收敛到令牌（读源码）', () => {
       expect(hits, `仍有：${hits.join(', ')}`).toEqual([]);
     });
   }
-
-  it('任务树：领取按钮=accent/accent-soft，占用徽标=中性令牌（RETIRE-CHAT：运行中态已下线），提交=accent+accent-ink', () => {
-    const tree = read('apps/web/src/components/board/IssueTreeView.tsx');
-    expect(tree).toContain('text-accent hover:bg-accent-soft');
-    expect(tree).toMatch(/tree-claim[\s\S]{0,240}bg-surface-raised[\s\S]{0,80}text-ink-2/);
-    expect(tree).toContain('bg-accent px-2.5 py-1.5');
-    expect(tree).toContain('text-accent-ink');
-  });
 
   it('日志：选中行=accent-soft、标题 hover=accent、输入 focus=accent、提示条用令牌', () => {
     const archived = read('apps/web/src/components/changelog/ArchivedChangelogPanel.tsx');

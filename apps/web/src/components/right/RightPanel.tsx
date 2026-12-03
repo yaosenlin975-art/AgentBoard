@@ -79,7 +79,7 @@ export function RightPanel() {
     else if (view === null && overlayRight) closeRightOverlay();
   }, [view, overlayRight, openRightOverlay, closeRightOverlay]);
 
-  // SYS1（I-02/I-09）：详情浮窗属于看板/任务树主区，切到知识库/日志/会话时统一收起，
+  // SYS1（I-02/I-09）：详情浮窗属于看板主区，切到知识库/日志/会话时统一收起，
   // 不再以 420px 覆盖层常驻遮挡主区；收起后 view 归零，回看板不会强行重开。
   // 反向场景（知识页里的任务软链接）：详情在非看板视图里被点开时把主区切回看板，浮窗跟随详情，
   // 避免「刚开就被收起」的死链。
@@ -90,7 +90,7 @@ export function RightPanel() {
     const previous = previousNavView.current;
     previousNavView.current = navView;
     if (view !== 'detail') return;
-    if (navView === 'board' || navView === 'tree') return;
+    if (navView === 'board') return;
     if (previous === navView) setNavView('board');
     else clearView();
   }, [navView, view, setNavView, clearView]);

@@ -4,7 +4,7 @@
  * 分层覆盖：
  * - 纯函数层（matchBinding / findConflicts / loadBindings / saveBindings）不依赖 React；
  * - 集成层用 App 壳（AppNav.test.tsx 同款 stub WS + MSW 空数据）验证 App.tsx 挂载的 useShortcuts
- *   真正接管 keydown（n 打开新建弹窗、3 切任务树、输入框聚焦不触发）；
+ *   真正接管 keydown（n 打开新建弹窗、4 切知识库、输入框聚焦不触发）；
  * - SettingsDialog 快捷键段单独渲染验证录制 / 冲突 / 恢复默认。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,8 +88,8 @@ describe('shortcuts 纯函数', () => {
 
   it('loadBindings/saveBindings：持久化自定义绑定；坏 JSON 回落默认表', () => {
     expect(loadBindings()).toEqual(DEFAULT_BINDINGS);
-    saveBindings({ ...DEFAULT_BINDINGS, 'view:tree': { key: 't', ctrl: true, alt: false, shift: false, meta: false } });
-    expect(loadBindings()['view:tree']).toEqual({ key: 't', ctrl: true, alt: false, shift: false, meta: false });
+    saveBindings({ ...DEFAULT_BINDINGS, 'view:knowledge': { key: 'k', ctrl: true, alt: false, shift: false, meta: false } });
+    expect(loadBindings()['view:knowledge']).toEqual({ key: 'k', ctrl: true, alt: false, shift: false, meta: false });
     expect(loadBindings()['view:board']).toEqual(DEFAULT_BINDINGS['view:board']);
     localStorage.setItem(SHORTCUTS_STORAGE_KEY, '{broken');
     expect(loadBindings()).toEqual(DEFAULT_BINDINGS);
@@ -113,12 +113,12 @@ describe('全局快捷键（App 壳集成）', () => {
     expect(await screen.findByTestId('new-issue-form')).toBeInTheDocument();
   });
 
-  it('按 3：切到任务树视图', async () => {
+  it('按 4：切到知识库视图', async () => {
     renderApp();
     await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
-    fireEvent.keyDown(window, { key: '3' });
-    expect(useNavStore.getState().view).toBe('tree');
-    expect(screen.getByTestId('sidebar-entry-tree')).toHaveAttribute('aria-current', 'page');
+    fireEvent.keyDown(window, { key: '4' });
+    expect(useNavStore.getState().view).toBe('knowledge');
+    expect(screen.getByTestId('sidebar-entry-knowledge')).toHaveAttribute('aria-current', 'page');
   });
 
   it('输入框聚焦时按 n：不触发（输入豁免）', async () => {

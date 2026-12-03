@@ -128,9 +128,9 @@ beforeEach(() => {
 });
 
 describe('收起态 tooltip / 角标 / 当前项（SIDEBAR-3）', () => {
-  it('[T1] 六个入口都有 data-tip，数量进 tooltip；设置/状态行也有提示', async () => {
+  it('[T1] 五个入口都有 data-tip，数量进 tooltip；设置/状态行也有提示', async () => {
     renderSideBar();
-    for (const view of ['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']) {
+    for (const view of ['board', 'decisions', 'knowledge', 'log', 'guide']) {
       const li = screen.getByTestId(`sidebar-entry-${view}`).closest('li');
       expect(li).not.toBeNull();
       expect(li).toHaveAttribute('data-tip');
@@ -187,8 +187,8 @@ describe('收起态 tooltip / 角标 / 当前项（SIDEBAR-3）', () => {
     renderSideBar();
     expect(screen.getByTestId('sidebar-entry-board')).toHaveAttribute('data-active', 'true');
     expect(screen.getByTestId('sidebar-entry-board')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByTestId('sidebar-entry-tree')).toHaveAttribute('data-active', 'false');
-    expect(screen.getByTestId('sidebar-entry-tree')).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('sidebar-entry-decisions')).toHaveAttribute('data-active', 'false');
+    expect(screen.getByTestId('sidebar-entry-decisions')).not.toHaveAttribute('aria-current');
   });
 
   it('[T4] aria-label 带数量：待决策分项播报', async () => {
@@ -391,8 +391,8 @@ describe('窄屏浮层 + 遮罩（SIDEBAR-5）', () => {
     expect(document.activeElement).toBe(toggle);
 
     open();
-    fireEvent.click(screen.getByTestId('sidebar-entry-tree'));
-    expect(useNavStore.getState().view).toBe('tree');
+    fireEvent.click(screen.getByTestId('sidebar-entry-decisions'));
+    expect(useNavStore.getState().view).toBe('decisions');
     expect(sidebar).toHaveAttribute('data-mode', 'collapsed');
     expect(document.activeElement).toBe(toggle);
   });

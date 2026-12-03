@@ -3,7 +3,7 @@
  *
  * 口径：
  * - 用户级界面偏好走 localStorage `agentboard.*`（与 theme/displayOptions 同层），服务端不消费；
- * - 默认表是裸键（n / / / 1..6），只在「非输入焦点」生效（isEditableTarget 口径）；
+ * - 默认表是裸键（n / / / 1/2/4/5/6），只在「非输入焦点」生效（isEditableTarget 口径）；
  * - 自定义录制必须带 Ctrl/Alt/Meta 修饰键，裸键组合被录制拒绝——避免与表单输入全局冲突；
  * - 冲突检测：同一绑定被两个动作占用即拒绝保存（findConflicts）。
  */
@@ -14,7 +14,6 @@ import { isEditableTarget } from '../components/shell/useSidebarShortcut';
 export type ShortcutAction =
   | 'view:board'
   | 'view:decisions'
-  | 'view:tree'
   | 'view:knowledge'
   | 'view:log'
   | 'view:guide'
@@ -25,7 +24,6 @@ export type ShortcutAction =
 export const ACTION_LABEL: Record<ShortcutAction, string> = {
   'view:board': '切到看板',
   'view:decisions': '切到待决策',
-  'view:tree': '切到任务树',
   'view:knowledge': '切到知识库',
   'view:log': '切到日志',
   'view:guide': '切到教程',
@@ -41,13 +39,12 @@ export interface Binding {
   meta: boolean;
 }
 
-/** 1..6 与 SideBar ENTRIES 顺序一致（board/decisions/tree/knowledge/log/guide） */
+/** 1/2/4/5/6 与 SideBar ENTRIES 顺序一致（board/decisions/knowledge/log/guide） */
 export const DEFAULT_BINDINGS: Record<ShortcutAction, Binding> = {
   'new-issue': { key: 'n', ctrl: false, alt: false, shift: false, meta: false },
   'focus-search': { key: '/', ctrl: false, alt: false, shift: false, meta: false },
   'view:board': { key: '1', ctrl: false, alt: false, shift: false, meta: false },
   'view:decisions': { key: '2', ctrl: false, alt: false, shift: false, meta: false },
-  'view:tree': { key: '3', ctrl: false, alt: false, shift: false, meta: false },
   'view:knowledge': { key: '4', ctrl: false, alt: false, shift: false, meta: false },
   'view:log': { key: '5', ctrl: false, alt: false, shift: false, meta: false },
   'view:guide': { key: '6', ctrl: false, alt: false, shift: false, meta: false },
@@ -59,7 +56,6 @@ export const SHORTCUTS_STORAGE_KEY = 'agentboard.shortcuts';
 export const ACTION_VIEW: Partial<Record<ShortcutAction, NavView>> = {
   'view:board': 'board',
   'view:decisions': 'decisions',
-  'view:tree': 'tree',
   'view:knowledge': 'knowledge',
   'view:log': 'log',
   'view:guide': 'guide',

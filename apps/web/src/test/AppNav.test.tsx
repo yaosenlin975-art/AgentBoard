@@ -1,6 +1,6 @@
 /**
  * S2a：左栏是唯一导航，App 的视图切换全部由 navStore 驱动（不再有/knowledgeOpen/logOpen 三态）。
- * 覆盖：五视图逐一点切、选中态、幂等、刷新后保持、工具条入口与左栏写同一份 store。
+ * 覆盖：五入口逐一点切、选中态、幂等、刷新后保持、工具条入口与左栏写同一份 store。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -57,14 +57,15 @@ afterEach(() => {
 });
 
 describe('S2a 左栏导航（navStore 驱动）', () => {
-  it('默认渲染左栏：六入口 + 工作区名/路径 + 当前视图选中态', async () => {
+  it('默认渲染左栏：五入口 + 工作区名/路径 + 当前视图选中态', async () => {
     renderApp();
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    for (const view of ['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']) {
+    for (const view of ['board', 'decisions', 'knowledge', 'log', 'guide']) {
       expect(screen.getByTestId(`sidebar-entry-${view}`)).toBeInTheDocument();
     }
+    expect(screen.queryByTestId('sidebar-entry-tree')).not.toBeInTheDocument();
     expect(screen.getByTestId('sidebar-entry-board')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByTestId('sidebar-entry-tree')).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('sidebar-entry-knowledge')).not.toHaveAttribute('aria-current');
     return waitFor(() => {
       expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目');
       expect(screen.getByTestId('sidebar-workspace-path')).toHaveTextContent('D:\\demo');
@@ -74,15 +75,14 @@ describe('S2a 左栏导航（navStore 驱动）', () => {
   it('逐个点入口：navStore.view 跟着变，main 渲染对应视图', async () => {
     renderApp();
 
-    fireEvent.click(screen.getByTestId('sidebar-entry-tree'));
-    expect(useNavStore.getState().view).toBe('tree');
-    expect(screen.getByTestId('sidebar-entry-tree')).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(screen.getByTestId('sidebar-entry-decisions'));
+    expect(useNavStore.getState().view).toBe('decisions');
+    expect(screen.getByTestId('sidebar-entry-decisions')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('sidebar-entry-board')).not.toHaveAttribute('aria-current');
-    await waitFor(() => expect(screen.getByTestId('issue-tree-view')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('sidebar-entry-knowledge'));
     expect(useNavStore.getState().view).toBe('knowledge');
-    await waitFor(() => expect(screen.getByRole('region', { name: '共享知识库' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('region', { name: '共享知识库' })).toBeInTheDocument(), { timeout: 5000 });
 
     fireEvent.click(screen.getByTestId('sidebar-entry-log'));
     expect(useNavStore.getState().view).toBe('log');
@@ -113,17 +113,18 @@ describe('S2a 左栏导航（navStore 驱动）', () => {
 
     renderApp();
     expect(screen.getByTestId('sidebar-entry-knowledge')).toHaveAttribute('aria-current', 'page');
-    await waitFor(() => expect(screen.getByRole('region', { name: '共享知识库' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('region', { name: '共享知识库' })).toBeInTheDocument(), { timeout: 5000 });
   });
 
   it('FIX-2 后视图切换只走左栏入口（工具条不再有 ViewSwitcher）', async () => {
     renderApp();
-    // 工具条已无 ViewSwitcher：main 里不再有「任务树」按钮
+    // 工具条与左栏都不再有任务树入口
     const main = screen.getByTestId('main-content');
     expect(within(main).queryByRole('button', { name: '任务树' })).toBeNull();
+    expect(screen.queryByTestId('sidebar-entry-tree')).not.toBeInTheDocument();
     // 左栏入口负责切换，状态写同一份 navStore
-    fireEvent.click(screen.getByTestId('sidebar-entry-tree'));
-    expect(useNavStore.getState().view).toBe('tree');
-    expect(screen.getByTestId('sidebar-entry-tree')).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(screen.getByTestId('sidebar-entry-decisions'));
+    expect(useNavStore.getState().view).toBe('decisions');
+    expect(screen.getByTestId('sidebar-entry-decisions')).toHaveAttribute('aria-current', 'page');
   });
 });

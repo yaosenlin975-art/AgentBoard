@@ -1,6 +1,6 @@
 /**
- * NEW-ISSUE-PLUS：新建任务入口只在「待规划」列头（+ 号），右上角按钮已移除；任务树在工具条给同等入口。
- * 覆盖：+ 号只出现在待规划列、点击开对话框且状态预填待规划、键盘可达、树视图入口、顶栏无入口。
+ * NEW-ISSUE-PLUS：新建任务入口只在「待规划」列头（+ 号），右上角按钮已移除。
+ * 覆盖：+ 号只出现在待规划列、点击开对话框且状态预填待规划、键盘可达、顶栏无入口。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -31,9 +31,9 @@ const existing: Issue = {
   updated_at: 1,
 };
 
-function renderBoard(layout: 'board' | 'tree' = 'board') {
+function renderBoard() {
   // FIX-2：Board 不再接收 layout prop，视图由 navStore 决定
-  useNavStore.setState({ view: layout });
+  useNavStore.setState({ view: 'board' });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -45,7 +45,6 @@ function renderBoard(layout: 'board' | 'tree' = 'board') {
 function mockData() {
   server.use(
     http.get('/api/issues', () => HttpResponse.json<Issue[]>([existing])),
-    http.get('/api/issues/tree', () => HttpResponse.json({ items: [], next_cursor: null })),
   );
 }
 
@@ -128,18 +127,5 @@ describe('新建任务入口（待规划列头 +）', () => {
     expect(body).toMatchObject({ workspace_id: 'ws-1', title: '新任务' });
     expect(body).not.toHaveProperty('status');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '新建任务' })).toBeNull());
-  });
-
-  it('任务树视图：工具条给同等入口（树没有列），点它打开同一个对话框', async () => {
-    mockData();
-    renderBoard('tree');
-
-    expect(await screen.findByTestId('tree-create-issue')).toHaveTextContent('+ 新建');
-    // 树视图不渲染列，因此没有列头 + 号
-    expect(screen.queryByTestId('column-create-待规划')).toBeNull();
-
-    await userEvent.click(screen.getByTestId('tree-create-issue'));
-    expect(await screen.findByRole('dialog', { name: '新建任务' })).toBeInTheDocument();
-    expect(screen.getByTestId('new-issue-status')).toHaveTextContent('待规划');
   });
 });

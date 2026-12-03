@@ -4,7 +4,6 @@
  * 三条口径（全部只断言 class 契约，jsdom 无布局）：
  * - 标签 chip 与左栏五入口都带 `transition-colors` + `motion-reduce:transition-none`；
  * - 选中态有 `data-active`/`aria-pressed` 与 `active:` 按下反馈，且**不含位移/缩放**（A2 只做颜色）；
- * - 任务树「+ 新建」按钮同样有 hover/active 颜色过渡与 reduced-motion 关闭。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -34,10 +33,10 @@ function renderSideBar(): void {
   );
 }
 
-describe('A2 入口点击反馈（SideBar 六入口）', () => {
-  it('六入口都有 transition-colors + reduced-motion 关闭 + data-active', () => {
+describe('A2 入口点击反馈（SideBar 五入口）', () => {
+  it('五入口都有 transition-colors + reduced-motion 关闭 + data-active', () => {
     renderSideBar();
-    for (const view of ['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']) {
+    for (const view of ['board', 'decisions', 'knowledge', 'log', 'guide']) {
       const btn = screen.getByTestId(`sidebar-entry-${view}`);
       expect(btn.className).toContain('transition-colors');
       expect(btn.className).toContain('motion-reduce:transition-none');
@@ -50,7 +49,7 @@ describe('A2 入口点击反馈（SideBar 六入口）', () => {
   it('选中态与未选中态用不同令牌色，且都有 active: 按下反馈', () => {
     renderSideBar();
     const active = screen.getByTestId('sidebar-entry-board');
-    const idle = screen.getByTestId('sidebar-entry-tree');
+    const idle = screen.getByTestId('sidebar-entry-knowledge');
     expect(active.className).toContain('bg-accent-soft');
     expect(active.className).toContain('text-accent');
     expect(active.className).toContain('active:bg-accent-soft');

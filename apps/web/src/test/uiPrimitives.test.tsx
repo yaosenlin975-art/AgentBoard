@@ -44,9 +44,9 @@ describe('EmptyState 基元', () => {
 
 describe('ErrorState 基元', () => {
   it('role=alert；ApiError 码转中文；prefix 拼语境', () => {
-    render(<ErrorState error={new ApiError('任务不存在', 'TASK_NOT_FOUND', 404)} prefix="加载任务树" testId="e1" />);
+    render(<ErrorState error={new ApiError('任务不存在', 'TASK_NOT_FOUND', 404)} prefix="加载任务" testId="e1" />);
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    expect(screen.getByTestId('e1')).toHaveTextContent('加载任务树：任务不存在');
+    expect(screen.getByTestId('e1')).toHaveTextContent('加载任务：任务不存在');
   });
 
   it('message 直传（RefPanel 404/403 特判文案场景）；纯文本渲染，URL 无 <a>（V-02）', () => {

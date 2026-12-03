@@ -498,27 +498,6 @@ describe('Board 组件', () => {
     await waitFor(() => expect(screen.queryByTestId('drag-overlay-g1')).not.toBeInTheDocument());
   });
 
-  it('任务树与任务看板可切换，树视图读取层级接口', async () => {
-    mockBoardData([boardIssues[0]!]);
-    server.use(http.get('/api/issues/tree', () => HttpResponse.json({
-      items: [{ ...boardIssues[0]!, child_count: 0, descendant_count: 0, descendants_closed_count: 0 }],
-      ancestors: [],
-      next_cursor: null,
-    })));
-    useAppStore.setState({ workspaceId: 'ws-1' });
-    renderBoard();
-
-    expect(await screen.findByTestId('issue-card-i1')).toBeInTheDocument();
-    act(() => useNavStore.setState({ view: 'tree' }));
-    expect(await screen.findByTestId('tree-node-i1')).toBeInTheDocument();
-    // FIX-2：工具条已无 ViewSwitcher，没有任何「任务树」按钮
-    expect(screen.queryByRole('button', { name: '任务树' })).toBeNull();
-
-    act(() => useNavStore.setState({ view: 'board' }));
-    expect(await screen.findByTestId('issue-card-i1')).toBeInTheDocument();
-    expect(screen.getByTestId('count-待规划')).toHaveTextContent('1');
-  });
-
   it('WS 评论：comment.added 只失效评论/详情，列表由同批 issue.changed 刷新（PERF-8）', async () => {
     mockBoardData(boardIssues);
     useAppStore.setState({ workspaceId: 'ws-1' });
@@ -750,28 +729,6 @@ describe('顶栏标签筛选（UI-FILTER01）', () => {
     expect(chip).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('issue-card-l2')).toBeInTheDocument();
   });
-
-  it('任务树与任务看板共享同一标签选择', async () => {
-    mockBoardData(labelIssues);
-    server.use(http.get('/api/issues/tree', () => HttpResponse.json({
-      items: labelIssues.map((issue) => ({
-        ...issue,
-        child_count: 0,
-        descendant_count: 0,
-        descendants_closed_count: 0,
-      })),
-      ancestors: [],
-      next_cursor: null,
-    })));
-    useAppStore.setState({ workspaceId: 'ws-1' });
-    renderBoard();
-
-    await userEvent.click(await screen.findByTestId('label-filter-前端'));
-    act(() => useNavStore.setState({ view: 'tree' }));
-    expect(await screen.findByTestId('tree-node-l1')).toBeInTheDocument();
-    expect(screen.queryByTestId('tree-node-l2')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('tree-node-l3')).not.toBeInTheDocument();
-  });
 });
 
 /** 搜索夹具：标题 / 描述 / 标签三种命中来源 + 标点与大小写 */
@@ -883,39 +840,19 @@ describe('顶栏搜索（BOARD-SEARCH）', () => {
     expect(screen.getByTestId('board-search')).toHaveValue('');
   });
 
-  it('列内树与任务树共享同一查询：命中集合一致，两者均保留命中项祖先', async () => {
+  it('列内树搜索：命中项与未命中的祖先同时可见', async () => {
     const parent = makeIssue('p1', { title: '未匹配父任务', sort_order: 0 });
     const hit = makeIssue('p2', { title: '搜索目标子任务', parent_issue_id: 'p1', sort_order: 1000 });
     const other = makeIssue('p3', { title: '无关任务', sort_order: 2000 });
-    const asTreeItem = (issue: Issue) => ({
-      ...issue,
-      child_count: issue.id === 'p1' ? 1 : 0,
-      descendant_count: issue.id === 'p1' ? 1 : 0,
-      descendants_closed_count: 0,
-    });
     mockBoardData([parent, hit, other]);
-    server.use(
-      http.get('/api/issues/tree', ({ request }) => {
-        const parentId = new URL(request.url).searchParams.get('parent_issue_id');
-        if (parentId === null) return HttpResponse.json({ items: [asTreeItem(parent), asTreeItem(other)], ancestors: [], next_cursor: null });
-        if (parentId === 'p1') return HttpResponse.json({ items: [asTreeItem(hit)], ancestors: [], next_cursor: null });
-        return HttpResponse.json({ items: [], ancestors: [], next_cursor: null });
-      }),
-    );
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
 
     await userEvent.type(await screen.findByTestId('board-search'), '目标子');
-    // 列内树：命中项与未命中的祖先同时可见
     expect(await screen.findByTestId('issue-card-p2')).toBeInTheDocument();
     expect(screen.getByTestId('issue-card-p1')).toBeInTheDocument();
     expect(screen.getByTestId('count-待规划')).toHaveTextContent('2');
-
-    act(() => useNavStore.setState({ view: 'tree' }));
-    // 任务树：命中项 + 未命中的祖先上下文
-    expect(await screen.findByTestId('tree-node-p2')).toBeInTheDocument();
-    expect(screen.getByTestId('tree-node-p1')).toBeInTheDocument();
-    expect(screen.queryByTestId('tree-node-p3')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('issue-card-p3')).not.toBeInTheDocument();
     expect(screen.getByTestId('board-search')).toHaveValue('目标子');
   });
 });
@@ -927,14 +864,9 @@ describe('视图切换（TOPBAR-CLEAN）', () => {
     useAppStore.setState({ workspaceId: 'ws-1' });
     renderBoard();
     expect(await screen.findByTestId('count-待规划')).toBeInTheDocument();
-    // 工具条容器里既没有 switcher，也没有「平铺看板 / 任务树 / 知识库」三个按钮
     expect(screen.queryByTestId('view-switcher')).toBeNull();
     expect(screen.queryByRole('button', { name: '任务树' })).toBeNull();
     expect(screen.queryByRole('button', { name: '任务看板' })).toBeNull();
-    // 视图仍由 navStore 决定：切到 tree 后平铺列不再渲染（树由 navStore 驱动，工具条不参与）
-    expect(screen.getByTestId('count-待规划')).toBeInTheDocument();
-    act(() => useNavStore.setState({ view: 'tree' }));
-    await waitFor(() => expect(screen.queryByTestId('count-待规划')).toBeNull());
   });
 });
 

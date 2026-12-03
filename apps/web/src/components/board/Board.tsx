@@ -25,7 +25,6 @@ import { mapWithConcurrency } from '../../lib/promisePool';
 import { buildIssueTreeFilter } from '../../lib/issueTree';
 import { Column } from './Column';
 import { IssueCardPreview } from './IssueCard';
-import { IssueTreeView } from './IssueTreeView';
 import { useNavStore } from '../../state/navStore';
 import { useOverlayStore } from '../../state/overlayStore';
 import { LabelFilterBar } from './LabelFilterBar';
@@ -84,10 +83,8 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   const clearBoardFocus = useNavStore((s) => s.clearBoardFocus);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  // FIX-2：视图（平铺看板 / 任务树）由 navStore（左栏五入口）单一决定，工具条不再有 ViewSwitcher
-  const treeMode = useNavStore((s) => s.view === 'tree');
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
-  // 新建任务弹窗（NEW-ISSUE-PLUS）：入口只在待规划列头 / 任务树工具条，不再放顶栏
+  // 新建任务弹窗（NEW-ISSUE-PLUS）：入口只在待规划列头，不再放顶栏
   const [newIssueOpen, setNewIssueOpen] = useState(false);
   useEffect(() => {
     if (archived) setNewIssueOpen(false);
@@ -421,8 +418,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
       )}
       {/* TOPBAR-REDESIGN：46px 单行顶栏（搜索 + 标签 + 右端显示控件），替换旧双行外壳。
           TOPBAR-02：左侧面包屑已删除（当前工作区/视图由左栏 SideBar 承担）。
-          ≤920px：搜索/控件一行，标签整行换行（LABEL-BAR：不横滚，避免裁掉「更多」浮层）。
-          任务树没有列概念：在同一顶栏右端给同等新建入口（同一弹窗、同样落「待规划」）。 */}
+          ≤920px：搜索/控件一行，标签整行换行（LABEL-BAR：不横滚，避免裁掉「更多」浮层）。 */}
       <TopBar
         controls={
           <>
@@ -457,20 +453,6 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
             >
               选择
             </button>
-            {treeMode && !archived && (
-              <button
-                type="button"
-                data-testid="tree-create-issue"
-                aria-label="新建任务"
-                title="新建任务（待规划）"
-                disabled={workspaceId === null}
-                onClick={() => setNewIssueOpen(true)}
-                // A2：点击反馈只走颜色过渡（≤150ms），reduced-motion 下即时
-                className="h-[30px] shrink-0 rounded-lg border border-accent bg-accent-soft px-2 text-xs font-medium text-accent transition-colors duration-150 hover:bg-accent hover:text-accent-ink active:bg-accent active:text-accent-ink motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                + 新建任务
-              </button>
-            )}
           </>
         }
         filters={
@@ -521,7 +503,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
           {issuesPending ? '正在载入任务…' : '正在切换工作空间，当前显示上一工作空间的数据'}
         </div>
       )}
-      {selectionActive && !treeMode && (
+      {selectionActive && (
         <SelectionBar
           columns={columns}
           scope={selectionScope}
@@ -536,15 +518,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
           onClose={exitSelection}
         />
       )}
-      {treeMode ? (
-        <IssueTreeView
-          workspaceId={workspaceId}
-          allowCreate={!archived}
-          issues={issues ?? []}
-          query={query}
-        />
-      ) : (
-        <DndContext
+      <DndContext
           sensors={sensors}
           collisionDetection={detectDropCollision}
           onDragStart={handleDragStart}
@@ -602,9 +576,8 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
             </DragOverlay>,
             document.body,
           )}
-        </DndContext>
-      )}
-      {/* 新建任务入口（NEW-ISSUE-PLUS）：平铺看板在「待规划」列头，任务树在工具条（树没有列） */}
+      </DndContext>
+      {/* 新建任务入口（NEW-ISSUE-PLUS）：平铺看板在「待规划」列头 */}
       {!archived && (
         <Suspense fallback={null}>
           <NewIssueDialog open={newIssueOpen} workspaceId={workspaceId} onClose={() => setNewIssueOpen(false)} />

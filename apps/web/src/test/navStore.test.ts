@@ -1,5 +1,5 @@
 /**
- * S1 状态模型：六视图 + 右滑出面板（仅设置）的互斥/正交/持久化/兜底。
+ * S1 状态模型：五视图 + 右滑出面板（仅设置）的互斥/正交/持久化/兜底。
  * 聊天移除（W2）：chat/experts 视图与 accounts 抽屉已删；旧持久化值一律回落 board。
  * 矩阵见卡评论；每个编号对应用例名里的 [n]。
  */
@@ -50,7 +50,7 @@ beforeEach(() => {
 
 describe('视图枚举与守卫', () => {
   it('[0] 视图枚举固定，默认 board', () => {
-    expect(NAV_VIEWS).toEqual(['board', 'decisions', 'tree', 'knowledge', 'log', 'guide']);
+    expect(NAV_VIEWS).toEqual(['board', 'decisions', 'knowledge', 'log', 'guide']);
     expect(useNavStore.getState().view).toBe('board');
     expect(DEFAULT_NAV_VIEW).toBe('board');
   });
@@ -60,6 +60,8 @@ describe('视图枚举与守卫', () => {
     // 聊天/专家组视图已移除（W2）：不再是合法视图
     expect(isNavView('chat')).toBe(false);
     expect(isNavView('experts')).toBe(false);
+    // 任务树入口已移除：旧持久化值按非法处理
+    expect(isNavView('tree')).toBe(false);
     expect(isNavView('detail')).toBe(false); // RightPanel 的浮窗视图不属于导航视图
     expect(isNavView(undefined)).toBe(false);
     // 账号抽屉已移除（W2）：只剩设置
@@ -70,6 +72,7 @@ describe('视图枚举与守卫', () => {
     // 验收点：旧持久化 view=chat/experts 回落 board
     expect(normalizeNavView('chat')).toBe('board');
     expect(normalizeNavView('experts')).toBe('board');
+    expect(normalizeNavView('tree')).toBe('board');
     expect(normalizeNavView('nope')).toBe('board');
     expect(normalizeNavView(null)).toBe('board');
   });
@@ -101,8 +104,8 @@ describe('侧栏两形态（SIDEBAR-1）', () => {
   });
 
   it('[S3] 未显式切换形态时，任何写入都不落 sidebarMode', () => {
-    useNavStore.getState().setView('tree');
-    expect(persistedState().view).toBe('tree');
+    useNavStore.getState().setView('log');
+    expect(persistedState().view).toBe('log');
     expect(persistedState()).not.toHaveProperty('sidebarMode');
   });
 
@@ -158,7 +161,7 @@ describe('侧栏形态首次进入（SIDEBAR-2）', () => {
 
 describe('视图互斥切换（单值即互斥）', () => {
   it('[1-4] 从 board 切到四个其它视图', () => {
-    for (const view of ['tree', 'knowledge', 'log', 'guide'] as const) {
+    for (const view of ['decisions', 'knowledge', 'log', 'guide'] as const) {
       useNavStore.getState().setView(view);
       expect(useNavStore.getState().view).toBe(view);
       expect(currentNavView()).toBe(view);
@@ -231,9 +234,9 @@ describe('右滑出面板（仅设置）：收起、与视图正交', () => {
   });
 
   it('[12] 面板与视图正交：切视图不收起面板、开面板不改视图', () => {
-    useNavStore.getState().setView('tree');
+    useNavStore.getState().setView('decisions');
     useNavStore.getState().openDrawer('settings');
-    expect(useNavStore.getState()).toMatchObject({ view: 'tree', drawer: 'settings' });
+    expect(useNavStore.getState()).toMatchObject({ view: 'decisions', drawer: 'settings' });
 
     useNavStore.getState().setView('log');
     expect(useNavStore.getState()).toMatchObject({ view: 'log', drawer: 'settings' });
@@ -271,22 +274,22 @@ describe('持久化与兜底', () => {
   });
 
   it('[15] drawer 不持久化（刷新后不自动弹面板）', async () => {
-    useNavStore.getState().setView('tree');
+    useNavStore.getState().setView('log');
     useNavStore.getState().openDrawer('settings');
     const persisted = JSON.parse(localStorage.getItem(NAV_STORAGE_KEY) ?? '{}') as { state?: Record<string, unknown> };
-    expect(persisted.state?.view).toBe('tree');
+    expect(persisted.state?.view).toBe('log');
     expect(persisted.state).not.toHaveProperty('drawer');
 
     await useNavStore.persist.rehydrate();
-    expect(useNavStore.getState()).toMatchObject({ view: 'tree', drawer: null });
+    expect(useNavStore.getState()).toMatchObject({ view: 'log', drawer: null });
   });
 });
 
 describe('面板浮窗与导航视图正交', () => {
   it('[17] openDetail 不改导航视图（详情仍是浮窗）', () => {
-    useNavStore.getState().setView('tree');
+    useNavStore.getState().setView('decisions');
     usePanelStore.getState().openDetail('issue-2');
-    expect(useNavStore.getState().view).toBe('tree');
+    expect(useNavStore.getState().view).toBe('decisions');
     expect(usePanelStore.getState().view).toBe('detail');
   });
 

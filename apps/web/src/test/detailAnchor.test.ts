@@ -49,7 +49,7 @@ describe('ANCHOR-DETAIL 选边算法', () => {
     expect(computeDetailAnchor({ left: 0, right: 300, top: 0, height: 600 }, DETAIL_ANCHOR_MIN_VIEWPORT).mode).toBe('anchored');
   });
 
-  it('无列信息（任务树等）回退抽屉', () => {
+  it('无列信息回退抽屉', () => {
     expect(computeDetailAnchor(null, 1440)).toEqual({ mode: 'drawer' });
   });
 

@@ -1,5 +1,12 @@
 # CHANGELOG.md
 
+## [2026-12-03] 删除左侧栏任务树入口及对应界面与逻辑
+
+- 左侧栏移除“任务树”入口；导航视图只保留看板、决策、知识、日志、指南。
+- `view:'tree'` 旧持久化值回落到看板；键盘 `3` 不再切换视图。
+- 删除树视图组件与章节、相关测试；看板列内树保留，父级编辑与后代关闭门禁在卡片上完成。
+- `GET /api/issues/tree` 与 CLI/MCP 层级契约不变。
+
 ## [2026-11-29] MCP 1.0.0 移除 `agentboard_*` alias
 
 - **Breaking change**：`@agentboard/mcp` 升级到 `1.0.0`，只保留 `tools/list` 返回的主名工具，不再注册 `agentboard_<name>` alias。

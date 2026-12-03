@@ -56,9 +56,9 @@ describe('详情浮窗与导航视图解耦（SYS1）', () => {
     await waitFor(() => expect(screen.queryByTestId('right-panel')).toBeNull());
   });
 
-  it('任务树仍可开详情；知识页内点任务链接会切回看板并保留详情', async () => {
+  it('非看板视图仍可开详情；知识页内点任务链接会切回看板并保留详情', async () => {
     renderPanel();
-    act(() => useNavStore.getState().setView('tree'));
+    act(() => useNavStore.getState().setView('decisions'));
     act(() => usePanelStore.getState().openDetail('iss-1'));
     expect(await screen.findByRole('heading', { name: '任务详情' })).toBeInTheDocument();
 

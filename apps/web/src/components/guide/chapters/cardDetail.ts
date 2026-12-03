@@ -52,7 +52,7 @@ export const chapter: GuideChapter = {
     {
       kind: 'note',
       tone: 'warn',
-      text: '任务有未解除的前置任务时不能被认领：服务端会拒绝 claim。先处理前置，或去任务树里看整条依赖链。',
+      text: '任务有未解除的前置任务时不能被认领：服务端会拒绝 claim。先去依赖区看整条依赖链并处理前置。',
     },
   ],
   goTo: { view: 'board', label: '去任务看板' },

@@ -1,6 +1,6 @@
 /**
  * DEP-3 测试：依赖角标（卡片）、详情「依赖」区（增删 + 409 ISSUE_CLAIMED）、
- * 树视图锁标与子树未解除总数、claim（派发）入口的 blocker 清单拦截。
+ * 子树未解除总数、claim（派发）入口的 blocker 清单拦截。
  * 依赖状态一律取服务端字段（blocked_by_count / blocked_by_open_count / resolved），前端不推断。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -9,9 +9,8 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
-import type { Issue, IssueTreeItem, IssueTreePage, Workspace } from '@agentboard/shared';
+import type { Issue, Workspace } from '@agentboard/shared';
 import { IssueCardPreview } from '../components/board/IssueCard';
-import { IssueTreeView } from '../components/board/IssueTreeView';
 import { DependencySection } from '../components/detail/DependencySection';
 import { dependencyBadge, countSubtreeOpenBlockers, type DependencyRef } from '../lib/dependency';
 import { useAppStore } from '../state/appStore';
@@ -39,14 +38,6 @@ function makeIssue(id: string, overrides: Partial<Issue> = {}): Issue {
     updated_at: 1,
     ...overrides,
   };
-}
-
-function treeItem(id: string, overrides: Partial<IssueTreeItem> = {}): IssueTreeItem {
-  return { ...makeIssue(id), child_count: 0, descendant_count: 0, descendants_closed_count: 0, ...overrides };
-}
-
-function treePage(items: IssueTreeItem[], next_cursor: string | null = null): IssueTreePage {
-  return { items, ancestors: [], next_cursor };
 }
 
 function withClient(node: ReactElement): ReactElement {
@@ -100,44 +91,7 @@ describe('卡片依赖角标', () => {
   });
 });
 
-describe('树视图依赖锁标', () => {
-  it('被阻塞卡标题前有锁标，父卡显示子树未解除依赖总数', async () => {
-    const parent = treeItem('p', { title: '父卡', child_count: 2, descendant_count: 2, descendants_closed_count: 0 });
-    // 工作区全量列表（锁标与子树汇总都从这里取服务端投影字段）
-    const issues: Issue[] = [
-      makeIssue('p', { title: '父卡' }),
-      makeIssue('child-blocked', { title: '子卡被阻塞', parent_issue_id: 'p', blocked_by_count: 2, blocked_by_open_count: 2, resolved: false }),
-      makeIssue('child-clear', { title: '子卡无依赖', parent_issue_id: 'p' }),
-    ];
-    server.use(
-      http.get('/api/issues/tree', ({ request }) => {
-        const parentId = new URL(request.url).searchParams.get('parent_issue_id');
-        if (parentId === 'p') {
-          return HttpResponse.json(treePage([
-            treeItem('child-blocked', {
-              title: '子卡被阻塞', parent_issue_id: 'p',
-              blocked_by_count: 2, blocked_by_open_count: 2, resolved: false,
-            }),
-            treeItem('child-clear', { title: '子卡无依赖', parent_issue_id: 'p' }),
-          ]));
-        }
-        return HttpResponse.json(treePage([parent]));
-      }),
-      http.get('/api/issues', () => HttpResponse.json(issues)),
-    );
-    render(withClient(<IssueTreeView workspaceId="ws-1" issues={issues} query="" />));
-
-    expect(await screen.findByTestId('tree-node-p')).toBeInTheDocument();
-    expect(within(screen.getByTestId('tree-node-p')).getByTestId('tree-subtree-deps-p')).toHaveTextContent('子树待解除依赖 2 项');
-    expect(within(screen.getByTestId('tree-node-p')).queryByTestId('tree-lock-p')).not.toBeInTheDocument();
-
-    // 展开子卡：被阻塞的那张有锁标
-    await userEvent.click(screen.getByRole('button', { name: '展开子任务：父卡' }));
-    expect(await screen.findByTestId('tree-node-child-blocked')).toBeInTheDocument();
-    expect(within(screen.getByTestId('tree-node-child-blocked')).getByTestId('tree-lock-child-blocked')).toBeInTheDocument();
-    expect(within(screen.getByTestId('tree-node-child-clear')).queryByTestId('tree-lock-child-clear')).not.toBeInTheDocument();
-  });
-
+describe('子树未解除依赖计数', () => {
   it('countSubtreeOpenBlockers 只累加子树的未解除数（不含自身）', () => {
     const issues: Issue[] = [
       makeIssue('root', { blocked_by_open_count: 5 }),

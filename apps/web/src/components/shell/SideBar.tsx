@@ -27,7 +27,6 @@ import { DRAWER_ANCHOR_MIN_VIEWPORT } from '../../lib/drawerAnchor';
 const ENTRY_ICON: Record<NavView, string> = {
   board: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   decisions: 'M12 3l7 4v10l-7 4-7-4V7zM5 7l7 4 7-4M12 11v10',
-  tree: 'M4 4h6v4H4zM14 10h6v4h-6zM14 16h6v4h-6zM7 8v10h7M7 10h7',
   knowledge: 'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5',
   log: 'M4 6h16M4 12h16M4 18h10',
   // GUIDE-1：教程（摊开的书，区别于知识库的文档图标）
@@ -37,7 +36,6 @@ const ENTRY_ICON: Record<NavView, string> = {
 const ENTRIES: Array<{ view: NavView; label: string }> = [
   { view: 'board', label: '任务看板' },
   { view: 'decisions', label: '待决策' },
-  { view: 'tree', label: '任务树' },
   { view: 'knowledge', label: '知识库' },
   { view: 'log', label: '日志' },
   // GUIDE-1：教程与其余主入口平级
