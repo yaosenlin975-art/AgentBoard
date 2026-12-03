@@ -4,7 +4,7 @@
  * 详情打开中（panelStore view='detail' 且 issueId 命中本卡）输出选中高亮，与批量勾选同 token（DETAIL-HIGHLIGHT）。
  * 占用中卡片禁止拖出：useSortable 仅禁 draggable，仍可作为落点；光标 not-allowed + title。
  */
-import { memo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import type { Issue, Priority } from '@agentboard/shared';
 import { formatDueShort, isOverdue, overdueDays } from '../../lib/planningSort';
@@ -162,6 +162,8 @@ export const IssueCard = memo(function IssueCard({
   selectable = false,
   selected = false,
   onToggleSelect,
+  depth,
+  treeExtras,
 }: {
   issue: Issue;
   /** BORROW-1.1：紧凑密度减小内边距/行距（仅显示层，不影响排序） */
@@ -170,6 +172,10 @@ export const IssueCard = memo(function IssueCard({
   selectable?: boolean;
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
+  /** 列内树深度（根 = 1）；可断言 DOM 量级 */
+  depth?: number;
+  /** 列内树附加区（后代进度 / 展开 / 父子编辑入口），放在拖拽 activator 之外 */
+  treeExtras?: ReactNode;
 }) {
   const claimedBy = issue.claimed_by;
   const claimed = claimedBy !== null;
@@ -219,6 +225,7 @@ export const IssueCard = memo(function IssueCard({
       ref={setNodeRef}
       style={style}
       data-testid={`issue-card-${issue.id}`}
+      data-depth={depth}
       data-selected={highlighted ? 'true' : selectable ? 'false' : undefined}
       aria-disabled={frozen || undefined}
       title={locked ? '等待决策回答，暂不可拖动' : claimed ? '占用中，不可拖动' : undefined}
@@ -272,6 +279,7 @@ export const IssueCard = memo(function IssueCard({
       >
         <IssueCardContents issue={issue} />
       </div>
+      {treeExtras}
     </div>
   );
 });

@@ -883,7 +883,7 @@ describe('顶栏搜索（BOARD-SEARCH）', () => {
     expect(screen.getByTestId('board-search')).toHaveValue('');
   });
 
-  it('平铺与任务树共享同一查询：命中集合一致，树保留命中项祖先', async () => {
+  it('列内树与任务树共享同一查询：命中集合一致，两者均保留命中项祖先', async () => {
     const parent = makeIssue('p1', { title: '未匹配父任务', sort_order: 0 });
     const hit = makeIssue('p2', { title: '搜索目标子任务', parent_issue_id: 'p1', sort_order: 1000 });
     const other = makeIssue('p3', { title: '无关任务', sort_order: 2000 });
@@ -906,10 +906,10 @@ describe('顶栏搜索（BOARD-SEARCH）', () => {
     renderBoard();
 
     await userEvent.type(await screen.findByTestId('board-search'), '目标子');
-    // 平铺：只显示命中卡片，不显示祖先
+    // 列内树：命中项与未命中的祖先同时可见
     expect(await screen.findByTestId('issue-card-p2')).toBeInTheDocument();
-    expect(screen.queryByTestId('issue-card-p1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('count-待规划')).toHaveTextContent('1');
+    expect(screen.getByTestId('issue-card-p1')).toBeInTheDocument();
+    expect(screen.getByTestId('count-待规划')).toHaveTextContent('2');
 
     act(() => useNavStore.setState({ view: 'tree' }));
     // 任务树：命中项 + 未命中的祖先上下文

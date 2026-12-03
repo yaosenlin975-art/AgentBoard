@@ -1,0 +1,249 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { HttpResponse, http } from 'msw';
+import type { Issue } from '@agentboard/shared';
+import { Board } from '../components/board/Board';
+import { buildColumnTreeNodes, getIssueDepth } from '../lib/issueTree';
+import { resolveDrop } from '../lib/dnd';
+import { useAppStore } from '../state/appStore';
+import { useNavStore } from '../state/navStore';
+import { usePanelStore } from '../state/panelStore';
+import { server } from './server';
+
+function makeIssue(id: string, overrides: Partial<Issue> = {}): Issue {
+  return {
+    id,
+    workspace_id: 'ws-1',
+    title: `任务${id}`,
+    description: '',
+    priority: '中',
+    labels: [],
+    status: '待规划',
+    sort_order: 0,
+    parent_issue_id: null,
+    claimed_by: null,
+    claimed_at: null,
+    session_id: null,
+    comment_count: 0,
+    created_at: 1,
+    updated_at: 1,
+    ...overrides,
+  };
+}
+
+/** A(待规划) ← B(待验收) ← C(待规划)；D(待规划) 独立；G(待规划) 是 A 的同级 */
+const treeIssues: Issue[] = [
+  makeIssue('A', { title: '父任务A', sort_order: 0 }),
+  makeIssue('B', { title: '中间B', status: '待验收', sort_order: 0, parent_issue_id: 'A' }),
+  makeIssue('C', { title: '叶子C', sort_order: 500, parent_issue_id: 'B' }),
+  makeIssue('D', { title: '独立D', sort_order: 1000 }),
+  makeIssue('G', { title: '同级G', sort_order: 2000 }),
+];
+
+function renderBoard(): void {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <Board />
+    </QueryClientProvider>,
+  );
+}
+
+function mockIssues(issues: Issue[]): void {
+  server.use(
+    http.get('/api/issues', ({ request }) => {
+      const wid = new URL(request.url).searchParams.get('workspace');
+      return HttpResponse.json(wid === 'ws-1' ? issues : []);
+    }),
+  );
+}
+
+function cardIds(status: string): string[] {
+  return within(screen.getByTestId(`column-${status}`))
+    .queryAllByTestId(/^issue-card-/)
+    .map((element) => element.getAttribute('data-testid')!.replace('issue-card-', ''));
+}
+
+beforeEach(() => {
+  useAppStore.setState({ workspaceId: 'ws-1', selectedLabelsByWorkspace: {} });
+  useNavStore.setState({ view: 'board', boardFocus: null });
+  usePanelStore.setState({ view: null, issueId: null });
+  mockIssues(treeIssues);
+});
+
+describe('列内树纯函数', () => {
+  it('深度按全局父子链计算，跨列不退化', () => {
+    expect(getIssueDepth(treeIssues, 'A')).toBe(1);
+    expect(getIssueDepth(treeIssues, 'C')).toBe(3);
+    expect(getIssueDepth(treeIssues, 'D')).toBe(1);
+  });
+
+  it('同级按 (sort_order, created_at, id) 排序，父卡紧邻首个子孙且子树不交错', () => {
+    const byId = new Map(treeIssues.map((issue) => [issue.id, issue]));
+    const nodes = buildColumnTreeNodes(
+      treeIssues,
+      ['D', 'A', 'C', 'G'].map((id) => byId.get(id)!),
+      () => false,
+    );
+    expect(nodes.map((node) => node.issue.id)).toEqual(['A', 'C', 'D', 'G']);
+    expect(nodes.map((node) => node.depth)).toEqual([1, 3, 1, 1]);
+  });
+
+  it('同 sort_order 时按 created_at、再按 id 定序', () => {
+    const same = [
+      makeIssue('z', { sort_order: 0, created_at: 1 }),
+      makeIssue('y', { sort_order: 0, created_at: 1 }),
+      makeIssue('x', { sort_order: 0, created_at: 2 }),
+    ];
+    const nodes = buildColumnTreeNodes(same, same, () => false);
+    expect(nodes.map((node) => node.issue.id)).toEqual(['y', 'z', 'x']);
+  });
+
+  it('父子成环时不死循环，列内卡片不丢', () => {
+    const cyclic = [
+      makeIssue('p', { parent_issue_id: 'q' }),
+      makeIssue('q', { parent_issue_id: 'p', sort_order: 1000 }),
+    ];
+    expect(buildColumnTreeNodes(cyclic, cyclic, () => false).map((node) => node.issue.id)).toEqual(['p', 'q']);
+  });
+});
+
+describe('列内树 DOM', () => {
+  it('先序排列、data-depth 与 margin 缩进可断言、无子卡不渲染展开控件', async () => {
+    renderBoard();
+    await screen.findByTestId('issue-card-C');
+
+    expect(cardIds('待规划')).toEqual(['A', 'C', 'D', 'G']);
+    expect(screen.getByTestId('issue-card-A')).toHaveAttribute('data-depth', '1');
+    expect(screen.getByTestId('issue-card-C')).toHaveAttribute('data-depth', '3');
+    expect(screen.getByTestId('issue-card-D')).toHaveAttribute('data-depth', '1');
+    expect(screen.getByTestId('issue-card-C').parentElement).toHaveStyle({ marginLeft: '24px' });
+    expect(screen.queryByTestId('tree-toggle-D')).not.toBeInTheDocument();
+    expect(screen.getByTestId('tree-toggle-A')).toBeInTheDocument();
+  });
+
+  it('后代进度按全后代统计，未关闭时有警告文案', async () => {
+    renderBoard();
+    await screen.findByTestId('descendant-progress-A');
+
+    const progress = screen.getByTestId('descendant-progress-A');
+    expect(progress).toHaveTextContent('后代进度：0/2 已关闭');
+    expect(progress).toHaveTextContent('仍有 2 项未关闭');
+    expect(progress).toHaveTextContent('关闭前需先关闭全部后代任务。');
+    expect(screen.queryByTestId('descendant-progress-D')).not.toBeInTheDocument();
+  });
+
+  it('折叠父卡隐藏其后代；筛选命中子卡时补回本列祖先', async () => {
+    renderBoard();
+    await screen.findByTestId('issue-card-C');
+
+    await userEvent.click(screen.getByTestId('tree-toggle-A'));
+    expect(screen.queryByTestId('issue-card-C')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('tree-toggle-A'));
+    expect(screen.getByTestId('issue-card-C')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByTestId('board-search'), '叶子');
+    expect(cardIds('待规划')).toEqual(['A', 'C']);
+    expect(cardIds('待验收')).toEqual(['B']);
+    expect(screen.getByTestId('issue-card-C')).toHaveAttribute('data-depth', '3');
+  });
+
+  it('无命中时列内无树节点', async () => {
+    renderBoard();
+    await screen.findByTestId('issue-card-A');
+    await userEvent.type(screen.getByTestId('board-search'), '不存在的关键字');
+    expect(screen.queryAllByTestId(/^issue-card-/)).toHaveLength(0);
+  });
+});
+
+describe('列内树父子编辑入口', () => {
+  it('新建子任务提交时带 parent_issue_id，并刷新列表', async () => {
+    let captured: Record<string, unknown> | null = null;
+    server.use(
+      http.post('/api/issues', async ({ request }) => {
+        captured = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeIssue('new-child', { parent_issue_id: 'A' }), { status: 201 });
+      }),
+    );
+    renderBoard();
+    await screen.findByTestId('issue-card-A');
+
+    await userEvent.click(screen.getByTestId('card-create-child-A'));
+    await userEvent.type(screen.getByLabelText('子任务标题：父任务A'), '新子任务');
+    await userEvent.click(screen.getByRole('button', { name: '添加' }));
+
+    await waitFor(() => expect(captured).toMatchObject({ workspace_id: 'ws-1', parent_issue_id: 'A', title: '新子任务' }));
+    expect(screen.queryByTestId('card-create-child-form-A')).not.toBeInTheDocument();
+  });
+
+  it('移动父级提交带 expected_updated_at（CAS）', async () => {
+    let captured: Record<string, unknown> | null = null;
+    server.use(
+      http.patch('/api/issues/D', async ({ request }) => {
+        captured = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeIssue('D', { parent_issue_id: 'A', sort_order: 1000 }));
+      }),
+    );
+    renderBoard();
+    await screen.findByTestId('issue-card-D');
+
+    await userEvent.click(screen.getByTestId('card-move-parent-D'));
+    await userEvent.selectOptions(screen.getByLabelText('新父任务：独立D'), 'A');
+    await userEvent.click(screen.getByRole('button', { name: '保存父级' }));
+
+    await waitFor(() =>
+      expect(captured).toMatchObject({ workspace_id: 'ws-1', expected_updated_at: 1, parent_issue_id: 'A' }),
+    );
+  });
+
+  it('409 时展示打开版本、当前版本与重开提示，不覆盖服务端数据', async () => {
+    let current = treeIssues;
+    server.use(
+      http.get('/api/issues', ({ request }) => {
+        const wid = new URL(request.url).searchParams.get('workspace');
+        return HttpResponse.json(wid === 'ws-1' ? current : []);
+      }),
+      http.patch('/api/issues/D', () =>
+        HttpResponse.json({ error: { code: 'VERSION_CONFLICT', message: '版本冲突' } }, { status: 409 }),
+      ),
+    );
+    renderBoard();
+    await screen.findByTestId('issue-card-D');
+
+    await userEvent.click(screen.getByTestId('card-move-parent-D'));
+    await userEvent.selectOptions(screen.getByLabelText('新父任务：独立D'), 'A');
+    current = treeIssues.map((issue) => (issue.id === 'D' ? { ...issue, updated_at: 7 } : issue));
+    await userEvent.click(screen.getByRole('button', { name: '保存父级' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('打开表单时版本 1，当前版本 7');
+    expect(alert).toHaveTextContent('请取消并重新打开后重试');
+    expect(alert).toHaveTextContent('版本冲突');
+    expect(screen.getByTestId('card-move-parent-form-D')).toBeInTheDocument();
+  });
+
+  it('占用中的卡禁用更改父级', async () => {
+    mockIssues(treeIssues.map((issue) => (issue.id === 'D' ? { ...issue, claimed_by: 'agent:x' } : issue)));
+    renderBoard();
+    await screen.findByTestId('issue-card-D');
+    expect(screen.getByTestId('card-move-parent-D')).toBeDisabled();
+    expect(screen.getByTestId('card-create-child-D')).toBeEnabled();
+  });
+});
+
+describe('拖拽排序与树结构', () => {
+  it('结算只改父卡 sort_order；重排后子树跟随父卡，不产生孤儿/重复/环', () => {
+    const drop = resolveDrop(treeIssues, 'A', 'G');
+    expect(drop).toEqual({ id: 'A', patch: { sort_order: 3000 } });
+    const reordered = treeIssues.map((issue) =>
+      issue.id === drop!.id ? { ...issue, sort_order: drop!.patch.sort_order } : issue,
+    );
+    const planning = reordered.filter((issue) => issue.status === '待规划');
+    const nodes = buildColumnTreeNodes(reordered, planning, () => false);
+    expect(nodes.map((node) => node.issue.id)).toEqual(['D', 'G', 'A', 'C']);
+    expect(nodes.map((node) => node.depth)).toEqual([1, 1, 1, 3]);
+    expect(new Set(nodes.map((node) => node.issue.id)).size).toBe(nodes.length);
+  });
+});

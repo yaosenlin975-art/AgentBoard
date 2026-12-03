@@ -3,15 +3,21 @@
  * 新建入口（NEW-ISSUE-PLUS）：只由外层对「待规划」列传入 onCreateIssue —— 新任务由服务端固定落在待规划。
  * 列宽（BOARD-COLS）：宽高由外层 grid 的列轨道决定（minmax(240px, 1fr)），这里不再写死宽度。
  * 排序控件（SORT-PLAN）：只由外层对「待规划」列传入 sortControl，渲染在列头下方；其它列没有。
+ * 列内树：卡片按全局父子链缩进并先序排列；筛选时补回本列祖先路径；展开控件只出现在有后代的卡上。
  */
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { memo, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { Issue } from '@agentboard/shared';
+import { useAppStore } from '../../state/appStore';
 import { columnDroppableId } from '../../lib/dnd';
+import { buildColumnTreeNodes, getIssueAncestors, getIssueDepth, getIssueDescendantIds } from '../../lib/issueTree';
 import { groupIssuesForDisplay, type BoardDensity, type BoardGrouping } from '../../lib/displayOptions';
 import { issueInScope, type SelectionScope } from '../../lib/selection';
+import { isClosed, useWorkspaceStatuses } from '../../lib/workspaceStatuses';
 import { IssueCard } from './IssueCard';
+import { IssueCardTreeExtras } from './IssueCardTreeExtras';
 import { EmptyState } from '../ui/EmptyState';
 import { Skeleton } from '../ui/Skeleton';
 
@@ -53,7 +59,6 @@ export const Column = memo(function Column({
   onToggleSelectColumn?: (ids: readonly string[]) => void;
   /**
    * PERF-9：真实加载中（React Query isPending）才为 true —— 渲染列骨架，不把 `[]` 当真空态。
-   * 数据到位立即卸载骨架；空数组且非加载中才渲染「暂无任务」。
    */
   loading?: boolean;
 }) {
@@ -61,7 +66,29 @@ export const Column = memo(function Column({
     id: columnDroppableId(status),
     data: { type: 'column', status },
   });
-  const groups = groupIssuesForDisplay(issues, grouping);
+  const workspaceId = useAppStore((state) => state.workspaceId);
+  const queryClient = useQueryClient();
+  const statuses = useWorkspaceStatuses(workspaceId);
+  const allIssues = queryClient.getQueryData<Issue[]>(['issues', workspaceId]) ?? issues;
+  const allById = useMemo(() => new Map(allIssues.map((issue) => [issue.id, issue])), [allIssues]);
+  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  // 筛选时 Board 只传命中卡；补回本列祖先，保持缩进层级与「命中可见」同时成立。
+  const displayIssues = useMemo(() => {
+    const result = [...issues];
+    const ids = new Set(result.map((issue) => issue.id));
+    for (const issue of issues) {
+      for (const ancestor of getIssueAncestors(allIssues, issue.id)) {
+        if (ancestor.status === status && !ids.has(ancestor.id)) {
+          ids.add(ancestor.id);
+          result.push(ancestor);
+        }
+      }
+    }
+    return result;
+  }, [issues, allIssues, status]);
+
+  const groups = groupIssuesForDisplay(displayIssues, grouping);
   // 选择态列头整列 toggle（BOARD-SEL-1）：只统计本列 id；空列不渲染（沿用空列隐藏附加控件的惯例）
   const columnIds = issues.map((issue) => issue.id);
   const selectedInColumn = selectionActive
@@ -71,16 +98,78 @@ export const Column = memo(function Column({
   const partiallySelected = selectedInColumn > 0 && !allSelected;
   const showColumnToggle =
     selectionActive && onToggleSelectColumn !== undefined && !loading && columnIds.length > 0;
-  const renderCard = (issue: Issue) => (
-    <IssueCard
-      key={issue.id}
-      issue={issue}
-      density={density}
-      selectable={selectionActive && issueInScope(selectionScope, issue)}
-      selected={selectedIds?.has(issue.id) ?? false}
-      onToggleSelect={onToggleSelect}
-    />
-  );
+
+  const renderNode = (node: (ReturnType<typeof buildColumnTreeNodes>)[number]) => {
+    const collapsed = collapsedIds.has(node.issue.id);
+    return (
+      <div key={node.issue.id} style={{ marginLeft: (node.depth - 1) * 12 }}>
+        <IssueCard
+          issue={node.issue}
+          density={density}
+          selectable={selectionActive && issueInScope(selectionScope, node.issue)}
+          selected={selectedIds?.has(node.issue.id) ?? false}
+          onToggleSelect={onToggleSelect}
+          depth={node.depth}
+          treeExtras={
+            <IssueCardTreeExtras
+              issue={node.issue}
+              allIssues={allIssues}
+              hasChildren={node.descendantTotal > 0}
+              expanded={!collapsed}
+              onToggleExpand={() =>
+                setCollapsedIds((previous) => {
+                  const next = new Set(previous);
+                  if (next.has(node.issue.id)) next.delete(node.issue.id);
+                  else next.add(node.issue.id);
+                  return next;
+                })
+              }
+              descendantTotal={node.descendantTotal}
+              descendantClosed={node.descendantClosed}
+            />
+          }
+        />
+      </div>
+    );
+  };
+
+  const renderTree = (source: Issue[]) => {
+    const sourceIds = new Set(source.map((issue) => issue.id));
+    const hasRelation = source.some((issue) =>
+      getIssueAncestors(allIssues, issue.id).some((ancestor) => sourceIds.has(ancestor.id)),
+    );
+    if (!hasRelation) {
+      // 平铺列保持调用方顺序（规划列排序 / 列排序）；仅在确有本列父子链时启用树序。
+      const flat = source.map((issue) => {
+        const descendants = getIssueDescendantIds(allIssues, issue.id);
+        let descendantClosed = 0;
+        for (const id of descendants) {
+          const descendant = allById.get(id);
+          if (descendant !== undefined && isClosed(descendant.status, statuses.byName.get(descendant.status)?.kind)) {
+            descendantClosed += 1;
+          }
+        }
+        return {
+          issue,
+          depth: getIssueDepth(allIssues, issue.id),
+          hasChildren: descendants.size > 0,
+          descendantTotal: descendants.size,
+          descendantClosed,
+        };
+      });
+      return { ids: flat.map((node) => node.issue.id), content: flat.map(renderNode) };
+    }
+    const nodes = buildColumnTreeNodes(allIssues, source, (candidate) =>
+      isClosed(candidate, statuses.byName.get(candidate)?.kind),
+    );
+    const visible = nodes.filter((node) =>
+      !getIssueAncestors(allIssues, node.issue.id).some((ancestor) => collapsedIds.has(ancestor.id)),
+    );
+    return { ids: visible.map((node) => node.issue.id), content: visible.map(renderNode) };
+  };
+
+  const tree = renderTree(displayIssues);
+  const groupTrees = groups?.map((group) => ({ group, tree: renderTree(group.issues) })) ?? null;
 
   return (
     <section
@@ -106,7 +195,6 @@ export const Column = memo(function Column({
           {sortControl}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* BOARD-SEL-1：选择态下列头整列全选 toggle（沿用卡片勾选框的视觉令牌；部分选中显示「−」） */}
           {showColumnToggle && (
             <button
               type="button"
@@ -131,7 +219,6 @@ export const Column = memo(function Column({
               {partiallySelected ? '−' : '✓'}
             </button>
           )}
-          {/* REL-2：进行中列头救火键（小文字按钮，不抢列头视觉；只在有卡时出现） */}
           {onReleaseRunning !== undefined && issues.length > 0 && (
             <button
               type="button"
@@ -162,22 +249,20 @@ export const Column = memo(function Column({
           <Skeleton rows={3} testId={`column-skeleton-${status}`} className="m-1" />
         ) : (
           <>
-            {groups === null ? (
-              <SortableContext items={issues.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-                {issues.map(renderCard)}
+            {groupTrees === null ? (
+              <SortableContext items={tree.ids} strategy={verticalListSortingStrategy}>
+                {tree.content}
               </SortableContext>
             ) : (
               <>
-                {/* DRAG-FIX：分组模式开放拖拽——每组独立 SortableContext（items=组内视觉顺序，组内让位动画与索引正确）；
-                    结算仍走 resolveDrop 的 sort_order 插值，不加跨组特判 */}
-                {groups.map((group) => (
+                {groupTrees.map(({ group, tree: groupTree }) => (
                   <section key={group.key} data-testid={`board-group-${status}-${group.key}`} className="flex flex-col gap-1">
                     <div className="flex items-center justify-between px-1 pt-1 text-[11px] font-medium text-ink-3">
                       <span>{group.label}</span>
                       <span className="tabular-nums">{group.issues.length}</span>
                     </div>
-                    <SortableContext items={group.issues.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-                      {group.issues.map(renderCard)}
+                    <SortableContext items={groupTree.ids} strategy={verticalListSortingStrategy}>
+                      {groupTree.content}
                     </SortableContext>
                   </section>
                 ))}
@@ -192,7 +277,6 @@ export const Column = memo(function Column({
                   hint={onCreateIssue === undefined ? '把卡片拖到本列' : '把卡片拖到本列，或点下方按钮新建（新任务进入待规划）'}
                   className="flex-1 justify-center"
                 />
-                {/* AUDIT-BOARD（I-08）：空列直达新建；落点固定「待规划」，在提示文案里说明 */}
                 {onCreateIssue !== undefined && (
                   <button
                     type="button"

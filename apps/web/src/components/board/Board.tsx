@@ -166,10 +166,10 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     () => buildIssueTreeFilter(issues ?? [], 'all', query, selectedLabels),
     [issues, query, selectedLabels],
   );
-  // 平铺用 matchingIds（不含祖先）；树视图用同一 filter 的 visibleIds，保证同语义
+  // visibleIds 含命中项祖先：列内树与树视图同语义，跨列祖先不会被过滤掉
   const visibleIssues = useMemo(() => {
     const all = issues ?? [];
-    const base = filter.active ? all.filter((issue) => filter.matchingIds.has(issue.id)) : all;
+    const base = filter.active ? all.filter((issue) => filter.visibleIds.has(issue.id)) : all;
     if (!onlyReleased || releasedBatch === null) return base;
     return base.filter((issue) => releasedBatch.ids.has(issue.id));
   }, [issues, filter, onlyReleased, releasedBatch]);

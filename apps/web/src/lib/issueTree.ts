@@ -94,7 +94,94 @@ export function getIssueAncestors(issues: Issue[], issueId: string): Issue[] {
   return ancestors.reverse();
 }
 
-export function getIssueDescendantIds(issues: Issue[], issueId: string): Set<string> {
+/** 列内树节点：depth 为全局父子链长度（根 = 1），跨列不退化。 */
+export interface ColumnTreeNode {
+  issue: Issue;
+  depth: number;
+  hasChildren: boolean;
+  descendantTotal: number;
+  descendantClosed: number;
+}
+
+/** 同级顺序：sort_order → created_at → id（与任务树/拖拽排序口径一致）。 */
+function compareIssueOrder(left: Issue, right: Issue): number {
+  return left.sort_order - right.sort_order || left.created_at - right.created_at || left.id.localeCompare(right.id);
+}
+
+/** 全局父子链深度；带 visited 防环，断环后按已走链长返回。 */
+export function getIssueDepth(issues: readonly Issue[], issueId: string): number {
+  const byId = new Map(issues.map((issue) => [issue.id, issue]));
+  let depth = 1;
+  const visited = new Set([issueId]);
+  let parentId = byId.get(issueId)?.parent_issue_id ?? null;
+  while (parentId !== null && !visited.has(parentId)) {
+    visited.add(parentId);
+    depth += 1;
+    parentId = byId.get(parentId)?.parent_issue_id ?? null;
+  }
+  return depth;
+}
+
+/**
+ * 把某列的卡片按全局父子关系排成先序节点：父卡紧邻其在列内的第一个后代，子树不交错。
+ * 不在本列但处于路径上的祖先只提供深度/分组，不产出节点；跨列子树的后代仍按全局深度缩进。
+ */
+export function buildColumnTreeNodes(
+  allIssues: readonly Issue[],
+  columnIssues: readonly Issue[],
+  isClosed: (status: string) => boolean,
+): ColumnTreeNode[] {
+  const byId = new Map(allIssues.map((issue) => [issue.id, issue]));
+  const childrenByParent = new Map<string | null, Issue[]>();
+  for (const issue of allIssues) {
+    const key = issue.parent_issue_id;
+    const siblings = childrenByParent.get(key) ?? [];
+    siblings.push(issue);
+    childrenByParent.set(key, siblings);
+  }
+  for (const siblings of childrenByParent.values()) siblings.sort(compareIssueOrder);
+
+  const columnIds = new Set(columnIssues.map((issue) => issue.id));
+  const result: ColumnTreeNode[] = [];
+  const emitted = new Set<string>();
+
+  const visit = (issue: Issue, path: ReadonlySet<string>): void => {
+    const children = childrenByParent.get(issue.id) ?? [];
+    const nextPath = new Set(path);
+    nextPath.add(issue.id);
+    if (!columnIds.has(issue.id)) {
+      for (const child of children) if (!nextPath.has(child.id)) visit(child, nextPath);
+      return;
+    }
+    if (emitted.has(issue.id)) return;
+    emitted.add(issue.id);
+    const descendants = getIssueDescendantIds(allIssues, issue.id);
+    let descendantClosed = 0;
+    for (const id of descendants) {
+      const descendant = byId.get(id);
+      if (descendant !== undefined && isClosed(descendant.status)) descendantClosed += 1;
+    }
+    result.push({
+      issue,
+      depth: getIssueDepth(allIssues, issue.id),
+      hasChildren: children.length > 0,
+      descendantTotal: descendants.size,
+      descendantClosed,
+    });
+    for (const child of children) if (!nextPath.has(child.id)) visit(child, nextPath);
+  };
+
+  const roots = [
+    ...(childrenByParent.get(null) ?? []),
+    ...allIssues.filter((issue) => issue.parent_issue_id !== null && !byId.has(issue.parent_issue_id)),
+  ].sort(compareIssueOrder);
+  for (const root of roots) visit(root, new Set());
+  // 环内节点没有根入口：按列内顺序补齐，保证任何输入都不丢卡片
+  for (const issue of columnIssues) if (!emitted.has(issue.id)) visit(issue, new Set());
+  return result;
+}
+
+export function getIssueDescendantIds(issues: readonly Issue[], issueId: string): Set<string> {
   const childrenByParent = new Map<string, string[]>();
   for (const issue of issues) {
     if (issue.parent_issue_id === null) continue;
