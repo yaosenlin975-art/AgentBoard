@@ -10,6 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Issue } from '@agentboard/shared';
 
 const openDetail = vi.fn();
@@ -18,6 +19,17 @@ vi.mock('../state/panelStore', () => ({
 }));
 
 const { IssueCard } = await import('../components/board/IssueCard');
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+
+const renderCard = (i: Issue) =>
+  render(
+    <QueryClientProvider client={queryClient}>
+      <IssueCard issue={i} />
+    </QueryClientProvider>,
+  );
 
 const issue = (overrides: Partial<Issue> = {}): Issue => ({
   id: 'i-1',
@@ -40,7 +52,7 @@ beforeEach(() => { openDetail.mockClear(); });
 
 describe('AUDIT-P0 卡片键盘可达', () => {
   it('根节点 role=button + tabIndex=0 + aria-label，且带 focus-visible 焦点环类', () => {
-    render(<IssueCard issue={issue()} />);
+    renderCard(issue());
     const card = screen.getByTestId('issue-card-i-1');
     expect(card).toHaveAttribute('role', 'button');
     expect(card).toHaveAttribute('tabindex', '0');
@@ -50,25 +62,25 @@ describe('AUDIT-P0 卡片键盘可达', () => {
   });
 
   it('Enter 打开详情', () => {
-    render(<IssueCard issue={issue()} />);
+    renderCard(issue());
     fireEvent.keyDown(screen.getByTestId('issue-card-i-1'), { key: 'Enter' });
     expect(openDetail).toHaveBeenCalledWith('i-1');
   });
 
   it('未占用卡片：Space 不打开详情（Space 留给 dnd-kit 键盘抓取）', () => {
-    render(<IssueCard issue={issue()} />);
+    renderCard(issue());
     fireEvent.keyDown(screen.getByTestId('issue-card-i-1'), { key: ' ' });
     expect(openDetail).not.toHaveBeenCalled();
   });
 
   it('占用中卡片（不可拖）：Space 打开详情，避免键盘用户按 Space 无反应', () => {
-    render(<IssueCard issue={issue({ claimed_by: 'agent:codex' })} />);
+    renderCard(issue({ claimed_by: 'agent:codex' }));
     fireEvent.keyDown(screen.getByTestId('issue-card-i-1'), { key: ' ' });
     expect(openDetail).toHaveBeenCalledWith('i-1');
   });
 
   it('dnd  activator 仍在（键盘拖拽未被破坏）', () => {
-    render(<IssueCard issue={issue()} />);
+    renderCard(issue());
     const card = screen.getByTestId('issue-card-i-1');
     expect(card.querySelector('[aria-roledescription]')).not.toBeNull();
   });
