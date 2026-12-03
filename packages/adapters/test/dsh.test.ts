@@ -149,7 +149,7 @@ describe('dsh runTurn', () => {
     expect(result.stderrTail).toEqual(['profile headless 不存在']);
   });
 
-  it('NDJSON 全事件映射：session 提取、text 增量、thinking→thinking、tool_result 忽略、tool_call→tool、final 完整段去重', async () => {
+  it('NDJSON 全事件映射：session 提取、text 增量、thinking→thinking、tool_call/tool_result→tool（带 callId）、final 完整段去重', async () => {
     const child = makeFakeChild();
     const calls: RecordedSpawn[] = [];
     setSpawnFn(dshSpawnRouter(calls, [{ source: 'stdout', text: 'dsh 0.2.4\n' }], child));
@@ -167,8 +167,8 @@ describe('dsh runTurn', () => {
           '{"type":"session","session_id":"sess-abc"}',
           '{"type":"thinking","text":"内部思考"}',
           '{"type":"text","text":"回答"}',
-          '{"type":"tool_call","name":"read_file","input":{"path":"a.txt"}}',
-          '{"type":"tool_result","name":"read_file","output":"content"}',
+          '{"type":"tool_call","tool":"read_file","callId":"c1","input":{"path":"a.txt"}}',
+          '{"type":"tool_result","callId":"c1","status":"completed","result":"content"}',
           '{"type":"session","session_id":"sess-later"}',
           '{"type":"final","text":"回答","session_id":"sess-abc"}',
           '',
@@ -183,7 +183,8 @@ describe('dsh runTurn', () => {
     expect(events).toEqual([
       { type: 'thinking', delta: '内部思考' },
       { type: 'text', delta: '回答' },
-      { type: 'tool', name: 'read_file', input: '{"path":"a.txt"}' },
+      { type: 'tool', name: 'read_file', input: '{"path":"a.txt"}', call_id: 'c1', phase: 'call' },
+      { type: 'tool', name: '', input: '', call_id: 'c1', phase: 'result', output: 'content' },
       { type: 'end', exitCode: 0 },
     ]);
     expect(result).toEqual<TurnResult>({ exitCode: 0, adapterSessionId: 'sess-abc' });
@@ -406,20 +407,30 @@ describe('parseDshLine', () => {
     expect(state2.sessionId).toBe('s1');
   });
 
-  it('text → delta；thinking → thinking（缺 text 字段忽略）；tool_call → tool（对象 JSON 化，缺 name 回退 tool）', () => {
+  it('text → delta；thinking → thinking（缺 text 字段忽略）；tool_call → tool（对象 JSON 化，缺 tool/name 回退 tool）；tool_result → phase=result', () => {
     const state = createDshParseState();
     expect(parseDshLine('{"type":"text","text":"增量"}', state)).toEqual([{ type: 'text', delta: '增量' }]);
     expect(parseDshLine('{"type":"thinking","text":"思考"}', state)).toEqual([{ type: 'thinking', delta: '思考' }]);
     // 无 text 字段 / 空文本：不发事件
     expect(parseDshLine('{"type":"thinking"}', state)).toEqual([]);
     expect(parseDshLine('{"type":"thinking","text":""}', state)).toEqual([]);
-    expect(parseDshLine('{"type":"tool_call","name":"shell","input":{"command":"ls"}}', state)).toEqual([
-      { type: 'tool', name: 'shell', input: '{"command":"ls"}' },
+    expect(parseDshLine('{"type":"tool_call","tool":"shell","callId":"c9","input":{"command":"ls"}}', state)).toEqual([
+      { type: 'tool', name: 'shell', input: '{"command":"ls"}', call_id: 'c9', phase: 'call' },
     ]);
     expect(parseDshLine('{"type":"tool_call","input":"raw string"}', state)).toEqual([
-      { type: 'tool', name: 'tool', input: 'raw string' },
+      { type: 'tool', name: 'tool', input: 'raw string', call_id: null, phase: 'call' },
     ]);
-    expect(parseDshLine('{"type":"tool_result","name":"shell","output":"out"}', state)).toEqual([]);
+    // 旧字段 name 兼容：工具名回退
+    expect(parseDshLine('{"type":"tool_call","name":"legacy","input":{}}', state)).toEqual([
+      { type: 'tool', name: 'legacy', input: '{}', call_id: null, phase: 'call' },
+    ]);
+    // 结果事件：callId 与 output 透传；失败时 error 文本优先
+    expect(parseDshLine('{"type":"tool_result","callId":"c9","status":"completed","result":"out"}', state)).toEqual([
+      { type: 'tool', name: '', input: '', call_id: 'c9', phase: 'result', output: 'out' },
+    ]);
+    expect(parseDshLine('{"type":"tool_result","callId":"c9","status":"error","error":"boom","result":"partial"}', state)).toEqual([
+      { type: 'tool', name: '', input: '', call_id: 'c9', phase: 'result', output: 'boom' },
+    ]);
   });
 
   it('final 去重：有增量后 final 不再发；无增量时 final 兜底一次 text；第二个 final 不重复', () => {

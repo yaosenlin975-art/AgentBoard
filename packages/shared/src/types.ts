@@ -308,6 +308,12 @@ export interface TaskEventMessage {
   name?: string;
   input?: string;
   message?: string;
+  /** 工具调用 ID（适配器协议 callId）：把 tool 调用与结果配对成一步 */
+  call_id?: string | null;
+  /** tool 事件阶段：call=发起，result=返回；缺省按 call 处理 */
+  phase?: 'call' | 'result';
+  /** tool 结果文本（phase='result'） */
+  output?: string;
 }
 
 /**
@@ -322,6 +328,8 @@ export interface TaskEvent {
   session_id: string;
   /** 会话内单调递增；落库主键 (session_id, seq) 幂等去重 */
   seq: number;
+  /** 事件产生时刻（epoch 毫秒）；transcript 计算工具调用时长用 */
+  created_at?: number;
   /** 仅 task:message 携带 */
   message?: TaskEventMessage;
 }

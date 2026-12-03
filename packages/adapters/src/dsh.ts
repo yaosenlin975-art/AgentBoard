@@ -116,9 +116,8 @@ function stringifyInput(value: unknown): string {
  *   即会话 id，首次取到即存，后续不覆盖；
  * - `text` 增量 → {type:'text', delta}；
  * - `thinking` 增量 → {type:'thinking', delta}（思考内容，服务端聚合为折叠块，不进聊天正文）；
- * - `tool_call` → {type:'tool', name, input}（input 对象 JSON 化）；`tool_result` 忽略（tool 事件已由 tool_call 发出）；
- * - `final` 完整段与增量去重：流里已有 text 增量则不再发 final 完整段（final 仅用于提取会话 id），
- *   全程无增量时 final 完整段兜底为一次 {type:'text', delta}；
+ * - `tool_call` → {type:'tool', name, input, call_id}（input 对象 JSON 化）；
+ * - `tool_result` → {type:'tool', phase:'result', name, call_id, output}（与 tool_call 同 callId 配对成一步）；
  * - 非法 JSON / 空行 / 非对象 / 未知类型返回空数组（忽略）。
  */
 export function parseDshLine(line: string, state: DshParseState): UnifiedEvent[] {
@@ -144,8 +143,21 @@ export function parseDshLine(line: string, state: DshParseState): UnifiedEvent[]
   } else if (rec.type === 'thinking' && typeof rec.text === 'string' && rec.text !== '') {
     events.push({ type: 'thinking', delta: rec.text });
   } else if (rec.type === 'tool_call') {
-    const name = typeof rec.name === 'string' && rec.name !== '' ? rec.name : 'tool';
-    events.push({ type: 'tool', name, input: stringifyInput(rec.input) });
+    // dsh 0.2.x 的 NDJSON 字段：tool=工具名，callId=调用 ID（compat 旧版 name）
+    const name = typeof rec.tool === 'string' && rec.tool !== ''
+      ? rec.tool
+      : typeof rec.name === 'string' && rec.name !== '' ? rec.name : 'tool';
+    const callId = typeof rec.callId === 'string' && rec.callId !== '' ? rec.callId : null;
+    events.push({ type: 'tool', name, input: stringifyInput(rec.input), call_id: callId, phase: 'call' });
+  } else if (rec.type === 'tool_result') {
+    // 结果事件不带工具名，靠 callId 与 tool_call 配对；失败时错误文本优先
+    const callId = typeof rec.callId === 'string' && rec.callId !== '' ? rec.callId : null;
+    const errorText = typeof rec.error === 'string' ? rec.error : '';
+    const resultText = typeof rec.result === 'string' ? rec.result : '';
+    events.push({
+      type: 'tool', name: typeof rec.tool === 'string' ? rec.tool : '', input: '',
+      call_id: callId, phase: 'result', output: errorText !== '' ? errorText : resultText,
+    });
   } else if (rec.type === 'final' && typeof rec.text === 'string' && rec.text !== '' && !state.sawTextDelta) {
     state.sawTextDelta = true;
     events.push({ type: 'text', delta: rec.text });

@@ -306,7 +306,8 @@ export function createTaskQueue(deps: TaskQueueDeps): TaskQueue {
       .run(entry.handle!.supplement !== undefined ? 'steer' : 'after_run', entry.runId);
     entry.handle!.onEvent((event: UnifiedEvent) => {
       if (event.type === 'text') entry.text += event.delta;
-      if (event.type === 'tool') entry.tools++;
+      // 只有发起阶段计入工具输出数；结果事件是同一调用的回执，计入会污染降级重跑判定
+      if (event.type === 'tool' && event.phase !== 'result') entry.tools++;
       if (event.type === 'error') entry.errorEvents.push(event.message);
       // P0-4：流式事件 → task:message（text/thinking/tool/error 四类可序列化事件）
       if (event.type === 'text' || event.type === 'thinking' || event.type === 'tool' || event.type === 'error') {

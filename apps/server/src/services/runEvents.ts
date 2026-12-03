@@ -31,7 +31,7 @@ export function createRunEventSink(broadcast: (event: TaskEvent) => void): RunEv
     try {
       rdb.prepare(
         `INSERT OR IGNORE INTO session_event (session_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)`,
-      ).run(event.session_id, event.seq, event.type, JSON.stringify(event), Date.now());
+      ).run(event.session_id, event.seq, event.type, JSON.stringify(event), event.created_at ?? Date.now());
     } catch {
       // 会话已被删除等场景：落库尽力而为（与 taskQueue 终态回写的容错口径一致），广播已发出
     }
@@ -53,7 +53,7 @@ export function createRunEventSink(broadcast: (event: TaskEvent) => void): RunEv
       next = row.max_seq + 1;
     }
     nextSeqBySession.set(event.session_id, next + 1);
-    const full = { ...event, seq: next } as TaskEvent;
+    const full = { ...event, created_at: Date.now(), seq: next } as TaskEvent;
     broadcast(full);
     const buffered = { rdb, event: full };
     if (pending.length === 0 && timer === null && Date.now() - lastFlushAt >= FLUSH_MS) {

@@ -21,7 +21,17 @@ export type UnifiedEvent =
   | { type: 'text'; delta: string }
   /** 模型思考/推理内容（终值或增量），服务端聚合为「思考」折叠块，不进聊天正文 */
   | { type: 'thinking'; delta: string }
-  | { type: 'tool'; name: string; input: string }
+  | {
+      type: 'tool';
+      name: string;
+      input: string;
+      /** 工具调用 ID（协议 callId）：把调用与结果配对成一步；无 ID 时按工具名 FIFO */
+      call_id?: string | null;
+      /** call=发起，result=返回；缺省按 call 处理 */
+      phase?: 'call' | 'result';
+      /** 结果文本（phase='result'） */
+      output?: string;
+    }
   | AskEvent
   | { type: 'error'; message: string }
   | { type: 'end'; exitCode: number };
