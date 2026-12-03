@@ -15,6 +15,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod capture;
 mod diagnostics;
 mod server_process;
 
@@ -1641,6 +1642,13 @@ fn auto_probe_tray_ms() -> Option<u64> {
     arg_value("--probe-tray-ms").and_then(|value| value.parse::<u64>().ok())
 }
 
+/// 验收辅助参数：`--probe-capture-ms <n>`（启动 n 毫秒后直接调 capture::start，与 alt+t 回调同一入口）。
+/// 用于无 GUI 输入注入权限的环境验证冻结层全链路；不启用时完全不参与运行。
+fn auto_probe_capture_ms() -> Option<u64> {
+    arg_value("--probe-capture-ms")
+        .and_then(|value| value.parse::<u64>().ok())
+}
+
 /// `--flag` 形式的开关参数是否存在（不带值）。
 fn has_flag(name: &str) -> bool {
     std::env::args().skip(1).any(|arg| arg == name)
@@ -1738,13 +1746,13 @@ fn main() {
         // DEC-7：系统通知插件。Tauri v2 的插件必须在 builder 上注册，仅给 capabilities 权限不够；
         // 权限范围见 capabilities/decision-notifications.json（只覆盖 main 窗口与 127.0.0.1:8787）。
         .plugin(tauri_plugin_notification::init())
-        // capture-1：全局热键插件。alt+t 在 setup 里注册；前端查询/注销权限见
-        // capabilities/capture-shortcut.json。截图逻辑在 capture-2 接入回调。
+        // capture-1/2：全局热键插件。alt+t 在 setup 里注册；回调触发截屏冻结层（capture-2）。
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|_app, shortcut, event| {
+                .with_handler(|app, shortcut, event| {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        diagnostics::info(format!("capture 热键触发：{shortcut}（截图逻辑待 capture-2）"));
+                        diagnostics::info(format!("capture 热键触发：{shortcut}"));
+                        capture::start(app);
                     }
                 })
                 .build(),
@@ -1758,7 +1766,11 @@ fn main() {
             autostart::autostart_status,
             autostart::autostart_set,
             open_widget_issue,
-            set_widget_compact
+            set_widget_compact,
+            capture::capture_start,
+            capture::capture_confirm,
+            capture::capture_cancel,
+            capture::capture_frame_ready
         ])
         .setup(|app| {
             // D14：先初始化日志，后面的启动序列才有地方落盘。
@@ -1878,6 +1890,9 @@ fn main() {
 
             start_server(app.handle().clone());
 
+            // capture-2：截屏会话状态（冻结位图 + 建窗锁）。
+            app.manage(capture::CaptureState::default());
+
             // capture-1：抓屏/OCR 基础设施可用性日志（只记录，不截图、不识别）。
             match xcap::Monitor::all() {
                 Ok(monitors) => diagnostics::info(format!("capture 显示器数量 {}", monitors.len())),
@@ -1924,6 +1939,45 @@ fn main() {
                     .map(std::path::PathBuf::from)
                     .unwrap_or_else(|| std::path::PathBuf::from("tray-probe.json"));
                 run_tray_probe(app.handle().clone(), delay_ms, out_path);
+            }
+
+            // 验收辅助（默认不启用）：无 GUI 输入注入权限时，定时直接调 capture::start
+            // （与 alt+t 回调同一入口），验证冻结层全链路。不带参数时行为与正常热键触发一致。
+            if let Some(delay_ms) = auto_probe_capture_ms() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                    diagnostics::info("capture 探针触发（--probe-capture-ms，与热键同一入口）");
+                    capture::start(&handle);
+                });
+            }
+
+            // 验收辅助（默认不启用）：`--probe-cancel-ms <n>` 启动 n ms 后调 capture_cancel
+            // （与 Esc 同一入口），验证清理路径。本环境 SendInput/SendKeys 被拒，无法注入 GUI 按键。
+            if let Some(delay_ms) = arg_value("--probe-cancel-ms").and_then(|v| v.parse::<u64>().ok())
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                    diagnostics::info("capture 探针取消（--probe-cancel-ms，与 Esc 同一入口）");
+                    capture::teardown(&handle);
+                });
+            }
+
+            // 验收辅助（默认不启用）：`--probe-repeat-capture <n>` 在 12s 后连按 n 次
+            // capture::start（间隔 300ms），验证 creating 锁 + teardown 不叠加窗口。
+            if let Some(count) =
+                arg_value("--probe-repeat-capture").and_then(|v| v.parse::<u32>().ok())
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(12000));
+                    for i in 0..count {
+                        diagnostics::info(format!("capture 探针连按 {}/{}", i + 1, count));
+                        capture::start(&handle);
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                    }
+                });
             }
 
             Ok(())
