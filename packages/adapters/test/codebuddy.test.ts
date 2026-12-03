@@ -184,7 +184,7 @@ describe('codebuddy runTurn', () => {
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === 'cmd.exe')).toBe(true));
 
     const wrapped = calls.find((c) => c.cmd === 'cmd.exe')!;
-    expect(wrapped.args.slice(0, 4)).toEqual(['/d', '/s', '/c', MOCK_SHIM]);
+    expect(wrapped.args.slice(0, 4)).toEqual(['/d', '/c', 'call', MOCK_SHIM]);
     expect(wrapped.args.slice(4)).toEqual([
       '-p', '第一轮', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     ]);

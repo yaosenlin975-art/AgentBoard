@@ -169,7 +169,9 @@ export function resolveWindowsSpawnForm(whereLines: string[], cmd: string): Spaw
   const exe = whereLines.find((l) => l.toLowerCase().endsWith('.exe'));
   if (exe) return { cmd: exe, prefix: [] };
   const shim = whereLines.find((l) => /\.(cmd|bat)$/i.test(l));
-  if (shim) return resolveNodeShimForm(shim) ?? { cmd: 'cmd.exe', prefix: ['/d', '/s', '/c', shim] };
+  // `call` 前置：/s /c 形态会剥掉首尾引号，垫片路径含空格时（如 C:\Program Files\nodejs）命令被拆断；
+  // call 形态首个 token 非引号，不触发 cmd 的剥引号规则，垫片与参数原样保留。
+  if (shim) return resolveNodeShimForm(shim) ?? { cmd: 'cmd.exe', prefix: ['/d', '/c', 'call', shim] };
   return null;
 }
 

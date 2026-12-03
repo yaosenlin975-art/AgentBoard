@@ -395,7 +395,7 @@ describe('resolveWindowsSpawnForm / resolveSpawnForm（win32 .cmd/.bat 垫片）
     expect(resolveWindowsSpawnForm([shimPath], 'x')).toEqual({ cmd: 'node', prefix: [join(root, ...cliJs)] });
   });
 
-  it('无法解析（无 node 入口）、垫片不可读、入口 js 不存在 → 回退 cmd.exe /d /s /c 包装', () => {
+  it('无法解析（无 node 入口）、垫片不可读、入口 js 不存在 → 回退 cmd.exe /d /c call 包装', () => {
     const garbageShim = writeShimFixture(root, 'garbage.cmd', '@ECHO off\r\necho hi %*\r\n');
     const noEntryShim = writeShimFixture(root, 'noentry.cmd', '@echo off\r\nnode "%dp0%\\ghost\\missing.js" %*\r\n');
     const missingShim = join(root, 'missing.cmd');
@@ -403,7 +403,7 @@ describe('resolveWindowsSpawnForm / resolveSpawnForm（win32 .cmd/.bat 垫片）
     for (const shimPath of [garbageShim, noEntryShim, missingShim]) {
       expect(resolveWindowsSpawnForm([shimPath], 'x')).toEqual({
         cmd: 'cmd.exe',
-        prefix: ['/d', '/s', '/c', shimPath],
+        prefix: ['/d', '/c', 'call', shimPath],
       });
     }
   });

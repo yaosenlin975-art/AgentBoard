@@ -87,7 +87,7 @@ describe('opencode runTurn', () => {
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === 'cmd.exe' && c.args.includes('run'))).toBe(true));
     const wrapped = calls.find((c) => c.cmd === 'cmd.exe' && c.args.includes('run'))!;
     expect(wrapped.cmd).toBe('cmd.exe');
-    expect(wrapped.args.slice(0, 4)).toEqual(['/d', '/s', '/c', MOCK_SHIM]);
+    expect(wrapped.args.slice(0, 4)).toEqual(['/d', '/c', 'call', MOCK_SHIM]);
     expect(wrapped.args.slice(4)).toEqual(['run', 'hi', '--format', 'json']);
 
     calls.length = 0;
@@ -391,8 +391,8 @@ describe('opencode listModels', () => {
 
     const modelCalls = calls.filter((c) => c.args.includes('models'));
     expect(modelCalls.map((c) => c.args)).toEqual([
-      ['/d', '/s', '/c', MOCK_SHIM, 'models', '--format', 'json'],
-      ['/d', '/s', '/c', MOCK_SHIM, 'models'],
+      ['/d', '/c', 'call', MOCK_SHIM, 'models', '--format', 'json'],
+      ['/d', '/c', 'call', MOCK_SHIM, 'models'],
     ]);
     // 裸 OPENCODE_CMD 直 spawn 的 models 调用不允许出现
     expect(calls.some((c) => c.cmd === OPENCODE_CMD && c.args.includes('models'))).toBe(false);
