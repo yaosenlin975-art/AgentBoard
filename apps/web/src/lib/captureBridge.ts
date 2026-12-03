@@ -2,8 +2,9 @@
  * capture 浮窗与桌面壳的契约桥（设计稿 §5，capture-2 返工后的原生覆盖层契约）：
  * - 浮窗挂载后拉取本次选区：invoke('capture_selection') → { pngDataUrl }
  * - 关闭浮窗：invoke('capture_close')
- * - 壳 → Web：capture://ocr-ready，payload { text }
- * OCR 接线由 capture-5 负责；这里只收口命令与事件，不在 UI 里散落 Tauri 全局对象。
+ * - 只读探活：invoke('ocr_available') → { available, maxImageDimension }
+ * - 壳 → Web：capture://ocr-ready，payload { text } | { text: '', notice } | { error }
+ * 这里只收口命令与事件，不在 UI 里散落 Tauri 全局对象。
  * 原生覆盖层的选区与取消都在壳内完成，Web 不再有 capture_confirm / capture_cancel。
  */
 export interface CaptureSelection {
@@ -12,9 +13,19 @@ export interface CaptureSelection {
 }
 
 export interface CaptureOcrPayload {
-  text: string;
-  /** 仅浏览器/调试时用于直接给缩略图；壳侧正常只发 text。 */
+  /** 有字时为识别文本；0 行时为空串并带 notice；失败时不带此字段。 */
+  text?: string;
+  /** 壳侧给出的人话中文失败原因；与 text 互斥。 */
+  error?: string;
+  /** 0 行识别提示（如「未识别到文字，可手动输入」），不是错误。 */
+  notice?: string;
+  /** 仅浏览器/调试时用于直接给缩略图；壳侧正常不发。 */
   imagePath?: string;
+}
+
+export interface OcrAvailability {
+  available: boolean;
+  maxImageDimension: number;
 }
 
 interface TauriInternals {
@@ -38,6 +49,21 @@ export async function readCaptureSelection(): Promise<CaptureSelection | null> {
     return null;
   }
   return { pngDataUrl: result.pngDataUrl };
+}
+
+/** 读取 OCR 引擎可用性；浏览器或命令不可用时返回 null（状态未知，不阻塞手动输入）。 */
+export async function readOcrAvailability(): Promise<OcrAvailability | null> {
+  const tauri = internals();
+  if (tauri === undefined) return null;
+  try {
+    const result = await tauri.invoke<Partial<OcrAvailability> | null>('ocr_available');
+    if (result === null || typeof result.available !== 'boolean' || typeof result.maxImageDimension !== 'number') {
+      return null;
+    }
+    return { available: result.available, maxImageDimension: result.maxImageDimension };
+  } catch {
+    return null;
+  }
 }
 
 /** 关闭 capture 浮窗；浏览器里无壳可关，直接忽略。 */

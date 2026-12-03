@@ -3,7 +3,7 @@
  * 复用 POST /api/issues/draft 与 NewIssueDialog 的多卡编辑器；选区截图由 capture_selection 拉取，
  * OCR 文本由 capture://ocr-ready 注入，本卡不接 OCR 实现，初始为空串。适配器失败时文本与截图原样保留。
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Workspace } from '@agentboard/shared';
 import { api } from '../../api/client';
@@ -11,6 +11,7 @@ import { createIssue } from '../../api/endpoints';
 import {
   captureImageSrc,
   invokeCaptureClose,
+  readOcrAvailability,
   readCaptureSelection,
   subscribeCaptureOcr,
   type CaptureOcrPayload,
@@ -56,6 +57,9 @@ export function CaptureWindow() {
   const [notice, setNotice] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrAvailable, setOcrAvailable] = useState<boolean | null>(null);
+  const ocrReceived = useRef(false);
   const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
   const [screenshotMarkdown, setScreenshotMarkdown] = useState<string | null>(null);
 
@@ -75,14 +79,30 @@ export function CaptureWindow() {
 
   useEffect(() => {
     let cancelled = false;
+    readOcrAvailability()
+      .then((availability) => {
+        if (!cancelled && availability !== null) setOcrAvailable(availability.available);
+      })
+      .catch(() => {
+        if (!cancelled) setOcrAvailable(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     readCaptureSelection()
       .then((selection) => {
         if (cancelled || selection === null) return;
         setImagePath(selection.pngDataUrl);
-        setNotice('已载入本次截图，可编辑后生成任务');
+        setNotice('已载入本次截图，等待 OCR 识别结果');
+        if (!ocrReceived.current) setOcrRunning(true);
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
+        setOcrRunning(false);
         setError(`读取截图失败：${cause instanceof Error ? cause.message : String(cause)}`);
       });
     return () => {
@@ -91,16 +111,28 @@ export function CaptureWindow() {
   }, []);
 
   useEffect(() => subscribeCaptureOcr((payload: CaptureOcrPayload) => {
-    setRequirement(typeof payload.text === 'string' ? payload.text : '');
+    ocrReceived.current = true;
+    setOcrRunning(false);
+    if (typeof payload.error === 'string' && payload.error !== '') {
+      setError(payload.error);
+      setNotice(null);
+      return;
+    }
+    if (typeof payload.text !== 'string') return;
     if (typeof payload.imagePath === 'string' && payload.imagePath !== '') setImagePath(payload.imagePath);
-    setAttachmentIds([]);
-    setScreenshotMarkdown(null);
     setError(null);
-    setNotice('已载入截图识别文本，可编辑后生成任务');
+    if (payload.text !== '') {
+      setRequirement(payload.text);
+      setAttachmentIds([]);
+      setScreenshotMarkdown(null);
+      setNotice(payload.notice ?? '已载入截图识别文本，可编辑后生成任务');
+      return;
+    }
+    setNotice(payload.notice ?? '未识别到文字，可手动输入');
   }), []);
 
   const thumbnailSrc = captureImageSrc(imagePath);
-  const canGenerate = workspaceId !== '' && requirement.trim() !== '' && !generating && !uploading;
+  const canGenerate = workspaceId !== '' && requirement.trim() !== '' && !generating && !uploading && !ocrRunning;
 
   const uploadScreenshot = async (targetWorkspaceId: string): Promise<UploadedScreenshot> => {
     if (imagePath === null) return { attachmentIds: [], markdown: null };
@@ -201,17 +233,20 @@ export function CaptureWindow() {
   };
 
   return (
-    <main data-testid="capture-window" aria-label="截图捕获浮窗" className="h-full w-full overflow-auto bg-surface p-3 text-ink">
-      <div className="space-y-3">
-        <header className="flex items-center justify-between gap-2">
-          <h1 className="text-sm font-medium">从截图生成任务</h1>
+    <main data-testid="capture-window" aria-label="截图捕获浮窗" className="h-full w-full overflow-auto bg-surface-page p-4 text-ink">
+      <div className="mx-auto flex min-h-full w-full max-w-[520px] flex-col gap-3 rounded-lg border border-hairline bg-surface-card p-5 shadow-xl">
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-base font-semibold">从截图生成任务</h1>
+            <p className="mt-1 text-xs text-ink-3">识别文本可编辑，确认后生成任务草稿</p>
+          </div>
           <button type="button" data-testid="capture-close" onClick={invokeCaptureClose} className={BUTTON_SECONDARY}>
             关闭
           </button>
         </header>
 
-        <label className="block space-y-1 text-xs text-ink-2">
-          工作区（必选）
+        <label className="block text-sm">
+          <span className="mb-1 block text-neutral-600 dark:text-neutral-300">工作区（必选）</span>
           <select
             data-testid="capture-workspace"
             value={workspaceId}
@@ -225,32 +260,49 @@ export function CaptureWindow() {
           </select>
         </label>
 
-        <label className="block space-y-1 text-xs text-ink-2">
-          识别文本（可编辑）
+        <label className="flex min-h-0 flex-1 flex-col text-sm">
+          <span className="mb-1 block text-neutral-600 dark:text-neutral-300">识别文本（可编辑）</span>
           <textarea
             data-testid="capture-requirement"
             rows={5}
             value={requirement}
             onChange={(event) => setRequirement(event.target.value)}
             placeholder="截图识别结果会填在这里，可直接修改"
-            className={inputCls}
+            className={`${inputCls} min-h-[7.5rem] flex-1 resize-none`}
           />
         </label>
 
+        <div data-testid="capture-ocr-entry" aria-disabled={ocrAvailable === false} className="text-xs">
+          {ocrAvailable === false ? (
+            <>
+              <span aria-disabled="true" className="rounded border border-hairline bg-surface-raised px-2 py-1 text-ink-3">
+                OCR 不可用（缺少语言包）
+              </span>
+              <p data-testid="capture-ocr-unavailable" className="mt-1 text-neutral-600 dark:text-neutral-300">
+                请安装 OCR 语言包后重启应用，或直接在上方手动输入识别文本。
+              </p>
+            </>
+          ) : (
+            <span data-testid="capture-ocr-status" role="status" aria-live="polite" className={ocrRunning ? 'text-accent' : 'text-ink-3'}>
+              {ocrRunning ? 'OCR 识别中…（可先编辑文本）' : ocrAvailable === null ? 'OCR 状态未知，可手动输入' : 'OCR 已就绪'}
+            </span>
+          )}
+        </div>
+
         {thumbnailSrc !== null && (
           <div className="space-y-1">
-            <p className="text-xs text-ink-2">截图缩略图</p>
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">截图缩略图</p>
             <img
               data-testid="capture-thumbnail"
               src={thumbnailSrc}
               alt="截图缩略图"
-              className="max-h-32 max-w-full rounded border border-hairline object-contain"
+              className="max-h-40 w-full rounded border border-hairline bg-surface-raised object-contain"
             />
           </div>
         )}
 
-        <label className="block space-y-1 text-xs text-ink-2">
-          执行方式
+        <label className="block text-sm">
+          <span className="mb-1 block text-neutral-600 dark:text-neutral-300">执行方式</span>
           <select
             data-testid="capture-adapter"
             value={adapter}
@@ -266,15 +318,23 @@ export function CaptureWindow() {
         <DraftCardsEditor controller={draftCards} />
 
         {notice !== null && <p data-testid="capture-status" role="status" className="text-xs text-accent">{notice}</p>}
-        {error !== null && <p data-testid="capture-error" role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        {error !== null && (
+          <div data-testid="capture-error" role="alert" className="rounded border border-red-500/40 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">
+            <p>{error}</p>
+            <p className="mt-1 text-xs">识别文本与截图已保留。关闭浮窗后按 Alt+T 重新截图识别，或直接在上方手动输入。</p>
+            <button type="button" data-testid="capture-retry" onClick={invokeCaptureClose} className={`${BUTTON_SECONDARY} mt-2`}>
+              关闭并重新截图
+            </button>
+          </div>
+        )}
 
-        <div className="flex items-center justify-end gap-2 border-t border-hairline pt-2">
+        <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
           <button
             type="button"
             data-testid="capture-generate"
             onClick={() => void generate()}
             disabled={!canGenerate}
-            title={workspaceId === '' ? '请先选择工作区' : requirement.trim() === '' ? '请先填写识别文本' : undefined}
+            title={ocrRunning ? 'OCR 识别中，可先编辑文本' : workspaceId === '' ? '请先选择工作区' : requirement.trim() === '' ? '请先填写识别文本' : undefined}
             className={BUTTON_PRIMARY}
           >
             {generating ? '生成中…' : '生成任务'}

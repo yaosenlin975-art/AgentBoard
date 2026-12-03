@@ -12,8 +12,15 @@ import { server } from './server';
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
 let invokeMock: ReturnType<typeof vi.fn>;
 
-function installTauri(selection: { pngDataUrl: string } | null = null): void {
-  invokeMock = vi.fn(async (command: string) => (command === 'capture_selection' ? selection : undefined));
+function installTauri(
+  selection: { pngDataUrl: string } | null = null,
+  availability: { available: boolean; maxImageDimension: number } = { available: true, maxImageDimension: 4096 },
+): void {
+  invokeMock = vi.fn(async (command: string) => {
+    if (command === 'capture_selection') return selection;
+    if (command === 'ocr_available') return availability;
+    return undefined;
+  });
   (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke: invokeMock };
 }
 const WORKSPACES = [
@@ -29,8 +36,11 @@ function mockDraft(cards: Record<string, unknown>[], status = 200): void {
   server.use(http.post('/api/issues/draft', () => HttpResponse.json({ cards }, { status })));
 }
 
-function renderWindow(selection: { pngDataUrl: string } | null = null): void {
-  installTauri(selection);
+function renderWindow(
+  selection: { pngDataUrl: string } | null = null,
+  availability: { available: boolean; maxImageDimension: number } = { available: true, maxImageDimension: 4096 },
+): void {
+  installTauri(selection, availability);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
@@ -254,5 +264,67 @@ describe('capture 浮窗', () => {
     await userEvent.type(screen.getByTestId('capture-requirement'), '手填需求');
     await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
     expect(screen.getByTestId('capture-generate')).toBeEnabled();
+  });
+
+  it('ocr-ready 成功事件填入可编辑 textarea，识别结束后解除 loading', async () => {
+    renderWindow({ pngDataUrl: PNG });
+    await waitFor(() => expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 识别中'));
+
+    await userEvent.type(screen.getByTestId('capture-requirement'), '可先编辑');
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '截图 后 的需求' } }));
+    });
+
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('截图 后 的需求');
+    expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 已就绪');
+    expect(screen.queryByTestId('capture-error')).not.toBeInTheDocument();
+  });
+
+  it('ocr-ready 失败事件显示可读失败态，保留已有文本与截图并给出关闭出口', async () => {
+    renderWindow({ pngDataUrl: PNG });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '截图识别的需求' } }));
+    });
+    await waitFor(() => expect(screen.getByTestId('capture-requirement')).toHaveValue('截图识别的需求'));
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { error: 'OCR 引擎不可用，缺少语言包' } }));
+    });
+
+    expect(screen.getByTestId('capture-error')).toHaveTextContent('OCR 引擎不可用，缺少语言包');
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('截图识别的需求');
+    expect(screen.getByTestId('capture-thumbnail')).toHaveAttribute('src', PNG);
+    expect(screen.getByTestId('capture-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 已就绪');
+  });
+
+  it('零行识别用 notice 而非错误；识别中 textarea 可编辑但禁止生成', async () => {
+    renderWindow({ pngDataUrl: PNG });
+    await waitFor(() => expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 识别中'));
+
+    await userEvent.type(screen.getByTestId('capture-requirement'), '手填内容');
+    await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('手填内容');
+    expect(screen.getByTestId('capture-generate')).toBeDisabled();
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capture://ocr-ready', {
+        detail: { text: '', notice: '未识别到文字，可手动输入' },
+      }));
+    });
+
+    expect(screen.getByTestId('capture-status')).toHaveTextContent('未识别到文字，可手动输入');
+    expect(screen.queryByTestId('capture-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('手填内容');
+    expect(screen.getByTestId('capture-generate')).toBeEnabled();
+  });
+
+  it('ocr_available=false 时禁用 OCR 入口并给语言包安装指引', async () => {
+    renderWindow({ pngDataUrl: PNG }, { available: false, maxImageDimension: 4096 });
+    await waitFor(() => expect(screen.getByTestId('capture-ocr-unavailable')).toBeInTheDocument());
+
+    expect(screen.getByTestId('capture-ocr-entry')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('capture-ocr-unavailable')).toHaveTextContent('请安装 OCR 语言包后重启应用');
+    expect(screen.queryByTestId('capture-ocr-status')).not.toBeInTheDocument();
   });
 });
