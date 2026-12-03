@@ -77,8 +77,8 @@ describe('shortcuts 纯函数', () => {
   it('findConflicts：同键两动作报冲突，互异键不报', () => {
     const bindings = {
       ...DEFAULT_BINDINGS,
-      'new-issue': { key: 'j', ctrl: true, alt: false, shift: false, meta: false },
-      'focus-search': { key: 'j', ctrl: true, alt: false, shift: false, meta: false },
+      'new-issue': { key: 'x', ctrl: true, alt: false, shift: false, meta: false },
+      'focus-search': { key: 'x', ctrl: true, alt: false, shift: false, meta: false },
     } as Record<ShortcutAction, (typeof DEFAULT_BINDINGS)[ShortcutAction]>;
     expect(findConflicts(bindings)).toEqual([
       ['new-issue', 'focus-search'],
@@ -201,14 +201,15 @@ describe('全局快捷键（App 壳集成）', () => {
     expect(screen.queryByTestId('shortcuts-help')).not.toBeInTheDocument();
   });
 
-  it('输入框聚焦时 Ctrl+K 与 ?：不触发', async () => {
+  it('输入框聚焦时 Ctrl+K 触发（修饰键豁免，3699c9e5）；裸 ? 不触发', async () => {
     renderApp();
     await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
     const search = screen.getByTestId('board-search');
     fireEvent.focus(search);
     fireEvent.keyDown(search, { key: 'k', ctrlKey: true });
+    expect(await screen.findByTestId('command-palette')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
     fireEvent.keyDown(search, { key: '?' });
-    expect(screen.queryByTestId('command-palette')).not.toBeInTheDocument();
     expect(screen.queryByTestId('shortcuts-help')).not.toBeInTheDocument();
   });
 });
@@ -238,17 +239,17 @@ describe('设置页快捷键段（录制 / 冲突 / 恢复默认）', () => {
     expect(screen.getByTestId('shortcut-recording-new-issue')).toBeInTheDocument();
   });
 
-  it('录制裸键被拒绝（提示需修饰键）；录制 Ctrl+J 成功保存并即时生效', () => {
+  it('录制裸键被拒绝（提示需修饰键）；录制 Ctrl+U 成功保存并即时生效', () => {
     renderSettings();
     fireEvent.click(screen.getByTestId('shortcut-edit-new-issue'));
     const recorder = screen.getByTestId('shortcut-recording-new-issue');
-    fireEvent.keyDown(recorder, { key: 'j' });
+    fireEvent.keyDown(recorder, { key: 'u' });
     expect(screen.getByTestId('settings-shortcut-error')).toHaveTextContent('修饰键');
-    // 拒绝后仍在录制态，继续按 Ctrl+J → 保存
-    fireEvent.keyDown(screen.getByTestId('shortcut-recording-new-issue'), { key: 'j', ctrlKey: true });
+    // 拒绝后仍在录制态，继续按 Ctrl+U → 保存（Ctrl+J 已被 chat 占用，3699c9e5）
+    fireEvent.keyDown(screen.getByTestId('shortcut-recording-new-issue'), { key: 'u', ctrlKey: true });
     expect(screen.queryByTestId('shortcut-recording-new-issue')).not.toBeInTheDocument();
-    expect(screen.getByTestId('shortcut-edit-new-issue')).toHaveTextContent('Ctrl+J');
-    expect(loadBindings()['new-issue']).toEqual({ key: 'j', ctrl: true, alt: false, shift: false, meta: false });
+    expect(screen.getByTestId('shortcut-edit-new-issue')).toHaveTextContent('Ctrl+U');
+    expect(loadBindings()['new-issue']).toEqual({ key: 'u', ctrl: true, alt: false, shift: false, meta: false });
     expect(localStorage.getItem(SHORTCUTS_STORAGE_KEY)).toContain('"new-issue"');
   });
 

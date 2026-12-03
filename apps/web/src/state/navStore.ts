@@ -24,13 +24,13 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DRAWER_ANCHOR_MIN_VIEWPORT } from '../lib/drawerAnchor';
 
-export type NavView = 'home' | 'board' | 'decisions' | 'knowledge' | 'log' | 'guide';
+export type NavView = 'home' | 'board' | 'decisions' | 'knowledge' | 'log' | 'guide' | 'chat';
 export type NavDrawer = 'settings';
 /** SIDEBAR-1：侧栏形态 —— 展开 176px / 收起 56px 图标栏 */
 export type SidebarMode = 'expanded' | 'collapsed';
 
-/** GUIDE-1：`guide` = 教程主入口 */
-export const NAV_VIEWS: readonly NavView[] = ['home', 'board', 'decisions', 'knowledge', 'log', 'guide'];
+/** GUIDE-1：`guide` = 教程主入口；`chat` = 私聊整页（卡 3699c9e5，⌘J 是浮窗，不走 setView） */
+export const NAV_VIEWS: readonly NavView[] = ['home', 'board', 'decisions', 'knowledge', 'log', 'guide', 'chat'];
 export const NAV_DRAWERS: readonly NavDrawer[] = ['settings'];
 export const SIDEBAR_MODES: readonly SidebarMode[] = ['expanded', 'collapsed'];
 export const DEFAULT_NAV_VIEW: NavView = 'board';

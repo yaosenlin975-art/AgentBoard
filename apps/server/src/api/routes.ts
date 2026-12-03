@@ -11,6 +11,7 @@ import { createKnowledgeExportRouter } from './knowledgeExportRoutes.js';
 import { createSystemRouter, type RestartDeps } from './systemRoutes.js';
 import { createArchivedChangelogRouter } from './changelogRoutes.js';
 import { createStatusesAggregateRouter } from './workspaceStatusRoutes.js';
+import { createChatRouter } from './routes/chatRoutes.js';
 import { createIssueRouter } from './routes/issueRoutes.js';
 import { createWorkspaceRouter } from './routes/workspaceRoutes.js';
 import { createSettingsRouter } from './routes/settingsRoutes.js';
@@ -352,6 +353,15 @@ export function createRouter(deps: RouterDeps): Router {
     resolveRequestDb,
     effectiveWorkspace,
     mutation,
+  }));
+
+  // ---- chat 私聊域（卡 3699c9e5）：/chat 前缀，与 issue 会话域隔离；issue 路由无 chat 字面路径，挂载顺序不受影响 ----
+  router.use('/chat', createChatRouter({
+    db,
+    broadcast,
+    getAdapter,
+    requireWorkspaceRow,
+    dbForWorkspace,
   }));
 
   // ---- settings 域（CR-10d 自本文件纯搬迁到 routes/settingsRoutes.ts）----

@@ -71,14 +71,14 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     expect(within(screen.getByTestId('sidebar-status')).getByTestId('topbar-theme')).toBeInTheDocument();
   });
 
-  it('FIX-1 结构顺序：工作空间 → 六入口 → 设置 → 状态行', () => {
+  it('FIX-1 结构顺序：工作空间 → 七入口 → 设置 → 状态行', () => {
     renderSideBar(ws);
     const sidebar = screen.getByTestId('sidebar');
     const testids = [...sidebar.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
     const idx = (id: string): number => testids.indexOf(id);
     const workspace = idx('sidebar-workspace');
     const firstEntry = idx('sidebar-entry-home');
-    const lastEntry = idx('sidebar-entry-guide');
+    const lastEntry = idx('sidebar-entry-chat');
     const settings = idx('topbar-settings');
     const status = idx('sidebar-status');
     expect(workspace).toBeGreaterThanOrEqual(0);
@@ -86,9 +86,9 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     expect(firstEntry).toBeLessThan(lastEntry);
     expect(lastEntry).toBeLessThan(settings);
     expect(settings).toBeLessThan(status);
-    // 聊天/账号入口已随 W2 删除：全树不存在任何聊天或账号按钮
+    // 账号入口已随 W2 删除：全树不存在账号按钮；chat 入口回归（3699c9e5），label 为「私聊」
     expect(screen.queryByTestId('topbar-chat')).toBeNull();
-    expect(screen.queryByTestId('sidebar-entry-chat')).toBeNull();
+    expect(screen.getByTestId('sidebar-entry-chat')).toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: '聊天' })).toHaveLength(0);
   });
 

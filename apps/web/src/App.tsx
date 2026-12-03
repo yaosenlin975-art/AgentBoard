@@ -34,6 +34,10 @@ const ChangelogPanel = lazy(() =>
 const GuideView = lazy(() => import('./components/guide/GuideView').then((m) => ({ default: m.GuideView })));
 // HOME-01：首页（跨工作区总览，左栏首位入口）
 const HomeView = lazy(() => import('./components/home/HomeView').then((m) => ({ default: m.HomeView })));
+// chat 私聊整页（卡 3699c9e5，左栏「私聊」入口）
+const ChatPage = lazy(() => import('./components/chat/ChatPage').then((m) => ({ default: m.ChatPage })));
+// chat 浮窗（卡 3699c9e5，⌘J 开关；常驻挂载，自管开关态）
+const FloatingChat = lazy(() => import('./components/chat/FloatingChat').then((m) => ({ default: m.FloatingChat })));
 
 /** 动态视图加载中的占位（每次切换视图时出现一次） */
 const viewLoading = (
@@ -134,6 +138,12 @@ export default function App() {
                       <GuideView />
                     </Suspense>
                   </ViewErrorBoundary>
+                ) : view === 'chat' ? (
+                  <ViewErrorBoundary view="chat">
+                    <Suspense fallback={viewLoading}>
+                      <ChatPage workspaceId={workspaceId} />
+                    </Suspense>
+                  </ViewErrorBoundary>
                 ) : (
                   <ViewErrorBoundary view="board">
                     <Board archived={archived} allWorkspacesArchived={allWorkspacesArchived} />
@@ -161,6 +171,10 @@ export default function App() {
       {/* P3-16：命令面板（Ctrl/Cmd+K）与快捷键表（?），开关均由 useShortcuts 派发 SHORTCUT_EVENT */}
       <CommandPalette />
       <ShortcutsHelpDialog />
+      {/* chat 浮窗（⌘J） */}
+      <Suspense fallback={null}>
+        <FloatingChat workspaceId={workspaceId} />
+      </Suspense>
     </div>
   );
 }

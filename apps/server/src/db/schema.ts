@@ -68,6 +68,7 @@ import { migrateCommentTrigger } from './migrations/commentTrigger.js';
 import { migrateRunSupplement } from './migrations/runSupplement.js';
 // HOME-FOCUS（卡 014e3dc3）：跨工作区个人重点（纯追加；放 runSupplement 之后）
 import { migrateHomeFocus } from './migrations/homeFocus.js';
+import { migrateChatSession } from './migrations/chatSession.js';
 
 /**
  * DDL：新库直接按最新结构建表。
@@ -227,6 +228,8 @@ export function initSchema(db: Db): void {
   migrateRunSupplement(db);
   // HOME-FOCUS（卡 014e3dc3）：个人重点关系（纯追加新表；无跨库 FK，读侧定位解析）
   migrateHomeFocus(db);
+  // chat 私聊域（卡 3699c9e5）：chat_session/chat_run 表 + message.run_id（纯加表/加列，幂等）
+  migrateChatSession(db);
   // One transactional guard covers edits, comments, claims and session recovery paths.
   createIssueMonotonicTimeTrigger(db);
 }

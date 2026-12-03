@@ -29,6 +29,7 @@ const VIEW_LABEL: Record<NavView, string> = {
   knowledge: '知识库',
   log: '日志',
   guide: '教程',
+  chat: '私聊',
 };
 
 interface KbSearchItem {

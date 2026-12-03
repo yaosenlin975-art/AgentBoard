@@ -1,6 +1,6 @@
 /**
- * S1 状态模型：五视图 + 右滑出面板（仅设置）的互斥/正交/持久化/兜底。
- * 聊天移除（W2）：chat/experts 视图与 accounts 抽屉已删；旧持久化值一律回落 board。
+ * S1 状态模型：七视图 + 右滑出面板（仅设置）的互斥/正交/持久化/兜底。
+ * 聊天回归（3699c9e5）：chat 回归合法视图（⌘J 浮窗 + 整页）；experts 仍按非法回落 board。
  * 矩阵见卡评论；每个编号对应用例名里的 [n]。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,7 +50,7 @@ beforeEach(() => {
 
 describe('视图枚举与守卫', () => {
   it('[0] 视图枚举固定，默认 board', () => {
-    expect(NAV_VIEWS).toEqual(['home', 'board', 'decisions', 'knowledge', 'log', 'guide']);
+    expect(NAV_VIEWS).toEqual(['home', 'board', 'decisions', 'knowledge', 'log', 'guide', 'chat']);
     expect(useNavStore.getState().view).toBe('board');
     expect(DEFAULT_NAV_VIEW).toBe('board');
     expect(isNavView('home')).toBe(true);
@@ -58,8 +58,8 @@ describe('视图枚举与守卫', () => {
 
   it('[0b] isNavView / isNavDrawer / normalizeNavView 的边界', () => {
     expect(isNavView('guide')).toBe(true);
-    // 聊天/专家组视图已移除（W2）：不再是合法视图
-    expect(isNavView('chat')).toBe(false);
+    // 聊天回归（3699c9e5）：chat 回归合法视图
+    expect(isNavView('chat')).toBe(true);
     expect(isNavView('experts')).toBe(false);
     // 任务树入口已移除：旧持久化值按非法处理
     expect(isNavView('tree')).toBe(false);
@@ -70,8 +70,8 @@ describe('视图枚举与守卫', () => {
     expect(isNavDrawer('settings')).toBe(true);
     expect(isNavDrawer('board')).toBe(false);
     expect(normalizeNavView('log')).toBe('log');
-    // 验收点：旧持久化 view=chat/experts 回落 board
-    expect(normalizeNavView('chat')).toBe('board');
+    // 验收点：旧持久化 view=chat 合法直用；experts/tree 回落 board
+    expect(normalizeNavView('chat')).toBe('chat');
     expect(normalizeNavView('experts')).toBe('board');
     expect(normalizeNavView('tree')).toBe('board');
     expect(normalizeNavView('nope')).toBe('board');
@@ -175,14 +175,14 @@ describe('视图互斥切换（单值即互斥）', () => {
     expect(useNavStore.getState().view).toBe('board');
   });
 
-  it('[6] 非法视图值回落 board（不写入脏值）；旧 chat 值同样按非法处理', () => {
+  it('[6] 非法视图值回落 board（不写入脏值）；旧 experts 值同样按非法处理', () => {
     useNavStore.getState().setView('log');
     // 运行时可能有旧值/外部写入，强制喂一个非法值
     useNavStore.getState().setView('detail' as never);
     expect(useNavStore.getState().view).toBe('board');
 
     useNavStore.getState().setView('log');
-    useNavStore.getState().setView('chat' as never);
+    useNavStore.getState().setView('experts' as never);
     expect(useNavStore.getState().view).toBe('board');
   });
 
@@ -269,12 +269,14 @@ describe('持久化与兜底', () => {
     expect(useNavStore.getState().view).toBe('board');
   });
 
-  it('[14a] 旧版本持久化 view=chat/experts 回落 board（W2 兼容验收点）', async () => {
-    for (const legacy of ['chat', 'experts']) {
-      localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ state: { view: legacy }, version: 0 }));
-      await useNavStore.persist.rehydrate();
-      expect(useNavStore.getState().view).toBe('board');
-    }
+  it('[14a] 旧版本持久化 view=chat 直用；view=experts 回落 board', async () => {
+    localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ state: { view: 'chat' }, version: 0 }));
+    await useNavStore.persist.rehydrate();
+    expect(useNavStore.getState().view).toBe('chat');
+
+    localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({ state: { view: 'experts' }, version: 0 }));
+    await useNavStore.persist.rehydrate();
+    expect(useNavStore.getState().view).toBe('board');
   });
 
   it('[14b] 持久化缺失 state 也不崩，回落 board', async () => {

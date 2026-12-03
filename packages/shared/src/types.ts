@@ -397,7 +397,31 @@ export type WsEvent =
   | { type: 'clis.changed'; clis: CliInfo[] }
   /** 知识写端点（create/revise/action/rename/import）成功后广播；前端失效知识缓存前缀族 */
   | { type: 'knowledge.changed' }
+  | ChatEvent
   | TaskEvent;
+
+/**
+ * chat 私聊域（卡 3699c9e5）：流式消息与终态两事件。
+ * `chat:message` 只透传适配器流式事件（不落 session_event，回放走 REST 消息列表）；
+ * `chat:status` 只在终态广播，前端以它切换 live 行并失效消息缓存。
+ */
+export type ChatEvent =
+  | {
+      type: 'chat:message';
+      workspace_id: string;
+      chat_session_id: string;
+      run_id: string;
+      message: TaskEventMessage;
+    }
+  | {
+      type: 'chat:status';
+      workspace_id: string;
+      chat_session_id: string;
+      run_id: string;
+      status: 'completed' | 'failed' | 'cancelled';
+      /** 终态错误文本（failed/cancelled 时尽力携带） */
+      error?: string;
+    };
   // RETIRE-CHAT / 53f0fe3c：session.* / message.added / account.notice 事件随聊天与账号服务下线，
   // 已从本联合类型移除（服务端不再广播，前端不再有对应 case）。
 

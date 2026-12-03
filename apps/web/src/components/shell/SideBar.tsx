@@ -32,12 +32,15 @@ const ENTRY_ICON: Record<NavView, string> = {
   log: 'M4 6h16M4 12h16M4 18h10',
   // GUIDE-1：教程（摊开的书，区别于知识库的文档图标）
   guide: 'M4 5a2 2 0 012-2h5v16H6a2 2 0 01-2-2zM20 5a2 2 0 00-2-2h-5v16h5a2 2 0 002-2z',
+  // chat 私聊（卡 3699c9e5）：气泡
+  chat: 'M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z',
 };
 
 const ENTRIES: Array<{ view: NavView; label: string }> = [
   { view: 'home', label: '首页' },
   { view: 'board', label: '任务看板' },
   { view: 'decisions', label: '待决策' },
+  { view: 'chat', label: '私聊' },
   { view: 'knowledge', label: '知识库' },
   { view: 'log', label: '日志' },
   // GUIDE-1：教程与其余主入口平级

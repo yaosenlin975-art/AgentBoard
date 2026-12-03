@@ -83,6 +83,12 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
       // P3-13：run 执行事件族直接 patch 缓存（handleEvent 走 150ms 批处理），
       // 不再失效重取；防乱序合并与状态投影归 ws-updaters。
       return [];
+    case 'chat:message':
+      // chat 私聊域：流式增量直接写 live 行缓存，无需失效
+      return [];
+    case 'chat:status':
+      // 终态：REST 消息列表回填（含 assistant 行）交给失效兜底重取
+      return [['chat-messages', event.chat_session_id]];
     default:
       // 新增 `ServerWsEvent` 类型默认不做缓存失效，确实需要刷新查询的必须在上方显式加 case。
       // 本分支同时保证穷尽 switch 不因联合类型扩展而失去出口（TS2366 已复发两次：decision.*、session.paused/resumed）。

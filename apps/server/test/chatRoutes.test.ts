@@ -1,0 +1,142 @@
+/**
+ * chat 私聊域 REST 全链路（卡 3699c9e5 验收 1）：
+ * 1) 会话创建幂等（UNIQUE 收敛）；未装 CLI 400；
+ * 2) 消息 → FakeAdapter run → chat:message/chat:status WS → assistant 落库（带 run_id）；
+ * 3) 二次消息续接同一 adapter_session_id；
+ * 4) 同会话上一轮未终态 409；停止未产出轮 → 退款（user message 删除 + content 回填）。
+ */
+import express, { type Express } from 'express';
+import request from 'supertest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestDb, type TestDb } from './helpers.js';
+import { createWorkspace } from '../src/db/repos/workspace.js';
+import { createRouter, errorHandler } from '../src/api/routes.js';
+import { closeWorkspaceDbs, resetResolverState } from '../src/db/resolver.js';
+import { FakeAdapter, settle } from './fakeAdapter.js';
+import type { ServerWsEvent } from '@agentboard/shared';
+
+let t: TestDb;
+let app: Express;
+let ws: string;
+let spaceDir: string;
+let adapter: FakeAdapter;
+let events: ServerWsEvent[];
+
+beforeEach(() => {
+  t = createTestDb();
+  spaceDir = mkdtempSync(join(tmpdir(), 'agentboard-chat-'));
+  ws = createWorkspace(t.db, { name: 'chat 区', path: spaceDir }).id;
+  adapter = new FakeAdapter();
+  events = [];
+  app = express();
+  app.use(express.json());
+  app.use('/api', createRouter({ db: t.db, getAdapter: () => adapter, broadcast: (e) => events.push(e) }));
+  app.use(errorHandler);
+});
+
+afterEach(() => {
+  closeWorkspaceDbs('chat-domain');
+  resetResolverState();
+  rmSync(spaceDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  t.cleanup();
+});
+
+function createSession(): Promise<{ status: number; body: { id: string } }> {
+  return request(app).post('/api/chat/sessions').send({ workspace_id: ws, agent_cli: 'codebuddy' });
+}
+
+async function sendMessage(sessionId: string, content: string) {
+  return request(app).post(`/api/chat/sessions/${sessionId}/messages`).send({ workspace_id: ws, content });
+}
+
+describe('chat 私聊域 REST', () => {
+  it('验收 1a：创建幂等——同 (workspace,user,cli) 二次创建回同一会话；未装 CLI 400', async () => {
+    const first = await createSession();
+    expect(first.status).toBe(201);
+    expect(first.body.agent_cli).toBe('codebuddy');
+    const second = await createSession();
+    expect(second.status).toBe(201);
+    expect(second.body.id).toBe(first.body.id);
+    const list = await request(app).get('/api/chat/sessions').query({ workspace_id: ws });
+    expect(list.body.sessions).toHaveLength(1);
+
+    adapter.detectedInstalled = false;
+    const bad = await request(app).post('/api/chat/sessions').send({ workspace_id: ws, agent_cli: 'codebuddy' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('CLI_NOT_INSTALLED');
+  });
+
+  it('验收 1b：消息 → run 完成 → assistant 落库（run_id 关联）→ WS chat:message/chat:status', async () => {
+    const { body: chat } = await createSession();
+    const sent = await sendMessage(chat.id, '你好');
+    expect(sent.status).toBe(201);
+    expect(typeof sent.body.run_id).toBe('string');
+    await settle();
+
+    const messages = await request(app).get(`/api/chat/sessions/${chat.id}/messages`).query({ workspace_id: ws });
+    expect(messages.body.messages.map((m: { role: string; content: string; run_id: string | null }) => ({ role: m.role, content: m.content, run_id: m.run_id }))).toEqual([
+      { role: 'user', content: '你好', run_id: sent.body.run_id },
+      { role: 'assistant', content: '回复0', run_id: sent.body.run_id },
+    ]);
+
+    const kinds = events.map((e) => e.type);
+    expect(kinds).toContain('chat:message');
+    const textEvent = events.find((e) => e.type === 'chat:message' && e.message.type === 'text') as { chat_session_id: string; run_id: string } | undefined;
+    expect(textEvent?.chat_session_id).toBe(chat.id);
+    expect(textEvent?.run_id).toBe(sent.body.run_id);
+    const status = events.find((e) => e.type === 'chat:status') as { status: string; chat_session_id: string } | undefined;
+    expect(status?.status).toBe('completed');
+    expect(status?.chat_session_id).toBe(chat.id);
+    // 首轮无续接
+    expect(adapter.calls[0]!.adapterSessionId).toBeUndefined();
+    // session 懒建且 issue_id 为空
+    const session = t.db.prepare('SELECT issue_id FROM session WHERE id = (SELECT session_id FROM chat_session WHERE id = ?)').get(chat.id) as { issue_id: string | null };
+    expect(session.issue_id).toBeNull();
+  });
+
+  it('验收 1c：二次消息续接同一 adapter_session_id', async () => {
+    const { body: chat } = await createSession();
+    await sendMessage(chat.id, '第一轮');
+    await settle();
+    const second = await sendMessage(chat.id, '第二轮');
+    expect(second.status).toBe(201);
+    await settle();
+    expect(adapter.calls).toHaveLength(2);
+    expect(adapter.calls[1]!.adapterSessionId).toBe('fake-as-0');
+    const messages = await request(app).get(`/api/chat/sessions/${chat.id}/messages`).query({ workspace_id: ws });
+    expect(messages.body.messages).toHaveLength(4); // user/assistant × 2
+  });
+
+  it('验收 1d：上一轮未终态 409；终态后恢复', async () => {
+    const { body: chat } = await createSession();
+    let hang: import('./fakeAdapter.js').FakeTurnControl | null = null;
+    adapter.script = (control) => { hang = control; };
+    const first = await sendMessage(chat.id, '进行中');
+    expect(first.status).toBe(201);
+    const busy = await sendMessage(chat.id, '再发一条');
+    expect(busy.status).toBe(409);
+    hang!.finish(0, 'fake-as-0');
+    await settle();
+    const next = await sendMessage(chat.id, '再发一条');
+    expect(next.status).toBe(201);
+    await settle();
+    expect(adapter.calls[1]!.adapterSessionId).toBe('fake-as-0');
+  });
+
+  it('验收 1e：停止未产出轮 → 退款（user message 删除，content 回填）', async () => {
+    const { body: chat } = await createSession();
+    adapter.script = () => { /* 挂起 */ };
+    const sent = await sendMessage(chat.id, '会被退款的话');
+    const stop = await request(app).post(`/api/chat/runs/${sent.body.run_id}/stop`).send({ workspace_id: ws });
+    expect(stop.status).toBe(200);
+    expect(stop.body).toEqual({ refunded: true, content: '会被退款的话' });
+    await settle();
+    const messages = await request(app).get(`/api/chat/sessions/${chat.id}/messages`).query({ workspace_id: ws });
+    expect(messages.body.messages).toEqual([]);
+    const run = t.db.prepare('SELECT status FROM chat_run WHERE id = ?').get(sent.body.run_id) as { status: string };
+    expect(run.status).toBe('cancelled');
+  });
+});

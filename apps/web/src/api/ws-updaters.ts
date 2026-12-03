@@ -12,6 +12,38 @@ import type { AgentRunRow } from './runs';
 import { mergeTaskEvents } from './runs';
 export { mergeTaskEvents } from './runs';
 
+/**
+ * chat 私聊域（卡 3699c9e5）：live 行状态。
+ * `['chat-live', chatSessionId]` 只在轮次进行中存在；chat:status 终态后保留文本，
+ * 由 ChatMessages 在 REST 消息回填（含同 run_id 的 assistant 行）后隐藏——
+ * live 行与落库行共享 key `task:<runId>`，回填瞬间不重挂、不重复。
+ */
+export interface ChatLiveState {
+  runId: string;
+  text: string;
+  error: string | null;
+  status: 'running' | 'completed' | 'failed' | 'cancelled';
+}
+
+function patchChatLive(qc: QueryClient, event: Extract<ServerWsEvent, { type: 'chat:message' | 'chat:status' }>): void {
+  const key = ['chat-live', event.chat_session_id];
+  if (event.type === 'chat:message') {
+    qc.setQueryData<ChatLiveState>(key, (existing) => {
+      const base: ChatLiveState = existing ?? { runId: event.run_id, text: '', error: null, status: 'running' };
+      if (event.message.type === 'text' && typeof event.message.delta === 'string') {
+        return { ...base, text: base.text + event.message.delta };
+      }
+      if (event.message.type === 'error' && typeof event.message.message === 'string') {
+        return { ...base, error: event.message.message };
+      }
+      return base;
+    });
+    return;
+  }
+  qc.setQueryData<ChatLiveState>(key, (existing) =>
+    existing ? { ...existing, status: event.status, error: event.error ?? existing.error } : existing);
+}
+
 /** run 状态推进秩：只允许向前（乱序 task:queued 不得把 running 拉回 queued，终态不可逆） */
 const STATUS_RANK: Record<AgentRunRow['status'], number> = {
   queued: 0, dispatched: 1, running: 2, completed: 3, failed: 3, cancelled: 3,
@@ -165,6 +197,12 @@ export function patchServerEvent(qc: QueryClient, event: ServerWsEvent): void {
       return;
     case 'clis.changed':
       qc.setQueryData(['clis'], () => event.clis);
+      return;
+    case 'chat:message':
+      patchChatLive(qc, event);
+      return;
+    case 'chat:status':
+      patchChatLive(qc, event);
       return;
     default:
       // 其余事件（附件回执、知识、决策、supplement）无完整载荷或无需直接写缓存，

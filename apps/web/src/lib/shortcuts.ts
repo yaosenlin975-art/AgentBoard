@@ -17,6 +17,7 @@ export type ShortcutAction =
   | 'view:knowledge'
   | 'view:log'
   | 'view:guide'
+  | 'chat'
   | 'new-issue'
   | 'focus-search'
   | 'palette'
@@ -29,6 +30,7 @@ export const ACTION_LABEL: Record<ShortcutAction, string> = {
   'view:knowledge': '切到知识库',
   'view:log': '切到日志',
   'view:guide': '切到教程',
+  'chat': '私聊浮窗',
   'new-issue': '新建任务',
   'focus-search': '聚焦搜索',
   'palette': '命令面板',
@@ -52,6 +54,7 @@ export const DEFAULT_BINDINGS: Record<ShortcutAction, Binding> = {
   'view:knowledge': { key: '4', ctrl: false, alt: false, shift: false, meta: false },
   'view:log': { key: '5', ctrl: false, alt: false, shift: false, meta: false },
   'view:guide': { key: '6', ctrl: false, alt: false, shift: false, meta: false },
+  'chat': { key: 'j', ctrl: true, alt: false, shift: false, meta: false },
   'palette': { key: 'k', ctrl: true, alt: false, shift: false, meta: false },
   'help': { key: '?', ctrl: false, alt: false, shift: false, meta: false },
 };
@@ -203,7 +206,8 @@ export function useShortcuts(
       if (event.repeat) return;
       if (isEditableTarget(event.target)) {
         gArmed.current = false;
-        return;
+        // 输入焦点只放行 Ctrl/Cmd 组合（⌘J 浮窗、⌘K 面板等）；裸键仍被输入框吞掉
+        if (!event.ctrlKey && !event.metaKey) return;
       }
       const bare = !event.ctrlKey && !event.altKey && !event.metaKey;
       const lower = event.key.toLowerCase();
