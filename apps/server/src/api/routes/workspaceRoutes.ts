@@ -15,11 +15,11 @@ import type { Db } from '../../db/connection.js';
 import {
   createWorkspace,
   getWorkspace,
-  listWorkspaces,
-  listWorkspacesPage,
   reorderWorkspaces,
   updateWorkspace,
 } from '../../db/repos/workspace.js';
+import { listWorkspacesForActor } from '../../db/repos/workspaceMember.js';
+import { pageResult } from '../../db/pagination.js';
 import { listActiveApprovalRules, revokeApprovalRule } from '../../db/repos/approvalRule.js';
 import { getRole } from '../../db/repos/workspaceMember.js';
 import { removeEntityLocatorByWorkspace } from '../../db/repos/entityLocator.js';
@@ -154,11 +154,15 @@ export function createWorkspaceRouter(deps: WorkspaceRouterDeps): Router {
   };
   router.get('/workspaces', (req, res) => {
     const includeArchived = parseBody(workspaceListQuerySchema, req.query).include_archived === 'true';
+    const actorId = resolveActor(req);
+    // G1：工作区列表按成员关系收敛；默认 user 是既有全部空间 owner，行为不变
+    const rows = listWorkspacesForActor(db, actorId)
+      .filter(row => includeArchived || row.archived_at == null);
     if (req.query.limit !== undefined || req.query.offset !== undefined) {
       const page = parseBody(pageQuerySchema, req.query);
-      const result = listWorkspacesPage(db, page.limit, page.offset, includeArchived);
-      res.json({ ...result, items: result.items.map(row => withWorkspaceDb(row, resolveActor(req))) });
-    } else res.json(listWorkspaces(db, includeArchived).map(row => withWorkspaceDb(row, resolveActor(req))));
+      const result = pageResult(rows, page.limit, page.offset);
+      res.json({ ...result, items: result.items.map(row => withWorkspaceDb(row, actorId)) });
+    } else res.json(rows.map(row => withWorkspaceDb(row, actorId)));
   });
 
   /**

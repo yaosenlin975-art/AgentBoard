@@ -68,14 +68,28 @@ describe('system scope permissions (HOME-02)', () => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('exposes can_manage from workspace role', async () => {
+  it('exposes can_manage from workspace role and scopes workspace listing by membership', async () => {
+    const other = newWorkspace('仅 owner 空间');
     const ownerRes = await request(app).get('/api/workspaces').query({ include_archived: 'true' });
     const ownerView = ownerRes.body as Array<{ id: string; can_manage: boolean }>;
+    expect(ownerView.map(row => row.id).sort()).toEqual([other, ws].sort());
     expect(ownerView.find(row => row.id === ws)?.can_manage).toBe(true);
 
     const memberRes = await request(app).get('/api/workspaces').set('X-AgentBoard-Actor', 'agent:member');
     const memberView = memberRes.body as Array<{ id: string; can_manage: boolean }>;
+    expect(memberView.map(row => row.id)).toEqual([ws]);
     expect(memberView.find(row => row.id === ws)?.can_manage).toBe(false);
+
+    const viewerRes = await request(app).get('/api/workspaces').set('X-AgentBoard-Actor', 'agent:viewer');
+    expect((viewerRes.body as Array<{ id: string }>).map(row => row.id)).toEqual([ws]);
+
+    const strangerRes = await request(app).get('/api/workspaces').set('X-AgentBoard-Actor', 'agent:nobody');
+    expect(strangerRes.status).toBe(200);
+    expect(strangerRes.body).toEqual([]);
+
+    const memberPage = await request(app).get('/api/workspaces').query({ limit: 1 }).set('X-AgentBoard-Actor', 'agent:member');
+    expect((memberPage.body as { items: Array<{ id: string }>; next_offset: number | null }).items.map(row => row.id)).toEqual([ws]);
+    expect(memberPage.body.next_offset).toBeNull();
   });
 
   it('allows owner and rejects member / viewer / non-member for system writes', async () => {

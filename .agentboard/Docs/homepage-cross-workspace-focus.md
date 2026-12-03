@@ -2,7 +2,7 @@
 id: 20dc5cd1-5c08-49f8-95f5-4dd520717d24
 slug: homepage-cross-workspace-focus
 title: "首页：跨工作区总览与当前系统推进"
-revision: 3
+revision: 4
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -18,10 +18,10 @@ sources:
 evidence:
   - source_id: "import:d5642639928e"
     locator: "D:\\WorkSpaces\\任务看板\\Docs\\design-2026-12-03-homepage.md"
-content_hash: d4779d0e16db876c39f6095a0dd40c249d3e13cab4c4214469e97add636f7f67
+content_hash: 8ecd3a71cc355b061a3cd6cd73c222612e3121736d589c186558383f27569b16
 expires_at: null
 created_at: 1796259619821
-updated_at: 1796303729890
+updated_at: 1796308392363
 created_by: kb-cli
 updated_by: kb-cli
 change_note: ""
@@ -197,4 +197,9 @@ change_note: ""
 - 个人重点：`user_focus_issue(user_key, issue_id, sort_order)`；REST 为 GET/POST/DELETE `/api/home/focus`、GET `/api/home/focus/candidates`、PUT `/api/home/focus/order`；按 actor 隔离，关闭/废弃/失权后退出，不改 issue priority。
 - 验证：server `test/homeFocus.test.ts` 5 passed；web `homeView + decisionNotify + decisionsPermission + decisionsView` 117 passed；真实 server + Vite + Playwright UI 通过，含 actor:nobody 反向 403。
 
+## 13. 落地验收（aad27b22，2026-12-03）
 
+- 按 §7 六组完成真实隔离实例（server 8899 + Vite 5174 + Playwright）验收：范围/计数/聚焦/决策/重点/30 秒试用全部通过；试用耗时 1.317 秒。截图 sha256 fe925f7220ff94c351b63a95242908a3251a72c16469d4aa371dfc7ba228e56c。
+- 实现差异：`GET /api/workspaces` 现按 actor 过滤——缺省 `user` 兼容旧全量行为，非成员 actor 只返回其可访问活跃工作区；分页与 `can_manage` 语义保持不变。
+- 回归：`systemScopePermission/workspaceListPerf/pagination/workspaceDbOpsApi/workspaceDbOps` 5 files / 31 tests passed；server tsc、eslint、server build 通过。
+- 已记录未修缺陷：HomeFocus UI 收到 `issue.changed` WS 帧但不即时失效/刷新个人重点；API 已正确退出该任务，页面刷新后显示正确。该缺陷已记入卡 aad27b22，由后续卡处理。
