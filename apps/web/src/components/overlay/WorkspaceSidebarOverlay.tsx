@@ -46,7 +46,9 @@ export function WorkspaceSidebarOverlay({ triggerRef }: { triggerRef: React.RefO
       style={panelMotionStyle('drop', phase, reducedMotion)}
       className="absolute left-0 top-full z-30 mt-1 flex max-h-[calc(100dvh-5rem)] w-[260px] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl dark:border-neutral-800 dark:bg-neutral-900"
     >
-      <div data-testid="workspace-sidebar-content" className="min-h-0 flex-1 overflow-y-auto">
+      {/* 纯裁剪容器：滚动只发生在 WorkspaceList 的卡片列表（WS-DRAWER-STICKY-HEAD，头部不跟随滚动）。
+          flex flex-col 让子级 h-full 的百分比有确定基准（block 容器里 h-full 会按内容撑开）。 */}
+      <div data-testid="workspace-sidebar-content" className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <WorkspaceList />
       </div>
     </aside>

@@ -198,7 +198,8 @@ export function WorkspaceList() {
   };
 
   return (
-    <div className="flex h-full flex-col">
+    // min-h-0：根容器自身也要能收缩，否则列表以固有高度溢出父容器（WS-DRAWER-STICKY-HEAD）
+    <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center justify-between px-2">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-3">
           工作空间
@@ -231,7 +232,8 @@ export function WorkspaceList() {
         </p>
       )}
 
-      <div className="flex-1 overflow-y-auto px-2 pb-2" role="list" aria-label="工作空间列表">
+      {/* min-h-0：列表是抽屉里唯一滚动容器；缺了它 flex 子项 min-height:auto 会撑破容器，把头部一起滚走（WS-DRAWER-STICKY-HEAD） */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" role="list" aria-label="工作空间列表">
         {isLoading && <Skeleton testId="workspace-list-loading" rows={2} className="mt-4" />}
         {!isLoading && !loadingArchive && list.length === 0 && archived.length === 0 && (
           <EmptyState className="mt-8" title="还没有工作空间" hint="点击右上角「+ 新增」创建第一个工作空间" />

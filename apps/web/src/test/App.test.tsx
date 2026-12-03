@@ -105,5 +105,21 @@ describe('App 布局容器（PANEL-FLOAT）', () => {
     expect(heading.parentElement!.className).toContain('px-2');
     expect(screen.getByRole('list', { name: '工作空间列表' }).className).toContain('px-2');
   });
+
+  it('抽屉头部（标题/新增/搜索）不跟随列表滚动：滚动容器只有卡片列表（WS-DRAWER-STICKY-HEAD）', async () => {
+    renderApp();
+    fireEvent.click(await screen.findByTestId('topbar-workspace'));
+    await screen.findByRole('heading', { name: '工作空间' });
+    // 外层 content 只裁剪不滚动——头部三件因此固定
+    const content = screen.getByTestId('workspace-sidebar-content');
+    expect(content.className).not.toContain('overflow-y-auto');
+    expect(content.className).toContain('overflow-hidden');
+    // flex flex-col：WorkspaceList 根 h-full 的百分比基准（block 容器里 h-full 按内容撑开，列表溢出、外层被迫可滚）
+    expect(content.className).toContain('flex');
+    expect(content.className).toContain('flex-col');
+    // 唯一滚动容器 = 卡片列表（含已归档分组）
+    expect(screen.getByRole('list', { name: '工作空间列表' }).className).toContain('overflow-y-auto');
+    expect(screen.getByRole('list', { name: '工作空间列表' }).className).toContain('min-h-0');
+  });
 });
 
