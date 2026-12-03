@@ -31,6 +31,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { Modal } from '../ui/Modal';
 import { Skeleton } from '../ui/Skeleton';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_CLASS } from '../ui/buttonStyles';
+import { UndoToast } from '../ui/UndoToast';
 
 const WORKSPACES_ALL_KEY = [...WORKSPACES_KEY, 'include-archived'] as const;
 const WORKSPACE_REFRESH_MS = 15_000;
@@ -74,6 +75,8 @@ export function WorkspaceList() {
   const [archiveExpanded, setArchiveExpanded] = useState<boolean | null>(null);
   const [action, setAction] = useState<{ kind: WorkspaceAction; workspace: Workspace } | null>(null);
   const [name, setName] = useState('');
+  /** UNDO-TOAST：刚归档的工作区（撤销窗口内可一键恢复） */
+  const [undoArchive, setUndoArchive] = useState<{ id: string; name: string } | null>(null);
   const selectedWorkspaceId = useAppStore((state) => state.workspaceId);
   const [pinnedEntries, setPinnedEntries] = useState<PinnedEntry[]>(() => readPinned());
   const queryClient = useQueryClient();
@@ -99,10 +102,13 @@ export function WorkspaceList() {
     mutationFn: ({ id, body }: { id: string; body: { name: string } | { archived: boolean } }) =>
       api.patch<Workspace>(`/api/workspaces/${encodeURIComponent(id)}`, body),
     onSuccess: async (updated, { body }) => {
-      if ('archived' in body && body.archived && useAppStore.getState().workspaceId === updated.id) {
-        useAppStore.getState().selectWorkspace(null);
-        useNavStore.getState().setView('board');
-        useOverlayStore.getState().openLeft();
+      if ('archived' in body && body.archived) {
+        if (useAppStore.getState().workspaceId === updated.id) {
+          useAppStore.getState().selectWorkspace(null);
+          useNavStore.getState().setView('board');
+          useOverlayStore.getState().openLeft();
+        }
+        setUndoArchive({ id: updated.id, name: updated.name });
       }
       await queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY });
       setAction(null);
@@ -324,6 +330,16 @@ export function WorkspaceList() {
           </div>
         </form>
       </Modal>
+      {undoArchive !== null && (
+        <UndoToast
+          message={`已归档「${undoArchive.name}」`}
+          onUndo={() => {
+            edit.mutate({ id: undoArchive.id, body: { archived: false } });
+            setUndoArchive(null);
+          }}
+          onDone={() => setUndoArchive(null)}
+        />
+      )}
     </div>
   );
 }

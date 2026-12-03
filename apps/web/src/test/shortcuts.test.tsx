@@ -142,6 +142,75 @@ describe('全局快捷键（App 壳集成）', () => {
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     expect(await screen.findByTestId('new-issue-form')).toBeInTheDocument();
   });
+
+  // P3-16：命令面板（Ctrl+K）与快捷键表（?）
+  it('Ctrl+K：打开命令面板，Esc 关闭', async () => {
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.getByTestId('command-palette')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('palette-input'), { key: 'Escape' });
+    expect(screen.queryByTestId('command-palette')).not.toBeInTheDocument();
+  });
+
+  it('面板输入过滤 + Enter 执行（待决策跳转）', async () => {
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input = screen.getByTestId('palette-input');
+    fireEvent.change(input, { target: { value: '待决策' } });
+    expect(screen.getByTestId('palette-item-view-decisions')).toBeInTheDocument();
+    expect(screen.queryByTestId('palette-item-view-board')).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(useNavStore.getState().view).toBe('decisions'));
+    expect(screen.queryByTestId('command-palette')).not.toBeInTheDocument();
+  });
+
+  it('G 序列：G then D 切待决策；G then X 不动；输入框内不误触', async () => {
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
+    fireEvent.keyDown(window, { key: 'd' });
+    expect(useNavStore.getState().view).toBe('board'); // 裸 d 无绑定
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 'd' });
+    expect(useNavStore.getState().view).toBe('decisions');
+    // G then 未映射键：不切
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 'x' });
+    expect(useNavStore.getState().view).toBe('decisions');
+    // 回到看板再验证输入框豁免：g 后在输入框内按 d，不切视图（武装态也被清）
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 'b' });
+    expect(useNavStore.getState().view).toBe('board');
+    fireEvent.keyDown(window, { key: 'g' });
+    const search = screen.getByTestId('board-search');
+    fireEvent.focus(search);
+    fireEvent.keyDown(search, { key: 'd' });
+    expect(useNavStore.getState().view).toBe('board');
+  });
+
+  it('?：打开快捷键表，含可改键行与 G 序列；Esc 关闭', async () => {
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
+    fireEvent.keyDown(window, { key: '?' });
+    expect(screen.getByTestId('shortcuts-help')).toBeInTheDocument();
+    expect(screen.getByTestId('shortcuts-help-row-palette')).toHaveTextContent('命令面板');
+    expect(screen.getByTestId('shortcuts-help-row-new-issue')).toHaveTextContent('新建任务');
+    expect(screen.getByTestId('shortcuts-help-gseq')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('shortcuts-help')).not.toBeInTheDocument();
+  });
+
+  it('输入框聚焦时 Ctrl+K 与 ?：不触发', async () => {
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
+    const search = screen.getByTestId('board-search');
+    fireEvent.focus(search);
+    fireEvent.keyDown(search, { key: 'k', ctrlKey: true });
+    fireEvent.keyDown(search, { key: '?' });
+    expect(screen.queryByTestId('command-palette')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('shortcuts-help')).not.toBeInTheDocument();
+  });
 });
 
 describe('设置页快捷键段（录制 / 冲突 / 恢复默认）', () => {

@@ -63,3 +63,12 @@ if (typeof window.ResizeObserver !== 'function') {
     value: ResizeObserverPolyfill,
   });
 }
+
+// jsdom 未实现 Element.scrollIntoView（cmdk 选中项滚动需要）；writable+configurable 允许个别用例覆盖
+if (typeof Element !== 'undefined' && typeof Element.prototype.scrollIntoView !== 'function') {
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    writable: true,
+    configurable: true,
+    value: () => {},
+  });
+}

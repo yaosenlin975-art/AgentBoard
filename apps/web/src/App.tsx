@@ -14,6 +14,8 @@ import { ViewErrorBoundary } from './components/shell/ViewErrorBoundary';
 import { useRestartStore } from './state/restartStore';
 import { useAllWorkspaces } from './components/workspace/WorkspaceList';
 import { loadBindings, useShortcuts } from './lib/shortcuts';
+import { CommandPalette } from './components/shell/CommandPalette';
+import { ShortcutsHelpDialog } from './components/shell/ShortcutsHelpDialog';
 
 // WEB-BUNDLE（3451075e）：重视图改成动态导入，避免它们进首屏 modulepreload。
 // 只改加载时机，不改加载图：这些模块原本就只由主区/抽屉/右栏渲染，切换视图时才拉取。
@@ -156,6 +158,9 @@ export default function App() {
       </VoiceInputProvider>
       {/* G2：首次进入的新手引导（遮罩 + 分步气泡）；覆盖层自身 fixed，不影响布局 */}
       <OnboardingTour />
+      {/* P3-16：命令面板（Ctrl/Cmd+K）与快捷键表（?），开关均由 useShortcuts 派发 SHORTCUT_EVENT */}
+      <CommandPalette />
+      <ShortcutsHelpDialog />
     </div>
   );
 }

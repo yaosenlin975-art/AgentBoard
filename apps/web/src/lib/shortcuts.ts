@@ -3,11 +3,11 @@
  *
  * 口径：
  * - 用户级界面偏好走 localStorage `agentboard.*`（与 theme/displayOptions 同层），服务端不消费；
- * - 默认表是裸键（n / / / 1/2/4/5/6），只在「非输入焦点」生效（isEditableTarget 口径）；
+ * - 默认表是裸键（n / / / 1/2/4/5/6/?）加 Ctrl+K 命令面板，只在「非输入焦点」生效（isEditableTarget 口径）；
  * - 自定义录制必须带 Ctrl/Alt/Meta 修饰键，裸键组合被录制拒绝——避免与表单输入全局冲突；
  * - 冲突检测：同一绑定被两个动作占用即拒绝保存（findConflicts）。
  */
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { useNavStore, type NavView } from '../state/navStore';
 import { isEditableTarget } from '../components/shell/useSidebarShortcut';
 
@@ -18,7 +18,9 @@ export type ShortcutAction =
   | 'view:log'
   | 'view:guide'
   | 'new-issue'
-  | 'focus-search';
+  | 'focus-search'
+  | 'palette'
+  | 'help';
 
 /** 展示用动作名（设置页与冲突提示共用） */
 export const ACTION_LABEL: Record<ShortcutAction, string> = {
@@ -29,6 +31,8 @@ export const ACTION_LABEL: Record<ShortcutAction, string> = {
   'view:guide': '切到教程',
   'new-issue': '新建任务',
   'focus-search': '聚焦搜索',
+  'palette': '命令面板',
+  'help': '快捷键表',
 };
 
 export interface Binding {
@@ -48,6 +52,18 @@ export const DEFAULT_BINDINGS: Record<ShortcutAction, Binding> = {
   'view:knowledge': { key: '4', ctrl: false, alt: false, shift: false, meta: false },
   'view:log': { key: '5', ctrl: false, alt: false, shift: false, meta: false },
   'view:guide': { key: '6', ctrl: false, alt: false, shift: false, meta: false },
+  'palette': { key: 'k', ctrl: true, alt: false, shift: false, meta: false },
+  'help': { key: '?', ctrl: false, alt: false, shift: false, meta: false },
+};
+
+/** G 序列第二键 → 视图（P3-16：G then B/K/D…；裸键，非输入焦点生效，不可改键） */
+export const G_SEQUENCE_TARGETS: Record<string, NavView> = {
+  h: 'home',
+  b: 'board',
+  d: 'decisions',
+  k: 'knowledge',
+  l: 'log',
+  g: 'guide',
 };
 
 export const SHORTCUTS_STORAGE_KEY = 'agentboard.shortcuts';
@@ -172,17 +188,37 @@ export interface ShortcutEventDetail {
 /**
  * App 级全局快捷键 hook（App.tsx 挂载一次）：
  * - 非输入焦点才响应（isEditableTarget）；忽略 event.repeat；
- * - 视图切换直接写 navStore；new-issue / focus-search 派发 window 事件由 Board 消费。
+ * - 视图切换直接写 navStore；new-issue / focus-search / palette / help 派发 window 事件由消费者处理；
+ * - G 序列（G 然后 h/b/d/k/l/g 跳视图）：裸键，与默认表一样只在非输入焦点生效。
  * onDispatch 供测试注入（默认 window CustomEvent）。
  */
 export function useShortcuts(
   getBindings: () => Record<ShortcutAction, Binding>,
   onDispatch?: (action: ShortcutAction) => void,
 ): void {
+  // G 序列武装态：上一键是裸 G 时置真，下一个键查 G_SEQUENCE_TARGETS
+  const gArmed = useRef(false);
   const handle = useCallback(
     (event: KeyboardEvent): void => {
       if (event.repeat) return;
-      if (isEditableTarget(event.target)) return;
+      if (isEditableTarget(event.target)) {
+        gArmed.current = false;
+        return;
+      }
+      const bare = !event.ctrlKey && !event.altKey && !event.metaKey;
+      const lower = event.key.toLowerCase();
+      if (gArmed.current) {
+        gArmed.current = false;
+        const target = bare ? G_SEQUENCE_TARGETS[lower] : undefined;
+        if (target !== undefined) {
+          event.preventDefault();
+          useNavStore.getState().setView(target);
+          return;
+        }
+      } else if (bare && lower === 'g') {
+        gArmed.current = true;
+        return;
+      }
       const bindings = getBindings();
       for (const action of Object.keys(bindings) as ShortcutAction[]) {
         if (!matchBinding(event, bindings[action]!)) continue;
