@@ -176,3 +176,31 @@ export function attachmentIdsFromText(text: string): string[] {
   }
   return ids;
 }
+
+/**
+ * IMG-IN-BODY：已上传图片在正文里的 markdown（固定 URL，与附件下载端点一致）。
+ * 描述编辑器与新建任务弹窗共用这一份口径，避免两处拼接不一致。
+ */
+export function imageMarkdown(name: string, url: string): string {
+  const alt = name.replace(/[[\]]/g, '').trim() || '图片';
+  return `![${alt}](${url})`;
+}
+
+/**
+ * IMG-IN-BODY：把图片 markdown 插到光标处——行首/空文本不加前缀，行中先换行；
+ * 返回新文本与新光标位置（按接收顺序连插时可以把下一张接在上一张后面）。
+ */
+export function insertImageMarkdown(text: string, caret: number, markdown: string): { text: string; caret: number } {
+  const at = Math.min(Math.max(caret, 0), text.length);
+  const before = text.slice(0, at);
+  const after = text.slice(at);
+  const prefix = before === '' || before.endsWith('\n') ? '' : '\n';
+  const inserted = `${prefix}${markdown}\n`;
+  return { text: before + inserted + after, caret: before.length + inserted.length };
+}
+
+/** IMG-IN-BODY：从正文里摘掉某张图的 markdown（移除草稿图片时同步，避免正文引用未绑定的暂存附件） */
+export function removeImageMarkdown(text: string, markdown: string): string {
+  const escaped = markdown.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`[ \\t]*${escaped}[ \\t]*\\n?`, 'g'), '');
+}

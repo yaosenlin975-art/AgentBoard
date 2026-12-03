@@ -6,6 +6,7 @@ import type { AttachmentMetadata, Issue, RecipientAction } from '@agentboard/sha
 import { api, type AttachmentUploadResult } from '../../api/client';
 import { addIssueComment, listIssueComments } from '../../api/endpoints';
 import { useCommentTriggerPreview } from '../../use-comment-trigger-preview';
+import { attachmentIdsFromText } from '../../lib/imageDraft';
 import { CommentTriggerChips } from './comment-trigger-chips';
 import { SteerBadge } from './steer-badge';
 import { Badge } from '../ui/Badge';
@@ -202,14 +203,24 @@ export function CommentThread({
   /**
    * 展示顺序：时间正序（最早在最上，按用户意见）。只作用于渲染，不改接口与写入顺序。
    * 同一时间戳（ts 相同）用服务端返回下标升序做 tie-break，保持服务端次序稳定。
+   *
+   * IMG-IN-BODY（卡 1e94e0b3）：新建任务时图片已写进正文，服务端为保住附件（不 24h 过期）
+   * 仍会留一条空评论做绑定；图已在正文里出现就不再把它当评论重复展示。
+   * 正文没引用这些图的卡（CLI / 老数据）照常显示，不受影响。
    */
+  const bodyAttachmentIds = useMemo(() => new Set(attachmentIdsFromText(issue.description)), [issue.description]);
+
   const orderedComments = useMemo(() => {
-    const list = comments ?? [];
+    const list = (comments ?? []).filter((comment) => {
+      if (comment.content.trim() !== '') return true;
+      const attached = comment.attachments ?? [];
+      return attached.length === 0 || !attached.every((attachment) => bodyAttachmentIds.has(attachment.id));
+    });
     return list
       .map((comment, index) => ({ comment, index }))
       .sort((a, b) => (a.comment.ts - b.comment.ts) || (a.index - b.index))
       .map((entry) => entry.comment);
-  }, [comments]);
+  }, [comments, bodyAttachmentIds]);
 
   const claimedBy = issue.claimed_by;
   // D3：默认只渲染最新 2 条（按正序切尾），展开后显示全部

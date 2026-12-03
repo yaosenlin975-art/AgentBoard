@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Priority } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
 import { createIssue } from '../../api/endpoints';
-import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, type ImageMimeType } from '../../lib/imageDraft';
+import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, type ImageMimeType } from '../../lib/imageDraft';
 import {
   ADAPTER_LABEL,
   DRAFT_ADAPTERS,
@@ -45,6 +45,8 @@ interface PendingImage {
   mimeType: ImageMimeType;
   status: 'uploading' | 'ready' | 'error';
   attachmentId?: string;
+  /** IMG-IN-BODY：上传成功后写进正文的那段 markdown；移除草稿图片时按它精确回删 */
+  markdown?: string;
   error?: string;
 }
 
@@ -79,6 +81,11 @@ export function NewIssueDialog({
   const nextLocalId = useRef(0);
   const imagesRef = useRef<PendingImage[]>([]);
   imagesRef.current = images;
+  /** IMG-IN-BODY：图片 markdown 插到正文光标处（与描述编辑器同一插入口径） */
+  const descriptionRef = useRef('');
+  const descriptionCaretRef = useRef(0);
+  const descriptionElRef = useRef<HTMLTextAreaElement | null>(null);
+  descriptionRef.current = description;
   // 同一份草稿的重试复用同一幂等键；成功后换新键，避免下一次新建被当成重放
   const draftKeyRef = useRef<string>(crypto.randomUUID());
 
@@ -143,12 +150,27 @@ export function NewIssueDialog({
     });
   };
 
+  /**
+   * IMG-IN-BODY（卡 1e94e0b3）：上传成功后把图片 markdown 插到描述光标处——图片就该在正文里与文字穿插，
+   * 而不是只剩一条挂在评论区的空评论。提交时仍传 attachment_ids 以便服务端绑定附件（不绑定会 24h 过期）。
+   */
+  const insertImageIntoDescription = (item: PendingImage, attachmentId: string): void => {
+    const url = `/api/workspaces/${workspaceId}/attachments/${attachmentId}`;
+    const markdown = imageMarkdown(item.file.name, url);
+    const next = insertImageMarkdown(descriptionRef.current, descriptionCaretRef.current, markdown);
+    descriptionRef.current = next.text;
+    descriptionCaretRef.current = next.caret;
+    setDescription(next.text);
+    patchImage(item.localId, { attachmentId, markdown });
+  };
+
   const uploadImage = (item: PendingImage): void => {
     patchImage(item.localId, { status: 'uploading', error: undefined });
     void api
       .uploadAttachment(workspaceId, item.file, item.mimeType)
       .then((result: AttachmentUploadResult) => {
         patchImage(item.localId, { status: 'ready', attachmentId: result.id, error: undefined });
+        insertImageIntoDescription(item, result.id);
       })
       .catch((e: unknown) => {
         patchImage(item.localId, { status: 'error', error: e instanceof Error ? e.message : '上传失败' });
@@ -176,6 +198,13 @@ export function NewIssueDialog({
     const next = imagesRef.current.filter((candidate) => candidate.localId !== item.localId);
     imagesRef.current = next;
     setImages(next);
+    // IMG-IN-BODY：连正文里的引用一起摘掉，不留指向未提交附件的破图
+    if (item.markdown !== undefined && item.markdown !== '') {
+      const trimmed = removeImageMarkdown(descriptionRef.current, item.markdown);
+      descriptionRef.current = trimmed;
+      descriptionCaretRef.current = Math.min(descriptionCaretRef.current, trimmed.length);
+      setDescription(trimmed);
+    }
   };
 
   const create = useMutation({
@@ -282,7 +311,14 @@ export function NewIssueDialog({
       setMultiCards(null);
       // 草稿进共用字段，用户可直接编辑；优先级只按用户所选（不推断）
       setTitle(result.title);
-      setDescription(result.description);
+      // IMG-IN-BODY：草稿是模型写的正文，已上传的图仍要落在正文里（否则又会变回「图挂在评论里」）
+      const withImages = imagesRef.current.reduce(
+        (text, item) => (item.markdown === undefined ? text : insertImageMarkdown(text, text.length, item.markdown).text),
+        result.description,
+      );
+      descriptionRef.current = withImages;
+      descriptionCaretRef.current = withImages.length;
+      setDescription(withImages);
       setLabelsInput(result.labels.join(','));
       if (draftPriority !== '') setPriority(draftPriority);
       setMode('manual');
@@ -398,8 +434,10 @@ export function NewIssueDialog({
         <textarea
           data-testid="new-issue-description"
           aria-label="描述"
+          ref={descriptionElRef}
           value={description}
-          onChange={(e) => { setDescription(e.target.value); if (error !== null) setError(null); }}
+          onChange={(e) => { setDescription(e.target.value); descriptionCaretRef.current = e.target.selectionStart; if (error !== null) setError(null); }}
+          onSelect={(e) => { descriptionCaretRef.current = e.currentTarget.selectionStart; }}
           rows={4}
           className={inputCls}
         />

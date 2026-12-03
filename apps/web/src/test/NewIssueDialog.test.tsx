@@ -119,7 +119,7 @@ afterEach(() => {
 });
 
 describe('新建任务附图', () => {
-  it('粘贴图片：进同一上传流程，预览显示已上传，提交只传附件 id 不传 base64', async () => {
+  it('粘贴图片：上传成功后图片写进正文，提交同时带正文引用与附件 id', async () => {
     setupHandlers();
     const { onClose } = renderDialog();
 
@@ -133,10 +133,13 @@ describe('新建任务附图', () => {
     await userEvent.click(screen.getByTestId('new-issue-submit'));
 
     await waitFor(() => expect(issueCalls).toHaveLength(1));
+    // IMG-IN-BODY（卡 1e94e0b3）：图片进正文，与文字穿插；attachment_ids 仍传以保证服务端绑定不过期
+    const description = issueCalls[0]!.body.description as string;
+    expect(description).toContain('![shot.png](/api/workspaces/ws-1/attachments/att-1)');
+    expect(description).toContain('描述文本');
     expect(issueCalls[0]!.body).toMatchObject({
       workspace_id: 'ws-1',
       title: '粘贴图任务',
-      description: '描述文本',
       attachment_ids: ['att-1'],
     });
     expect(JSON.stringify(issueCalls[0]!.body)).not.toContain('data:image');
@@ -196,7 +199,11 @@ describe('新建任务附图', () => {
     await userEvent.click(screen.getByTestId('new-issue-submit'));
     expect(await screen.findByTestId('new-issue-error')).toHaveTextContent('创建失败（模拟）');
     expect(screen.getByTestId('new-issue-title')).toHaveValue('失败重试任务');
-    expect(screen.getByTestId('new-issue-description')).toHaveValue('保留描述');
+    // IMG-IN-BODY：图片引用在正文里，重试时一并保留
+    expect((screen.getByTestId('new-issue-description') as HTMLTextAreaElement).value).toContain('保留描述');
+    expect((screen.getByTestId('new-issue-description') as HTMLTextAreaElement).value).toContain(
+      '/api/workspaces/ws-1/attachments/att-1',
+    );
     expect(screen.getByText('已上传')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
 
@@ -209,7 +216,7 @@ describe('新建任务附图', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it('移除 tag 后不再提交该附件', async () => {
+  it('移除 tag 后不再提交该附件，正文里的图片引用一起摘掉', async () => {
     setupHandlers();
     renderDialog();
 
@@ -219,6 +226,8 @@ describe('新建任务附图', () => {
     await userEvent.type(screen.getByTestId('new-issue-description'), '正文与验收');
     await userEvent.click(screen.getByRole('button', { name: '移除图片 shot.png' }));
     expect(screen.queryByText('已上传')).toBeNull();
+    // IMG-IN-BODY：草稿图已删，正文不能留下指向未绑定附件的引用
+    expect((screen.getByTestId('new-issue-description') as HTMLTextAreaElement).value).toBe('正文与验收');
 
     await userEvent.click(screen.getByTestId('new-issue-submit'));
     await waitFor(() => expect(issueCalls).toHaveLength(1));

@@ -190,6 +190,45 @@ describe('CommentThread 图片附件', () => {
   });
 });
 
+describe('IMG-IN-BODY 图片在正文里不再重复挂在评论里', () => {
+  function renderWithDescription(description: string) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <CommentThread issue={{ ...issue, description }} />
+      </QueryClientProvider>,
+    );
+    return { queryClient, ...view };
+  }
+
+  const boundComment = {
+    id: 'c-bound', issue_id: 'iss-1', author: 'user', content: '', ts: 2,
+    attachments: [{
+      id: 'att-body', file_name: 'shot.png', mime_type: 'image/png', size_bytes: png.length,
+      url: '/api/workspaces/ws-1/attachments/att-body', delivery_state: 'delivered' as const,
+    }],
+  };
+
+  it('正文已引用该图：空评论不再重复展示', async () => {
+    server.use(http.get('/api/issues/iss-1/comments', () => HttpResponse.json([boundComment])));
+    const { queryClient } = renderWithDescription('目标\n![shot.png](/api/workspaces/ws-1/attachments/att-body)\n');
+    // 「暂无评论」在数据到达前也成立，先等评论查询真的成功，否则断言是空转
+    await waitFor(() => expect(queryClient.getQueryState(['comments', 'iss-1'])?.status).toBe('success'));
+    expect(screen.queryByTestId('comment-c-bound')).toBeNull();
+    expect(screen.queryByTestId('comment-attachment-att-body')).toBeNull();
+    expect(screen.getByTestId('comments-empty')).toBeInTheDocument();
+  });
+
+  it('正文没引用该图：仍按评论附件展示，不误藏', async () => {
+    server.use(http.get('/api/issues/iss-1/comments', () => HttpResponse.json([boundComment])));
+    const { queryClient } = renderWithDescription('目标（老数据，正文无引用）');
+    await waitFor(() => expect(queryClient.getQueryState(['comments', 'iss-1'])?.status).toBe('success'));
+    expect(screen.getByTestId('comment-c-bound')).toBeInTheDocument();
+    expect(screen.getByTestId('comment-attachment-att-body')).toBeInTheDocument();
+    expect(screen.queryByTestId('comments-empty')).toBeNull();
+  });
+});
+
 describe('DETAIL-D6 评论图片统一灯箱', () => {
   function mockCommentImage(): void {
     server.use(http.get('/api/issues/iss-1/comments', () => HttpResponse.json([{

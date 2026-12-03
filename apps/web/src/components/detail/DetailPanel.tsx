@@ -19,7 +19,14 @@ import {
   releaseIssue,
 } from '../../api/endpoints';
 import { ISSUE_STATUSES, manualStatusBlockedReason } from '../../lib/issueStatus';
-import { attachmentIdsFromText, collectDraftImages, filesFromClipboard, filesFromDataTransfer } from '../../lib/imageDraft';
+import {
+  attachmentIdsFromText,
+  collectDraftImages,
+  filesFromClipboard,
+  filesFromDataTransfer,
+  imageMarkdown,
+  insertImageMarkdown,
+} from '../../lib/imageDraft';
 import { usePanelStore } from '../../state/panelStore';
 import { ActionBar } from './ActionBar';
 import { AttachmentsSection } from './AttachmentsSection';
@@ -288,17 +295,11 @@ export function DetailPanel() {
         try {
           const result = await api.uploadAttachment(issue.workspace_id, file, mimeType);
           const url = `/api/workspaces/${issue.workspace_id}/attachments/${result.id}`;
-          const alt = file.name.replace(/[[\]]/g, '').trim() || '图片';
-          const markdown = `![${alt}](${url})`;
-          const base = descriptionRef.current;
-          const at = Math.min(Math.max(insertAt, 0), base.length);
-          const before = base.slice(0, at);
-          const after = base.slice(at);
-          const prefix = before === '' || before.endsWith('\n') ? '' : '\n';
-          const inserted = `${prefix}${markdown}\n`;
-          const next = before + inserted + after;
+          const markdown = imageMarkdown(file.name, url);
+          const applied = insertImageMarkdown(descriptionRef.current, insertAt, markdown);
+          const next = applied.text;
           descriptionRef.current = next;
-          insertAt = before.length + inserted.length;
+          insertAt = applied.caret;
           setDescription(next);
           schedulePatch('description', next);
           setDescPendingImages((list) => list.filter((item) => item.id !== localId));
