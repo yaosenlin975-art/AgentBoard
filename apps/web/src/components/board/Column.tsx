@@ -182,7 +182,7 @@ export const Column = memo(function Column({
     >
       <header className="flex items-center justify-between px-3 pb-1 pt-3">
         <div className="flex min-w-0 items-center gap-1">
-          <h3 className={`text-sm font-semibold ${accent ?? ''}`}>{status}</h3>
+          <h3 className={`text-body14 font-semibold ${accent ?? ''}`}>{status}</h3>
           {onCreateIssue !== undefined && (
             <button
               type="button"
@@ -190,7 +190,7 @@ export const Column = memo(function Column({
               aria-label={`新建任务（${status}）`}
               title={`新建任务（${status}）`}
               onClick={onCreateIssue}
-              className="rounded px-1.5 text-sm leading-5 text-ink-3 hover:bg-surface-card hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+              className="rounded px-1.5 text-body14 leading-5 text-ink-3 hover:bg-surface-card hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
             >
               +
             </button>
@@ -230,14 +230,14 @@ export const Column = memo(function Column({
               aria-label={`退回运行中任务（${status}）`}
               title="批量退回运行中任务到待规划"
               onClick={onReleaseRunning}
-              className="rounded px-1.5 text-xs leading-5 text-ink-3 hover:bg-surface-card hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+              className="rounded px-1.5 text-caption12 leading-5 text-ink-3 hover:bg-surface-card hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
             >
               退回
             </button>
           )}
           <span
             data-testid={`count-${status}`}
-            className="tabular-nums text-xs font-medium text-ink-3"
+            className="tabular-nums text-caption12 font-medium text-ink-3"
           >
             {loading ? '—' : issues.length}
           </span>
@@ -261,7 +261,7 @@ export const Column = memo(function Column({
               <>
                 {groupTrees.map(({ group, tree: groupTree }) => (
                   <section key={group.key} data-testid={`board-group-${status}-${group.key}`} className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between px-1 pt-1 text-[11px] font-medium text-ink-3">
+                    <div className="flex items-center justify-between px-1 pt-1 text-micro11 font-medium text-ink-3">
                       <span>{group.label}</span>
                       <span className="tabular-nums">{group.issues.length}</span>
                     </div>
@@ -286,7 +286,7 @@ export const Column = memo(function Column({
                     type="button"
                     data-testid={`empty-create-${status}`}
                     onClick={onCreateIssue}
-                    className="mx-auto mb-2 shrink-0 rounded-md border border-accent bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent transition-colors duration-150 hover:bg-accent hover:text-accent-ink motion-reduce:transition-none"
+                    className="mx-auto mb-2 shrink-0 rounded-md border border-accent bg-accent-soft px-2.5 py-1 text-caption12 font-medium text-accent transition-colors duration-150 hover:bg-accent hover:text-accent-ink motion-reduce:transition-none"
                   >
                     + 新建任务
                   </button>

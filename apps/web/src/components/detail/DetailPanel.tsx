@@ -41,7 +41,7 @@ import { MetaRow, type DueDraft } from './MetaRow';
 import { TitleInlineEditor } from './TitleInlineEditor';
 
 const inputCls =
-  'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
+  'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-body14 text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
 const DEBOUNCE_MS = 500;
 
@@ -225,14 +225,14 @@ export function DetailPanel() {
   if (issueId === null) return null;
   if (issueError !== null) {
     return (
-      <div className="p-4 text-sm text-red-600 dark:text-red-400" data-testid="detail-error">
+      <div className="p-4 text-body14 text-red-600 dark:text-red-400" data-testid="detail-error">
         {issueError instanceof Error ? issueError.message : '加载失败'}
       </div>
     );
   }
   if (issue === undefined) {
     return (
-      <div className="p-4 text-sm text-neutral-400 dark:text-neutral-500" data-testid="detail-loading">
+      <div className="p-4 text-body14 text-neutral-400 dark:text-neutral-500" data-testid="detail-loading">
         加载中…
       </div>
     );
@@ -358,14 +358,14 @@ export function DetailPanel() {
           {/* DEC-6：卡有在途/最近决策时展示问题、选项、答案时间线与断点摘要 */}
           <DecisionSection issue={issue} />
 
-          <div className="text-sm">
+          <div className="text-body14">
             <div className="mb-1 flex items-center justify-between">
               <span className="text-neutral-600 dark:text-neutral-300">描述</span>
               <button
                 type="button"
                 data-testid="desc-toggle"
                 onClick={() => setDescEditing((v) => !v)}
-                className="rounded px-1.5 py-0.5 text-xs text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent"
+                className="rounded px-1.5 py-0.5 text-caption12 text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent"
               >
                 {descEditing ? '预览' : '编辑'}
               </button>
@@ -419,11 +419,11 @@ export function DetailPanel() {
                     type="button"
                     data-testid="desc-image-picker"
                     onClick={() => descFileInputRef.current?.click()}
-                    className="rounded border border-hairline px-2 py-0.5 text-xs text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent"
+                    className="rounded border border-hairline px-2 py-0.5 text-caption12 text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent"
                   >
                     添加图片
                   </button>
-                  <span className="text-[11px] text-ink-3">可直接粘贴或拖入；PNG / JPEG / WebP，单张 ≤10 MiB，整条描述最多 5 张</span>
+                  <span className="text-micro11 text-ink-3">可直接粘贴或拖入；PNG / JPEG / WebP，单张 ≤10 MiB，整条描述最多 5 张</span>
                 </div>
                 {descPendingImages.length > 0 && (
                   <ul data-testid="desc-image-uploads" className="mt-1 space-y-0.5">
@@ -431,7 +431,7 @@ export function DetailPanel() {
                       <li
                         key={item.id}
                         data-testid={`desc-image-upload-${item.id}`}
-                        className={item.status === 'error' ? 'text-[11px] text-red-600 dark:text-red-400' : 'text-[11px] text-ink-3'}
+                        className={item.status === 'error' ? 'text-micro11 text-red-600 dark:text-red-400' : 'text-micro11 text-ink-3'}
                       >
                         {item.name} · {item.status === 'uploading' ? '上传中…' : `上传失败：${item.error ?? '未知错误'}`}
                       </li>
@@ -439,7 +439,7 @@ export function DetailPanel() {
                   </ul>
                 )}
                 {descImageError !== null && (
-                  <p role="alert" data-testid="desc-image-error" className="mt-1 text-xs text-red-600 dark:text-red-400">
+                  <p role="alert" data-testid="desc-image-error" className="mt-1 text-caption12 text-red-600 dark:text-red-400">
                     {descImageError}
                   </p>
                 )}
@@ -456,7 +456,7 @@ export function DetailPanel() {
                     data-testid="desc-expand"
                     aria-expanded={!descCollapsed}
                     onClick={() => setDescCollapsed((value) => !value)}
-                    className="mt-0.5 text-[11px] text-ink-3 underline underline-offset-2 hover:text-accent"
+                    className="mt-0.5 text-micro11 text-ink-3 underline underline-offset-2 hover:text-accent"
                   >
                     {descCollapsed ? '展开全文' : '收起'}
                   </button>
@@ -465,7 +465,7 @@ export function DetailPanel() {
             )}
           </div>
 
-          <div className="text-sm">
+          <div className="text-body14">
             <span className="mb-1 block text-neutral-600 dark:text-neutral-300">标签</span>
             {/* F-07：chips 编辑器 —— 回车成 chip、去重、逐枚删除，视觉与任务卡 chips 一致 */}
             <LabelChipsEditor labels={labels} suggestions={allLabels} onChange={changeLabels} />
@@ -498,7 +498,7 @@ export function DetailPanel() {
         </FoldSection>
 
         <FoldSection title="审计证据" testId="fold-audit">
-          <p data-testid="detail-audit-note" className="text-[11px] text-ink-3">
+          <p data-testid="detail-audit-note" className="text-micro11 text-ink-3">
             活动记录需要服务端 issue 级历史接口（未落地）；本区暂不展示伪造数据。
           </p>
         </FoldSection>

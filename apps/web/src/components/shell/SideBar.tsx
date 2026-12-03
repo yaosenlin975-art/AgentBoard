@@ -68,7 +68,7 @@ const THEME_SHORT: Record<string, string> = {
 };
 
 const BOTTOM_BTN =
-  'flex h-8 w-full items-center gap-2 rounded-md border border-hairline bg-surface-card px-2 text-xs text-ink-2 transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
+  'flex h-8 w-full items-center gap-2 rounded-md border border-hairline bg-surface-card px-2 text-caption12 text-ink-2 transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
 /**
  * SIDEBAR-5：窄屏口径（<920px，断点与抽屉锚定共用 DRAWER_ANCHOR_MIN_VIEWPORT）。
@@ -243,7 +243,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
             aria-controls={LEFT_PANEL_ID}
             data-tip="选择工作区"
             onClick={toggleLeft}
-            className="ab-sidebar-tip ab-sidebar-entry mt-1 flex h-9 w-full items-center gap-1 rounded-md px-2 text-xs text-accent transition-colors duration-150 hover:bg-accent-soft motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+            className="ab-sidebar-tip ab-sidebar-entry mt-1 flex h-9 w-full items-center gap-1 rounded-md px-2 text-caption12 text-accent transition-colors duration-150 hover:bg-accent-soft motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 5v14M5 12h14" />
@@ -253,7 +253,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
         ) : (
           <p
             data-testid="sidebar-workspace-path"
-            className="ab-sidebar-label mt-0.5 truncate text-xs leading-none text-ink-3"
+            className="ab-sidebar-label mt-0.5 truncate text-caption12 leading-none text-ink-3"
             title={workspace.path}
           >
             {workspace.path}
@@ -296,7 +296,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
                   if (narrow && narrowExpanded) closeNarrowOverlay();
                 }}
                 // A2：入口点击反馈只走颜色过渡（≤150ms）+ data-active 供断言；reduced-motion 下即时
-                className={`ab-sidebar-entry flex h-9 w-full items-center gap-2 rounded-md px-2 text-[13px] transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
+                className={`ab-sidebar-entry flex h-9 w-full items-center gap-2 rounded-md px-2 text-label13 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
                   active
                     ? 'bg-accent-soft font-medium text-accent active:bg-accent-soft'
                     : 'text-ink-2 hover:bg-surface-raised active:bg-surface-raised'
@@ -351,7 +351,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
 
       {/* ④ 状态行：服务状态圆点 + 主题小字（点字切主题） */}
       <div
-        className="ab-sidebar-tip ab-sidebar-status flex items-center gap-1 border-t border-hairline px-2 py-2 text-[11px] text-ink-3"
+        className="ab-sidebar-tip ab-sidebar-status flex items-center gap-1 border-t border-hairline px-2 py-2 text-micro11 text-ink-3"
         data-testid="sidebar-status"
         data-tip={`${WS_LABEL[wsStatus]} · ${THEME_LABEL[theme]}`}
       >
@@ -376,7 +376,7 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
           data-readonly="true"
           aria-label={`当前${THEME_LABEL[theme]}（在设置里切换）`}
           title={`主题：${THEME_LABEL[theme]}（在「设置 → 主题」里切换）`}
-          className="ab-sidebar-label shrink-0 text-[11px] text-ink-3"
+          className="ab-sidebar-label shrink-0 text-micro11 text-ink-3"
         >
           {THEME_SHORT[theme] ?? THEME_LABEL[theme]}
         </span>

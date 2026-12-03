@@ -64,6 +64,35 @@ optgroup {
   --color-ab-add: var(--ab-add);
   --color-ab-del: var(--ab-del);
   /*
+   * 94dcf400 角色命名字号阶梯（蓝图 P3-17，语义借鉴 multica tokens.css，值为本仓实测换算）：
+   * 字号一律 calc(Npx * var(--font-scale, 1)) —— --font-scale 只缩字号；
+   * line-height 固定 px —— 间距/布局不随缩放变。关键面组件已迁：SideBar/Board/Column/
+   * KnowledgePageDetail/TranscriptSteps/DetailPanel；其余组件按需渐进迁移。
+   * micro11 徽标/时间戳 · caption12 辅助行 · label13 属性行/入口标签 · body14 UI 正文 ·
+   * body-lg15 对话/引导文案 · title-sm16 小标题 · title18 区块标题 · title-lg20 卡片/弹窗标题 ·
+   * display24 页面标题 · display36 空态/主视觉大字
+   */
+  --text-micro11: calc(11px * var(--font-scale, 1));
+  --text-micro11--line-height: 15px;
+  --text-caption12: calc(12px * var(--font-scale, 1));
+  --text-caption12--line-height: 16px;
+  --text-label13: calc(13px * var(--font-scale, 1));
+  --text-label13--line-height: 18px;
+  --text-body14: calc(14px * var(--font-scale, 1));
+  --text-body14--line-height: 20px;
+  --text-body-lg15: calc(15px * var(--font-scale, 1));
+  --text-body-lg15--line-height: 22px;
+  --text-title-sm16: calc(16px * var(--font-scale, 1));
+  --text-title-sm16--line-height: 24px;
+  --text-title18: calc(18px * var(--font-scale, 1));
+  --text-title18--line-height: 28px;
+  --text-title-lg20: calc(20px * var(--font-scale, 1));
+  --text-title-lg20--line-height: 28px;
+  --text-display24: calc(24px * var(--font-scale, 1));
+  --text-display24--line-height: 32px;
+  --text-display36: calc(36px * var(--font-scale, 1));
+  --text-display36--line-height: 44px;
+  /*
    * RADIUS-HALF：全站圆角缩到原来 50%（用户裁决）。覆盖 Tailwind 半径刻度后
    * rounded-sm/DEFAULT/md/lg/xl/2xl/3xl 全站自动跟随，组件类名一个字不用改：
    *   控件 4px（原 8）· 卡片 6px（原 12）· 面板 8px（原 16）· 3xl 12px（原 24）
@@ -90,24 +119,34 @@ optgroup {
 }
 
 :root {
+  /* 94dcf400：全局字号缩放（只缩字号不动间距）。阶梯字号都是 calc(Npx * var(--font-scale, 1))。 */
+  --font-scale: 1;
   /* 原生控件（select 下拉、date picker、滚动条）跟随主题：不设的话 Edge/Chromium 的 option 弹层
      会按 light 系统色渲染，暗色主题下出现黑底黑字 */
   color-scheme: light;
-  /* 亮色：暖石墨（纸面 + 石墨线），强调琥珀偏深保证白字 4.5:1 */
-  --ab-page: #f7f4ee;
-  --ab-card: #fdfbf7;
-  --ab-raised: #efe9df;
+  /* 亮色：暖石墨（纸面 + 石墨线），强调琥珀偏深保证白字 4.5:1。
+     94dcf400：hex → oklch 等值转换（sRGB 域内渲染不变），对比度契约由 scripts/design-token-contrast.mjs 钉死 */
+  --ab-page: oklch(96.78% 0.0086 84.57);
+  --ab-card: oklch(98.85% 0.0057 84.57);
+  --ab-raised: oklch(93.6% 0.0149 80.71);
   --ab-hairline: rgba(31, 27, 22, 0.1);
-  --ab-ink: #1f1b16;
-  --ab-ink-2: #5e554a;
-  --ab-ink-3: #6b6257; /* THEME-CONTRAST-AUDIT：原 #7b7266 在 raised(#efe9df) 上 3.92:1，提到 4.95:1 */
-  --ab-accent: #a04a08; /* THEME-CONTRAST-AUDIT：原 #b45309 在 raised/tint 上 4.13-4.16:1，提到 4.65-5.0:1（白字仍 6.4:1） */
+  --ab-ink: oklch(22.49% 0.0113 73.35);
+  --ab-ink-2: oklch(45.49% 0.021 72.8);
+  --ab-ink-3: oklch(50.13% 0.0205 72.86); /* THEME-CONTRAST-AUDIT：原 #7b7266 在 raised(#efe9df) 上 3.92:1，提到 4.95:1 */
+  --ab-accent: oklch(51.06% 0.1324 49.46); /* THEME-CONTRAST-AUDIT：原 #b45309 在 raised/tint 上 4.13-4.16:1，提到 4.65-5.0:1（白字仍 6.4:1） */
   /* V-02：Markdown 链接独立 token（不再硬编码蓝）；错误正文不做链接化，长 URL 不抢眼 */
-  --ab-link: #2563eb;
-  --ab-accent-ink: #ffffff;
+  --ab-link: oklch(54.61% 0.2152 262.88);
+  --ab-accent-ink: oklch(100% 0 0);
   --ab-accent-soft: rgba(180, 83, 9, 0.12);
   /* UNSLOP pass 9：全站唯一缓动曲线 */
   --ab-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /*
+   * 94dcf400：动效时长 token（duration 统一入口；easing 沿用 --ab-ease / --ab-ease-rail）。
+   * fast=淡出/微反馈 120ms · base=常规 hover/transition 150ms · pop=弹层入场/侧栏 160ms
+   */
+  --ab-dur-fast: 120ms;
+  --ab-dur-base: 150ms;
+  --ab-dur-pop: 160ms;
   /*
    * SIDEBAR-1：侧栏两形态专用令牌（只给侧栏用，不动上面的全局 --ab-ease）。
    * 宽度过渡 160ms cubic-bezier(0.2, 0, 0, 1)，见文末 .ab-sidebar 区块。
@@ -121,8 +160,8 @@ optgroup {
    * CHAT-VIS1：diff 增删色（纸面 #fdfbf7 上 5.8:1 / 6.2:1，压饱和度对齐本套暖石墨）。
    * `--ab-*-soft` 是同一色的低透明度形态，只用作行底色，不单独承载语义。
    */
-  --ab-add: #3f6d3a;
-  --ab-del: #a13d3d;
+  --ab-add: oklch(48.8% 0.0935 141.91);
+  --ab-del: oklch(49.87% 0.1333 23.24);
   --ab-add-soft: rgba(63, 109, 58, 0.12);
   --ab-del-soft: rgba(161, 61, 61, 0.12);
 }
@@ -130,21 +169,21 @@ optgroup {
 .dark {
   /* 原生控件跟随暗色（THEME-CONTRAST-AUDIT 的系统性修法） */
   color-scheme: dark;
-  /* 暗色：暖黑台面，强调琥珀提亮，深字 */
-  --ab-page: #161513;
-  --ab-card: #1c1a18;
-  --ab-raised: #262421;
+  /* 暗色：暖黑台面，强调琥珀提亮，深字（94dcf400：hex → oklch 等值转换） */
+  --ab-page: oklch(19.61% 0.0042 84.59);
+  --ab-card: oklch(21.93% 0.005 67.57);
+  --ab-raised: oklch(26.14% 0.0063 78.22);
   --ab-hairline: rgba(239, 233, 222, 0.12);
-  --ab-ink: #efe9de;
-  --ab-ink-2: #aaa398;
-  --ab-ink-3: #a09a90; /* THEME-CONTRAST-AUDIT：原 #8a847a 在 raised(#262421) 上只有 4.17:1，提到 5.5:1 */
-  --ab-accent: #f0a01e;
-  --ab-accent-ink: #1c1a18;
+  --ab-ink: oklch(93.57% 0.0161 82.79);
+  --ab-ink-2: oklch(71.82% 0.0176 79.32);
+  --ab-ink-3: oklch(68.84% 0.016 80.69); /* THEME-CONTRAST-AUDIT：原 #8a847a 在 raised(#262421) 上只有 4.17:1，提到 5.5:1 */
+  --ab-accent: oklch(76.68% 0.1576 71.89);
+  --ab-accent-ink: oklch(21.93% 0.005 67.57);
   --ab-accent-soft: rgba(240, 160, 30, 0.16);
-  --ab-link: #60a5fa;
+  --ab-link: oklch(71.37% 0.1434 254.62);
   /* CHAT-VIS1：暗色（暖黑台面 #1c1a18 上 8.6:1 / 7.1:1），行底透明度略高才看得见 */
-  --ab-add: #7ec96f;
-  --ab-del: #f08a7a;
+  --ab-add: oklch(76.55% 0.1441 140.34);
+  --ab-del: oklch(73.91% 0.1274 29.87);
   --ab-add-soft: rgba(126, 201, 111, 0.14);
   --ab-del-soft: rgba(240, 138, 122, 0.14);
 }
@@ -483,7 +522,7 @@ optgroup {
  * 全站一条缓动曲线；不用 transition-all，不动 width/height/top/left。 */
 .ab-transition {
   transition-property: color, background-color, border-color, opacity;
-  transition-duration: 150ms;
+  transition-duration: var(--ab-dur-base);
   transition-timing-function: var(--ab-ease);
 }
 
@@ -550,7 +589,7 @@ optgroup {
   min-width: 0;
 }
 .detail-action-bar .ab-more-menu {
-  animation: ab-pop-in 160ms cubic-bezier(0.2, 0, 0, 1);
+  animation: ab-pop-in var(--ab-dur-pop) cubic-bezier(0.2, 0, 0, 1);
 }
 @keyframes ab-pop-in {
   from {

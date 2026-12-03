@@ -3,51 +3,24 @@
  *
  * 为什么要有：暗色「黑底黑字」是继承链/portal 引起的，浏览器里肉眼看不出边界；
  * 令牌值被随手调暗一点就会跌破阈值，而现有测试全绿。这里直接对令牌取值做数值断言。
+ * 94dcf400：令牌改存 oklch，解析/换算复用 scripts/design-token-contrast.mjs（单一实现）。
  * 另一条（legacy 弱化文字）由 index.css 的兼容层保证，见 .text-neutral-400 规则。
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { contrast, readThemeColors } from '../../scripts/design-token-contrast.mjs';
 
 const css = readFileSync(join(__dirname, '..', 'index.css'), 'utf8');
+const allTokens = readThemeColors();
 
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const value = hex.replace('#', '');
-  return {
-    r: parseInt(value.slice(0, 2), 16),
-    g: parseInt(value.slice(2, 4), 16),
-    b: parseInt(value.slice(4, 6), 16),
-  };
-}
-
-function luminance({ r, g, b }: { r: number; g: number; b: number }): number {
-  const channel = (raw: number): number => {
-    const v = raw / 255;
-    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-
-function contrast(fg: string, bg: string): number {
-  const a = luminance(hexToRgb(fg));
-  const b = luminance(hexToRgb(bg));
-  const hi = Math.max(a, b);
-  const lo = Math.min(a, b);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/** 取某个选择器块里的 --ab-* 令牌（块以 `}` 结束；块内注释先剥掉） */
-function tokensOf(selector: string): Record<string, string> {
-  const start = css.indexOf(`${selector} {`);
-  expect(start, `index.css 缺少 ${selector} 块`).toBeGreaterThan(-1);
-  const end = css.indexOf('}', start);
-  const block = css
-    .slice(start, end)
-    .replace(/\/\*[\s\S]*?\*\//g, '');
-  const tokens: Record<string, string> = {};
-  for (const match of block.matchAll(/--ab-([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})/g)) {
-    tokens[match[1]!] = match[2]!;
+/** 取某个选择器块里的 --ab-* 令牌（readThemeColors 已按 `块|--ab-名` 分键；去掉两段前缀取裸名） */
+function tokensOf(selector: string): Record<string, [number, number, number]> {
+  const tokens: Record<string, [number, number, number]> = {};
+  for (const [key, value] of Object.entries(allTokens)) {
+    if (key.startsWith(`${selector}|--ab-`)) tokens[key.slice(selector.length + 6)] = value;
   }
+  expect(Object.keys(tokens).length, `${selector} 块解析不到令牌`).toBeGreaterThan(0);
   return tokens;
 }
 
@@ -75,7 +48,6 @@ describe.each([
     const ratio = contrast(tokens.accent!, tokens[surface]!);
     expect(ratio, `${selector} --ab-accent on --ab-${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
   });
-
   it('强调底上的强调文字（accent-ink）≥ 4.5:1', () => {
     const ratio = contrast(tokens['accent-ink']!, tokens.accent!);
     expect(ratio, `${selector} --ab-accent-ink on --ab-accent = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);

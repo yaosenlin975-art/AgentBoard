@@ -234,17 +234,17 @@ export function shouldCollapseSnapshot(text: string): boolean {
 /** JSON / 长文本收成「展开查看」，不再整段 blockquote 裸露（KB-SNAP-FOLD） */
 function SnapshotBlock({ text }: { text: string }) {
   if (!shouldCollapseSnapshot(text)) {
-    return <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-hairline pl-2 text-xs text-ink-2">{text}</blockquote>;
+    return <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-hairline pl-2 text-caption12 text-ink-2">{text}</blockquote>;
   }
   const json = prettyJsonSnapshot(text);
   const lines = text.split(/\r?\n/).length;
   return <details data-testid="provenance-snapshot" className="mt-1">
-    <summary className="cursor-pointer text-xs text-ink-3 hover:text-ink">
+    <summary className="cursor-pointer text-caption12 text-ink-3 hover:text-ink">
       展开查看（{json === null ? '长文本' : 'JSON'} · {lines} 行 / {text.length} 字符）
     </summary>
     <pre
       data-testid="provenance-snapshot-body"
-      className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words border-l-2 border-hairline bg-surface-card px-2 py-1 text-[11px] text-ink-2"
+      className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words border-l-2 border-hairline bg-surface-card px-2 py-1 text-micro11 text-ink-2"
     >
       {json ?? text}
     </pre>
@@ -371,23 +371,23 @@ export function OpenPathButton({ workspaceId, target, copyPath }: { workspaceId:
       {label}
     </button>
     {note !== '' && (
-      <p role="status" data-testid="provenance-open-note" className="basis-full text-[11px] text-ink-3">{note}</p>
+      <p role="status" data-testid="provenance-open-note" className="basis-full text-micro11 text-ink-3">{note}</p>
     )}
   </>;
 }
 
 function Provenance({ rows, workspaceId }: { rows: ProvenanceRow[]; workspaceId: string | null }) {
-  if (rows.length === 0) return <p data-testid="provenance-empty" className="text-xs text-ink-3">（无）</p>;
-  return <ul className="space-y-2 text-sm">{rows.map(row => <li key={row.key} data-testid="provenance-row" data-kind={row.kind} className="rounded-md bg-surface-page px-2 py-1.5">
+  if (rows.length === 0) return <p data-testid="provenance-empty" className="text-caption12 text-ink-3">（无）</p>;
+  return <ul className="space-y-2 text-body14">{rows.map(row => <li key={row.key} data-testid="provenance-row" data-kind={row.kind} className="rounded-md bg-surface-page px-2 py-1.5">
     <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-      <code className="min-w-0 flex-1 break-all text-xs text-ink">{row.display}</code>
+      <code className="min-w-0 flex-1 break-all text-caption12 text-ink">{row.display}</code>
       {/* PROV-B：有本地文件目标且当前是工作区页才给「打开」；公共页没有可依据的根，只留复制 */}
       {row.openTarget !== null && workspaceId !== null && (
         <OpenPathButton workspaceId={workspaceId} target={row.openTarget} copyPath={row.copyPath ?? row.openTarget.path} />
       )}
       {row.copyPath !== null && <CopyPathButton path={row.copyPath} />}
     </div>
-    {(row.contentHash !== '' || row.capturedAt !== null) && <div className="mt-0.5 break-all text-xs text-ink-3">
+    {(row.contentHash !== '' || row.capturedAt !== null) && <div className="mt-0.5 break-all text-caption12 text-ink-3">
       {[row.contentHash === '' ? '' : `SHA-256 ${row.contentHash}`, row.capturedAt === null ? '' : new Date(row.capturedAt).toLocaleString()].filter(Boolean).join(' · ')}
     </div>}
     {row.snapshot !== '' && <SnapshotBlock text={row.snapshot} />}
@@ -482,8 +482,8 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
     },
   });
 
-  if (page.isPending) return <p className="min-w-0 flex-1 px-1 py-3 text-sm text-ink-3">加载详情…</p>;
-  if (page.isError) return <p role="alert" className="min-w-0 flex-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{page.error.message}</p>;
+  if (page.isPending) return <p className="min-w-0 flex-1 px-1 py-3 text-body14 text-ink-3">加载详情…</p>;
+  if (page.isError) return <p role="alert" className="min-w-0 flex-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-body14 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{page.error.message}</p>;
   const p = page.data;
   const labels = { archive: '归档', restore: '恢复', delete: '软删除' };
   /** PROV-A：来源与证据先回填 + 去重，再统一渲染（条数与展开后的行必须同口径） */
@@ -491,7 +491,7 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
   const isExpired = p.expires_at !== null && p.expires_at !== undefined && p.expires_at <= Date.now();
   return <article aria-label="知识详情" className="min-w-0 flex-1 overflow-auto rounded-lg border border-hairline bg-surface-card px-7 py-4 text-ink">
     <header>
-      <h2 className="text-base font-semibold leading-snug">{p.title}</h2>
+      <h2 className="text-title-sm16 font-semibold leading-snug">{p.title}</h2>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {/* AUDIT-KB（V-01）：头部只留 状态/分类/版本，避免头重脚轻；其余收进「更多信息」折叠 */}
         <Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{STATUS_LABEL[p.status] ?? p.status}</Badge>
@@ -499,7 +499,7 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
           {CATEGORY_STYLES[normalizeCategory((p as { category?: unknown }).category)].label}
         </Badge>
         <Badge tone="neutral">v{p.revision}</Badge>
-        <details className="text-xs">
+        <details className="text-caption12">
           <summary className="cursor-pointer select-none text-accent">更多信息</summary>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Badge tone={scope === 'common' ? 'neutral' : 'blue'}>{scope === 'common' ? '公共经验' : '项目知识'}</Badge>
@@ -518,7 +518,7 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
           </div>
         </details>
       </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-3">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-caption12 text-ink-3">
         {/* AUDIT-KB（V-01）：时间合并为「更新于 …」，降到分钟粒度 */}
         <span data-testid="knowledge-page-updated-at">更新于 {formatKnowledgeTime(p.updated_at)}</span>
       </div>
@@ -527,7 +527,7 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
     {/* KB-DETAIL-ALIGN：正文左对齐贴详情区内边距（article px-7=28px，与下方「编辑正文」
         「来源与证据」「归档/历史」共用同一条左边线），宽度上限在原 88ch 基础上 +100px；
         外层 min(...,100%) 保证窄屏不横向溢出 */}
-    <div data-testid="knowledge-body" className="mr-auto mt-3 w-full max-w-[min(calc(88ch+100px),100%)] text-sm text-ink">
+    <div data-testid="knowledge-body" className="mr-auto mt-3 w-full max-w-[min(calc(88ch+100px),100%)] text-body14 text-ink">
       {/* P2-03：嵌入渲染（![[页]] 嵌入块 / ![[图片]] 附件图）；无嵌入语法时与 MarkdownView 等价 */}
       <KnowledgeBodyView body={p.body_md} scope={scope} workspaceId={workspaceId} />
     </div>
@@ -581,7 +581,7 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
     </section>
 
     <details data-testid="provenance" className="mt-4 rounded-md border border-hairline">
-      <summary className="cursor-pointer px-2.5 py-1.5 text-xs font-medium text-ink-2">
+      <summary className="cursor-pointer px-2.5 py-1.5 text-caption12 font-medium text-ink-2">
         来源与证据（{provenanceRows.length} 条）
       </summary>
       <div className="px-2.5 pb-2.5">
@@ -635,21 +635,21 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
     />
 
     {confirm && <div className="rounded-md border border-hairline bg-surface-page p-2.5">
-      <p className="text-sm text-ink">确认{labels[confirm]}此{scope === 'common' ? '公共' : '项目'}知识？历史仍保留。</p>
+      <p className="text-body14 text-ink">确认{labels[confirm]}此{scope === 'common' ? '公共' : '项目'}知识？历史仍保留。</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" className={BUTTON_SECONDARY} disabled={action.isPending} onClick={() => action.mutate(confirm)}>确认{labels[confirm]}</button>
         <button type="button" className={BUTTON_SECONDARY} onClick={() => setConfirm(null)}>取消</button>
       </div>
     </div>}
-    {action.isError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{action.error.message}</p>}
+    {action.isError && <p role="alert" className="text-caption12 text-red-600 dark:text-red-400">{action.error.message}</p>}
 
-    {p.status !== 'deleted' && <div className="my-3 flex flex-wrap items-end gap-2 text-xs text-ink-2">
+    {p.status !== 'deleted' && <div className="my-3 flex flex-wrap items-end gap-2 text-caption12 text-ink-2">
       <label>有效期（本机时间，留空清除）
         <input aria-label="知识有效期" type="datetime-local" className={`${FIELD_CLASS} mt-1 block`} value={expiryDraft ?? (p.expires_at ? new Date(p.expires_at - new Date(p.expires_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '')} onChange={e => setExpiryDraft(e.target.value)} />
       </label>
       <button type="button" className={BUTTON_PRIMARY} disabled={expiry.isPending || expiryDraft === null} onClick={() => expiry.mutate(expiryDraft ? new Date(expiryDraft).getTime() : null)}>保存有效期</button>
     </div>}
-    {expiry.isError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{expiry.error.message}</p>}
+    {expiry.isError && <p role="alert" className="text-caption12 text-red-600 dark:text-red-400">{expiry.error.message}</p>}
 
     {/* KB-HIST-UI：右侧抽屉（不碰 panelStore——那属并行线在改的文件），列表 rev 降序 + 点一条只读预览 */}
     {historyOpen && (
@@ -659,19 +659,19 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
         className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-hairline bg-surface-card shadow-xl"
       >
         <header className="flex items-center gap-2 border-b border-hairline px-3 py-2">
-          <span className="text-sm font-semibold">版本历史（{p.revision} 个版本）</span>
+          <span className="text-body14 font-semibold">版本历史（{p.revision} 个版本）</span>
           <button type="button" data-testid="knowledge-history-close" className={`${BUTTON_SECONDARY} ml-auto`} onClick={() => { setHistoryOpen(false); setPreviewRevision(null); setRestoreTarget(null); setRestoreError(null); }}>
             关闭
           </button>
         </header>
         {restoreError !== null && (
-          <p role="alert" data-testid="knowledge-restore-error" className="mx-3 mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <p role="alert" data-testid="knowledge-restore-error" className="mx-3 mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-caption12 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
             {restoreError}
           </p>
         )}
-        {history.isPending && <p className="px-3 py-3 text-sm text-ink-3">读取历史…</p>}
-        {history.isError && <p role="alert" className="px-3 py-3 text-sm text-red-600 dark:text-red-400">{history.error.message}</p>}
-        <ul data-testid="knowledge-history-list" className="min-h-0 flex-1 overflow-auto px-3 py-2 text-xs">
+        {history.isPending && <p className="px-3 py-3 text-body14 text-ink-3">读取历史…</p>}
+        {history.isError && <p role="alert" className="px-3 py-3 text-body14 text-red-600 dark:text-red-400">{history.error.message}</p>}
+        <ul data-testid="knowledge-history-list" className="min-h-0 flex-1 overflow-auto px-3 py-2 text-caption12">
           {history.data?.items.map((r) => (
             <li key={r.revision} data-testid={`knowledge-revision-${r.revision}`} className="border-b border-hairline py-1.5 last:border-0">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -742,15 +742,15 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
               )}
               {previewRevision === r.revision && (
                 <div data-testid={`knowledge-revision-body-${r.revision}`} className="mt-1.5 rounded-md bg-surface-page px-2 py-1.5">
-                  <div className="mb-1 text-[11px] font-medium text-ink-2">{previewBody.data?.title_snapshot ?? r.title_snapshot}（只读快照）</div>
-                  {previewBody.isPending && <p data-testid={`knowledge-revision-preview-loading-${r.revision}`} className="text-[11px] text-ink-3">读取版本正文…</p>}
+                  <div className="mb-1 text-micro11 font-medium text-ink-2">{previewBody.data?.title_snapshot ?? r.title_snapshot}（只读快照）</div>
+                  {previewBody.isPending && <p data-testid={`knowledge-revision-preview-loading-${r.revision}`} className="text-micro11 text-ink-3">读取版本正文…</p>}
                   {previewBody.isError && (
-                    <p role="alert" data-testid={`knowledge-revision-preview-error-${r.revision}`} className="text-[11px] text-ink-2">
+                    <p role="alert" data-testid={`knowledge-revision-preview-error-${r.revision}`} className="text-micro11 text-ink-2">
                       读取该版本正文失败，稍后重试
                     </p>
                   )}
                   {!previewBody.isPending && !previewBody.isError && (
-                    <div className="mx-auto max-w-[min(88ch,100%)] text-sm">
+                    <div className="mx-auto max-w-[min(88ch,100%)] text-body14">
                       <MarkdownView>{bodyOf(previewBody.data)}</MarkdownView>
                     </div>
                   )}
@@ -771,7 +771,7 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
                     data-testid={`revision-diff-${r.revision}`}
                     className="mt-1.5 rounded-md border border-hairline bg-surface-page px-2 py-1.5"
                   >
-                    <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-2">
+                    <div className="mb-1 flex flex-wrap items-center gap-1.5 text-micro11 text-ink-2">
                       <span>{oldLabel} → {newLabel}</span>
                       <span data-testid={`revision-diff-stats-${r.revision}`} className="text-ink-3">
                         +{result.added} / −{result.removed} 行
@@ -787,10 +787,10 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
                         {diffBaseline === 'current' ? '与上一版对比' : '与当前版本对比'}
                       </button>
                     </div>
-                    {loading && <p className="text-[11px] text-ink-3">读取版本正文…</p>}
-                    {failed && <p role="alert" className="text-[11px] text-ink-2">读取该版本正文失败，稍后重试</p>}
+                    {loading && <p className="text-micro11 text-ink-3">读取版本正文…</p>}
+                    {failed && <p role="alert" className="text-micro11 text-ink-2">读取该版本正文失败，稍后重试</p>}
                     {!loading && !failed && result.hunks.length === 0 && (
-                      <p data-testid={`revision-diff-empty-${r.revision}`} className="text-[11px] text-ink-3">两版内容相同</p>
+                      <p data-testid={`revision-diff-empty-${r.revision}`} className="text-micro11 text-ink-3">两版内容相同</p>
                     )}
                     {!loading && !failed && result.hunks.map((hunk, hunkIndex) => {
                       // 整块高亮再拆行：跨行 token（围栏代码块等）才不会在行边界断掉。
@@ -800,11 +800,11 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
                       return (
                         <div key={hunkIndex}>
                           {hunk.skippedBefore > 0 && (
-                            <p data-testid={`revision-diff-collapsed-${r.revision}-${hunkIndex}`} className="my-0.5 text-[11px] text-ink-3">
+                            <p data-testid={`revision-diff-collapsed-${r.revision}-${hunkIndex}`} className="my-0.5 text-micro11 text-ink-3">
                               … 共 {hunk.skippedBefore} 行未变 …
                             </p>
                           )}
-                          <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5">
+                          <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-micro11 leading-5">
                             {hunk.lines.map((line, lineIndex) => (
                               <div
                                 key={lineIndex}
@@ -832,7 +832,7 @@ export function KnowledgePageDetail({ pageId, scope, workspaceId, onChanged, onV
                     })}
                     {result.truncated && !force && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] text-ink-3">
+                        <span className="text-micro11 text-ink-3">
                           正文超过 {Math.round(DIFF_LARGE_CHARS / 1000)} 千字符，已只显示变更块首尾（+{result.added} / −{result.removed} 行）
                         </span>
                         <button

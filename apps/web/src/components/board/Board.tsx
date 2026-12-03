@@ -369,8 +369,8 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   if (workspaceId === null) {
     return (
       <div className="flex h-full items-center justify-center p-8">
-        <div className="text-center text-sm text-ink-3">
-          <p className="text-base font-medium text-ink-3">看板</p>
+        <div className="text-center text-body14 text-ink-3">
+          <p className="text-title-sm16 font-medium text-ink-3">看板</p>
           <p className="mt-1">请先在左侧选择或创建工作空间</p>
           {allWorkspacesArchived && (
             <button
@@ -426,13 +426,13 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   return (
     <div className="flex h-full flex-col">
       {error !== null && (
-        <ErrorState error={error} onDismiss={() => setError(null)} className="rounded-none border-x-0 border-t-0 px-3 py-1.5 text-sm" />
+        <ErrorState error={error} onDismiss={() => setError(null)} className="rounded-none border-x-0 border-t-0 px-3 py-1.5 text-body14" />
       )}
       {/* REL-2：退回结果条 —— toast 文案 + 「仅看本次退回」入口（组件态记住本次 id 集） */}
       {(releaseToast !== null || releasedBatch !== null) && (
         <div
           data-testid="release-banner"
-          className="flex items-center gap-3 border-b border-hairline px-3 py-1.5 text-xs"
+          className="flex items-center gap-3 border-b border-hairline px-3 py-1.5 text-caption12"
         >
           {releaseToast !== null && (
             <span className="text-ink-2" data-testid="release-toast">{releaseToast}</span>
@@ -462,7 +462,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
               data-testid="board-status-filter"
               value={statusFilter ?? ''}
               onChange={(event) => changeStatusFilter(event.target.value)}
-              className="h-[30px] shrink-0 rounded-lg border border-hairline bg-transparent px-1.5 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+              className="h-[30px] shrink-0 rounded-lg border border-hairline bg-transparent px-1.5 text-caption12 text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
             >
               <option value="">全部状态</option>
               {statusFilter !== null && !columns.includes(statusFilter) && (
@@ -478,7 +478,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
               data-testid="display-density"
               value={displayOptions.density}
               onChange={(event) => changeDisplayOptions({ ...displayOptions, density: event.target.value === 'compact' ? 'compact' : 'comfortable' })}
-              className="h-[30px] shrink-0 rounded-lg border border-hairline bg-transparent px-1.5 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+              className="h-[30px] shrink-0 rounded-lg border border-hairline bg-transparent px-1.5 text-caption12 text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
             >
               <option value="comfortable">舒适密度</option>
               <option value="compact">紧凑密度</option>
@@ -489,7 +489,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
               title={displayOptions.grouping === 'label' ? '按标签分组：组内可拖拽排序，跨列拖拽改状态' : undefined}
               value={displayOptions.grouping}
               onChange={(event) => changeDisplayOptions({ ...displayOptions, grouping: event.target.value === 'label' ? 'label' : 'none' })}
-              className="h-[30px] shrink-0 rounded-lg border border-hairline bg-transparent px-1.5 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+              className="h-[30px] shrink-0 rounded-lg border border-hairline bg-transparent px-1.5 text-caption12 text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
             >
               <option value="none">不分组</option>
               <option value="label">按标签分组</option>
@@ -499,7 +499,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
               data-testid="board-select-toggle"
               aria-pressed={selectionActive}
               onClick={() => (selectionActive ? exitSelection() : startSelection())}
-              className="h-[30px] shrink-0 rounded-lg border border-hairline px-2 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+              className="h-[30px] shrink-0 rounded-lg border border-hairline px-2 text-caption12 text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
             >
               选择
             </button>
@@ -526,7 +526,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="搜索标题/描述/标签"
-                className="h-full w-full min-w-0 shrink-0 bg-transparent text-xs text-ink outline-none placeholder:text-ink-3"
+                className="h-full w-full min-w-0 shrink-0 bg-transparent text-caption12 text-ink outline-none placeholder:text-ink-3"
               />
             </div>
             {/* LABEL-BAR：容器不再 overflow-x-auto —— 会裁掉标签「更多」浮层（绝对定位子元素） */}
@@ -544,7 +544,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
         <div
           data-testid="board-loading-note"
           role="status"
-          className="flex items-center gap-2 border-b border-hairline px-3 py-1 text-xs text-ink-3"
+          className="flex items-center gap-2 border-b border-hairline px-3 py-1 text-caption12 text-ink-3"
         >
           <span
             aria-hidden="true"

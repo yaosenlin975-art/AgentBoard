@@ -60,7 +60,7 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     // 路径完整值进 title（窄屏截断但不丢信息）
     expect(path).toHaveAttribute('title', 'D:/WorkSpaces/main');
     expect(path.className).toContain('truncate');
-    expect(path.className).toContain('text-xs');
+    expect(path.className).toContain('text-caption12');
     // 旧的顶栏专属锚点不应再存在（不允许「锚点还在元素已删」的反向残留）
     expect(screen.queryByTestId('topbar-workspace-path')).toBeNull();
     // FIX-1：NAV-TOPBAR-01 的四宫格已删除，设置下沉到底部，主题并入状态行；账号入口已随聊天/账号移除（W2）删除
@@ -104,17 +104,17 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     expect(brand.contains(panel)).toBe(true);
   });
 
-  it('工作区标题 17px（原型规格）、入口标签 13px', () => {
+  it('工作区标题 17px（原型规格）、入口标签 13px（label13 角色，94dcf400）', () => {
     renderSideBar(ws);
     const title = screen.getByTestId('topbar-workspace');
     expect(title.className).toContain('text-[17px]');
     expect(title.className).not.toContain('text-xl');
     // 路径副标题不跟着放大
-    expect(screen.getByTestId('sidebar-workspace-path').className).toContain('text-xs');
-    // 入口标签落在原型 12.5–13.5px 区间
+    expect(screen.getByTestId('sidebar-workspace-path').className).toContain('text-caption12');
+    // 入口标签落在原型 12.5–13.5px 区间（label13 = 13px）
     const entry = screen.getByTestId('sidebar-entry-board');
-    expect(entry.className).toContain('text-[13px]');
-    expect(entry.className).not.toContain('text-sm');
+    expect(entry.className).toContain('text-label13');
+    expect(entry.className).not.toContain('text-body14');
   });
 
   it('未选工作区时显示占位文案（名称占位；路径行换成选择工作区入口，WS-EMPTY-CTA）', () => {

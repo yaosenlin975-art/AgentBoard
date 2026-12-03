@@ -29,17 +29,17 @@ const REQUIRED_THEME_COLORS = [
 ];
 
 describe('UNSLOP 全局令牌（pass 2 · color）', () => {
-  it('暖石墨中性 ramp + 琥珀强调色，亮/暗两套都在', () => {
+  it('暖石墨中性 ramp + 琥珀强调色，亮/暗两套都在（94dcf400 起令牌存 oklch）', () => {
     // 亮：纸面 + 暖石墨文字 + 深琥珀（白字 4.5:1）
-    expect(css).toContain('--ab-page: #f7f4ee');
-    expect(css).toContain('--ab-card: #fdfbf7');
-    expect(css).toContain('--ab-ink: #1f1b16');
+    expect(css).toContain('--ab-page: oklch(96.78% 0.0086 84.57)');
+    expect(css).toContain('--ab-card: oklch(98.85% 0.0057 84.57)');
+    expect(css).toContain('--ab-ink: oklch(22.49% 0.0113 73.35)');
     // THEME-CONTRAST-AUDIT：#b45309 在 raised/tint 上只有 4.13–4.16:1，压深到 #a04a08（4.65–5.0:1，白字仍 6.4:1）
-    expect(css).toContain('--ab-accent: #a04a08');
+    expect(css).toContain('--ab-accent: oklch(51.06% 0.1324 49.46)');
     // 暗：暖黑台面 + 提亮琥珀 + 深字
-    expect(css).toContain('--ab-page: #161513');
-    expect(css).toContain('--ab-accent: #f0a01e');
-    expect(css).toContain('--ab-accent-ink: #1c1a18');
+    expect(css).toContain('--ab-page: oklch(19.61% 0.0042 84.59)');
+    expect(css).toContain('--ab-accent: oklch(76.68% 0.1576 71.89)');
+    expect(css).toContain('--ab-accent-ink: oklch(21.93% 0.005 67.57)');
   });
 
   it('@theme 映射键齐全（含 accent-soft）：缺键会让 bg-*/text-* 工具类静默不生成', () => {
