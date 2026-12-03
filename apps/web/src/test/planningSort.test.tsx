@@ -1,6 +1,7 @@
 /**
  * SORT-PLAN：待规划列排序（design §5）。
  * 权重表逐值断言（≥8 组）、逾期压过高优先级无截止、同分按创建时间升序、本地存储保持、只作用于待规划列。
+ * 「创建时间」模式例外：由近到远。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -172,14 +173,16 @@ describe('A-Z / Z-A / 截止日期 / 优先级', () => {
     expect(sortPlanning(cards, 'priority', NOW).map((i) => i.title)).toEqual(['high', 'mid-old', 'mid-new', 'low']);
   });
 
-  it('创建时间：早的在前，同时间按 id 升序', () => {
+  it('创建时间：由近到远（最近创建的在前），同时间按 id 兜底', () => {
     const cards = [
       issue({ title: 'new', id: 'c', created_at: 300 }),
       issue({ title: 'same-z', id: 'z', created_at: 100 }),
       issue({ title: 'middle', id: 'm', created_at: 200 }),
       issue({ title: 'same-a', id: 'a', created_at: 100 }),
     ];
-    expect(sortPlanning(cards, 'created').map((i) => i.id)).toEqual(['a', 'z', 'm', 'c']);
+    expect(sortPlanning(cards, 'created').map((i) => i.created_at)).toEqual([300, 200, 100, 100]);
+    expect(sortPlanning(cards, 'created').map((i) => i.id)).toEqual(['c', 'm', 'a', 'z']);
+    // 同一时间戳的稳定顺序由 id 兜底（与升序实现互为正反）
     expect(byCreatedAtThenId({ id: 'a', created_at: 1 }, { id: 'b', created_at: 1 })).toBeLessThan(0);
   });
 });
@@ -249,7 +252,8 @@ describe('看板接线', () => {
     await userEvent.click(sortButton);
     expect(window.localStorage.getItem(PLANNING_SORT_KEY)).toBe('created');
     expect(sortButton).toHaveAttribute('data-sort', 'created');
-    await waitFor(() => expect(cardOrder('待规划')).toEqual(['issue-card-i-Bravo', 'issue-card-i-alpha']));
+    // 创建时间由近到远：alpha（created_at 2）在 Bravo（1）之前
+    await waitFor(() => expect(cardOrder('待规划')).toEqual(['issue-card-i-alpha', 'issue-card-i-Bravo']));
     // 其它列不受影响
     expect(cardOrder('进行中')).toHaveLength(1);
   });
@@ -259,8 +263,8 @@ describe('看板接线', () => {
     renderBoard(cards);
     expect(await screen.findByTestId('planning-sort')).toHaveAttribute('data-sort', 'created');
     await screen.findByTestId('issue-card-i-Bravo');
-    // 创建时间升序：Bravo 在 alpha 之前
-    expect(cardOrder('待规划')).toEqual(['issue-card-i-Bravo', 'issue-card-i-alpha']);
+    // 创建时间由近到远：alpha（created_at 2）在 Bravo（1）之前
+    expect(cardOrder('待规划')).toEqual(['issue-card-i-alpha', 'issue-card-i-Bravo']);
   });
 
   it('其它状态列（除进行中）有独立排序按钮；点击排序并写 column-sorts 存储（755a574c）', async () => {
@@ -296,6 +300,6 @@ describe('看板接线', () => {
       issue({ title: 'Alpha-accept', status: '待验收', sort_order: 2000, created_at: 2 }),
     ]);
     expect(await screen.findByTestId('planning-sort-待验收')).toHaveAttribute('data-sort', 'created');
-    await waitFor(() => expect(cardOrder('待验收')).toEqual(['issue-card-i-zeta-accept', 'issue-card-i-Alpha-accept']));
+    await waitFor(() => expect(cardOrder('待验收')).toEqual(['issue-card-i-Alpha-accept', 'issue-card-i-zeta-accept']));
   });
 });

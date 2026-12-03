@@ -6,6 +6,7 @@
  *
  * 组合权重：优先级 高30/中20/低10；紧迫度 逾期+50 / ≤3天+30 / ≤7天+15 / >7天+5 / 无截止0；
  * score 降序，同分按 created_at 升序（老的在前，防止老卡被无限推后）。
+ * 「创建时间」模式例外，按由近到远（最近创建的在前）。
  * 截止字段（due_date/due_time）由 STATUS-1 迁移引入、可能尚未上线，按可选读取：缺失一律视为「无截止」。
  */
 import type { Issue, Priority } from '@agentboard/shared';
@@ -192,7 +193,8 @@ export function sortPlanning(issues: readonly Issue[], sort: PlanningSort, now: 
         return delta !== 0 ? delta : byCreatedAtThenId(left, right);
       });
     case 'created':
-      return list.sort(byCreatedAtThenId);
+      // 由近到远：最近创建的排在最上面（de28a777）；同时间仍按 id 升序兜底
+      return list.sort((left, right) => right.created_at - left.created_at || left.id.localeCompare(right.id));
     case 'combo':
     default:
       return list.sort((left, right) => {
