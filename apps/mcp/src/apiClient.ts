@@ -77,7 +77,7 @@ function definitelyNotSent(error: unknown): boolean {
   return false;
 }
 
-function safeDetails(code: string, raw: unknown): { current_updated_at?: number; current_revision?: number } | undefined {
+function safeDetails(code: string, raw: unknown): { current_updated_at?: number; current_revision?: number; candidates?: string[] } | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const details = raw as Record<string, unknown>;
   if (code === 'TASK_REVISION_CONFLICT' && typeof details.current_updated_at === 'number' && Number.isFinite(details.current_updated_at)) {
@@ -85,6 +85,9 @@ function safeDetails(code: string, raw: unknown): { current_updated_at?: number;
   }
   if (code === 'KNOWLEDGE_REVISION_CONFLICT' && typeof details.current_revision === 'number' && Number.isSafeInteger(details.current_revision) && details.current_revision > 0) {
     return { current_revision: details.current_revision };
+  }
+  if (code === 'KNOWLEDGE_REF_AMBIGUOUS' && Array.isArray(details.candidates) && details.candidates.length > 0 && details.candidates.every(item => typeof item === 'string')) {
+    return { candidates: details.candidates as string[] };
   }
   return undefined;
 }
