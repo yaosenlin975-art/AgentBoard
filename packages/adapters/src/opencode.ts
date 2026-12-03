@@ -5,6 +5,7 @@ import { createTurnRunner } from './turnRunner.js';
 import { cachedImageFlag, helpMentionsFlag, imageFlagKey, rememberImageFlag } from './imageFlags.js';
 import { assertImageInputSupported } from './imageInput.js';
 import { runOpenCodeSse } from './opencodeSse.js';
+import { acpSupportedVersion, probeAcp, runAcpTurn } from './acp.js';
 
 export const OPENCODE_CMD = 'opencode';
 
@@ -76,12 +77,18 @@ export function parseOpencodeLine(line: string, state: OpencodeParseState): Unif
   return events;
 }
 
+let detectedVersion: string | null = null;
+
 async function detectOpencode(): Promise<{ installed: boolean; version: string | null }> {
   const whereLines = await whereCommand(OPENCODE_CMD);
-  if (whereLines.length === 0) return { installed: false, version: null };
+  if (whereLines.length === 0) {
+    detectedVersion = null;
+    return { installed: false, version: null };
+  }
   const form = resolveWindowsSpawnForm(whereLines, OPENCODE_CMD) ?? { cmd: OPENCODE_CMD, prefix: [] as string[] };
   const { lines } = await collectOutput(form.cmd, [...form.prefix, '--version']);
   const version = lines.map((l) => l.trim()).find((l) => l !== '') ?? '';
+  detectedVersion = version || null;
   // CHAT-IMG-ADAPTER：图片能力靠 `opencode run --help` 实测（本机 v2.2.5 有 `--file, -f string`），
   // 探测不到 `--file` 就按不支持处理。
   try {
@@ -157,6 +164,8 @@ export const opencodeAdapter: AgentAdapter = {
     const runner = createTurnRunner({ sessionId: () => state.sessionId });
     const streaming = new AbortController();
     let sseTurn: Promise<void> | undefined;
+    let acpHandle: ReturnType<typeof runAcpTurn> | null = null;
+    let acpKilled = false;
     const publish = (event: UnifiedEvent) => {
       runner.markEvent();
       runner.emit(event);
@@ -165,6 +174,32 @@ export const opencodeAdapter: AgentAdapter = {
     void (async () => {
       try {
         const form = await resolveSpawnForm(OPENCODE_CMD);
+        const acpVersion = opts.detectedCliVersion ?? detectedVersion;
+        if (
+          !runner.isKilled() &&
+          !opts.attachments?.length &&
+          acpSupportedVersion(acpVersion) &&
+          await probeAcp(acpVersion, form, opts.cwd, opts.model)
+        ) {
+          runner.emit({ type: 'streaming', granularity: 'token' });
+          const acp = runAcpTurn({
+            cwd: opts.cwd,
+            prompt: opts.prompt,
+            model: opts.model,
+            sessionId: opts.adapterSessionId,
+            form,
+          });
+          acpHandle = acp;
+          if (acpKilled) void acp.kill();
+          acp.onEvent((event) => {
+            runner.markEvent();
+            runner.emit(event);
+          });
+          const result = await acp.result;
+          state.sessionId = result.adapterSessionId;
+          runner.finish(result.exitCode);
+          return;
+        }
         if (!runner.isKilled() && !opts.attachments?.length) {
           let submitted = false;
           const textParts = new Map<string, { ordinal: number; text: string }>();
@@ -236,6 +271,8 @@ export const opencodeAdapter: AgentAdapter = {
     return {
       onEvent: runner.onEvent,
       async kill() {
+        acpKilled = true;
+        if (acpHandle) await acpHandle.kill();
         streaming.abort();
         await runner.kill();
         await sseTurn?.catch(() => {});

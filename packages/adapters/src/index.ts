@@ -5,6 +5,7 @@ import { opencodeAdapter } from './opencode.js';
 import { dshAdapter } from './dsh.js';
 
 export * from './types.js';
+export * from './acp.js';
 export * from './imageInput.js';
 export * from './spawn.js';
 export * from './capabilityProbe.js';

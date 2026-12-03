@@ -16,7 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@agentboard/shared": "workspace:*"
+    "@agentboard/shared": "workspace:*",
+    "@agentclientprotocol/sdk": "2.12.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
