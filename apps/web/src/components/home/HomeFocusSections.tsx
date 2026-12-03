@@ -8,7 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HomeFocusCandidate, HomeFocusItem, WorkspaceSystemSummary } from '@agentboard/shared';
 import { api } from '../../api/client';
-import { useWsEvent } from '../../api/wsBus';
+import { HOME_FOCUS_QUERY_KEYS } from '../../api/homeFocusKeys';
 import { useNavStore } from '../../state/navStore';
 import { useDecisionLists } from '../decisions/useDecisions';
 import type { DecisionListItemDto } from '../decisions/types';
@@ -55,24 +55,18 @@ export function HomeFocusSections({ activeWorkspaceId, summary }: SectionProps) 
   const queryClient = useQueryClient();
   const decisions = useDecisionLists(null, 'all');
   const focusQuery = useQuery({
-    queryKey: ['home', 'focus'],
+    queryKey: HOME_FOCUS_QUERY_KEYS.focus,
     queryFn: () => api.get<{ items: HomeFocusItem[] }>('/api/home/focus'),
   });
   const candidatesQuery = useQuery({
-    queryKey: ['home', 'focus', 'candidates'],
+    queryKey: HOME_FOCUS_QUERY_KEYS.candidates,
     queryFn: () => api.get<{ items: HomeFocusCandidate[] }>('/api/home/focus/candidates'),
   });
 
-  // 焦点清单不是事件源；任务被关闭/废弃/归类变化时随 issue.changed 重读，由服务端决定是否退出。
-  useWsEvent((event) => {
-    if (event.type !== 'issue.changed') return;
-    void queryClient.invalidateQueries({ queryKey: ['home', 'focus'] });
-    void queryClient.invalidateQueries({ queryKey: ['home', 'focus', 'candidates'] });
-  });
-
+  // 焦点清单不是事件源；任务变化由 ws.ts 的 issue.changed 失效链统一重读。
   const invalidateFocus = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ['home', 'focus'] });
-    void queryClient.invalidateQueries({ queryKey: ['home', 'focus', 'candidates'] });
+    void queryClient.invalidateQueries({ queryKey: HOME_FOCUS_QUERY_KEYS.focus });
+    void queryClient.invalidateQueries({ queryKey: HOME_FOCUS_QUERY_KEYS.candidates });
   };
   const addFocus = useMutation({
     mutationFn: (issueId: string) => api.post('/api/home/focus', { issue_id: issueId }),

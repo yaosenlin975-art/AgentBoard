@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import type { Issue, ServerWsEvent, WsEvent } from '@agentboard/shared';
 import { INVALIDATE_DEDUPE_MS, connectWs, eventToQueryKeys } from '../api/ws';
+import { freezeIssueCache } from '../api/ws-updaters';
 
 const issue: Issue = {
   id: 'i-1',
@@ -22,12 +23,14 @@ const issue: Issue = {
 };
 
 describe('eventToQueryKeys', () => {
-  it('issue.changed → issues+workspace、issue+id 与依赖前缀', () => {
+  it('issue.changed → issues+workspace、issue+id、依赖前缀与个人重点', () => {
     const event: WsEvent = { type: 'issue.changed', issue };
     expect(eventToQueryKeys(event)).toEqual([
       ['issues', 'ws-1'],
       ['issue', 'i-1'],
       ['dependencies'],
+      ['home', 'focus'],
+      ['home', 'focus', 'candidates'],
     ]);
   });
 
@@ -137,6 +140,21 @@ describe('connectWs 失效去重（PERF-8）', () => {
     // 两个帧都指向 ['issue','i-1']，去重后只失效一次
     expect(keys.filter((k) => k === JSON.stringify(['issue', 'i-1']))).toHaveLength(1);
     dispose();
+  });
+
+  it('issue.changed 冻结 issues 列表时，个人重点仍进入失效链', () => {
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue(undefined as never);
+    const release = freezeIssueCache(qc, 'ws-1');
+    const dispose = connectWs({ queryClient: qc });
+    emit({ type: 'issue.changed', issue });
+
+    const keys = invalidatedKeys(spy.mock.calls);
+    expect(keys).not.toContain(JSON.stringify(['issues', 'ws-1']));
+    expect(keys).toContain(JSON.stringify(['home', 'focus']));
+    expect(keys).toContain(JSON.stringify(['home', 'focus', 'candidates']));
+    dispose();
+    release();
   });
 
   it('超过去重窗口后同一 key 再次失效（不吞掉真实的二次变更）', () => {
@@ -271,6 +289,14 @@ const EVENT_FIXTURES = {
   'task:completed': { type: 'task:completed', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 4 },
   'task:failed': { type: 'task:failed', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 5 },
   'task:cancelled': { type: 'task:cancelled', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 6 },
+  'chat:message': {
+    type: 'chat:message',
+    workspace_id: 'ws-1',
+    chat_session_id: 'cs-1',
+    run_id: 'r-1',
+    message: { type: 'text', delta: '你好' },
+  },
+  'chat:status': { type: 'chat:status', workspace_id: 'ws-1', chat_session_id: 'cs-1', run_id: 'r-1', status: 'completed' },
 } satisfies Record<ServerWsEvent['type'], ServerWsEvent>;
 
 describe('eventToQueryKeys 类型护栏', () => {
@@ -285,8 +311,9 @@ describe('eventToQueryKeys 类型护栏', () => {
 
   it('夹具覆盖 ServerWsEvent 的全部 type（缺键由 satisfies 编译期拦截）', () => {
     // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice / team_update 移除后共 13 类；
-    // knowledge.changed 加入后 14 类；P0-4 task:* 事件族 6 类加入后 20 类；P1-7 supplement.changed 加入后 21 类
-    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(21);
+    // knowledge.changed 加入后 14 类；P0-4 task:* 事件族 6 类加入后 20 类；P1-7 supplement.changed 加入后 21 类；
+    // chat 私聊域（卡 3699c9e5）chat:message/chat:status 加入后 23 类
+    expect(Object.keys(EVENT_FIXTURES)).toHaveLength(23);
   });
 
   it('task:* 事件族由 WS 直接写缓存，不再失效重取', () => {

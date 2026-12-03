@@ -14,7 +14,7 @@ import { useAppStore } from '../state/appStore';
 import { useNavStore } from '../state/navStore';
 import { readStatusFilter, writeStatusFilter } from '../lib/displayOptions';
 import { server } from './server';
-import { emitWsEvent } from '../api/wsBus';
+import { connectWs } from '../api/ws';
 
 const wsA: Workspace = { id: 'ws-a', name: '工作区甲', path: '/a', created_at: 1, sort_order: 1 };
 const wsB: Workspace = { id: 'ws-b', name: '工作区乙', path: '/b', created_at: 2, sort_order: 2 };
@@ -46,7 +46,7 @@ const summaryB: WorkspaceSystemSummary = {
 
 function renderWithQuery(node: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
+  return { qc, ...render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>) };
 }
 
 function useFixtures(workspaces: Workspace[] = [wsA, wsB, wsArchived], items: WorkspaceSystemSummary[] = [summaryA, summaryB]) {
@@ -394,17 +394,32 @@ describe('HOME-FOCUS 首页待决策与重点', () => {
     expect(screen.getByTestId('home-focus-count')).toHaveTextContent('2');
   });
 
-  it('③ 任务关闭事件后重点由服务端重读并退出', async () => {
+  it('③ issue.changed 走中央 WS 失效链后重点重读并退出', async () => {
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      close(): void { /* no-op */ }
+      constructor() { FakeWebSocket.instances.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeWebSocket);
     useFixtures();
     let focus = [{ issue_id: 'i1', workspace_id: 'ws-a', workspace_name: '工作区甲', title: '重点一', status: '进行中', system_id: 'sys-a', system_name: '系统甲', priority: '中' as const, sort_order: 1, created_at: 1, updated_at: 1 }];
     server.use(http.get('/api/home/focus', () => HttpResponse.json({ items: focus })));
-    renderWithQuery(<HomeView />);
+    const view = renderWithQuery(<HomeView />);
     await screen.findByTestId('home-focus-item-i1');
 
     focus = [];
-    emitWsEvent({ type: 'issue.changed', issue: makeIssue('i1', '重点一', '已关闭') });
-    await waitFor(() => expect(screen.queryByTestId('home-focus-item-i1')).not.toBeInTheDocument());
-    expect(screen.getByTestId('home-focus-empty')).toBeInTheDocument();
+    try {
+      const dispose = connectWs({ queryClient: view.qc });
+      FakeWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'issue.changed', issue: makeIssue('i1', '重点一', '已关闭') }),
+      });
+      await waitFor(() => expect(screen.queryByTestId('home-focus-item-i1')).not.toBeInTheDocument());
+      expect(screen.getByTestId('home-focus-empty')).toBeInTheDocument();
+      dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
