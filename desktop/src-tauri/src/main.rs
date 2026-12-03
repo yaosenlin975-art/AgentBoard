@@ -1767,7 +1767,9 @@ fn main() {
             autostart::autostart_set,
             open_widget_issue,
             set_widget_compact,
-            capture::capture_start
+            capture::capture_start,
+            capture::capture_selection,
+            capture::capture_close
         ])
         .setup(|app| {
             // D14：先初始化日志，后面的启动序列才有地方落盘。
@@ -1943,6 +1945,25 @@ fn main() {
                     diagnostics::info("capture 探针触发（--probe-capture-ms，与热键同一入口）");
                     capture::start(&handle);
                 });
+            }
+
+            // 验收辅助（默认不启用）：`--probe-capture-pick <WxH>` 在截屏覆盖层就绪后
+            // 模拟一次选区确认（走与鼠标拖框相同的 finish），验证裁切 → PNG → 浮窗显示。
+            if let Some(size) = arg_value("--probe-capture-pick") {
+                let parsed = size
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?)));
+                match parsed {
+                    Some((w, h)) => {
+                        if let Some(delay_ms) = auto_probe_capture_ms() {
+                            std::thread::spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_millis(delay_ms + 1500));
+                                capture::probe_pick(100, 100, w, h);
+                            });
+                        }
+                    }
+                    None => diagnostics::warn("--probe-capture-pick 需要 WxH 形式，例如 400x300"),
+                }
             }
 
             // 验收辅助（默认不启用）：`--probe-cancel-ms <n>` 启动 n ms 后调 capture_cancel

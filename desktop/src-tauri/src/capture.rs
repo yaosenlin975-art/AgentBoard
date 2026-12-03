@@ -1,7 +1,7 @@
 //! 【capture-2】截屏捕获：SETUNA2 机制 —— GDI 虚拟桌面快照 + 原生 Win32 分层 overlay。
 //!
-//! 壳边界（Cargo.toml:3）：只做抓屏、原生覆盖层窗口生命周期与选区像素裁切；
-//! 不画标注（capture-3）、不调 OCR（capture-5）、不建 capture 浮窗（capture-4）。
+//! 壳边界（Cargo.toml:3）：只做抓屏、原生覆盖层窗口生命周期、选区像素裁切与
+//! capture 浮窗的建/显；不画标注（capture-3）、不调 OCR（capture-5）。
 //!
 //! 为什么不用 WebView2：第一轮用 Tauri WebviewWindow + HTML 冻结层，端到端 770-1330ms
 //! （WebView2 冷启动 + PNG 编解码 + 页面加载），且交互（悬停高亮/单击选窗）要在 JS 里再写一遍。
@@ -12,6 +12,7 @@
 //! 每显示器用 EnumDisplayMonitors 拿物理矩形，DPI 缩放逐屏独立；本模块所有纯函数都按物理像素算，
 //! 不做逻辑坐标换算（原生窗口直接用物理坐标，无 DPI 虚拟化）。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -19,21 +20,25 @@ use tauri::Manager;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
-    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
-    HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+    BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
+    GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
+    DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetSystemMetrics, RegisterClassW, SetLayeredWindowAttributes, ShowWindow, TranslateMessage,
-    CS_HREDRAW, CS_VREDRAW, LWA_ALPHA, MSG, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_RBUTTONDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics,
+    PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST, LWA_ALPHA,
+    MA_ACTIVATE, MSG, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNA, WM_CLOSE, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN,
+    WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::diagnostics;
+
+/// capture 浮窗的窗口 label（Web 侧 /capture 路由挂在这里）。
+pub const CAPTURE_WINDOW: &str = "capture";
 
 /// 选区最小边长（物理像素）：SETUNA2 里小于 10px 的拖框视为误触。
 pub const MIN_SELECTION: i32 = 10;
@@ -149,6 +154,8 @@ unsafe impl Sync for CaptureSession {}
 pub struct CaptureState {
     pub session: Mutex<Option<CaptureSession>>,
     pub creating: Mutex<()>,
+    /// 建/显示 capture 浮窗的串行锁（与覆盖层建窗锁分开，避免确认后互相等）。
+    pub creating_window: Mutex<()>,
 }
 
 /// 抓整个虚拟桌面到一张位图（GDI BitBlt，CAPTUREBLT 保证抓到分层窗口）。
@@ -278,6 +285,18 @@ static OVERLAYS: Overlays = Overlays(Mutex::new(Vec::new()));
 
 static APP_HANDLE: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
 static LAST_RECT: Mutex<Option<VirtualRect>> = Mutex::new(None);
+/// 会话是否已被 finish/cancel 结束。消息循环退出后再补一次 teardown，防止探针或
+/// 关闭路径跳过一次清理后，下一轮启动时覆盖层又弹出来。
+static SESSION_ENDED: AtomicBool = AtomicBool::new(true);
+/// 当前覆盖层窗口（单屏为主；多屏时取最后建的那块，teardown 一并销毁）。
+/// 用于 WM_MOUSEACTIVATE 里认领本覆盖层自己的点击。HWND 是裸指针，同 Overlays 一样显式 Send。
+struct ActiveOverlay(Mutex<Option<HWND>>);
+unsafe impl Send for ActiveOverlay {}
+unsafe impl Sync for ActiveOverlay {}
+static ACTIVE_OVERLAY: ActiveOverlay = ActiveOverlay(Mutex::new(None));
+/// 本次选区 PNG（`data:image/png;base64,...`）。独立于 CaptureSession：
+/// teardown 会释放位图，浮窗可能在其后才起来，所以编码结果单独存。
+static LAST_SELECTION: Mutex<Option<String>> = Mutex::new(None);
 
 unsafe extern "system" fn overlay_proc(
     hwnd: HWND,
@@ -288,21 +307,32 @@ unsafe extern "system" fn overlay_proc(
     let x = lparam.0 as i16 as i32;
     let y = (lparam.0 >> 16) as i16 as i32;
     match msg {
+        // 覆盖层不抢焦点：吞掉激活点击但不激活窗口，随后照常收到 WM_LBUTTONDOWN。
+        WM_MOUSEACTIVATE => LRESULT(MA_ACTIVATE as isize),
+        WM_SETCURSOR => LRESULT(1),
         WM_MOUSEMOVE => LRESULT(0),
         WM_LBUTTONDOWN => {
-            STATE.lock().unwrap().origin = Some((x, y));
+            // WM_LBUTTONDOWN 给的是客户端坐标；虚拟桌面坐标才跟抓屏位图对齐。
+            let mut pt = POINT { x, y };
+            unsafe {
+                let _ = ClientToScreen(hwnd, &mut pt);
+            }
+            STATE.lock().unwrap().origin = Some((pt.x, pt.y));
             LRESULT(0)
         }
         WM_LBUTTONUP => {
             let origin = STATE.lock().unwrap().origin.take();
-            if let Some((x0, y0)) = origin {
-                let rect = normalized_selection(x0, y0, x, y);
-                let final_rect = rect.or_else(|| window_rect_at(x, y));
-                if let Some(r) = final_rect {
-                    finish(r);
-                } else {
-                    cancel();
-                }
+            // 没按下就松开（例如 teardown 后残留的鼠标消息）不当作选区，避免默认矩形扩成整屏。
+            let Some((x0, y0)) = origin else {
+                return LRESULT(0);
+            };
+            let mut pt = POINT { x, y };
+            unsafe {
+                let _ = ClientToScreen(hwnd, &mut pt);
+            }
+            match normalized_selection(x0, y0, pt.x, pt.y).or_else(|| window_rect_at(pt.x, pt.y)) {
+                Some(r) => finish(r),
+                None => cancel(),
             }
             LRESULT(0)
         }
@@ -321,19 +351,115 @@ unsafe extern "system" fn overlay_proc(
     }
 }
 
-/// 选区确认：裁切会话位图，存结果，清理覆盖层。
+/// 选区确认：裁切会话位图 → 编码 PNG → 存好 → 清覆盖层 → 拉浮窗。
 fn finish(rect: VirtualRect) {
     diagnostics::info(format!("capture 确认选区：{rect:?}"));
+    SESSION_ENDED.store(true, Ordering::SeqCst);
     *LAST_RECT.lock().unwrap() = Some(rect);
     *STATE.lock().unwrap() = Selector { origin: None };
+    // 必须在 teardown 之前裁切：teardown 会释放会话位图和 DC。
+    match crop_selection_png(rect) {
+        Ok(url) => {
+            diagnostics::info(format!(
+                "capture 选区 PNG 就绪：{} 字节（rect {rect:?}）",
+                url.len()
+            ));
+            *LAST_SELECTION.lock().unwrap() = Some(url);
+        }
+        Err(error) => {
+            diagnostics::error(format!("capture 选区裁切失败：{error}"));
+            *LAST_SELECTION.lock().unwrap() = None;
+        }
+    }
     teardown();
+    open_capture_window();
     unsafe {
         windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
     }
 }
 
+/// 从会话位图裁出选区并编码 PNG，返回 `data:image/png;base64,...`。
+fn crop_selection_png(rect: VirtualRect) -> Result<String, String> {
+    let app = APP_HANDLE
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or("capture 无 AppHandle")?;
+    let state = app.state::<CaptureState>();
+    let guard = state.session.lock().unwrap();
+    let session = guard.as_ref().ok_or("capture 无会话位图")?;
+    let rgba = bitmap_to_rgba(
+        session.hdc,
+        session.bitmap,
+        session.screen.w,
+        session.screen.h,
+    )?;
+    let full = VirtualRect {
+        x: 0,
+        y: 0,
+        w: session.screen.w,
+        h: session.screen.h,
+    };
+    // 选区是 GDI 虚拟桌面坐标，位图以虚拟桌面左上为原点。
+    let local = VirtualRect {
+        x: rect.x - session.screen.x,
+        y: rect.y - session.screen.y,
+        w: rect.w,
+        h: rect.h,
+    };
+    let clipped = clip_to(&local, &full).ok_or("选区不在虚拟桌面内")?;
+    let mut png_bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, clipped.w as u32, clipped.h as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder
+            .write_header()
+            .map_err(|e| format!("PNG header: {e}"))?;
+        let row = (clipped.w * 4) as usize;
+        let mut cropped = Vec::with_capacity(row * clipped.h as usize);
+        for y in 0..clipped.h as usize {
+            let src = ((clipped.y as usize + y) * (full.w as usize) + clipped.x as usize) * 4;
+            cropped.extend_from_slice(&rgba[src..src + row]);
+        }
+        writer
+            .write_image_data(&cropped)
+            .map_err(|e| format!("PNG data: {e}"))?;
+    }
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64_encode(&png_bytes)
+    ))
+}
+
+/// 标准 base64（PNG data URL 用）；std 无实现，避免为一个函数引依赖。
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[(n >> 18) as usize & 63] as char);
+        out.push(TABLE[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 fn cancel() {
     diagnostics::info("capture 取消（Esc/右键）：覆盖层关闭");
+    SESSION_ENDED.store(true, Ordering::SeqCst);
     *STATE.lock().unwrap() = Selector { origin: None };
     teardown();
     unsafe {
@@ -346,7 +472,11 @@ pub fn teardown() {
     let mut guard = OVERLAYS.0.lock().unwrap();
     for &hwnd in guard.iter() {
         unsafe {
-            let _ = DestroyWindow(hwnd);
+            // 跨线程 DestroyWindow 会失败（ERROR_ACCESS_DENIED），退到同一线程内 WM_CLOSE：
+            // overlay_proc 收到后走 DestroyWindow + PostQuitMessage。
+            if DestroyWindow(hwnd).is_err() {
+                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
         }
     }
     guard.clear();
@@ -367,9 +497,12 @@ pub fn teardown() {
 }
 
 /// 热键入口：抓虚拟桌面 → 每显示器建覆盖层 → 跑消息循环。
+/// 热键入口：抓虚拟桌面 → 每显示器建覆盖层 → 跑消息循环。
+/// 每轮独立线程（不能复用）；重叠热键由 `creating` 锁串行。
 pub fn start(app: &tauri::AppHandle) {
-    let app = app.clone();
+    let app_for_state = app.clone();
     std::thread::spawn(move || {
+        let app = app_for_state;
         *APP_HANDLE.lock().unwrap() = Some(app.clone());
         let state_ref = app.state::<CaptureState>();
         let _creating = state_ref.creating.lock().expect("capture creating lock");
@@ -392,11 +525,22 @@ pub fn start(app: &tauri::AppHandle) {
             started: Instant::now(),
         });
         *STATE.lock().unwrap() = Selector { origin: None };
+        SESSION_ENDED.store(false, Ordering::SeqCst);
+        diagnostics::info(format!("capture 会话开始：{screen:?}"));
 
         let t_window = Instant::now();
         for monitor in &monitors {
             if let Ok(hwnd) = build_overlay(monitor) {
                 OVERLAYS.0.lock().unwrap().push(hwnd);
+            }
+        }
+        // 建好再亮浮窗：此刻覆盖层已盖满屏幕，新截屏不会把浮窗本身收进去。
+        let found = app.get_webview_window(CAPTURE_WINDOW).is_some();
+        diagnostics::info(format!("capture 浮窗查找：exists={found}"));
+        if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+            match window.show() {
+                Ok(()) => diagnostics::info("capture 浮窗显示（覆盖层已就位，未抢焦点）"),
+                Err(error) => diagnostics::error(format!("capture 浮窗显示失败：{error}")),
             }
         }
         let t_build = t_window.elapsed();
@@ -410,12 +554,28 @@ pub fn start(app: &tauri::AppHandle) {
 
         unsafe {
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+            loop {
+                // 用 PeekMessage 轮询而非阻塞 GetMessage：本会话可能已被别的路径 teardown，
+                // 阻塞时收不到任何唤醒消息，线程会一脸无辜地挂死到进程结束。
+                let got = PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool();
+                if got {
+                    if msg.message == WM_QUIT {
+                        break;
+                    }
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                    continue;
+                }
+                if SESSION_ENDED.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
             }
         }
-        teardown();
+        // 消息循环退出后再补一次 teardown；finish/cancel 已清过时这里是空操作。
+        if SESSION_ENDED.load(Ordering::SeqCst) {
+            teardown();
+        }
     });
 }
 
@@ -431,6 +591,8 @@ fn build_overlay(screen: &VirtualRect) -> Result<HWND, String> {
             lpszClassName: PCWSTR(class_name.as_ptr()),
             ..Default::default()
         };
+        // WM_MOUSEACTIVATE：鼠标按下时返回 MA_ACTIVATEANDEAT（吞掉这次点击）但**不激活窗口**，
+        // 覆盖层因此不会抢走当前应用的焦点。activation 事件只用来选中本覆盖层自己的窗口。
         let _ = RegisterClassW(&wc);
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
@@ -447,9 +609,47 @@ fn build_overlay(screen: &VirtualRect) -> Result<HWND, String> {
             None,
         )
         .map_err(|e| format!("CreateWindowEx: {e}"))?;
+        *ACTIVE_OVERLAY.0.lock().unwrap() = Some(hwnd);
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = ShowWindow(hwnd, SW_SHOWNA);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        diagnostics::info(format!("capture 覆盖层激活：hwnd={:?}", hwnd.0));
+        // 键盘必须有焦点方：浮窗显示后会自己激活，覆盖层得接回来，否则 Esc/0 全落到浮窗上。
+        // 只做一次（首屏），拖框过程里不复抢，鼠标消息不受影响。
+        if *ACTIVE_OVERLAY.0.lock().unwrap() == Some(hwnd) {
+            let _ = SetForegroundWindow(hwnd);
+        }
         Ok(hwnd)
+    }
+}
+
+/// 验收辅助（默认不启用）：按虚拟桌面坐标模拟一次选区确认，走与鼠标拖框相同的 `finish`。
+/// 本环境 SendInput 被拒，真实拖框无法自动化，探针只覆盖从归一化到浮窗显示这一段。
+pub fn probe_pick(x: i32, y: i32, w: i32, h: i32) {
+    let app = APP_HANDLE.lock().unwrap().clone();
+    if let Some(app) = app.as_ref() {
+        let ready = app
+            .state::<CaptureState>()
+            .session
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false);
+        if !ready {
+            diagnostics::info("capture 探针跳过选区：会话位图未就绪");
+            return;
+        }
+    }
+    match normalized_selection(x, y, x + w, y + h) {
+        Some(rect) => finish(rect),
+        None => diagnostics::warn("capture 探针选区小于 MIN_SELECTION，未确认"),
     }
 }
 
@@ -458,6 +658,91 @@ fn build_overlay(screen: &VirtualRect) -> Result<HWND, String> {
 pub fn capture_start(app: tauri::AppHandle) -> Result<(), String> {
     start(&app);
     Ok(())
+}
+
+/// 浮窗挂载后拉取本次选区；无选区返回 null（Web 侧 readCaptureSelection 按此判定）。
+#[tauri::command]
+pub fn capture_selection() -> Option<serde_json::Value> {
+    LAST_SELECTION
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|url| serde_json::json!({ "pngDataUrl": url }))
+}
+
+/// 关闭 capture 浮窗并清掉本次选区状态。
+#[tauri::command]
+pub fn capture_close(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+        window
+            .close()
+            .map_err(|e| format!("关闭 capture 浮窗失败：{e}"))?;
+    }
+    *LAST_RECT.lock().unwrap() = None;
+    *LAST_SELECTION.lock().unwrap() = None;
+    diagnostics::info("capture 浮窗已关闭，选区状态已清");
+    Ok(())
+}
+
+/// 选区确认后建 capture 浮窗（label `capture`，URL `/capture`，先隐藏，重开覆盖层时再显示）。
+/// 须在 `teardown` 之后调用：浮窗是置顶的，此刻还在屏幕上就会盖住刚确认的区域。
+/// WebView2 建窗必须离开窗口消息回调线程，沿用任务浮窗的锁 + 线程模式。
+fn open_capture_window() {
+    let app = match APP_HANDLE.lock().unwrap().clone() {
+        Some(app) => app,
+        None => {
+            diagnostics::error("capture 浮窗未建：无 AppHandle");
+            return;
+        }
+    };
+    let app_for_thread = app.clone();
+    std::thread::spawn(move || {
+        let handle = app_for_thread.clone();
+        let state = handle.state::<CaptureState>();
+        let _creating = state.creating_window.lock().expect("capture window lock");
+        let handle_for_main = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            // 只建不显示：浮窗置顶会盖住屏幕，必须等重开覆盖层时才亮出来。
+            if handle_for_main.get_webview_window(CAPTURE_WINDOW).is_some() {
+                return;
+            }
+            match build_capture_window(&handle_for_main) {
+                Ok(_) => diagnostics::info("capture 浮窗已创建（隐藏，待下次截屏时显示）"),
+                Err(error) => diagnostics::error(error),
+            }
+        });
+    });
+}
+
+fn build_capture_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let state = app.state::<crate::ShellState>();
+    let url = format!("{}/capture", crate::server_process::base_url(state.port));
+    let window = WebviewWindowBuilder::new(
+        app,
+        CAPTURE_WINDOW,
+        WebviewUrl::External(
+            tauri::Url::parse(&url).map_err(|error| format!("capture 浮窗 URL 无效：{error}"))?,
+        ),
+    )
+    .title("AgentBoard 截图生成任务")
+    .inner_size(520.0, 640.0)
+    .decorations(true)
+    .resizable(true)
+    .maximizable(false)
+    .minimizable(true)
+    .skip_taskbar(true)
+    // 不抢当前应用焦点：建窗时 focused(false)，显示时先关 focusable 再 restore。
+    .focused(false)
+    .always_on_top(true)
+    .center()
+    .visible(false)
+    .build()
+    .map_err(|error| format!("创建 capture 浮窗失败：{error}"))?;
+    let _ = window.set_focusable(false);
+    let _ = window.show();
+    let _ = window.set_focusable(true);
+    Ok(window)
 }
 
 #[cfg(test)]
@@ -529,5 +814,17 @@ mod tests {
                 let _ = DeleteDC(hdc);
             }
         }
+    }
+
+    /// Web 侧 captureBridge 只认 `data:image/png;base64,` 前缀，且要能解回真 PNG。
+    #[test]
+    fn base64_matches_std_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foobarbaz"), "Zm9vYmFyYmF6");
+        let png: [u8; 4] = [0x89, b'P', b'N', b'G'];
+        assert_eq!(base64_encode(&png), "iVBORw==");
     }
 }
