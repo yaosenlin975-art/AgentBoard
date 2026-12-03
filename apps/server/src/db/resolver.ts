@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import type { Db } from './connection.js';
 import { openDb } from './connection.js';
+import { initSchema } from './schema.js';
 import { acquireServerLock, describeLockHolder, releaseServerLock } from '../services/serverLock.js';
 import { ApiError, NotFoundError } from '../errors.js';
 import { findEntityLocator, type EntityLocatorKind } from './repos/entityLocator.js';
@@ -387,6 +388,21 @@ export function getDbForWorkspace(
   }
   heldLocks.set(workspace.id, stateDir);
   const db = (deps.open ?? openDb)(decision.dbPath);
+  // 工作区库可能落后于当前 schema（服务端升级后新增列/表）：打开即补齐（initSchema 全幂等；
+  // localize 建库时也跑 initSchema，这里重跑收敛同一结构）
+  try {
+    initSchema(db);
+  } catch (error) {
+    // 迁移失败：不留半初始化句柄与孤儿锁，错误原样抛给调用方
+    try {
+      db.close();
+    } catch {
+      /* 忽略 */
+    }
+    heldLocks.delete(workspace.id);
+    releaseServerLock(stateDir, { instanceId: deps.instanceId });
+    throw error;
+  }
   handles.set(workspace.id, db);
   handleMeta.set(workspace.id, { openedAt: Date.now(), reason: opts.openReason ?? 'read' });
   return { db, decision };
