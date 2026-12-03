@@ -131,6 +131,31 @@ describe('工作区管理', () => {
     expect(updates).toEqual([{ name: '新名称' }, { archived: true }, { archived: false }]);
   });
 
+  it('已归档入口是滚动列表外的常驻底栏：不随活跃卡片挤出抽屉可视区（bb3606d5）', async () => {
+    const archived = { id: 'z9', name: '归档项目', path: 'D:\\WorkSpaces\\z', created_at: 4, sort_order: 0, archived_at: 9 };
+    mockBase([wsA, wsB, wsC]);
+    server.use(
+      http.get('/api/workspaces', ({ request }) => {
+        const includeArchived = new URL(request.url).searchParams.get('include_archived') === 'true';
+        return HttpResponse.json(includeArchived ? [wsA, wsB, wsC, archived] : [wsA, wsB, wsC]);
+      }),
+    );
+    renderList();
+    await screen.findByTestId('workspace-card-a1');
+
+    // 归档折叠行不再是滚动列表（role=list）的子项，而是它的下一个兄弟节点（根 flex-col 的常驻底栏）
+    const archiveToggle = screen.getByRole('button', { name: /已归档/ });
+    const bar = archiveToggle.closest('div');
+    expect(bar).not.toBeNull();
+    const scrollList = bar!.previousElementSibling;
+    expect(scrollList?.getAttribute('role')).toBe('list');
+    // 展开后归档列表自身限高可滚（长归档不把抽屉撑爆）
+    await userEvent.click(archiveToggle);
+    const archivedList = await screen.findByRole('list', { name: '已归档工作区' });
+    expect(archivedList.className).toContain('overflow-y-auto');
+    expect(archivedList.className).toMatch(/max-h/);
+  });
+
 });
 
 describe('WorkspaceList 搜索框', () => {

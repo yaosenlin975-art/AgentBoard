@@ -266,41 +266,42 @@ export function WorkspaceList() {
             ))}
           </SortableContext>
         </DndContext>
-        {archived.length > 0 && (
-          <div role="listitem" className="mt-2 border-t border-hairline pt-2">
-            <button
-              type="button"
-              aria-expanded={archiveOpen}
-              onClick={() => setArchiveExpanded(!archiveOpen)}
-              className="flex w-full justify-between rounded px-2 py-1.5 text-left text-xs font-medium text-ink-2 hover:bg-surface-raised"
-            >
-              <span>已归档（{archived.length}）</span>
-              <span aria-hidden="true">{archiveOpen ? '▾' : '▸'}</span>
-            </button>
-            {archiveOpen && (
-              <ul className="space-y-1 pt-1" aria-label="已归档工作区">
-                {archivedEntries.map((workspace) => (
-                  <li key={workspace.id} className="flex items-center gap-1 rounded border border-hairline p-1">
-                    <button
-                      type="button"
-                      aria-pressed={selectedWorkspaceId === workspace.id}
-                      onClick={() => useAppStore.getState().selectWorkspace(workspace.id)}
-                      className="min-w-0 flex-1 rounded px-2 py-1 text-left hover:bg-surface-raised"
-                    >
-                      <span className="block truncate text-sm font-medium" title={workspace.name}>{workspace.name}</span>
-                      <span className="block truncate text-xs text-ink-3" title={workspace.path}>{workspace.path}</span>
-                    </button>
-                    <button type="button" className={BUTTON_SECONDARY} onClick={() => openAction('restore', workspace)}
-                      aria-label={`恢复 ${workspace.name}`}>
-                      恢复
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
       </div>
+
+      {archived.length > 0 && (
+        <div className="shrink-0 border-t border-hairline px-2 pb-2 pt-1.5">
+          <button
+            type="button"
+            aria-expanded={archiveOpen}
+            onClick={() => setArchiveExpanded(!archiveOpen)}
+            className="flex w-full justify-between rounded px-2 py-1.5 text-left text-xs font-medium text-ink-2 hover:bg-surface-raised"
+          >
+            <span>已归档（{archived.length}）</span>
+            <span aria-hidden="true">{archiveOpen ? '▾' : '▸'}</span>
+          </button>
+          {archiveOpen && (
+            <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto pt-0" aria-label="已归档工作区">
+              {archivedEntries.map((workspace) => (
+                <li key={workspace.id} className="flex items-center gap-1 rounded border border-hairline p-1">
+                  <button
+                    type="button"
+                    aria-pressed={selectedWorkspaceId === workspace.id}
+                    onClick={() => useAppStore.getState().selectWorkspace(workspace.id)}
+                    className="min-w-0 flex-1 rounded px-2 py-1 text-left hover:bg-surface-raised"
+                  >
+                    <span className="block truncate text-sm font-medium" title={workspace.name}>{workspace.name}</span>
+                    <span className="block truncate text-xs text-ink-3" title={workspace.path}>{workspace.path}</span>
+                  </button>
+                  <button type="button" className={BUTTON_SECONDARY} onClick={() => openAction('restore', workspace)}
+                    aria-label={`恢复 ${workspace.name}`}>
+                    恢复
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <NewWorkspaceDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
       <Modal
