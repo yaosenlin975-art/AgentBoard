@@ -374,3 +374,58 @@ describe('SUBMIT-HINT：提交按钮禁用理由', () => {
     expect(document.getElementById('new-issue-submit-hint')).toBeNull();
   });
 });
+
+describe('目标工作区（06cfe2c9）', () => {
+  const WORKSPACES = [
+    { id: 'ws-1', name: '当前空间', path: 'D:/a', created_at: 1 },
+    { id: 'ws-2', name: '其他空间', path: 'D:/b', created_at: 2 },
+  ];
+
+  beforeEach(() => {
+    server.use(http.get('/api/workspaces', () => HttpResponse.json(WORKSPACES)));
+  });
+
+  it('默认当前工作区；选择其他工作区后提交落到所选工作区', async () => {
+    setupHandlers();
+    const { onClose } = renderDialog();
+
+    const select = await screen.findByTestId('new-issue-workspace');
+    // 等工作区列表异步加载完成
+    await screen.findByText('其他空间');
+    expect(select).toHaveValue('ws-1');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['当前空间', '其他空间']);
+
+    await userEvent.selectOptions(select, 'ws-2');
+    await userEvent.type(screen.getByTestId('new-issue-title'), '跨空间任务');
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body.workspace_id).toBe('ws-2');
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('子任务模式：目标工作区锁定为父任务所在工作区（禁用）', async () => {
+    setupHandlers();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <NewIssueDialog open workspaceId="ws-1" parentIssueId="parent-1" parentIssueTitle="父任务" onClose={() => undefined} />
+      </QueryClientProvider>,
+    );
+    const select = await screen.findByTestId('new-issue-workspace');
+    expect(select).toBeDisabled();
+    expect(select).toHaveValue('ws-1');
+  });
+
+  it('切换目标工作区后图片草稿清空（图片属于旧工作区）', async () => {
+    setupHandlers();
+    renderDialog();
+
+    pasteImage(pngFile());
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]!.workspaceId).toBe('ws-1');
+
+    await userEvent.selectOptions(screen.getByTestId('new-issue-workspace'), 'ws-2');
+    await waitFor(() => expect(screen.queryByText('已上传')).toBeNull());
+    expect(screen.queryByTestId('new-issue-image-tags')).toBeNull();
+  });
+});

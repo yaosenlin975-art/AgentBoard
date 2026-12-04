@@ -8,9 +8,10 @@
  */
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Priority } from '@agentboard/shared';
+import type { Priority, Workspace } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
 import { createIssue } from '../../api/endpoints';
+import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
 import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, type ImageMimeType } from '../../lib/imageDraft';
 import {
   ADAPTER_LABEL,
@@ -76,6 +77,15 @@ export function NewIssueDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  /** 06cfe2c9：目标工作区（默认打开时的工作区；子任务模式锁定为父任务所在工作区） */
+  const workspaceLocked = parentIssueId !== null;
+  const [targetWorkspaceId, setTargetWorkspaceId] = useState(workspaceId);
+  const targetWorkspace = targetWorkspaceId === workspaceId ? workspaceId : targetWorkspaceId;
+  const { data: workspaces } = useQuery({
+    queryKey: WORKSPACES_KEY,
+    queryFn: () => api.get<Workspace[]>('/api/workspaces'),
+    enabled: open && !workspaceLocked,
+  });
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<Priority>('中');
@@ -108,7 +118,7 @@ export function NewIssueDialog({
   const cancelRef = useRef(false);
   // ---- MULTI-DRAFT（6a59ef60）：多条需求 → 多张可编辑卡，逐张取消/创建（共享实现见 lib/draftCards） ----
   const draftCards = useDraftCards({
-    workspaceId,
+    workspaceId: targetWorkspace,
     priority: draftPriority === '' ? priority : draftPriority,
     onAllCreated: () => {
       setTitle('');
@@ -139,6 +149,10 @@ export function NewIssueDialog({
   useEffect(() => () => clearImages(), []);
 
   // 关闭或切换 workspace：图片草稿属于旧 workspace，立即丢弃（不发删除请求，staged 附件按 TTL 过期）
+  // 06cfe2c9：外部 workspaceId 变化时目标工作区跟随；目标工作区内部切换同样触发清理
+  useEffect(() => {
+    setTargetWorkspaceId(workspaceId);
+  }, [workspaceId]);
   useEffect(() => {
     clearImages();
     setError(null);
@@ -149,7 +163,7 @@ export function NewIssueDialog({
     setDraft(null);
     setSmartMessage(null);
     if (parentIssueId !== null) setMode('manual');
-  }, [workspaceId, open, parentIssueId]);
+  }, [targetWorkspace, open, parentIssueId]);
 
   // 生成中的计时：让用户看到「进度」（服务端超时 120s）
   useEffect(() => {
@@ -172,7 +186,7 @@ export function NewIssueDialog({
    * 而不是只剩一条挂在评论区的空评论。提交时仍传 attachment_ids 以便服务端绑定附件（不绑定会 24h 过期）。
    */
   const insertImageIntoDescription = (item: PendingImage, attachmentId: string): void => {
-    const url = `/api/workspaces/${workspaceId}/attachments/${attachmentId}`;
+    const url = `/api/workspaces/${targetWorkspace}/attachments/${attachmentId}`;
     const markdown = imageMarkdown(item.file.name, url);
     const next = insertImageMarkdown(descriptionRef.current, descriptionCaretRef.current, markdown);
     descriptionRef.current = next.text;
@@ -184,7 +198,7 @@ export function NewIssueDialog({
   const uploadImage = (item: PendingImage): void => {
     patchImage(item.localId, { status: 'uploading', error: undefined });
     void api
-      .uploadAttachment(workspaceId, item.file, item.mimeType)
+      .uploadAttachment(targetWorkspace, item.file, item.mimeType)
       .then((result: AttachmentUploadResult) => {
         patchImage(item.localId, { status: 'ready', attachmentId: result.id, error: undefined });
         insertImageIntoDescription(item, result.id);
@@ -236,6 +250,7 @@ export function NewIssueDialog({
       allow_empty?: boolean;
     }) => createIssue(body, { idempotencyKey: draftKeyRef.current }),
     onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['issues', targetWorkspace] });
       await queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
       setTitle('');
       setDescription('');
@@ -277,7 +292,7 @@ export function NewIssueDialog({
     // EMPTY-DESC：描述允许留空；留空时带 allow_empty=true 跳过服务端空面校验
     const blankDescription = isBlankDescription(description);
     create.mutate({
-      workspace_id: workspaceId,
+      workspace_id: targetWorkspace,
       title: title.trim(),
       description,
       priority,
@@ -315,7 +330,7 @@ export function NewIssueDialog({
       );
       const result = await requestDraft(
         {
-          workspace_id: workspaceId,
+          workspace_id: targetWorkspace,
           requirement: draftRequirement,
           adapter,
           ...(draftPriority === '' ? {} : { priority: draftPriority }),
@@ -437,6 +452,25 @@ export function NewIssueDialog({
           placeholder="前端, 性能"
           className={inputCls}
         />
+      </label>
+      {/* 06cfe2c9：目标工作区——默认当前工作区，可改；子任务模式锁定父任务所在工作区 */}
+      <label className="block text-sm">
+        <span className="mb-1 block text-neutral-600 dark:text-neutral-300">目标工作区</span>
+        <select
+          data-testid="new-issue-workspace"
+          aria-label="目标工作区"
+          value={targetWorkspace}
+          disabled={workspaceLocked}
+          onChange={(e) => setTargetWorkspaceId(e.target.value)}
+          className={inputCls}
+        >
+          {(workspaces ?? [{ id: workspaceId, name: workspaceId }]).map((workspace) => (
+            <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
+          ))}
+        </select>
+        {workspaceLocked && (
+          <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">子任务与父任务须在同一工作区</span>
+        )}
       </label>
     </>
   );
