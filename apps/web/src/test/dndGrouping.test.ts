@@ -86,6 +86,15 @@ describe('分组模式拖拽放行（DRAG-FIX）', () => {
     expect(groups![1]!.issues.map((i) => i.id)).toEqual(['c']);
   });
 
+  it('子任务不参与标签分组：有 parent_issue_id 的卡归入未分类', () => {
+    const child = issue('child', '待规划', 500, { labels: ['前端'], parent_issue_id: 'a' });
+    const root = issue('root', '待规划', 0, { labels: ['后端'] });
+    const groups = groupIssuesForDisplay([root, child], 'label');
+    expect(groups!.map((g) => g.key)).toEqual(['后端', '未分类']);
+    expect(groups![0]!.issues.map((i) => i.id)).toEqual(['root']);
+    expect(groups![1]!.issues.map((i) => i.id)).toEqual(['child']);
+  });
+
   it('组内重排生效：同组两卡之间拖拽返回 sort_order 插值 patch（跨组同列同理）', () => {
     // b 拖到 a 之前：取边界 -1000
     expect(resolveDrop(groupedIssues, 'b', 'a')).toEqual({ id: 'b', patch: { sort_order: -1000 } });

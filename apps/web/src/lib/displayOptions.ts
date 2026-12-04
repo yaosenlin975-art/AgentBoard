@@ -74,7 +74,8 @@ export function groupIssuesForDisplay(issues: Issue[], grouping: BoardGrouping):
   if (grouping === 'none') return null;
   const groups = new Map<string, DisplayGroup>();
   for (const issue of issues) {
-    const label = issue.labels[0]?.trim() || '未分类';
+    // 子任务不参与标签分组，归入「未分类」；只有根任务按首个标签分组。
+    const label = issue.parent_issue_id !== null ? '未分类' : (issue.labels[0]?.trim() || '未分类');
     const existing = groups.get(label);
     if (existing) existing.issues.push(issue);
     else groups.set(label, { key: label, label, issues: [issue] });
