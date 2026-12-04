@@ -39,6 +39,6 @@
 
 ## 桌面端打包版本号
 
-打包桌面端（便携包 / NSIS，入口 `scripts/desktop/build-all.mjs`）前必须修改版本号：在 `desktop/src-tauri/tauri.conf.json` 的 `version` 上追加打包时间戳，格式 `<主.次.修订>.<yyMMddHHmm>`，例 `0.1.0.2612040929`（2026-12-04 09:29）。同一次打包的 zip 与 NSIS 必须同版本号；产物文件名随版本号变化，打包卡验收评论须记录最终版本号与产物 sha256。
+打包桌面端（便携包 / NSIS，入口 `scripts/desktop/build-all.mjs`）前必须修改版本号：在 `desktop/src-tauri/tauri.conf.json` 的 `version` 上追加打包时间戳，格式 `<主.次.修订>+<yyMMddHHmm>`（semver build metadata；纯四段数字如 `0.1.0.2612040929` 非法 semver，Tauri 拒绝解析），例 `0.1.0+2612041118`（2026-12-04 11:18）。同一次打包的 zip 与 NSIS 必须同版本号；产物文件名随版本号变化，打包卡验收评论须记录最终版本号与产物 sha256。
 
 新增或删除技能时，四处同源清单必须同时改：本文件技能索引与本节份数、`scripts/package-portable.mjs` 的 `REQUIRED_SKILLS`、`scripts/portable/verify-rules.mjs` 的同名常量、`scripts/portable/README.txt` 的携带清单与自检输出示例（另见根 `README.md` 打包小节）。
