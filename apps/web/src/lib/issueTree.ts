@@ -79,8 +79,29 @@ export function filterTreeItemsWithChildren(items: readonly IssueTreeItem[]): Is
   return items.filter((item) => item.child_count > 0);
 }
 
-export function getIssueAncestors(issues: Issue[], issueId: string): Issue[] {
-  const byId = new Map(issues.map((issue) => [issue.id, issue]));
+/** 预建索引：一次 O(n) 构建，后续查询 O(depth) / O(subtree)，避免每次调用重建 Map。 */
+export interface IssueTreeIndex {
+  byId: ReadonlyMap<string, Issue>;
+  childrenByParent: ReadonlyMap<string | null, readonly Issue[]>;
+}
+
+export function buildIssueTreeIndex(issues: readonly Issue[]): IssueTreeIndex {
+  const byId = new Map<string, Issue>();
+  const childrenByParent = new Map<string | null, Issue[]>();
+  for (const issue of issues) {
+    byId.set(issue.id, issue);
+    const key = issue.parent_issue_id;
+    const siblings = childrenByParent.get(key) ?? [];
+    siblings.push(issue);
+    childrenByParent.set(key, siblings);
+  }
+  return { byId, childrenByParent };
+}
+
+export function getIssueAncestors(issues: Issue[], issueId: string): Issue[];
+export function getIssueAncestors(index: IssueTreeIndex, issueId: string): Issue[];
+export function getIssueAncestors(source: Issue[] | IssueTreeIndex, issueId: string): Issue[] {
+  const byId = 'byId' in source ? source.byId : new Map(source.map((i) => [i.id, i]));
   const ancestors: Issue[] = [];
   const visited = new Set([issueId]);
   let parentId = byId.get(issueId)?.parent_issue_id ?? null;
@@ -109,8 +130,10 @@ function compareIssueOrder(left: Issue, right: Issue): number {
 }
 
 /** 全局父子链深度；带 visited 防环，断环后按已走链长返回。 */
-export function getIssueDepth(issues: readonly Issue[], issueId: string): number {
-  const byId = new Map(issues.map((issue) => [issue.id, issue]));
+export function getIssueDepth(issues: readonly Issue[], issueId: string): number;
+export function getIssueDepth(index: IssueTreeIndex, issueId: string): number;
+export function getIssueDepth(source: readonly Issue[] | IssueTreeIndex, issueId: string): number {
+  const byId = 'byId' in source ? source.byId : new Map(source.map((i) => [i.id, i]));
   let depth = 1;
   const visited = new Set([issueId]);
   let parentId = byId.get(issueId)?.parent_issue_id ?? null;
@@ -130,16 +153,14 @@ export function buildColumnTreeNodes(
   allIssues: readonly Issue[],
   columnIssues: readonly Issue[],
   isClosed: (status: string) => boolean,
+  index?: IssueTreeIndex,
 ): ColumnTreeNode[] {
-  const byId = new Map(allIssues.map((issue) => [issue.id, issue]));
+  const idx = index ?? buildIssueTreeIndex(allIssues);
+  const byId = idx.byId;
   const childrenByParent = new Map<string | null, Issue[]>();
-  for (const issue of allIssues) {
-    const key = issue.parent_issue_id;
-    const siblings = childrenByParent.get(key) ?? [];
-    siblings.push(issue);
-    childrenByParent.set(key, siblings);
+  for (const [key, kids] of idx.childrenByParent) {
+    childrenByParent.set(key, [...kids].sort(compareIssueOrder));
   }
-  for (const siblings of childrenByParent.values()) siblings.sort(compareIssueOrder);
 
   const columnIds = new Set(columnIssues.map((issue) => issue.id));
   const result: ColumnTreeNode[] = [];
@@ -155,7 +176,7 @@ export function buildColumnTreeNodes(
     }
     if (emitted.has(issue.id)) return;
     emitted.add(issue.id);
-    const descendants = getIssueDescendantIds(allIssues, issue.id);
+    const descendants = getIssueDescendantIds(idx, issue.id);
     let descendantClosed = 0;
     for (const id of descendants) {
       const descendant = byId.get(id);
@@ -163,7 +184,7 @@ export function buildColumnTreeNodes(
     }
     result.push({
       issue,
-      depth: getIssueDepth(allIssues, issue.id),
+      depth: getIssueDepth(idx, issue.id),
       hasChildren: children.length > 0,
       descendantTotal: descendants.size,
       descendantClosed,
@@ -181,13 +202,22 @@ export function buildColumnTreeNodes(
   return result;
 }
 
-export function getIssueDescendantIds(issues: readonly Issue[], issueId: string): Set<string> {
+export function getIssueDescendantIds(issues: readonly Issue[], issueId: string): Set<string>;
+export function getIssueDescendantIds(index: IssueTreeIndex, issueId: string): Set<string>;
+export function getIssueDescendantIds(source: readonly Issue[] | IssueTreeIndex, issueId: string): Set<string> {
   const childrenByParent = new Map<string, string[]>();
-  for (const issue of issues) {
-    if (issue.parent_issue_id === null) continue;
-    const siblings = childrenByParent.get(issue.parent_issue_id) ?? [];
-    siblings.push(issue.id);
-    childrenByParent.set(issue.parent_issue_id, siblings);
+  if ('childrenByParent' in source) {
+    for (const [key, kids] of source.childrenByParent) {
+      if (key === null) continue;
+      childrenByParent.set(key, kids.map((k) => k.id));
+    }
+  } else {
+    for (const i of source) {
+      if (i.parent_issue_id === null) continue;
+      const s = childrenByParent.get(i.parent_issue_id) ?? [];
+      s.push(i.id);
+      childrenByParent.set(i.parent_issue_id, s);
+    }
   }
 
   const descendants = new Set<string>();

@@ -12,7 +12,7 @@ import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { Issue } from '@agentboard/shared';
 import { useAppStore } from '../../state/appStore';
 import { columnDroppableId } from '../../lib/dnd';
-import { buildColumnTreeNodes, getIssueAncestors, getIssueDepth, getIssueDescendantIds } from '../../lib/issueTree';
+import { buildColumnTreeNodes, buildIssueTreeIndex, getIssueAncestors, getIssueDepth, getIssueDescendantIds } from '../../lib/issueTree';
 import { groupIssuesForDisplay, type BoardDensity, type BoardGrouping } from '../../lib/displayOptions';
 import { issueInScope, type SelectionScope } from '../../lib/selection';
 import { isClosed, useWorkspaceStatuses } from '../../lib/workspaceStatuses';
@@ -79,7 +79,8 @@ export const Column = memo(function Column({
   const queryClient = useQueryClient();
   const statuses = useWorkspaceStatuses(workspaceId);
   const allIssues = queryClient.getQueryData<Issue[]>(['issues', workspaceId]) ?? issues;
-  const allById = useMemo(() => new Map(allIssues.map((issue) => [issue.id, issue])), [allIssues]);
+  const treeIndex = useMemo(() => buildIssueTreeIndex(allIssues), [allIssues]);
+  const allById = treeIndex.byId;
   const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set());
 
   // 筛选时 Board 只传命中卡；补回本列祖先，保持缩进层级与「命中可见」同时成立。
@@ -88,7 +89,7 @@ export const Column = memo(function Column({
     const result = [...issues];
     const ids = new Set(result.map((issue) => issue.id));
     for (const issue of issues) {
-      for (const ancestor of getIssueAncestors(allIssues, issue.id)) {
+      for (const ancestor of getIssueAncestors(treeIndex, issue.id)) {
         if (ancestor.status === status && !ids.has(ancestor.id)) {
           ids.add(ancestor.id);
           result.push(ancestor);
@@ -148,12 +149,12 @@ export const Column = memo(function Column({
   const renderTree = (source: Issue[]) => {
     const sourceIds = new Set(source.map((issue) => issue.id));
     const hasRelation = source.some((issue) =>
-      getIssueAncestors(allIssues, issue.id).some((ancestor) => sourceIds.has(ancestor.id)),
+      getIssueAncestors(treeIndex, issue.id).some((ancestor) => sourceIds.has(ancestor.id)),
     );
     if (!hasRelation) {
       // 平铺列保持调用方顺序（规划列排序 / 列排序）；仅在确有本列父子链时启用树序。
       const flat = source.map((issue) => {
-        const descendants = getIssueDescendantIds(allIssues, issue.id);
+        const descendants = getIssueDescendantIds(treeIndex, issue.id);
         let descendantClosed = 0;
         for (const id of descendants) {
           const descendant = allById.get(id);
@@ -163,7 +164,7 @@ export const Column = memo(function Column({
         }
         return {
           issue,
-          depth: getIssueDepth(allIssues, issue.id),
+          depth: getIssueDepth(treeIndex, issue.id),
           hasChildren: descendants.size > 0,
           descendantTotal: descendants.size,
           descendantClosed,
@@ -172,10 +173,10 @@ export const Column = memo(function Column({
       return { ids: flat.map((node) => node.issue.id), content: flat.map(renderNode) };
     }
     const nodes = buildColumnTreeNodes(allIssues, source, (candidate) =>
-      isClosed(candidate, statuses.byName.get(candidate)?.kind),
+      isClosed(candidate, statuses.byName.get(candidate)?.kind), treeIndex,
     );
     const visible = nodes.filter((node) =>
-      !getIssueAncestors(allIssues, node.issue.id).some((ancestor) => collapsedIds.has(ancestor.id)),
+      !getIssueAncestors(treeIndex, node.issue.id).some((ancestor) => collapsedIds.has(ancestor.id)),
     );
     return { ids: visible.map((node) => node.issue.id), content: visible.map(renderNode) };
   };
