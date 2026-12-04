@@ -1015,6 +1015,7 @@ function verifyNsis(expected) {
 
   // D13 第 4 条：NSIS 内嵌的壳同样必须由当前壳源码编译。
   // 判据是「内嵌壳 PE ≥ 壳源码最新 mtime」，不比与 release 相等（见 assertPackagedShellMatches）。
+  // NSIS_DIR keeps prior outputs; validate the setup produced most recently.
   const setup = findFile(NSIS_DIR, /-setup\.exe$/);
   if (setup === null) fail(`NSIS 安装包不存在：${NSIS_DIR} 下没有 *-setup.exe`);
   const nsisPe = assertNsisEmbedsShell(setup, newestDesktopSrcMtimeMs());
@@ -1207,15 +1208,25 @@ function assertNsisEmbedsShell(setupPath, srcMtimeMs) {
 function findFile(dir, pattern) {
   if (!existsSync(dir)) return null;
   const stack = [dir];
+  let latest = null;
   while (stack.length > 0) {
     const current = stack.pop();
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const full = join(current, entry.name);
       if (entry.isDirectory()) stack.push(full);
-      else if (pattern.test(entry.name)) return full;
+      else if (pattern.test(entry.name)) {
+        const mtimeMs = statSync(full).mtimeMs;
+        if (
+          latest === null ||
+          mtimeMs > latest.mtimeMs ||
+          (mtimeMs === latest.mtimeMs && full > latest.path)
+        ) {
+          latest = { path: full, mtimeMs };
+        }
+      }
     }
   }
-  return null;
+  return latest?.path ?? null;
 }
 
 function verifyArtifacts(expected, portableStepStartMs = null) {
