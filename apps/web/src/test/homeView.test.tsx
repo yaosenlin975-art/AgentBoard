@@ -394,6 +394,16 @@ describe('HOME-FOCUS 首页待决策与重点', () => {
     expect(screen.getByTestId('home-focus-count')).toHaveTextContent('2');
   });
 
+  it('③ 我的重点标题与计数不被添加重点控件挤压', async () => {
+    useFixtures();
+    renderWithQuery(<HomeView />);
+    await screen.findByTestId('home-focus-empty');
+
+    const section = screen.getByTestId('home-focus');
+    expect(within(section).getByText('我的重点')).toHaveClass('shrink-0');
+    expect(screen.getByTestId('home-focus-count')).toHaveClass('shrink-0');
+  });
+
   it('③ issue.changed 走中央 WS 失效链后重点重读并退出', async () => {
     class FakeWebSocket {
       static instances: FakeWebSocket[] = [];

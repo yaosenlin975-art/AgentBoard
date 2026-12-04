@@ -120,8 +120,8 @@ export function HomeFocusSections({ activeWorkspaceId, summary }: SectionProps) 
 
       <section data-testid="home-focus" aria-label="我的重点" className="rounded-xl border border-hairline bg-surface-card p-3">
         <header className="flex items-baseline gap-2">
-          <h2 className="text-sm font-semibold text-ink">我的重点</h2>
-          <span data-testid="home-focus-count" className="text-xs text-ink-3">{focus.length}</span>
+          <h2 className="shrink-0 text-sm font-semibold text-ink">我的重点</h2>
+          <span data-testid="home-focus-count" className="shrink-0 text-xs text-ink-3">{focus.length}</span>
           <label className="ml-auto flex items-center gap-1 text-xs text-ink-2">
             <span className="sr-only">添加重点任务</span>
             <select
