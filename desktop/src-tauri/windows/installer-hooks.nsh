@@ -254,8 +254,175 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; 运行中实例处理：安装覆盖前，$INSTDIR 里若还有 AgentBoard 在跑（壳 agentboard-desktop.exe
+; 与 runtime\node.exe），这些文件会被独占锁住，NSIS 覆盖失败、安装报错退出。
+; Tauri 自带的 CheckIfAppIsRunning 只用 Restart Manager 注册主 exe，抓不到 runtime\node.exe，
+; 所以它锁住的 apps/server 产物覆盖不了。
+; Windows 没有免插件的进程路径枚举 API，用系统 PowerShell + CIM 按 ExecutablePath 前缀匹配安装目录，
+; 只终止「从安装目录启动」的进程，不碰机器上其它 node.exe。
+; PowerShell 脚本正文保持纯 ASCII（Windows PowerShell 5.1 按 ANSI 读脚本），安装目录这类可能含 CJK 的值
+; 走 UTF-8 参数文件读入；nsExec 子进程看不到 $PLUGINSDIR，所以临时文件放 $TEMP。
+; 状态：$AgentBoardStopFound = 0 无实例 / 1 发现实例 / 2 已终止 / 3 终止后仍在运行。
+Var AgentBoardStopFound
+Var AgentBoardStopStatus
+Var AgentBoardStopScript
+Var AgentBoardStopScriptReservation
+Var AgentBoardStopArgs
+
+!macro AgentBoard_StopRunningInstance
+  ${If} ${FileExists} "$INSTDIR\agentboard-desktop.exe"
+    StrCpy $AgentBoardStopFound "0"
+    StrCpy $AgentBoardStopStatus ""
+    StrCpy $AgentBoardStopScript ""
+    StrCpy $AgentBoardStopScriptReservation ""
+    StrCpy $AgentBoardStopArgs ""
+    ClearErrors
+    GetTempFileName $AgentBoardStopScriptReservation "$TEMP"
+    ${If} ${Errors}
+      StrCpy $AgentBoardStopStatus "cannot reserve a temporary script path"
+    ${Else}
+      StrCpy $AgentBoardStopScript $AgentBoardStopScriptReservation -4
+      StrCpy $AgentBoardStopScript "$AgentBoardStopScript.ps1"
+      ClearErrors
+      Rename "$AgentBoardStopScriptReservation" "$AgentBoardStopScript"
+      ${If} ${Errors}
+        StrCpy $AgentBoardStopStatus "cannot reserve the temporary script name"
+      ${Else}
+        ClearErrors
+        GetTempFileName $AgentBoardStopArgs "$TEMP"
+        ${If} ${Errors}
+          StrCpy $AgentBoardStopStatus "cannot reserve a temporary argument path"
+        ${Else}
+          ClearErrors
+          FileOpen $9 "$AgentBoardStopScript" w
+          ${If} ${Errors}
+            StrCpy $AgentBoardStopStatus "cannot open the isolated PowerShell script"
+          ${Else}
+            FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
+            FileWrite $9 "$$lines = [IO.File]::ReadAllLines($$args[0], [Text.Encoding]::UTF8)$\r$\n"
+            FileWrite $9 "$$dir = $$lines[0].Trim()$\r$\n"
+            FileWrite $9 "$$mode = $$lines[1].Trim()$\r$\n"
+            FileWrite $9 "$$prefix = $$dir.TrimEnd([char]92) + [char]92$\r$\n"
+            FileWrite $9 "$$procs = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$prefix, [StringComparison]::OrdinalIgnoreCase) })$\r$\n"
+            FileWrite $9 "if ($$procs.Count -eq 0) { exit 0 }$\r$\n"
+            FileWrite $9 "if ($$mode -eq 'detect') { exit 3 }$\r$\n"
+            FileWrite $9 "foreach ($$p in $$procs) { Stop-Process -Id $$p.ProcessId -Force -Confirm:$$false -ErrorAction SilentlyContinue }$\r$\n"
+            FileWrite $9 "exit 0$\r$\n"
+            FileClose $9
+            ${If} ${Errors}
+              StrCpy $AgentBoardStopStatus "writing the isolated PowerShell script failed"
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+
+    ${If} $AgentBoardStopStatus == ""
+      ClearErrors
+      FileOpen $8 "$AgentBoardStopArgs" w
+      ${If} ${Errors}
+        StrCpy $AgentBoardStopStatus "cannot open the isolated PowerShell argument file"
+      ${Else}
+        FileWrite $8 "$INSTDIR$\r$\n"
+        FileWrite $8 "detect$\r$\n"
+        FileClose $8
+        ${If} ${Errors}
+          StrCpy $AgentBoardStopStatus "writing the isolated PowerShell argument file failed"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+
+    ${If} $AgentBoardStopStatus == ""
+      nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$AgentBoardStopScript" "$AgentBoardStopArgs"'
+      Pop $0
+      Pop $1
+      ${If} $0 == 3
+        StrCpy $AgentBoardStopFound "1"
+        DetailPrint "AgentBoard: found a running instance under $INSTDIR."
+      ${ElseIf} $0 != 0
+        StrCpy $AgentBoardStopStatus "the running-instance check failed (exit code $0); continuing without it"
+      ${EndIf}
+    ${EndIf}
+
+    ${If} $AgentBoardStopFound == "1"
+      IfSilent AgentBoard_StopRunningInstance_close
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "检测到 AgentBoard 正在运行（$INSTDIR），安装需要先关闭它。$\r$\n$\r$\n确定：自动关闭 AgentBoard 并继续安装（未保存的任务编辑会丢失）。$\r$\n取消：自行关闭 AgentBoard 后重新运行本安装包。" /SD IDOK IDOK AgentBoard_StopRunningInstance_close
+      DetailPrint "AgentBoard is still running; the installer stopped before changing $INSTDIR."
+      Delete "$AgentBoardStopScript"
+      Delete "$AgentBoardStopArgs"
+      Abort "AgentBoard is still running. Close it and run this installer again."
+      AgentBoard_StopRunningInstance_close:
+      ClearErrors
+      FileOpen $8 "$AgentBoardStopArgs" w
+      ${If} ${Errors}
+        StrCpy $AgentBoardStopFound "3"
+      ${Else}
+        FileWrite $8 "$INSTDIR$\r$\n"
+        FileWrite $8 "kill$\r$\n"
+        FileClose $8
+        ${If} ${Errors}
+          StrCpy $AgentBoardStopFound "3"
+        ${Else}
+          nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$AgentBoardStopScript" "$AgentBoardStopArgs"'
+          Pop $0
+          Pop $1
+          ${If} $0 == 0
+            StrCpy $AgentBoardStopFound "2"
+            DetailPrint "AgentBoard: closed the running instance."
+            Sleep 1500
+          ${Else}
+            StrCpy $AgentBoardStopFound "3"
+            DetailPrint "AgentBoard: could not close the running instance (exit code $0)."
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+
+    ${If} $AgentBoardStopFound == "2"
+      ClearErrors
+      FileOpen $8 "$AgentBoardStopArgs" w
+      ${If} ${Errors}
+        StrCpy $AgentBoardStopFound "3"
+      ${Else}
+        FileWrite $8 "$INSTDIR$\r$\n"
+        FileWrite $8 "detect$\r$\n"
+        FileClose $8
+        ${If} ${Errors}
+          StrCpy $AgentBoardStopFound "3"
+        ${Else}
+          nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$AgentBoardStopScript" "$AgentBoardStopArgs"'
+          Pop $0
+          Pop $1
+          ${If} $0 == 3
+            StrCpy $AgentBoardStopFound "3"
+            DetailPrint "AgentBoard: an instance under $INSTDIR is still running."
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+
+    ${If} $AgentBoardStopFound == "3"
+      Delete "$AgentBoardStopScript"
+      Delete "$AgentBoardStopArgs"
+      Abort "AgentBoard is still running under $INSTDIR. Close it and run this installer again."
+    ${EndIf}
+
+    ${If} $AgentBoardStopStatus != ""
+      DetailPrint "AgentBoard: $AgentBoardStopStatus"
+    ${EndIf}
+
+    ${If} $AgentBoardStopScript != ""
+      Delete "$AgentBoardStopScript"
+    ${EndIf}
+    ${If} $AgentBoardStopArgs != ""
+      Delete "$AgentBoardStopArgs"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ReadRegStr $AgentBoardOldInstallDir SHCTX "${MANUPRODUCTKEY}" ""
+  !insertmacro AgentBoard_StopRunningInstance
   !insertmacro AgentBoard_DefaultAutostartSelection
 !macroend
 
