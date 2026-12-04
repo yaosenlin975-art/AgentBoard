@@ -30,6 +30,9 @@ interface MoveConflict {
 
 const EDITABLE_TREE_STATUSES = new Set(['待规划', '待验收']);
 
+/** 可被选为父级的任务状态：待规划 / 进行中 / 待验收。 */
+const PARENT_CHOICE_STATUSES = new Set(['待规划', '进行中', '待验收']);
+
 export function IssueCardTreeExtras({
   issue,
   allIssues,
@@ -53,7 +56,9 @@ export function IssueCardTreeExtras({
   const unclosed = descendantTotal - descendantClosed;
   const excludedParents = getIssueDescendantIds(allIssues, issue.id);
   excludedParents.add(issue.id);
-  const parentChoices = allIssues.filter((candidate) => !excludedParents.has(candidate.id));
+  const parentChoices = allIssues.filter(
+    (candidate) => !excludedParents.has(candidate.id) && PARENT_CHOICE_STATUSES.has(candidate.status),
+  );
 
   const stop = (event: { stopPropagation: () => void }): void => event.stopPropagation();
 

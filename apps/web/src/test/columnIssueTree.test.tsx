@@ -227,6 +227,32 @@ describe('列内树父子编辑入口', () => {
     expect(screen.getByTestId('card-move-parent-form-D')).toBeInTheDocument();
   });
 
+  it('更改父级候选只列待规划/进行中/待验收任务', async () => {
+    const candidates = [
+      makeIssue('plan', { title: '候选-待规划', status: '待规划' }),
+      makeIssue('doing', { title: '候选-进行中', status: '进行中' }),
+      makeIssue('review', { title: '候选-待验收', status: '待验收' }),
+      makeIssue('done', { title: '候选-已关闭', status: '已关闭' }),
+      makeIssue('deprecated', { title: '候选-已废弃', status: '已废弃' as Issue['status'] }),
+      makeIssue('self', { title: '被移动的任务', status: '待规划' }),
+    ];
+    mockIssues(candidates);
+    renderBoard();
+    await screen.findByTestId('issue-card-self');
+
+    await userEvent.click(screen.getByTestId('card-move-parent-self'));
+    const options = within(screen.getByLabelText('新父任务：被移动的任务'))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(options).toContain('移至根任务');
+    expect(options).toContain('候选-待规划');
+    expect(options).toContain('候选-进行中');
+    expect(options).toContain('候选-待验收');
+    expect(options).not.toContain('候选-已关闭');
+    expect(options).not.toContain('候选-已废弃');
+    expect(options).not.toContain('被移动的任务');
+  });
+
   it('占用中的卡禁用更改父级', async () => {
     mockIssues(treeIssues.map((issue) => (issue.id === 'D' ? { ...issue, claimed_by: 'agent:x' } : issue)));
     renderBoard();
