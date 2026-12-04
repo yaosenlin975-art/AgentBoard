@@ -241,9 +241,8 @@ describe('列内树父子编辑入口', () => {
     await screen.findByTestId('issue-card-self');
 
     await userEvent.click(screen.getByTestId('card-move-parent-self'));
-    const options = within(screen.getByLabelText('新父任务：被移动的任务'))
-      .getAllByRole('option')
-      .map((option) => option.textContent);
+    const select = screen.getByLabelText('新父任务：被移动的任务');
+    const options = within(select).getAllByRole('option').map((o) => o.textContent);
     expect(options).toContain('移至根任务');
     expect(options).toContain('候选-待规划');
     expect(options).toContain('候选-进行中');
@@ -251,6 +250,43 @@ describe('列内树父子编辑入口', () => {
     expect(options).not.toContain('候选-已关闭');
     expect(options).not.toContain('候选-已废弃');
     expect(options).not.toContain('被移动的任务');
+    // optgroup 分组存在
+    const groups = within(select).getAllByRole('group');
+    expect(groups.map((g) => g.getAttribute('label'))).toEqual(['待规划', '进行中', '待验收']);
+  });
+
+  it('父级候选组内按标题排序', async () => {
+    const candidates = [
+      makeIssue('z', { title: 'Zebra', status: '待规划' }),
+      makeIssue('a', { title: 'Apple', status: '待规划' }),
+      makeIssue('m', { title: 'Mango', status: '待规划' }),
+      makeIssue('self', { title: '被移动的任务', status: '待规划' }),
+    ];
+    mockIssues(candidates);
+    renderBoard();
+    await screen.findByTestId('issue-card-self');
+    await userEvent.click(screen.getByTestId('card-move-parent-self'));
+    const group = within(screen.getByLabelText('新父任务：被移动的任务')).getByRole('group', { name: '待规划' });
+    const titles = within(group).getAllByRole('option').map((o) => o.textContent);
+    expect(titles).toEqual(['Apple', 'Mango', 'Zebra']);
+  });
+
+  it('搜索框过滤父级候选', async () => {
+    const candidates = [
+      makeIssue('apple', { title: 'Apple项目', status: '待规划' }),
+      makeIssue('banana', { title: 'Banana计划', status: '待规划' }),
+      makeIssue('self', { title: '被移动的任务', status: '待规划' }),
+    ];
+    mockIssues(candidates);
+    renderBoard();
+    await screen.findByTestId('issue-card-self');
+    await userEvent.click(screen.getByTestId('card-move-parent-self'));
+    const searchInput = screen.getByTestId('parent-search');
+    await userEvent.type(searchInput, 'apple');
+    const select = screen.getByLabelText('新父任务：被移动的任务');
+    const options = within(select).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toContain('Apple项目');
+    expect(options).not.toContain('Banana计划');
   });
 
   it('占用中的卡禁用更改父级', async () => {
@@ -296,5 +332,38 @@ describe('拖拽排序与树结构', () => {
     expect(nodes.map((node) => node.issue.id)).toEqual(['D', 'G', 'A', 'C']);
     expect(nodes.map((node) => node.depth)).toEqual([1, 1, 1, 3]);
     expect(new Set(nodes.map((node) => node.issue.id)).size).toBe(nodes.length);
+  });
+
+  it('更改父级后子卡立即嵌套在正确父级下（乐观更新回归）', async () => {
+    // D(待规划) 独立 → 移到 A(待规划) 下；PATCH handler 更新 fixture 使 invalidate 拿到新数据
+    let currentIssues = [...treeIssues];
+    server.use(
+      http.patch('/api/issues/:id', async ({ params, request }) => {
+        const body = await request.json() as Record<string, unknown>;
+        currentIssues = currentIssues.map((i) =>
+          i.id === params.id ? { ...i, parent_issue_id: (body.parent_issue_id as string | null) ?? null, updated_at: Date.now() } : i,
+        );
+        return HttpResponse.json(currentIssues.find((i) => i.id === params.id));
+      }),
+      http.get('/api/issues', ({ request }) => {
+        const wid = new URL(request.url).searchParams.get('workspace');
+        return HttpResponse.json(wid === 'ws-1' ? currentIssues : []);
+      }),
+    );
+    renderBoard();
+    await screen.findByTestId('issue-card-D');
+
+    // D 初始 depth=1（独立）
+    expect(screen.getByTestId('issue-card-D').getAttribute('data-depth')).toBe('1');
+
+    await userEvent.click(screen.getByTestId('card-move-parent-D'));
+    const select = screen.getByLabelText('新父任务：独立D');
+    await userEvent.selectOptions(select, 'A');
+    await userEvent.click(screen.getByRole('button', { name: '保存父级' }));
+
+    // 乐观更新 + invalidate 后 D 应嵌套在 A 下，depth=2
+    await waitFor(() => {
+      expect(screen.getByTestId('issue-card-D').getAttribute('data-depth')).toBe('2');
+    });
   });
 });

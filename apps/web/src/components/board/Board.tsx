@@ -497,6 +497,10 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
       releaseDragFreeze();
       return;
     }
+    // 乐观更新：立即把 child.parent_issue_id 写入缓存，避免 WS dedupe/freeze 竞态导致 DOM 扁平
+    queryClient.setQueryData<Issue[]>(['issues', workspaceId], (list) =>
+      list?.map((item) => item.id === intent.id ? { ...item, parent_issue_id: intent.parent_issue_id } : item),
+    );
     const finish = (): void => {
       releaseDragFreeze();
       void queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
@@ -525,6 +529,10 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
       })
       .then(() => finish())
       .catch((err: unknown) => {
+        // 回滚乐观更新
+        queryClient.setQueryData<Issue[]>(['issues', workspaceId], (list) =>
+          list?.map((item) => item.id === intent.id ? { ...item, parent_issue_id: child.parent_issue_id } : item),
+        );
         setError(err instanceof Error ? err.message : '更改父级失败，请重试');
         finish();
       });

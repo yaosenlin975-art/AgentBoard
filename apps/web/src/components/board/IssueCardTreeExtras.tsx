@@ -8,6 +8,7 @@ import type { Issue } from '@agentboard/shared';
 import { ApiError } from '../../api/client';
 import { listIssues, patchIssue } from '../../api/endpoints';
 import { getIssueDescendantIds } from '../../lib/issueTree';
+import { compareTitle } from '../../lib/planningSort';
 import { useAppStore } from '../../state/appStore';
 
 export interface IssueCardTreeExtrasProps {
@@ -51,6 +52,7 @@ export function IssueCardTreeExtras({
   const [conflict, setConflict] = useState<MoveConflict | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [parentSearch, setParentSearch] = useState('');
 
   const occupied = issue.claimed_by !== null;
   const unclosed = descendantTotal - descendantClosed;
@@ -59,6 +61,13 @@ export function IssueCardTreeExtras({
   const parentChoices = allIssues.filter(
     (candidate) => !excludedParents.has(candidate.id) && PARENT_CHOICE_STATUSES.has(candidate.status),
   );
+  const filteredChoices = parentSearch.trim() === ''
+    ? parentChoices
+    : parentChoices.filter((c) => c.title.toLowerCase().includes(parentSearch.trim().toLowerCase()));
+  const groupedByStatus = (['待规划', '进行中', '待验收'] as const).map((status) => ({
+    status,
+    items: filteredChoices.filter((c) => c.status === status).sort((a, b) => compareTitle(a.title, b.title)),
+  })).filter((g) => g.items.length > 0);
 
   const stop = (event: { stopPropagation: () => void }): void => event.stopPropagation();
 
@@ -165,6 +174,15 @@ export function IssueCardTreeExtras({
           onSubmit={(event) => void submitMove(event)}
           className="flex flex-wrap items-center gap-1"
         >
+          <input
+            type="search"
+            data-testid="parent-search"
+            aria-label="搜索父任务"
+            placeholder="搜索父任务…"
+            value={parentSearch}
+            onChange={(event) => setParentSearch(event.target.value)}
+            className="min-w-0 flex-1 rounded border border-hairline bg-surface-card px-1.5 py-1 text-xs"
+          />
           <select
             aria-label={`新父任务：${issue.title}`}
             value={parentId}
@@ -173,7 +191,11 @@ export function IssueCardTreeExtras({
             className="min-w-0 flex-1 rounded border border-hairline bg-surface-card px-1.5 py-1 text-xs disabled:opacity-60"
           >
             <option value="">移至根任务</option>
-            {parentChoices.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.title}</option>)}
+            {groupedByStatus.map((group) => (
+              <optgroup key={group.status} label={group.status}>
+                {group.items.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.title}</option>)}
+              </optgroup>
+            ))}
           </select>
           <button type="submit" disabled={busy || conflict !== null || parentId === (issue.parent_issue_id ?? '')} className="rounded bg-accent px-1.5 py-1 text-xs text-accent-ink disabled:opacity-40">保存父级</button>
           <button type="button" onClick={(event) => { stop(event); setMoving(false); setConflict(null); }} className="rounded px-1 py-1 text-xs text-ink-3">取消</button>
