@@ -70,6 +70,8 @@ interface CreateIssueBody {
   priority?: string;
   labels?: string[];
   parent_issue_id?: string;
+  /** agent 路径标记：服务端据此把终态父卡拉回待规划 */
+  agent_id?: string;
   due_date?: string;
   due_time?: string;
   /** CARD-FACE：跳过服务端空描述校验 */
@@ -98,7 +100,9 @@ export function parseDue(value: string): { due_date: string; due_time?: string }
   ) {
     throw new Error(`--due 不是有效日期时间：「${value}」`);
   }
-  return withTime === null ? { due_date: trimmed } : { due_date: `${year}-${month}-${day}`, due_time: `${hour}:${minute}` };
+  return withTime === null
+    ? { due_date: trimmed }
+    : { due_date: `${year}-${month}-${day}`, due_time: `${hour}:${minute}` };
 }
 
 /**
@@ -118,10 +122,14 @@ export function assertIssueTitle(title: string, channel: IssueTitleChannel = 'ar
   // 字符类里的引号不需要转义：带 u 标志时 `\'` 是非法转义（Node 加载即抛 SyntaxError，
   // tsc 不校验正则语义，所以只能靠运行时/`node --check` 抓）。
   if (/["'“”‘’]/u.test(title)) {
-    throw new Error(`标题含引号（" ' “ ” 等），PowerShell 会把这些字符后的参数吞进字符串并静默写错数据。改用 stdin 通道：Get-Content title.txt -Raw | kb create-issue <workspace> --title-stdin（--title-stdin 不走分词，引号原样保留）`);
+    throw new Error(
+      `标题含引号（" ' “ ” 等），PowerShell 会把这些字符后的参数吞进字符串并静默写错数据。改用 stdin 通道：Get-Content title.txt -Raw | kb create-issue <workspace> --title-stdin（--title-stdin 不走分词，引号原样保留）`,
+    );
   }
   if (/^-{1,2}[A-Za-z]/.test(title)) {
-    throw new Error(`标题以「-」开头疑似命令选项被吞参（收到「${title.slice(0, 20)}…」）；请用 --title-stdin 从 stdin 传入（Get-Content title.txt -Raw | kb create-issue <workspace> --title-stdin）`);
+    throw new Error(
+      `标题以「-」开头疑似命令选项被吞参（收到「${title.slice(0, 20)}…」）；请用 --title-stdin 从 stdin 传入（Get-Content title.txt -Raw | kb create-issue <workspace> --title-stdin）`,
+    );
   }
 }
 
@@ -152,7 +160,9 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
         matchesWorkspace = false;
       }
       if (!matchesWorkspace) {
-        ctx.io.writeErr(`提示：位置参数「${args.workspace}」不匹配任何工作区，已按「当前工作区 + 该参数为标题」处理（跨区请用 --workspace <id|名>）\n`);
+        ctx.io.writeErr(
+          `提示：位置参数「${args.workspace}」不匹配任何工作区，已按「当前工作区 + 该参数为标题」处理（跨区请用 --workspace <id|名>）\n`,
+        );
         args = { ...args, title: args.workspace, workspace: undefined };
       }
     }
@@ -162,7 +172,9 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
     const raw = await ctx.io.readStdin();
     title = raw.replace(/\r?\n$/, '');
     if (title.trim() === '') {
-      throw new Error('--title-stdin 读到的标题为空；PowerShell：Get-Content title.txt -Raw | kb create-issue <workspace> --title-stdin');
+      throw new Error(
+        '--title-stdin 读到的标题为空；PowerShell：Get-Content title.txt -Raw | kb create-issue <workspace> --title-stdin',
+      );
     }
   } else {
     if (args.title === undefined || args.title.trim() === '') {
@@ -191,15 +203,17 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
    */
   if (args.status === '待验收' && isBlankDescription(description)) {
     throw new Error(
-      '初始状态为「待验收」时必须同时用 -d 填写验收标准（判定只看描述是否为空，不检查是否含「验收」关键词；'
-      + '--allow-empty 只跳过空面校验，不豁免这一条）。'
-      + '若这张卡还没到验收阶段，请去掉 --status 待验收（默认建到「待规划」），先写实现再用 kb done 进位',
+      '初始状态为「待验收」时必须同时用 -d 填写验收标准（判定只看描述是否为空，不检查是否含「验收」关键词；' +
+        '--allow-empty 只跳过空面校验，不豁免这一条）。' +
+        '若这张卡还没到验收阶段，请去掉 --status 待验收（默认建到「待规划」），先写实现再用 kb done 进位',
     );
   }
   // CARD-FACE：空描述默认拒绝；--allow-empty 是唯一逃生口（批量建卡 / 纯父卡）
   const skipFaceCheck = args.allowEmpty === true;
   if (!skipFaceCheck && isBlankDescription(description)) {
-    throw new Error('描述不能为空：请用 -d 写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）；批量建卡或纯父卡可加 --allow-empty 跳过空面校验');
+    throw new Error(
+      '描述不能为空：请用 -d 写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）；批量建卡或纯父卡可加 --allow-empty 跳过空面校验',
+    );
   }
   // C13：位置参数第 1 项被解析成工作区时给一行提示（此前完全静默；--workspace 显式给出不提示）。
   // 复用同一次解析结果：resolveWorkspaceRef 一次 GET 即可同时拿到 id 与命中的工作区，不额外发请求。
@@ -207,7 +221,9 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   if (resolved.hint !== undefined) ctx.io.writeErr(`提示：${resolved.hint}\n`);
   if (args.workspaceFromPositional === true && args.title !== undefined && resolved.matched !== undefined) {
     const matched = resolved.matched;
-    ctx.io.writeErr(`提示：已按位置参数第 1 项解析为工作区：${matched.name}（${matched.id.slice(0, 8)}），标题取第 2 项。若要把「${matched.name}」当标题、在当前工作区建卡，请改用 --workspace <工作区名|id> 显式指定工作区\n`);
+    ctx.io.writeErr(
+      `提示：已按位置参数第 1 项解析为工作区：${matched.name}（${matched.id.slice(0, 8)}），标题取第 2 项。若要把「${matched.name}」当标题、在当前工作区建卡，请改用 --workspace <工作区名|id> 显式指定工作区\n`,
+    );
   }
   const workspaceId = resolved.id;
   const body: CreateIssueBody = { workspace_id: workspaceId, title };
@@ -219,13 +235,20 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
     body.labels = parseLabels(args.labels);
   }
   if (args.parentIssueId !== undefined) body.parent_issue_id = await normalizeIssueIdArg(ctx, args.parentIssueId);
+  body.agent_id = ctx.agentId;
   if (args.due !== undefined) {
     const due = parseDue(args.due);
     body.due_date = due.due_date;
     if (due.due_time !== undefined) body.due_time = due.due_time;
   }
   // KB-CLI-1：幂等重放回显——文本标「（幂等重放）」，JSON 增 replayed 字段
-  const { data: issue, replayed } = await requestWithMeta<Issue>(ctx.base, 'POST', '/api/issues', body, args.requestId ?? randomUUID());
+  const { data: issue, replayed } = await requestWithMeta<Issue>(
+    ctx.base,
+    'POST',
+    '/api/issues',
+    body,
+    args.requestId ?? randomUUID(),
+  );
   // MOJI-GUARD：回读实际落库文本，中文被替换成 ? 时不再静默通过
   await verifyIssueStoredText(ctx.base, issue.id, { title, description });
   if (ctx.json) {
@@ -236,14 +259,18 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
     writeAgentRecord(ctx, ['OK create', `id=${issue.id}`, `status=${issue.status}`, `replayed=${replayed}`]);
     return;
   }
-  const dueLine = issue.due_date === null || issue.due_date === undefined
-    ? '截止: （未设置）'
-    : `截止: ${issue.due_date}${issue.due_time === null || issue.due_time === undefined ? '' : ` ${issue.due_time}`}`;
+  const dueLine =
+    issue.due_date === null || issue.due_date === undefined
+      ? '截止: （未设置）'
+      : `截止: ${issue.due_date}${issue.due_time === null || issue.due_time === undefined ? '' : ` ${issue.due_time}`}`;
   const skipLine = skipFaceCheck ? '已跳过空面校验（--allow-empty）\n' : '';
   // CLI-05：回显标签/优先级/父卡——标签会被空白和逗号自动拆分，建完当场核对
   const labelLine = issue.labels.length === 0 ? '标签: （无）' : `标签: ${issue.labels.join(', ')}`;
-  const parentLine = issue.parent_issue_id === null || issue.parent_issue_id === undefined
-    ? '父卡: （根任务）'
-    : `父卡: ${issue.parent_issue_id}`;
-  ctx.io.write(`${skipLine}${replayed ? '（幂等重放）' : ''}已创建任务: ${issue.id} ${singleLine(issue.title)}\n状态: ${issue.status}\n优先级: ${issue.priority}\n${labelLine}\n${parentLine}\n${dueLine}\n`);
+  const parentLine =
+    issue.parent_issue_id === null || issue.parent_issue_id === undefined
+      ? '父卡: （根任务）'
+      : `父卡: ${issue.parent_issue_id}`;
+  ctx.io.write(
+    `${skipLine}${replayed ? '（幂等重放）' : ''}已创建任务: ${issue.id} ${singleLine(issue.title)}\n状态: ${issue.status}\n优先级: ${issue.priority}\n${labelLine}\n${parentLine}\n${dueLine}\n`,
+  );
 }

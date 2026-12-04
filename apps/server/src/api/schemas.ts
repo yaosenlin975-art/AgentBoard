@@ -6,45 +6,81 @@ import { knowledgeSourceSchema, knowledgeEvidenceSchema } from '../services/know
 import { normalizeLabels } from '../services/labelNormalize.js';
 const offsetQuery = z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0);
 const sizeQuery = z.coerce.number().int().min(1).max(40000).default(12000);
-export const pageQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), offset: offsetQuery });
-export const descriptionQuerySchema = z.object({ description_offset_chars: offsetQuery, description_max_chars: sizeQuery });
+export const pageQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: offsetQuery,
+});
+export const descriptionQuerySchema = z.object({
+  description_offset_chars: offsetQuery,
+  description_max_chars: sizeQuery,
+});
 export const commentQuerySchema = z.object({ content_offset_chars: offsetQuery, content_max_chars: sizeQuery });
 
-export const knowledgeScopeFields = { scope: z.enum(['workspace', 'common']), workspace_id: z.string().min(1).optional() };
-const knowledgeContentFields = { title: z.string().trim().min(1).max(300), body_md: z.string().min(1).max(KNOWLEDGE_BODY_MAX_CHARS),
-  sources: z.array(knowledgeSourceSchema).min(1).max(100), evidence: z.array(knowledgeEvidenceSchema).min(1).max(100),
+export const knowledgeScopeFields = {
+  scope: z.enum(['workspace', 'common']),
+  workspace_id: z.string().min(1).optional(),
+};
+const knowledgeContentFields = {
+  title: z.string().trim().min(1).max(300),
+  body_md: z.string().min(1).max(KNOWLEDGE_BODY_MAX_CHARS),
+  sources: z.array(knowledgeSourceSchema).min(1).max(100),
+  evidence: z.array(knowledgeEvidenceSchema).min(1).max(100),
   expires_at: z.number().int().nonnegative().nullable().optional(),
   // KB-MODEL：非法 category/landed 一律 400（zod enum）；缺省由 repo 归一到 legacy
   category: z.enum(['design', 'solved', 'pinned', 'open', 'legacy']).optional(),
   landed: z.enum(['landed', 'partial', 'proposed']).nullable().optional(),
   // KB-PAGE-3：域词表校验放服务层（此处只收字符串，便于后续扩词表不重建 schema）
   // KB-CR-1：null 一并放行给服务层判（创建=缺省即 400，修订=显式清空），避免 zod 先报通用类型错
-  domain: z.string().nullish() };
+  domain: z.string().nullish(),
+};
 const knowledgeAuditFields = { actor: z.string().trim().min(1).max(100), change_note: z.string().max(2000).optional() };
 /**
  * KBIMP-1：知识页文本导入。`content` 就是文件原文（前端读文件后原样上传）；
  * 单次 ≤1MB 由服务层按 UTF-8 字节判（zod 这里只挡明显超限的 2MB，避免把大字符串搬来搬去）。
  */
-export const knowledgeImportSchema = z.object({
-  scope: z.enum(['workspace', 'common']),
-  workspace_id: z.string().min(1).optional(),
-  format: z.enum(['md', 'txt', 'json']),
-  // IMPORT-LIMIT-S：与 index.ts 的导入 parser 上限一致（12MB）；单文件 10MB 的语义在 services/knowledgeImport.ts 校验
-  content: z.string().max(12 * 1024 * 1024),
-  filename: z.string().max(300).optional(),
-  title: z.string().trim().min(1).max(300).optional(),
-  slug: z.string().min(1).max(200).optional(),
-  category: z.enum(['design', 'solved', 'pinned', 'open', 'legacy']).optional(),
-  landed: z.enum(['landed', 'partial', 'proposed']).nullable().optional(),
-  // KB-CR-1：导入即建页，domain 必填；词表校验在服务层（requireKnowledgeDomain）
-  domain: z.string().nullish(),
-  labels: z.array(z.string().min(1).max(50)).max(20).optional(),
-  actor: z.string().trim().min(1).max(100).optional(),
-  change_note: z.string().max(2000).optional(),
-}).strict();
-export const knowledgeCreateSchema = z.object({ ...knowledgeScopeFields, ...knowledgeContentFields, ...knowledgeAuditFields, slug: z.string().min(1).max(200) }).strict();
-export const knowledgeReviseSchema = z.object({ ...knowledgeScopeFields, ...z.object(knowledgeContentFields).partial().shape, ...knowledgeAuditFields, expected_revision: z.number().int().positive() }).strict();
-export const knowledgeActionSchema = z.object({ ...knowledgeScopeFields, actor: knowledgeAuditFields.actor, action: z.enum(['archive', 'restore', 'delete']), expected_revision: z.number().int().positive() }).strict();
+export const knowledgeImportSchema = z
+  .object({
+    scope: z.enum(['workspace', 'common']),
+    workspace_id: z.string().min(1).optional(),
+    format: z.enum(['md', 'txt', 'json']),
+    // IMPORT-LIMIT-S：与 index.ts 的导入 parser 上限一致（12MB）；单文件 10MB 的语义在 services/knowledgeImport.ts 校验
+    content: z.string().max(12 * 1024 * 1024),
+    filename: z.string().max(300).optional(),
+    title: z.string().trim().min(1).max(300).optional(),
+    slug: z.string().min(1).max(200).optional(),
+    category: z.enum(['design', 'solved', 'pinned', 'open', 'legacy']).optional(),
+    landed: z.enum(['landed', 'partial', 'proposed']).nullable().optional(),
+    // KB-CR-1：导入即建页，domain 必填；词表校验在服务层（requireKnowledgeDomain）
+    domain: z.string().nullish(),
+    labels: z.array(z.string().min(1).max(50)).max(20).optional(),
+    actor: z.string().trim().min(1).max(100).optional(),
+    change_note: z.string().max(2000).optional(),
+  })
+  .strict();
+export const knowledgeCreateSchema = z
+  .object({
+    ...knowledgeScopeFields,
+    ...knowledgeContentFields,
+    ...knowledgeAuditFields,
+    slug: z.string().min(1).max(200),
+  })
+  .strict();
+export const knowledgeReviseSchema = z
+  .object({
+    ...knowledgeScopeFields,
+    ...z.object(knowledgeContentFields).partial().shape,
+    ...knowledgeAuditFields,
+    expected_revision: z.number().int().positive(),
+  })
+  .strict();
+export const knowledgeActionSchema = z
+  .object({
+    ...knowledgeScopeFields,
+    actor: knowledgeAuditFields.actor,
+    action: z.enum(['archive', 'restore', 'delete']),
+    expected_revision: z.number().int().positive(),
+  })
+  .strict();
 
 export const prioritySchema = z.enum(['低', '中', '高']);
 /**
@@ -58,8 +94,16 @@ export const issueStatusSchema = z.string().trim().min(1, 'status 不能为空')
  */
 export const statusNameSchema = z.string().trim().min(1, 'status 不能为空').max(50);
 /** 截止日期 `YYYY-MM-DD` / 截止时间 `HH:mm`（24h）；null 表示清除 */
-export const dueDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'due_date 需为 YYYY-MM-DD').nullable().optional();
-export const dueTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'due_time 需为 HH:mm（24 小时制）').nullable().optional();
+export const dueDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'due_date 需为 YYYY-MM-DD')
+  .nullable()
+  .optional();
+export const dueTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'due_time 需为 HH:mm（24 小时制）')
+  .nullable()
+  .optional();
 export const issueTreeQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   parent_issue_id: z.string().trim().min(1).optional(),
@@ -70,7 +114,8 @@ function hasIntactText(value: string): boolean {
   return !/\?{3,}|\uFFFD/u.test(value);
 }
 
-const encodingError = '疑似编码损坏（连续三个以上 ASCII 问号或替换字符 U+FFFD）。请从原文重新提交，命令行输入请使用 UTF-8。';
+const encodingError =
+  '疑似编码损坏（连续三个以上 ASCII 问号或替换字符 U+FFFD）。请从原文重新提交，命令行输入请使用 UTF-8。';
 const issueText = z.string().refine(hasIntactText, encodingError);
 
 // ---- 工作区变更日志（LOG01，设计 §6）----
@@ -106,7 +151,9 @@ export const changeLogPatchSchema = z
   .refine((value) => ['title', 'body_md', 'change_type', 'occurred_at'].some((key) => key in value), {
     message: '至少一个可编辑字段',
   });
-export const changeLogDeleteSchema = z.object({ expected_revision: z.number().int().positive(), actor: changeLogActor }).strict();
+export const changeLogDeleteSchema = z
+  .object({ expected_revision: z.number().int().positive(), actor: changeLogActor })
+  .strict();
 
 // ---- 旧 CHANGELOG 导入（LOG02；设计 §6 未列此端点，属实现新增）----
 const importSourcePath = z.string().trim().min(1).max(4096);
@@ -129,7 +176,6 @@ export const changeLogQuerySchema = z
   })
   .strict();
 
-
 /**
  * POST /api/workspaces：name 允许空串（空 → 服务端从 path basename 兜底）；
  * name 键仍必填（缺键 → 400）。
@@ -140,29 +186,37 @@ export const createWorkspaceSchema = z.object({
 });
 export const updateWorkspaceSchema = z.union([
   z.object({ name: z.string().trim().min(1, '名称不能为空') }).strict(),
-  z.object({
-    archived: z.boolean(),
-    reason: z.string().trim().min(1, '归档原因不能为空').max(500, '归档原因不能超过 500 字').optional(),
-  }).strict().refine(value => value.archived || value.reason === undefined, '仅归档时可提供 reason'),
+  z
+    .object({
+      archived: z.boolean(),
+      reason: z.string().trim().min(1, '归档原因不能为空').max(500, '归档原因不能超过 500 字').optional(),
+    })
+    .strict()
+    .refine((value) => value.archived || value.reason === undefined, '仅归档时可提供 reason'),
 ]);
 export const workspaceListQuerySchema = z.object({ include_archived: z.enum(['true', 'false']).optional() });
 
 /** WS-REORDER：批量重排，ordered_ids 必须是当前全部工作区 id 的一个排列（重复/未知 id 由路由拒绝） */
-export const reorderWorkspacesSchema = z.object({
-  ordered_ids: z.array(z.string().uuid()).min(1).max(500),
-}).strict().refine(value => new Set(value.ordered_ids).size === value.ordered_ids.length, 'ordered_ids 不能重复');
+export const reorderWorkspacesSchema = z
+  .object({
+    ordered_ids: z.array(z.string().uuid()).min(1).max(500),
+  })
+  .strict()
+  .refine((value) => new Set(value.ordered_ids).size === value.ordered_ids.length, 'ordered_ids 不能重复');
 
 /**
  * SMART-CREATE：草稿生成请求（不落库）。adapter 只允许本机已装的三家；requirement 上限 4000 字，
  * 原文不进审计（只记 adapter/耗时/成败/warning 数）。
  */
-export const draftRequestSchema = z.object({
-  workspace_id: z.string().min(1),
-  requirement: z.string().trim().min(1, 'requirement 不能为空').max(4000),
-  // SMART-CREATE-CB：枚举从 DRAFT_ADAPTERS 派生（单一来源，避免以后再漏 codebuddy）
-  adapter: z.enum(DRAFT_ADAPTERS),
-  priority: prioritySchema.optional(),
-}).strict();
+export const draftRequestSchema = z
+  .object({
+    workspace_id: z.string().min(1),
+    requirement: z.string().trim().min(1, 'requirement 不能为空').max(4000),
+    // SMART-CREATE-CB：枚举从 DRAFT_ADAPTERS 派生（单一来源，避免以后再漏 codebuddy）
+    adapter: z.enum(DRAFT_ADAPTERS),
+    priority: prioritySchema.optional(),
+  })
+  .strict();
 
 /**
  * CARD-FACE：描述「空」的唯一权威判定。
@@ -183,7 +237,12 @@ export const createIssueSchema = z
   .object({
     workspace_id: z.string().min(1),
     // KB-CLI-1：标题 200 字上限（API 直调同样受限；CLI 本地先行报错）
-    title: z.string().trim().min(1, 'title 不能为空').max(200, '标题超长：上限 200 字').refine(hasIntactText, encodingError),
+    title: z
+      .string()
+      .trim()
+      .min(1, 'title 不能为空')
+      .max(200, '标题超长：上限 200 字')
+      .refine(hasIntactText, encodingError),
     description: issueText.optional(),
     // CARD-FACE：空描述逃生口（批量建卡 / 纯父卡）；用了它即跳过服务端空面校验
     allow_empty: z.boolean().optional(),
@@ -191,8 +250,10 @@ export const createIssueSchema = z
     status: z.enum(['待规划', '待验收'], { error: 'status 仅支持「待规划」和「待验收」' }).optional(),
     priority: prioritySchema.optional(),
     // TAG-CLEANUP-EXEC：请求边界统一规范化（拆空格/全角逗号、trim、去重），与 CLI parseLabels 同规则
-  labels: z.array(z.string()).transform(normalizeLabels).optional(),
+    labels: z.array(z.string()).transform(normalizeLabels).optional(),
     parent_issue_id: z.string().min(1).nullable().optional(),
+    // agent 路径标记：CLI/MCP 建卡可带 agent_id；服务端据此把终态父卡拉回待规划
+    agent_id: z.string().trim().min(1).optional(),
     // HOME-SYS：归类到某系统；null=未分系统（同区校验在服务层）
     system_id: z.string().min(1).nullable().optional(),
     due_date: dueDateSchema,
@@ -204,7 +265,8 @@ export const createIssueSchema = z
     message: 'attachment_ids 不能重复',
   })
   .refine((value) => value.allow_empty === true || !isBlankIssueDescription(value.description), {
-    message: '描述不能为空：请写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）；批量建卡或纯父卡可传 allow_empty=true 跳过校验',
+    message:
+      '描述不能为空：请写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）；批量建卡或纯父卡可传 allow_empty=true 跳过校验',
     path: ['description'],
   })
   .refine((value) => value.status !== '待验收' || !isBlankIssueDescription(value.description), {
@@ -218,7 +280,7 @@ export const patchIssueSchema = z
     description: issueText.optional(),
     priority: prioritySchema.optional(),
     // TAG-CLEANUP-EXEC：请求边界统一规范化（拆空格/全角逗号、trim、去重），与 CLI parseLabels 同规则
-  labels: z.array(z.string()).transform(normalizeLabels).optional(),
+    labels: z.array(z.string()).transform(normalizeLabels).optional(),
     status: statusNameSchema.optional(),
     sort_order: z.number().int().optional(),
     parent_issue_id: z.string().min(1).nullable().optional(),
@@ -232,22 +294,43 @@ export const patchIssueSchema = z
     // BORROW-0.3：占用代次软校验（缺席放行）；不参与「至少一个更新字段」判定
     fence: z.number().int().min(0).optional(),
   })
-  .refine((v) => ['title','description','priority','labels','status','sort_order','parent_issue_id','system_id','due_date','due_time'].some(k => Object.hasOwn(v, k)), { message: '至少提供一个更新字段' });
+  .refine(
+    (v) =>
+      [
+        'title',
+        'description',
+        'priority',
+        'labels',
+        'status',
+        'sort_order',
+        'parent_issue_id',
+        'system_id',
+        'due_date',
+        'due_time',
+      ].some((k) => Object.hasOwn(v, k)),
+    { message: '至少提供一个更新字段' },
+  );
 
-export const addCommentSchema = z.object({
-  content: issueText,
-  attachment_ids: z.array(z.string().uuid()).max(5).optional(),
-  workspace_id: z.string().min(1).optional(),
-  /** agent 经 kb comment 写评论时声明身份：有 → author='agent:<agent_id>'，无 → 'user' */
-  agent_id: z.string().trim().min(1).optional(),
-  /** P1-5（卡 ae77b31b）：回复的父评论 id（触发路由的 thread-parent/conversation 回落依据） */
-  parent_comment_id: z.string().uuid().optional(),
-  /** P1-6（卡 4b436266）：收件人菜单改选 skip 的 cli（agent id），本条评论不为其派发 */
-  suppress_agent_ids: z.array(z.string().trim().min(1)).optional(),
-  // BORROW-0.3：占用代次软校验（缺席放行）
-  fence: z.number().int().min(0).optional(),
-}).refine((value) => value.content.trim() !== '' || (value.attachment_ids?.length ?? 0) > 0, { message: '评论文字与图片不能同时为空' })
-  .refine((value) => new Set(value.attachment_ids ?? []).size === (value.attachment_ids ?? []).length, { message: 'attachment_ids 不能重复' });
+export const addCommentSchema = z
+  .object({
+    content: issueText,
+    attachment_ids: z.array(z.string().uuid()).max(5).optional(),
+    workspace_id: z.string().min(1).optional(),
+    /** agent 经 kb comment 写评论时声明身份：有 → author='agent:<agent_id>'，无 → 'user' */
+    agent_id: z.string().trim().min(1).optional(),
+    /** P1-5（卡 ae77b31b）：回复的父评论 id（触发路由的 thread-parent/conversation 回落依据） */
+    parent_comment_id: z.string().uuid().optional(),
+    /** P1-6（卡 4b436266）：收件人菜单改选 skip 的 cli（agent id），本条评论不为其派发 */
+    suppress_agent_ids: z.array(z.string().trim().min(1)).optional(),
+    // BORROW-0.3：占用代次软校验（缺席放行）
+    fence: z.number().int().min(0).optional(),
+  })
+  .refine((value) => value.content.trim() !== '' || (value.attachment_ids?.length ?? 0) > 0, {
+    message: '评论文字与图片不能同时为空',
+  })
+  .refine((value) => new Set(value.attachment_ids ?? []).size === (value.attachment_ids ?? []).length, {
+    message: 'attachment_ids 不能重复',
+  });
 
 /** P1-6（卡 4b436266）：发送前 trigger preview——草稿文本经与写路径同一判定函数算收件人，不落库不派发 */
 export const triggerPreviewSchema = z.object({
