@@ -428,4 +428,36 @@ describe('目标工作区（06cfe2c9）', () => {
     await waitFor(() => expect(screen.queryByText('已上传')).toBeNull());
     expect(screen.queryByTestId('new-issue-image-tags')).toBeNull();
   });
+
+  it('标签 chips 编辑器：输入回车添加、已有标签联想、提交带 labels 数组', async () => {
+    setupHandlers();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Seed workspace issues so suggestions are available
+    qc.setQueryData(['issues', 'ws-1'], [
+      { id: 'i1', labels: ['前端', '性能'], workspace_id: 'ws-1', title: 't', description: '', priority: '中', status: '待规划', sort_order: 0, parent_issue_id: null, claimed_by: null, claimed_at: null, session_id: null, comment_count: 0, created_at: 1, updated_at: 1 },
+    ]);
+    render(
+      <QueryClientProvider client={qc}>
+        <NewIssueDialog open workspaceId="ws-1" onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    // Type a label and press Enter to add chip
+    const input = screen.getByTestId('labels-input');
+    await userEvent.type(input, '后端{Enter}');
+    expect(screen.getByTestId('label-chip-后端')).toBeInTheDocument();
+
+    // Suggestions datalist contains existing labels
+    const datalist = document.querySelector('#label-suggestions');
+    expect(datalist).not.toBeNull();
+    const options = Array.from(datalist!.querySelectorAll('option')).map((o) => o.value);
+    expect(options).toContain('前端');
+    expect(options).toContain('性能');
+
+    // Fill title and submit
+    await userEvent.type(screen.getByLabelText('标题'), 'test-labels');
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body.labels).toEqual(['后端']);
+  });
 });

@@ -26,6 +26,8 @@ import {
 import { DraftCardsEditor, useDraftCards } from '../../lib/draftCards';
 import { Modal } from '../ui/Modal';
 import { BUTTON_SECONDARY } from '../ui/buttonStyles';
+import { LabelChipsEditor } from '../detail/LabelChipsEditor';
+import type { Issue } from '@agentboard/shared';
 
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
@@ -81,6 +83,7 @@ export function NewIssueDialog({
   const workspaceLocked = parentIssueId !== null;
   const [targetWorkspaceId, setTargetWorkspaceId] = useState(workspaceId);
   const targetWorkspace = targetWorkspaceId === workspaceId ? workspaceId : targetWorkspaceId;
+  const labelSuggestions = [...new Set((queryClient.getQueryData<Issue[]>(['issues', targetWorkspace]) ?? []).flatMap((i) => i.labels))];
   const { data: workspaces } = useQuery({
     queryKey: WORKSPACES_KEY,
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
@@ -89,7 +92,7 @@ export function NewIssueDialog({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<Priority>('中');
-  const [labelsInput, setLabelsInput] = useState('');
+  const [labels, setLabels] = useState<string[]>([]);
   const [images, setImages] = useState<PendingImage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const nextLocalId = useRef(0);
@@ -255,7 +258,7 @@ export function NewIssueDialog({
       setTitle('');
       setDescription('');
       setPriority('中');
-      setLabelsInput('');
+      setLabels([]);
       setRequirement('');
       setDraft(null);
       setDraftPriority('');
@@ -296,10 +299,7 @@ export function NewIssueDialog({
       title: title.trim(),
       description,
       priority,
-      labels: labelsInput
-        .split(',')
-        .map((t) => t.trim())
-        .filter((t) => t !== ''),
+      labels,
       // 只传附件 id；描述里不写 base64
       attachment_ids: attachmentIds,
       ...(parentIssueId !== null ? { parent_issue_id: parentIssueId } : {}),
@@ -356,7 +356,7 @@ export function NewIssueDialog({
       descriptionRef.current = withImages;
       descriptionCaretRef.current = withImages.length;
       setDescription(withImages);
-      setLabelsInput(result.labels.join(','));
+      setLabels(result.labels);
       if (draftPriority !== '') setPriority(draftPriority);
       setMode('manual');
       setSmartMessage(
@@ -442,17 +442,14 @@ export function NewIssueDialog({
           <option value="高">高</option>
         </select>
       </label>
-      <label className="block text-sm">
-        <span className="mb-1 block text-neutral-600 dark:text-neutral-300">标签（逗号分隔）</span>
-        <input
-          data-testid="new-issue-labels"
-          aria-label="标签"
-          value={labelsInput}
-          onChange={(e) => setLabelsInput(e.target.value)}
-          placeholder="前端, 性能"
-          className={inputCls}
+      <div className="block text-sm">
+        <span className="mb-1 block text-neutral-600 dark:text-neutral-300">标签</span>
+        <LabelChipsEditor
+          labels={labels}
+          suggestions={labelSuggestions}
+          onChange={setLabels}
         />
-      </label>
+      </div>
       {/* 06cfe2c9：目标工作区——默认当前工作区，可改；子任务模式锁定父任务所在工作区 */}
       <label className="block text-sm">
         <span className="mb-1 block text-neutral-600 dark:text-neutral-300">目标工作区</span>
