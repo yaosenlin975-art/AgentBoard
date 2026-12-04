@@ -8,6 +8,7 @@ import { api } from '../../api/client';
 import { createChatSession, listChatSessions } from '../../api/chat';
 import { useWsEvent } from '../../api/wsBus';
 import { SHORTCUT_EVENT, type ShortcutEventDetail } from '../../lib/shortcuts';
+import { useNavStore } from '../../state/navStore';
 import { ChatMessages } from './ChatMessages';
 import { Composer } from './Composer';
 
@@ -16,6 +17,8 @@ const CHAT_SHORTCUT: ShortcutEventDetail['action'] = 'chat';
 export function FloatingChat({ workspaceId }: { workspaceId: string | null }) {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
+  // 卡 c0d784b4：全页私聊（view==='chat'）自身就是聊天界面，右下角 FAB 不再叠加
+  const view = useNavStore((s) => s.view);
 
   // ⌘J 开关（App 级 useShortcuts 派发动作事件）
   useEffect(() => {
@@ -50,6 +53,8 @@ export function FloatingChat({ workspaceId }: { workspaceId: string | null }) {
   useWsEvent((event) => {
     if (event.type === 'chat:message' && !open) setUnread((count) => count + 1);
   });
+
+  if (!open && view === 'chat') return null;
 
   if (!open) {
     return (
