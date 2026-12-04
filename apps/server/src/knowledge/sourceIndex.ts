@@ -1,11 +1,14 @@
 /**
  * KB-DOC-SOURCES-S：普通项目文档只读来源索引。
  *
- * - 递归扫描 `<workspacePath>/Docs` 下所有 `*.md`（`node:fs/promises.readdir(path,{withFileTypes:true})`
- *   手工递归，不引入 glob 依赖）；跳过隐藏项、symlink 与非普通文件。
- * - 只读：不写任何 Docs 文件、不生成索引/锁文件；首次全量扫描后按 mtime_ms+size 差量刷新。
- * - 来源 id 取 rel_path 哈希前 16 位，内容变化不换 id；正文仅在内存缓存供检索，
- *   详情读路径直接读文件。
+ * - 扫描 `<workspacePath>/Docs` 与 `<workspacePath>`（工作区根，e8d88b68）下所有 `*.md`
+ *   （`node:fs/promises.readdir(path,{withFileTypes:true})` 手工递归，不引入 glob 依赖）；
+ *   跳过隐藏项、symlink 与非普通文件。
+ * - 根扫描按目录名排除依赖/构建/虚拟环境目录（ROOT_EXCLUDED_DIRS），并跳过 Docs 目录本身
+ *   （Docs 交给 docs 根扫，避免重复入索引）。
+ * - 只读：不写任何文件；首次全量扫描后按 mtime_ms+size 差量刷新。
+ * - 来源 id = sha256(origin + '\n' + rel_path) 前 16 位：同名的 root/Docs 文件是不同条目；
+ *   内容变化不换 id。正文仅在内存缓存供检索，详情读路径直接读文件。
  */
 import { createHash } from 'node:crypto';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
@@ -13,11 +16,15 @@ import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ApiError } from '../errors.js';
 import { bm25Rank, trigramsOf, type RankedDoc } from './search.js';
 
+export type DocSourceOrigin = 'docs' | 'root';
+
 export interface DocSource {
-  /** rel_path 的 sha256 前 16 位（hex）；内容变化不换 id */
+  /** sha256(origin + rel_path) 前 16 位（hex）；内容变化不换 id */
   id: string;
   workspace_id: string;
-  /** POSIX 相对路径（相对 `<workspacePath>/Docs`） */
+  /** 来源根：docs = `<workspace>/Docs`（rel_path 相对该根）；root = 工作区根（rel_path 相对工作区根） */
+  origin: DocSourceOrigin;
+  /** POSIX 相对路径（docs 根或工作区根） */
   rel_path: string;
   /** 首个 H1 文本；缺省用文件名去 .md */
   title: string;
@@ -26,10 +33,21 @@ export interface DocSource {
   content_hash: string;
 }
 
+/** e8d88b68：根目录扫描跳过的目录名（依赖/构建/虚拟环境——非隐藏但永不属于知识文档） */
+const ROOT_EXCLUDED_DIRS = new Set([
+  'node_modules', 'dist', 'build', 'out', 'coverage', 'target',
+  'Library', '.venv', 'venv', '__pycache__',
+]);
+
 interface SourceEntry extends RankedDoc {
   source: DocSource;
   /** 内存缓存正文，仅供检索；不是事实源 */
   body: string;
+}
+
+interface ScanRoot {
+  origin: DocSourceOrigin;
+  dir: string;
 }
 
 function titleOf(content: string, fileName: string): string {
@@ -40,28 +58,35 @@ function titleOf(content: string, fileName: string): string {
   return fileName.replace(/\.md$/i, '');
 }
 
-function idOf(relPath: string): string {
-  return createHash('sha256').update(relPath).digest('hex').slice(0, 16);
+function idOf(origin: DocSourceOrigin, relPath: string): string {
+  return createHash('sha256').update(`${origin}\n${relPath}`).digest('hex').slice(0, 16);
 }
 
 export class DocSourceIndex {
   private readonly entries = new Map<string, SourceEntry>();
+  private readonly roots: ScanRoot[];
   private scanned = false;
 
-  constructor(private readonly docsDir: string, private readonly workspaceId: string) {}
+  constructor(docsDir: string, private readonly workspaceId: string, rootDir?: string) {
+    this.roots = rootDir === undefined
+      ? [{ origin: 'docs', dir: docsDir }]
+      : [{ origin: 'root', dir: rootDir }, { origin: 'docs', dir: docsDir }];
+  }
 
-  private async scanDir(dir: string, prefix: string, found: Map<string, { mtimeMs: number; bytes: number }>): Promise<void> {
+  private async scanDir(root: ScanRoot, dir: string, prefix: string, found: Map<string, { mtimeMs: number; bytes: number }>, isRootBase: boolean): Promise<void> {
     let dirents;
     try {
       dirents = await readdir(dir, { withFileTypes: true });
     } catch {
-      return; // Docs 目录不存在视为空集
+      return; // 根目录不存在视为空集
     }
     for (const dirent of dirents) {
       if (dirent.name.startsWith('.')) continue; // 隐藏项
       const relPath = prefix === '' ? dirent.name : `${prefix}/${dirent.name}`;
       if (dirent.isDirectory()) {
-        await this.scanDir(join(dir, dirent.name), relPath, found);
+        // root 基座：排除依赖/构建目录；两个根都跳过对方的目录（docs 根不进 root 扫描，反之亦然）
+        if (isRootBase && (ROOT_EXCLUDED_DIRS.has(dirent.name) || (root.origin === 'root' && dirent.name === 'Docs'))) continue;
+        await this.scanDir(root, join(dir, dirent.name), relPath, found, isRootBase);
         continue;
       }
       // 只收普通 *.md：symlink（isFile()=false）与非 .md 一律跳过
@@ -74,14 +99,16 @@ export class DocSourceIndex {
         continue; // 扫描间隙被删除
       }
       if (!stats.isFile()) continue;
-      found.set(relPath, { mtimeMs: stats.mtimeMs, bytes: stats.size });
-      const cached = this.entries.get(relPath);
+      const key = `${root.origin}\n${relPath}`;
+      found.set(key, { mtimeMs: stats.mtimeMs, bytes: stats.size });
+      const cached = this.entries.get(key);
       if (cached !== undefined && cached.source.mtime_ms === stats.mtimeMs && cached.source.bytes === stats.size) continue;
       const content = await readFile(filePath, 'utf8');
-      this.entries.set(relPath, {
+      this.entries.set(key, {
         source: {
-          id: idOf(relPath),
+          id: idOf(root.origin, relPath),
           workspace_id: this.workspaceId,
+          origin: root.origin,
           rel_path: relPath,
           title: titleOf(content, dirent.name),
           bytes: stats.size,
@@ -97,9 +124,11 @@ export class DocSourceIndex {
   /** 差量刷新：mtime+size 未变的条目不重读；消失的文件移除 */
   private async ensureFresh(): Promise<void> {
     const found = new Map<string, { mtimeMs: number; bytes: number }>();
-    await this.scanDir(this.docsDir, '', found);
-    for (const relPath of [...this.entries.keys()]) {
-      if (!found.has(relPath)) this.entries.delete(relPath);
+    for (const root of this.roots) {
+      await this.scanDir(root, root.dir, '', found, root.origin === 'root');
+    }
+    for (const key of [...this.entries.keys()]) {
+      if (!found.has(key)) this.entries.delete(key);
     }
     this.scanned = true;
   }
@@ -125,10 +154,11 @@ export class DocSourceIndex {
       .map(hit => hit.entry.source);
   }
 
-  /** 详情读取时按真实路径重新校验（索引与读取之间文件可能变化） */
+  /** 详情读取时按真实路径重新校验（索引与读取之间文件可能变化）；root 条目以工作区根为界，docs 条目以 Docs 为界 */
   async readBody(source: DocSource): Promise<string> {
+    const baseDir = this.roots.find(root => root.origin === source.origin)?.dir ?? this.roots[0]!.dir;
     try {
-      const root = await realpath(this.docsDir);
+      const root = await realpath(baseDir);
       const candidate = resolve(root, source.rel_path);
       const candidateRelative = relative(root, candidate);
       if (candidateRelative === '' || candidateRelative === '..' || candidateRelative.startsWith(`..${sep}`) || isAbsolute(candidateRelative) || extname(candidate).toLowerCase() !== '.md') {

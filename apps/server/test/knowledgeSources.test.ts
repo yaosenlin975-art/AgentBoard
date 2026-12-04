@@ -189,4 +189,76 @@ describe('knowledge sources REST (KB-DOC-SOURCES-S)', () => {
     const detail = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: guide.id });
     expect(detail.body.body_md).toContain('新增章节内容');
   });
+
+  // ---- e8d88b68：工作区根目录 md 并入来源索引（origin='root'；多根扫描）----
+  describe('workspace-root sources (e8d88b68)', () => {
+    let wsRoot: string;
+    const snapshotRoot = (): Array<{ path: string; mtimeMs: number; size: number }> => {
+      const out: Array<{ path: string; mtimeMs: number; size: number }> = [];
+      const walk = (dir: string): void => {
+        for (const name of readdirSync(dir)) {
+          const full = join(dir, name);
+          if (statSync(full).isDirectory()) walk(full);
+          else out.push({ path: full, mtimeMs: statSync(full).mtimeMs, size: statSync(full).size });
+        }
+      };
+      walk(wsRoot);
+      return out;
+    };
+    beforeEach(() => {
+      wsRoot = join(docs, '..');
+      mkdirSync(join(wsRoot, 'research', 'llmwiki'), { recursive: true });
+      mkdirSync(join(wsRoot, 'node_modules', 'pkg'), { recursive: true });
+      mkdirSync(join(wsRoot, 'Library'), { recursive: true });
+      mkdirSync(join(wsRoot, 'venv', '__pycache__'), { recursive: true });
+      writeFileSync(join(wsRoot, 'research', 'llmwiki', 'brief.md'), '# LLM Wiki 简报\n\n根目录研究笔记\n', 'utf8');
+      writeFileSync(join(wsRoot, 'README.md'), '# 项目自述\n', 'utf8');
+      writeFileSync(join(wsRoot, 'node_modules', 'pkg', 'index.md'), '# 依赖文档\n', 'utf8');
+      writeFileSync(join(wsRoot, 'Library', 'unity.md'), '# Unity 依赖\n', 'utf8');
+      writeFileSync(join(wsRoot, 'venv', '__pycache__', 'cached.md'), '# 缓存\n', 'utf8');
+    });
+
+    it('lists root md with origin=root alongside Docs md, excluding dependency/build dirs and Docs duplication', async () => {
+      const before = snapshotRoot();
+      const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+      expect(list.status).toBe(200);
+      const rels = list.body.items.map((item: { rel_path: string }) => item.rel_path);
+      expect(rels).toContain('README.md');
+      expect(rels).toContain('research/llmwiki/brief.md');
+      expect(rels).toContain('guide.md'); // Docs 根照旧
+      expect(rels).not.toContain('Docs/README.md'); // root 扫描跳过 Docs 目录，不重复入索引
+      expect(rels.some((rel: string) => rel.startsWith('node_modules/'))).toBe(false);
+      expect(rels.some((rel: string) => rel.startsWith('Library/'))).toBe(false);
+      expect(rels.some((rel: string) => rel.startsWith('venv/'))).toBe(false);
+      const brief = list.body.items.find((item: { rel_path: string }) => item.rel_path === 'research/llmwiki/brief.md');
+      expect(brief.origin).toBe('root');
+      expect(brief.title).toBe('LLM Wiki 简报');
+      const guide = list.body.items.find((item: { rel_path: string }) => item.rel_path === 'guide.md');
+      expect(guide.origin).toBe('docs');
+      // 只读：根目录内容与 mtime 不变、无新文件
+      expect(snapshotRoot()).toEqual(before);
+    });
+
+    it('keeps same-named root and Docs files as distinct entries (origin-scoped ids)', async () => {
+      writeFileSync(join(wsRoot, 'guide.md'), '# 同名根文件\n', 'utf8');
+      const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+      const same = list.body.items.filter((item: { rel_path: string }) => item.rel_path === 'guide.md');
+      expect(same).toHaveLength(2);
+      expect(new Set(same.map((item: { id: string }) => item.id)).size).toBe(2);
+      expect(same.map((item: { origin: string }) => item.origin).sort()).toEqual(['docs', 'root']);
+    });
+
+    it('reads root detail body with the same escape protections', async () => {
+      const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+      const brief = list.body.items.find((item: { rel_path: string }) => item.rel_path === 'research/llmwiki/brief.md');
+      const detail = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: brief.id });
+      expect(detail.status).toBe(200);
+      expect(detail.body.body_md).toContain('根目录研究笔记');
+      expect(JSON.stringify(detail.body)).not.toContain(wsRoot);
+      // root 视角逃逸：rel_path 指向工作区外 → 404 不回显
+      const forged = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: 'f'.repeat(16) });
+      expect(forged.status).toBe(404);
+      expect(forged.body.error.code).toBe('KNOWLEDGE_SOURCE_NOT_FOUND');
+    });
+  });
 });

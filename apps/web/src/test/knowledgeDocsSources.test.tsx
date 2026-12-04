@@ -14,6 +14,8 @@ import { KnowledgePanel } from '../components/knowledge/KnowledgePanel';
 
 const doc = { id: 'a1b2c3d4e5f60718', rel_path: 'guide/setup.md', title: '部署指南', bytes: 120, mtime_ms: 1700000000000, content_hash: 'c'.repeat(64) };
 const doc2 = { ...doc, id: 'a1b2c3d4e5f60719', rel_path: 'guide/api.md', title: 'API 说明', bytes: 80 };
+// e8d88b68：root 来源（rel_path 相对工作区根，无 Docs/ 前缀）
+const rootDoc = { id: 'a1b2c3d4e5f60720', origin: 'root' as const, rel_path: 'research/llmwiki/brief.md', title: 'LLM Wiki 摘要', bytes: 64, mtime_ms: 1700000000000, content_hash: 'd'.repeat(64) };
 
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -27,11 +29,15 @@ function mockSources() {
   server.use(
     http.get('/api/knowledge/sources', ({ request }) => {
       listParams = new URL(request.url).searchParams;
-      return HttpResponse.json({ items: [doc, doc2], total: 2 });
+      return HttpResponse.json({ items: [doc, doc2, rootDoc], total: 3 });
     }),
     http.get('/api/knowledge/sources/detail', ({ request }) => {
       detailParams = new URL(request.url).searchParams;
-      return HttpResponse.json({ source: doc, body_md: '# 部署指南\n\n步骤正文' });
+      const id = detailParams.get('id');
+      // e8d88b68：root 条目回 root source，断言打开按钮不拼 Docs/ 前缀
+      return id === rootDoc.id
+        ? HttpResponse.json({ source: rootDoc, body_md: '# LLM Wiki 摘要\n\n根目录研究笔记' })
+        : HttpResponse.json({ source: doc, body_md: '# 部署指南\n\n步骤正文' });
     }),
     http.post('/api/knowledge/files/open', async ({ request }) => {
       openBody = await request.json() as Record<string, unknown>;
@@ -62,6 +68,20 @@ describe('knowledge docs sources view', () => {
     expect(screen.getByText('guide/setup.md')).toBeInTheDocument();
     expect(spy.listParams?.get('workspace_id')).toBe('A');
     expect(spy.listParams?.get('limit')).toBe('50');
+  });
+
+  // e8d88b68：root 来源带「根目录」徽标，docs 来源带「Docs」；打开按钮按 origin 拼工作区相对路径
+  it('labels origin (根目录/Docs) and opens root docs with workspace-relative path', async () => {
+    const spy = mockSources(); mount();
+    await openDocsView();
+    expect(await screen.findByText('LLM Wiki 摘要')).toBeInTheDocument();
+    const origins = screen.getAllByTestId('knowledge-docs-origin').map(node => node.textContent);
+    expect(origins).toEqual(['Docs', 'Docs', '根目录']);
+    fireEvent.click((await screen.findByTestId(`knowledge-docs-item-${rootDoc.id}`)).querySelector('button')!);
+    // 详情 meta 只在数据到位后渲染；正文断言依赖 markdown 解析时机，meta 更稳且直接验证「无 Docs/ 前缀」
+    expect(await screen.findByTestId('knowledge-docs-detail-meta')).toHaveTextContent('research/llmwiki/brief.md');
+    fireEvent.click(screen.getByTestId('provenance-open'));
+    await waitFor(() => expect(spy.openBody).toMatchObject({ workspace_id: 'A', path: 'research/llmwiki/brief.md' }));
   });
 
   it('search submits q with workspace_id and clears', async () => {

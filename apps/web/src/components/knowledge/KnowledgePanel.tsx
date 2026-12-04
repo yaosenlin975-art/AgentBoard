@@ -9,7 +9,7 @@ import {
   type KnowledgeCategory,
   type KnowledgeLanded,
 } from '../../lib/knowledgeGraph';
-import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_CLASS } from '../ui/buttonStyles';
+import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
 import { KnowledgePageDetail, OpenPathButton } from './KnowledgePageDetail';
 import { KnowledgeGraph, prefetchGraphChunk } from './KnowledgeGraph';
 import { Kbd } from '../ui/Kbd';
@@ -23,7 +23,11 @@ import { KnowledgeDeepLinkHistory } from './KnowledgeDeepLinkHistory';
 import { MarkdownView } from '../../lib/markdown';
 
 // DOC-SOURCES-W：普通 Docs 顶层与子目录的 md 只读来源索引（服务端 173e2ca8，id=rel_path sha256 前 16 位）
-interface DocSource { id: string; rel_path: string; title: string; bytes: number; mtime_ms: number; content_hash: string; }
+interface DocSource { id: string; origin?: 'docs' | 'root'; rel_path: string; title: string; bytes: number; mtime_ms: number; content_hash: string; }
+/** e8d88b68：docs 来源相对 Docs/，root 来源相对工作区根；「打开」按钮需要工作区根相对路径 */
+function docWorkspaceRelPath(doc: { origin?: 'docs' | 'root'; rel_path: string }): string {
+  return doc.origin === 'root' ? doc.rel_path : `Docs/${doc.rel_path}`;
+}
 
 type PageItem = Pick<KnowledgePage, 'id' | 'scope' | 'workspace_id' | 'title' | 'revision' | 'status' | 'expires_at'>;
 interface SearchItem extends PageItem { page_id: string; snippet: string }
@@ -339,7 +343,7 @@ export function KnowledgePanel({
           {docsList.isPending && workspaceId !== null && <Skeleton testId="knowledge-docs-skeleton" rows={3} />}
           {docsList.isError && <p role="alert" data-testid="knowledge-docs-error" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{docsList.error.message}</p>}
           {(workspaceId === null || (!docsList.isPending && !docsList.isError && docsItems.length === 0)) && (
-            <EmptyState testId="knowledge-docs-empty" title={workspaceId === null ? '未选择工作区' : docsQuery ? '没有匹配的项目文档' : '暂无项目文档'} hint={workspaceId === null ? '选择工作区后可浏览仓库 Docs/ 下的普通 Markdown 文档' : docsQuery ? '换个关键词，或清除搜索后重试' : '仓库 Docs/ 目录下暂无普通 Markdown 文档'} />
+            <EmptyState testId="knowledge-docs-empty" title={workspaceId === null ? '未选择工作区' : docsQuery ? '没有匹配的项目文档' : '暂无项目文档'} hint={workspaceId === null ? '选择工作区后可浏览仓库根目录与 Docs/ 下的普通 Markdown 文档' : docsQuery ? '换个关键词，或清除搜索后重试' : '仓库根目录与 Docs/ 下暂无普通 Markdown 文档'} />
           )}
           {docsItems.length > 0 && (
             <div ref={docsListRef} data-testid="knowledge-docs-list" aria-busy={docsList.isFetchingNextPage} onScroll={onDocsListScroll} className="min-h-0 max-h-[60vh] flex-1 overflow-auto lg:max-h-none">
@@ -350,6 +354,7 @@ export function KnowledgePanel({
                     <button type="button" aria-current={docsSelected === doc.id ? 'true' : undefined} className="block w-full text-left" onClick={() => setDocsSelected(doc.id)}>
                       <span className="block truncate text-sm font-medium text-ink">{doc.title}</span>
                       <span data-testid="knowledge-docs-meta" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                        <span data-testid="knowledge-docs-origin" className="rounded bg-surface-raised px-1 py-px not-italic">{doc.origin === 'root' ? '根目录' : 'Docs'}</span>
                         <span className="truncate font-mono">{doc.rel_path}</span>
                         <span aria-hidden>·</span>
                         <span className="tabular-nums">{new Date(doc.mtime_ms).toLocaleDateString()}</span>
@@ -370,7 +375,7 @@ export function KnowledgePanel({
         {docsSelected === null
           ? <div data-testid="knowledge-docs-detail-empty" className="min-h-0 min-w-0 flex-1 rounded-lg border border-hairline bg-surface-card px-5 py-4 lg:h-full lg:overflow-y-auto">
               <p className="text-sm font-medium text-ink">从左侧选择项目文档</p>
-              <p className="mt-2 text-xs text-ink-3">仓库 Docs/ 下的普通 Markdown 文档（只读）</p>
+              <p className="mt-2 text-xs text-ink-3">仓库根目录与 Docs/ 下的普通 Markdown 文档（只读）</p>
             </div>
           : <div data-testid="knowledge-docs-detail" className="min-h-0 min-w-0 flex-1 rounded-lg border border-hairline bg-surface-card px-5 py-4 lg:h-full lg:overflow-y-auto">
               {docsDetail.isPending && <Skeleton testId="knowledge-docs-detail-skeleton" rows={4} />}
@@ -379,10 +384,10 @@ export function KnowledgePanel({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="truncate text-base font-medium text-ink">{docsDetail.data.source.title}</h2>
-                    <p data-testid="knowledge-docs-detail-meta" className="mt-1 truncate font-mono text-xs text-ink-3">Docs/{docsDetail.data.source.rel_path}</p>
+                    <p data-testid="knowledge-docs-detail-meta" className="mt-1 truncate font-mono text-xs text-ink-3">{docWorkspaceRelPath(docsDetail.data.source)}</p>
                   </div>
                   {/* 复用既有「打开」按钮（POST /api/knowledge/files/open，路径相对工作区根） */}
-                  <OpenPathButton workspaceId={workspaceId!} target={{ path: `Docs/${docsDetail.data.source.rel_path}`, line: null }} copyPath={`Docs/${docsDetail.data.source.rel_path}`} />
+                  <OpenPathButton workspaceId={workspaceId!} target={{ path: docWorkspaceRelPath(docsDetail.data.source), line: null }} copyPath={docWorkspaceRelPath(docsDetail.data.source)} />
                 </div>
                 <div className="mt-3"><MarkdownView>{docsDetail.data.body_md}</MarkdownView></div>
               </>}

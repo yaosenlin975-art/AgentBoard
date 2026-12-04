@@ -182,12 +182,12 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
 
   const router = Router();
 
-  /** KB-DOC-SOURCES-S：普通项目文档只读来源索引（`<workspacePath>/Docs`；按工作区缓存实例） */
+  /** KB-DOC-SOURCES-S：普通项目文档只读来源索引（`<workspacePath>/Docs` + 工作区根 e8d88b68；按工作区缓存实例） */
   const sourceIndexes = new Map<string, DocSourceIndex>();
   const sourceIndexFor = (workspace: { id: string; path: string }): DocSourceIndex => {
     let index = sourceIndexes.get(workspace.id);
     if (index === undefined) {
-      index = new DocSourceIndex(join(workspace.path, 'Docs'), workspace.id);
+      index = new DocSourceIndex(join(workspace.path, 'Docs'), workspace.id, workspace.path);
       sourceIndexes.set(workspace.id, index);
     }
     return index;
