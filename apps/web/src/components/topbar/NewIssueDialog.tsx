@@ -29,7 +29,7 @@ import { BUTTON_SECONDARY } from '../ui/buttonStyles';
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
 
-/** CARD-FACE：与服务端同口径的空描述判定（Web 只做内联提示，服务端仍是唯一权威）。 */
+/** EMPTY-DESC：与服务端同口径的空描述判定（留空时带 allow_empty=true 提交）。 */
 function isBlankDescription(text: string): boolean {
   const stripped = text
     .replace(/^#{1,6}\s*/gm, '')
@@ -233,6 +233,7 @@ export function NewIssueDialog({
       labels: string[];
       attachment_ids: string[];
       parent_issue_id?: string;
+      allow_empty?: boolean;
     }) => createIssue(body, { idempotencyKey: draftKeyRef.current }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
@@ -273,11 +274,8 @@ export function NewIssueDialog({
   const submit = (e: FormEvent): void => {
     e.preventDefault();
     if (!canSubmit) return;
-    // CARD-FACE：空描述不提交，内联报错（服务端仍会再校验一次）
-    if (isBlankDescription(description)) {
-      setError('描述不能为空：请写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）');
-      return;
-    }
+    // EMPTY-DESC：描述允许留空；留空时带 allow_empty=true 跳过服务端空面校验
+    const blankDescription = isBlankDescription(description);
     create.mutate({
       workspace_id: workspaceId,
       title: title.trim(),
@@ -290,6 +288,7 @@ export function NewIssueDialog({
       // 只传附件 id；描述里不写 base64
       attachment_ids: attachmentIds,
       ...(parentIssueId !== null ? { parent_issue_id: parentIssueId } : {}),
+      ...(blankDescription ? { allow_empty: true } : {}),
     });
   };
 
@@ -402,7 +401,7 @@ export function NewIssueDialog({
         />
       </label>
       <label className="block text-sm">
-        <span className="mb-1 block text-neutral-600 dark:text-neutral-300">描述（markdown，必填：正文 + 验收标准）</span>
+        <span className="mb-1 block text-neutral-600 dark:text-neutral-300">描述（markdown，可选：正文 + 验收标准）</span>
         <textarea
           data-testid="new-issue-description"
           aria-label="描述"

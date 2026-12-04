@@ -20,6 +20,8 @@ export interface CreateIssueInput {
   labels?: string[];
   attachment_ids?: string[];
   parent_issue_id?: string | null;
+  /** 空描述逃生口（服务端 createIssueSchema.allow_empty）：描述留空时置 true 跳过服务端空面校验 */
+  allow_empty?: boolean;
 }
 
 /** 评论入参：content 必填；带附件时附 workspace_id + attachment_ids（服务端投递图片用）；

@@ -234,20 +234,37 @@ describe('新建任务附图', () => {
     expect(issueCalls[0]!.body.attachment_ids).toEqual([]);
   });
 
-  // CARD-FACE：空描述不提交，表单内联报错（服务端仍会再校验一次）
-  it('空描述 / 纯空白描述不提交，内联报错', async () => {
+  // EMPTY-DESC：描述允许留空，留空时带 allow_empty=true 提交
+  it('描述留空仍可提交（带 allow_empty=true）', async () => {
     setupHandlers();
     renderDialog();
 
     await userEvent.type(screen.getByTestId('new-issue-title'), '缺描述的卡');
     await userEvent.click(screen.getByTestId('new-issue-submit'));
-    expect(await screen.findByTestId('new-issue-error')).toHaveTextContent('描述不能为空');
-    expect(issueCalls).toHaveLength(0);
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body.allow_empty).toBe(true);
+  });
 
+  it('描述只有空白字符同样视为留空（带 allow_empty=true）', async () => {
+    setupHandlers();
+    renderDialog();
+
+    await userEvent.type(screen.getByTestId('new-issue-title'), '空白描述的卡');
     await userEvent.type(screen.getByTestId('new-issue-description'), '   ');
     await userEvent.click(screen.getByTestId('new-issue-submit'));
-    expect(await screen.findByTestId('new-issue-error')).toHaveTextContent('描述不能为空');
-    expect(issueCalls).toHaveLength(0);
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body.allow_empty).toBe(true);
+  });
+
+  it('描述有正文时不带 allow_empty', async () => {
+    setupHandlers();
+    renderDialog();
+
+    await userEvent.type(screen.getByTestId('new-issue-title'), '有描述的卡');
+    await userEvent.type(screen.getByTestId('new-issue-description'), '正文与验收标准');
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body.allow_empty).toBeUndefined();
   });
 
   it('切换 workspace 后图片 tag 清空，不跨空间引用', async () => {
