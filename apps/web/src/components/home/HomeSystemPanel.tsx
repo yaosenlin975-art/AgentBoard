@@ -1,89 +1,33 @@
 /**
  * HOME-02（卡 12aa03a4）：当前系统推进与系统管理。
- * 数据源：`GET /api/issues` + `GET /api/decisions` + `GET /api/workspaces/:id/statuses`；
- * 系统管理走 HOME-SYS REST。owner 才能管理系统与切换当前系统；member/viewer 只读。
+ * 数据源：`GET /api/workspaces/:id/statuses`；系统管理走 HOME-SYS REST。
+ * owner 才能管理系统与切换当前系统；member/viewer 只读。
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Issue, WorkspaceSystemProgress, WorkspaceSystemSummary } from '@agentboard/shared';
+import type { WorkspaceSystemProgress, WorkspaceSystemSummary } from '@agentboard/shared';
 import { api } from '../../api/client';
 import { listIssues } from '../../api/endpoints';
-import { useDecisionLists } from '../decisions/useDecisions';
-import type { DecisionListItemDto } from '../decisions/types';
-import { useWorkspaceStatuses, isClosed } from '../../lib/workspaceStatuses';
 
 interface HomeSystemPanelProps {
   workspaceId: string;
   summary: WorkspaceSystemSummary;
   canManage: boolean;
-  onOpenIssue: (issueId: string) => void;
-}
-
-interface ActionRow {
-  id: string;
-  issueId: string;
-  title: string;
-  status: string;
-  blocked: boolean;
-  childPending: boolean;
 }
 
 const inputClass = 'h-8 rounded-lg border border-hairline bg-surface-card px-2 text-xs text-ink outline-none placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 const buttonClass = 'h-8 shrink-0 rounded-lg border border-hairline px-2 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent';
-const listClass = 'mt-1 space-y-1 text-xs text-ink-2';
 
-function statusKind(issue: Issue, byName: Map<string, { kind: 'open' | 'started' | 'review' | 'done' | 'deprecated' | 'blocked' }>): 'open' | 'started' | 'review' | 'done' | 'deprecated' | 'blocked' {
-  const kind = byName.get(issue.status)?.kind;
-  if (kind !== undefined) return kind;
-  if (issue.status === '已关闭') return 'done';
-  return 'open';
-}
-
-/** 待验收卡有未关闭子卡时用于标注；不改变它进待验收组的规则。 */
-function openChildCount(issue: Issue, issues: Issue[]): number {
-  return issues.filter((item) => item.parent_issue_id === issue.id && !isClosed(item.status, undefined)).length;
-}
-
-function toRows(items: Issue[], issues: Issue[]): ActionRow[] {
-  return items.map((item) => ({
-    id: item.id,
-    issueId: item.id,
-    title: item.title,
-    status: item.status,
-    blocked: (item.blocked_by_open_count ?? 0) > 0,
-    childPending: openChildCount(item, issues) > 0,
-  }));
-}
-
-function actionList(rows: ActionRow[], onOpenIssue: (issueId: string) => void): React.ReactNode {
-  if (rows.length === 0) return <li className="text-ink-3">暂无</li>;
-  return rows.map((row) => (
-    <li key={row.id} data-testid={`home-action-${row.id}`} className="flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => onOpenIssue(row.issueId)}
-        className="truncate text-left text-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        {row.title}
-      </button>
-      {row.blocked && <span className="shrink-0 text-ink-3">阻塞</span>}
-      {row.childPending && <span className="shrink-0 text-ink-3">子任务未全部关闭</span>}
-    </li>
-  ));
-}
-
-export function HomeSystemPanel({ workspaceId, summary, canManage, onOpenIssue }: HomeSystemPanelProps) {
+export function HomeSystemPanel({ workspaceId, summary, canManage }: HomeSystemPanelProps) {
   const queryClient = useQueryClient();
   const [newSystemName, setNewSystemName] = useState('');
   const [renames, setRenames] = useState<Record<string, string>>({});
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
-  const { byName } = useWorkspaceStatuses(workspaceId);
   const issuesQuery = useQuery({
     queryKey: ['issues', workspaceId],
     queryFn: () => listIssues(workspaceId),
   });
-  const { active: activeDecisions } = useDecisionLists(workspaceId);
   const issues = issuesQuery.data ?? [];
 
   const systems = useMemo(
@@ -92,28 +36,6 @@ export function HomeSystemPanel({ workspaceId, summary, canManage, onOpenIssue }
   );
   const currentSystemId = summary.current_system_id;
   const currentSystem = systems.find((item) => item.system_id === currentSystemId) ?? null;
-  const currentTasks = useMemo(
-    () => issues.filter((item) => item.system_id === currentSystemId),
-    [issues, currentSystemId],
-  );
-  const currentDecisionIds = useMemo(() => new Set(currentTasks.map((item) => item.id)), [currentTasks]);
-  const currentDecisions = useMemo(
-    () => activeDecisions.filter((item) => currentDecisionIds.has(item.issue_id)),
-    [activeDecisions, currentDecisionIds],
-  );
-  const grouped = useMemo(() => {
-    const byKind = { open: [] as Issue[], started: [] as Issue[], review: [] as Issue[], blocked: [] as Issue[] };
-    for (const item of currentTasks) {
-      switch (statusKind(item, byName)) {
-        case 'open': byKind.open.push(item); break;
-        case 'started': byKind.started.push(item); break;
-        case 'review': byKind.review.push(item); break;
-        case 'blocked': byKind.blocked.push(item); break;
-        default: break;
-      }
-    }
-    return byKind;
-  }, [currentTasks, byName]);
   const unassignedIssues = useMemo(
     () => issues.filter((item) => (item.system_id ?? null) === null),
     [issues],
@@ -171,14 +93,6 @@ export function HomeSystemPanel({ workspaceId, summary, canManage, onOpenIssue }
 
   const allClosed = currentSystem !== null && currentSystem.total > 0 && currentSystem.closed === currentSystem.total;
   const currentName = currentSystem?.name ?? '未设置当前系统';
-  const decisionRows = currentDecisions.map((item: DecisionListItemDto) => ({
-    id: item.id,
-    issueId: item.issue_id,
-    title: `${item.issue_title} · ${item.question}`,
-    status: item.state,
-    blocked: true,
-    childPending: false,
-  }));
 
   return (
     <section
@@ -222,27 +136,6 @@ export function HomeSystemPanel({ workspaceId, summary, canManage, onOpenIssue }
       )}
       {allClosed && (
         <p data-testid={`home-system-complete-${workspaceId}`} className="text-ink-3">本系统任务已全部关闭</p>
-      )}
-
-      {currentSystemId !== null && (
-        <div className="space-y-1">
-          <div data-testid={`home-action-group-${workspaceId}-decisions`} className="rounded border border-hairline p-2">
-            <div className="font-medium text-ink">待决策</div>
-            <ul className={listClass}>{actionList(decisionRows, onOpenIssue)}</ul>
-          </div>
-          <div data-testid={`home-action-group-${workspaceId}-review`} className="rounded border border-hairline p-2">
-            <div className="font-medium text-ink">待验收</div>
-            <ul className={listClass}>{actionList(toRows(grouped.review, issues), onOpenIssue)}</ul>
-          </div>
-          <div data-testid={`home-action-group-${workspaceId}-started`} className="rounded border border-hairline p-2">
-            <div className="font-medium text-ink">进行中</div>
-            <ul className={listClass}>{actionList(toRows(grouped.started, issues), onOpenIssue)}</ul>
-          </div>
-          <div data-testid={`home-action-group-${workspaceId}-open`} className="rounded border border-hairline p-2">
-            <div className="font-medium text-ink">可开工</div>
-            <ul className={listClass}>{actionList(toRows([...grouped.blocked, ...grouped.open], issues), onOpenIssue)}</ul>
-          </div>
-        </div>
       )}
 
       {canManage && (

@@ -209,10 +209,6 @@ function WorkspaceCard({ workspace, summary, active, expanded, onActivate, onTog
           workspaceId={workspace.id}
           summary={summary}
           canManage={workspace.can_manage === true}
-          onOpenIssue={(issueId) => {
-            useAppStore.getState().selectWorkspace(workspace.id);
-            useNavStore.getState().focusIssue(issueId);
-          }}
         />
       )}
     </article>

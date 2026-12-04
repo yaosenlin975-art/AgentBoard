@@ -267,7 +267,7 @@ describe('HOME-02 当前系统推进与系统管理', () => {
     expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('sys-a');
   });
 
-  it('④ 当前系统按决策/待验收/进行中/可开工分组，待验收有未关闭子卡时标注', async () => {
+  it('④ 当前系统设置时不渲染当前工作区任务列表分组', async () => {
     useFixtures([{ ...wsA, can_manage: true }], [summaryA]);
     const issues = [
       makeIssue('review-parent', '父卡标题', '待验收', null, 'sys-a'),
@@ -278,21 +278,14 @@ describe('HOME-02 当前系统推进与系统管理', () => {
     ];
     server.use(
       http.get('/api/issues', () => HttpResponse.json(issues)),
-      http.get('/api/decisions', () => HttpResponse.json({
-        decisions: [makeDecision('dec-1', 'review-parent', '要不要继续？')],
-        counts: { grace: 0, open: 1, stale_open: 0, answered_recent: 0 },
-      })),
     );
     renderWithQuery(<HomeView />);
 
-    await screen.findByTestId('home-action-group-ws-a-decisions');
-    await waitFor(() => expect(screen.getByTestId('home-action-group-ws-a-decisions')).toHaveTextContent('要不要继续？'));
-    expect(screen.getByTestId('home-action-group-ws-a-review')).toHaveTextContent('父卡标题');
-    expect(screen.getByTestId('home-action-group-ws-a-review')).toHaveTextContent('子任务未全部关闭');
-    expect(screen.getByTestId('home-action-group-ws-a-started')).toHaveTextContent('进行中卡');
-    expect(screen.getByTestId('home-action-group-ws-a-started')).toHaveTextContent('阻塞');
-    expect(screen.getByTestId('home-action-group-ws-a-open')).toHaveTextContent('待规划卡');
-    expect(screen.getByTestId('home-assign-ws-a-unassigned')).toBeInTheDocument();
+    await screen.findByTestId('home-system-panel-ws-a');
+    expect(screen.queryByTestId('home-action-group-ws-a-decisions')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-action-group-ws-a-review')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-action-group-ws-a-started')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-action-group-ws-a-open')).not.toBeInTheDocument();
   });
 
   it('⑤ 未分系统任务可归类到系统', async () => {
