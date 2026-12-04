@@ -40,6 +40,9 @@ kb comment <id> --stdin
 Get-Content -Raw desc.md | kb create-issue --workspace <id|名> '<title>' --description-stdin [--labels <a,b>] [--parent <id>]
 kb create-issue --workspace <id|名> '<title>' --file <desc.md> [--labels <a,b>] [--parent <id>]
 Get-Content -Raw title.txt | kb create-issue --workspace <id|名> --title-stdin -d '<description>'
+# PowerShell 中文标题：先设 UTF-8 管道编码，否则服务端报「疑似编码损坏」（U+FFFD）
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Get-Content title.txt -Raw -Encoding UTF8 | kb create-issue <id|名> --title-stdin -d '<description>'
 Get-Content -Raw desc.md | kb update <id> --description-stdin
 
 # 收尾

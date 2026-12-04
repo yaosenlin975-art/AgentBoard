@@ -767,7 +767,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .argument('[workspace]', '工作空间 id 或名称（缺省按 cwd 解析；只给一个位置参数且匹配不上工作区时按标题处理；匹配到工作区时 stderr 会提示）')
     .argument('[title]', '任务标题（与 --title-stdin 二选一；含引号会被拒，走 --title-stdin）')
     .option('--workspace <id|名>', '工作空间 id 或名称（显式给出时优先于位置参数）')
-    .option('--title-stdin', '从 UTF-8 stdin 读标题（不经 PowerShell 分词，允许引号 " \' “ ” 与 & | \\ 任意字符：Get-Content title.txt -Raw | kb create-issue <ws> --title-stdin）')
+    .option('--title-stdin', '从 UTF-8 stdin 读标题（不经 PowerShell 分词，允许引号 " \' “ ” 与 & | \\ 任意字符）。PowerShell 先设 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)，否则中文会被损坏为 ?/U+FFFD；例：Get-Content title.txt -Raw -Encoding UTF8 | kb create-issue <ws> --title-stdin')
     .option('-d, --description <text>', '任务描述（短文本；多行、含引号请用 --description-stdin/--file）')
     .option('--description-stdin', '从 UTF-8 stdin 读完整描述（剥 BOM、CRLF→LF、去末尾一个换行；与 -d 互斥）')
     .option('--file <path>', '从 UTF-8 文件读取任务描述（与 -d/--description-stdin 互斥）')

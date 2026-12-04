@@ -109,6 +109,14 @@ describe('create-issue 标题安全（本地拒绝，不发请求）', () => {
     const empty = await run(['create-issue', 'ws1', '--title-stdin'], '   \n');
     expect(empty.code).not.toBe(0);
     expect(empty.err).toContain('--title-stdin 读到的标题为空');
+
+    // KB-ENC-PS：--help 必须写明 PowerShell UTF-8 管道标准用法（编码损坏的修复入口）
+    // commander 按终端宽度折行，比较前先把空白折叠
+    const help = await run(['create-issue', '--help']);
+    expect(help.code).toBe(0);
+    const helpText = (help.out + help.err).replace(/\s+/g, ' ');
+    expect(helpText).toContain('[System.Text.UTF8Encoding]::new($false)');
+    expect(helpText).toContain('-Encoding UTF8 | kb create-issue <ws> --title-stdin');
   });
 
   // P3：--title-stdin 是报错指定的「引号安全通道」，它本身不能也拒引号

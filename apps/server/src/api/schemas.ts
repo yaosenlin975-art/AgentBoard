@@ -115,7 +115,9 @@ function hasIntactText(value: string): boolean {
 }
 
 const encodingError =
-  '疑似编码损坏（连续三个以上 ASCII 问号或替换字符 U+FFFD）。请从原文重新提交，命令行输入请使用 UTF-8。';
+  '疑似编码损坏（连续三个以上 ASCII 问号或替换字符 U+FFFD）。请从原文重新提交，命令行输入请使用 UTF-8。'
+  + 'PowerShell 管道默认编码会损坏中文，先执行 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)，'
+  + '再 Get-Content title.txt -Raw -Encoding UTF8 | kb create-issue <ws> --title-stdin';
 const issueText = z.string().refine(hasIntactText, encodingError);
 
 // ---- 工作区变更日志（LOG01，设计 §6）----

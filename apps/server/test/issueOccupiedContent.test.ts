@@ -58,6 +58,15 @@ describe('任务文本编码校验', () => {
     expect((await request(app).get(url)).body).toMatchObject({ title: '原标题', status: '进行中', claimed_by: 'agent-a' });
     expect((await request(app).get(`${url}/comments`)).body).toEqual([]);
   });
+
+  it('编码损坏报错附带 PowerShell UTF-8 管道修复提示（KB-ENC-PS）', async () => {
+    const response = await request(app).post('/api/issues')
+      .send({ workspace_id: workspaceId, title: '中文标题变 ???', description: '描述' });
+    expect(response.body.error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: expect.stringMatching(/PowerShell.*OutputEncoding.*--title-stdin/),
+    });
+  });
 });
 
 afterEach(() => t.cleanup());

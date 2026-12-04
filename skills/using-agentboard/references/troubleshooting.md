@@ -25,6 +25,7 @@
 - 参数含引号、`&`、`|`、反斜杠时用单引号，内部单引号写两次。
 - 多行正文走 `Get-Content -Raw file | kb ... --stdin`。
 - 设置 `$OutputEncoding = New-Object System.Text.UTF8Encoding($false)`。
+- 中文经管道变 `?`/`U+FFFD`、服务端报 `VALIDATION_ERROR ... 疑似编码损坏`：先设 `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)`，再用 `Get-Content title.txt -Raw -Encoding UTF8 | kb create-issue <ws> --title-stdin`；`kb create-issue` 没有 `--title` 选项，标题是位置参数或 `--title-stdin`。
 - 下游早退导致 EPIPE 时 CLI 静默结束且退出 0；需要精确机器结果就落盘或改用 `--raw-json`。
 
 ## 编码

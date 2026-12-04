@@ -347,6 +347,9 @@ cd packages/cli && npm link   # 或直接 node packages/cli/dist/index.js <命�
 ```bash
 kb create-space <name> <path>        # 创建工作空间；path 必须已存在且是目录
 kb create-issue <workspace> <title> -d '<描述>'  # 创建任务；workspace 用 id 或名称，描述必填；长描述 --description-stdin 管道读入（与 -d 互斥），一次建卡
+# PowerShell 中文标题：没有 --title 选项；先设 UTF-8 管道编码再走 stdin，否则报「疑似编码损坏」（U+FFFD）
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Get-Content title.txt -Raw -Encoding UTF8 | kb create-issue <workspace> --title-stdin -d '<描述>'
 kb list-spaces
 kb list-tasks [--workspace <id|名>] [--status 待规划]  # 缺省只列未完成无主卡；--status 给该状态全貌，不叠加无主筛选
 kb next [--workspace <id|名>] [--limit N] [--offset N]  # 找可领卡入口（待规划 · 无占用 · 前置已解除）；agent-v1 表头 READY，NEXT 游标配 --offset 续页，未解除前置出 BLOCKED 段
