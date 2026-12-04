@@ -27,6 +27,8 @@ interface MoveConflict {
   targetTitle: string;
 }
 
+const EDITABLE_TREE_STATUSES = new Set(['待规划', '待验收']);
+
 export function IssueCardTreeExtras({
   issue,
   allIssues,
@@ -139,32 +141,36 @@ export function IssueCardTreeExtras({
             {expanded ? '▾' : '▸'} 子任务
           </button>
         )}
-        <button
-          type="button"
-          data-testid={`card-create-child-${issue.id}`}
-          disabled={busy}
-          onClick={(event) => { stop(event); setCreating((value) => !value); setError(null); }}
-          className="rounded px-1 text-ink-3 hover:bg-surface-raised hover:text-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
-        >
-          新建子任务
-        </button>
-        <button
-          type="button"
-          data-testid={`card-move-parent-${issue.id}`}
-          disabled={busy || occupied}
-          title={occupied ? '占用中的任务不能更改父级' : undefined}
-          onClick={(event) => {
-            stop(event);
-            setMoving((value) => !value);
-            setOpenedAt(issue.updated_at);
-            setParentId(issue.parent_issue_id ?? '');
-            setConflict(null);
-            setError(null);
-          }}
-          className="rounded px-1 text-ink-3 hover:bg-surface-raised hover:text-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
-        >
-          移动 / 更改父级
-        </button>
+        {EDITABLE_TREE_STATUSES.has(issue.status) && (
+          <>
+            <button
+              type="button"
+              data-testid={`card-create-child-${issue.id}`}
+              disabled={busy}
+              onClick={(event) => { stop(event); setCreating((value) => !value); setError(null); }}
+              className="rounded px-1 text-ink-3 hover:bg-surface-raised hover:text-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+            >
+              新建子任务
+            </button>
+            <button
+              type="button"
+              data-testid={`card-move-parent-${issue.id}`}
+              disabled={busy || occupied}
+              title={occupied ? '占用中的任务不能更改父级' : undefined}
+              onClick={(event) => {
+                stop(event);
+                setMoving((value) => !value);
+                setOpenedAt(issue.updated_at);
+                setParentId(issue.parent_issue_id ?? '');
+                setConflict(null);
+                setError(null);
+              }}
+              className="rounded px-1 text-ink-3 hover:bg-surface-raised hover:text-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+            >
+              移动 / 更改父级
+            </button>
+          </>
+        )}
       </div>
       {creating && (
         <form

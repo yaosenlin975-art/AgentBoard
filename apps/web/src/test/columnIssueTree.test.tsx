@@ -231,6 +231,28 @@ describe('列内树父子编辑入口', () => {
     expect(screen.getByTestId('card-move-parent-D')).toBeDisabled();
     expect(screen.getByTestId('card-create-child-D')).toBeEnabled();
   });
+
+  it('进行中/已关闭/已废弃任务不显示新建子任务与更改父级，待规划/待验收仍显示', async () => {
+    const matrix = [
+      makeIssue('plan', { status: '待规划' }),
+      makeIssue('doing', { status: '进行中' }),
+      makeIssue('review', { status: '待验收' }),
+      makeIssue('done', { status: '已关闭' }),
+      makeIssue('deprecated', { status: '已废弃' as Issue['status'] }),
+    ];
+    mockIssues(matrix);
+    renderBoard();
+    await screen.findByTestId('issue-card-deprecated');
+
+    for (const id of ['plan', 'review']) {
+      expect(screen.getByTestId(`card-create-child-${id}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`card-move-parent-${id}`)).toBeInTheDocument();
+    }
+    for (const id of ['doing', 'done', 'deprecated']) {
+      expect(screen.queryByTestId(`card-create-child-${id}`)).not.toBeInTheDocument();
+      expect(screen.queryByTestId(`card-move-parent-${id}`)).not.toBeInTheDocument();
+    }
+  });
 });
 
 describe('拖拽排序与树结构', () => {
