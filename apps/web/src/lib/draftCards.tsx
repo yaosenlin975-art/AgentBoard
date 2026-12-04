@@ -25,6 +25,8 @@ export interface DraftCardsOptions {
   attachmentIds?: string[];
   onAllCreated?: () => void;
   onNotice?: (message: string) => void;
+  /** 创建成功后回传新任务 id（用于「创建并派发」；无此需求时不传） */
+  onIssuesCreated?: (issueIds: string[]) => void;
 }
 
 export interface DraftCardsController {
@@ -79,9 +81,10 @@ export function useDraftCards(options: DraftCardsOptions): DraftCardsController 
     }
     setCreating(true);
     const rows: CardResult[] = [];
+    const createdIds: string[] = [];
     for (const card of chosen) {
       try {
-        await createIssue(
+        const created = await createIssue(
           {
             workspace_id: options.workspaceId,
             title: card.title.trim(),
@@ -92,6 +95,7 @@ export function useDraftCards(options: DraftCardsOptions): DraftCardsController 
           },
           { idempotencyKey: crypto.randomUUID() },
         );
+        createdIds.push(created.id);
         rows.push({ localId: card.localId, title: card.title.trim(), ok: true });
       } catch (e) {
         rows.push({ localId: card.localId, title: card.title.trim(), ok: false, error: e instanceof Error ? e.message : '创建失败' });
@@ -102,6 +106,7 @@ export function useDraftCards(options: DraftCardsOptions): DraftCardsController 
     setResults({ ok: okCount, fail: failCount, rows });
     setCreating(false);
     await queryClient.invalidateQueries({ queryKey: ['issues', options.workspaceId] });
+    if (createdIds.length > 0) options.onIssuesCreated?.(createdIds);
     const okIds = rows.filter((row) => row.ok).map((row) => row.localId);
     const rest = (cards ?? []).filter((card) => !okIds.includes(card.localId));
     setCards(rest.length > 0 ? rest : null);

@@ -18,6 +18,7 @@ import { api } from '../../api/client';
 import { listIssues } from '../../api/endpoints';
 import { SHORTCUT_EVENT, type ShortcutEventDetail } from '../../lib/shortcuts';
 import { resolveKnowledgeScope } from '../../lib/knowledgeScope';
+import { SMART_CREATE_EVENT } from '../../lib/smartCreateEvents';
 
 /** 每类动态结果最多渲染条数（本地客户端过滤的截断） */
 const MAX_DYNAMIC = 8;
@@ -91,6 +92,10 @@ export function CommandPalette() {
       window.dispatchEvent(new CustomEvent<ShortcutEventDetail>(SHORTCUT_EVENT, { detail: { action: 'new-issue' } }));
     }, 0);
   };
+  const smartCreate = (): void => {
+    close();
+    window.dispatchEvent(new CustomEvent(SMART_CREATE_EVENT));
+  };
   const openIssue = (issueId: string): void => {
     close();
     useNavStore.getState().focusIssue(issueId);
@@ -154,6 +159,17 @@ export function CommandPalette() {
               className="flex cursor-pointer items-center justify-between rounded px-2 py-1.5 text-sm text-ink data-[selected=true]:bg-accent-soft"
             >
               <span>新建任务</span>
+              <span className="text-xs text-ink-3">命令</span>
+            </Command.Item>
+          ) : null}
+          {needle === '' || matches('智能创建') ? (
+            <Command.Item
+              value="smart-create"
+              data-testid="palette-item-smart-create"
+              onSelect={smartCreate}
+              className="flex cursor-pointer items-center justify-between rounded px-2 py-1.5 text-sm text-ink data-[selected=true]:bg-accent-soft"
+            >
+              <span>智能创建</span>
               <span className="text-xs text-ink-3">命令</span>
             </Command.Item>
           ) : null}

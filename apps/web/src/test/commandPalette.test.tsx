@@ -55,6 +55,7 @@ describe('CommandPalette', () => {
     expect(screen.getByTestId('command-palette')).toBeInTheDocument();
     expect(screen.getByTestId('palette-item-view-board')).toBeInTheDocument();
     expect(screen.getByTestId('palette-item-new-issue')).toBeInTheDocument();
+    expect(screen.getByTestId('palette-item-smart-create')).toBeInTheDocument();
     dispatchPalette();
     expect(screen.queryByTestId('command-palette')).not.toBeInTheDocument();
   });

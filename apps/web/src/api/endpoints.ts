@@ -57,6 +57,14 @@ export function deleteIssue(issueId: string): Promise<void> {
   return api.del<void>(`/api/issues/${issueId}`);
 }
 
+/** SMART-CREATE-PANEL：创建并派发时逐张触发 agent run（服务端契约见 Docs/api.md） */
+export function dispatchIssue(
+  issueId: string,
+  body: { cli: string; prompt: string; model?: string; workspace_id?: string; fresh?: boolean },
+): Promise<{ run: unknown }> {
+  return api.post<{ run: unknown }>(`/api/issues/${issueId}/dispatch`, body);
+}
+
 /** 释放占用（响应体为 { ...issue, comment }，调用方自行剥离 comment） */
 export function releaseIssue(issueId: string): Promise<Issue> {
   return api.post<Issue>(`/api/issues/${issueId}/release`);
