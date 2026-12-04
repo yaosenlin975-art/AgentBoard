@@ -167,6 +167,7 @@ export const IssueCard = memo(function IssueCard({
   selected = false,
   onToggleSelect,
   depth,
+  reparentTarget = false,
   treeExtras,
 }: {
   issue: Issue;
@@ -178,6 +179,8 @@ export const IssueCard = memo(function IssueCard({
   onToggleSelect?: (id: string) => void;
   /** 列内树深度（根 = 1）；可断言 DOM 量级 */
   depth?: number;
+  /** 卡⑥：拖拽悬停认定本卡为归子目标（松手后拖动卡将成为本卡子任务） */
+  reparentTarget?: boolean;
   /** 列内树附加区（后代进度 / 展开 / 父子编辑入口），放在拖拽 activator 之外 */
   treeExtras?: ReactNode;
 }) {
@@ -230,9 +233,10 @@ export const IssueCard = memo(function IssueCard({
       style={style}
       data-testid={`issue-card-${issue.id}`}
       data-depth={depth}
+      data-reparent-target={reparentTarget ? 'true' : undefined}
       data-selected={highlighted ? 'true' : selectable ? 'false' : undefined}
       aria-disabled={frozen || undefined}
-      title={locked ? '等待决策回答，暂不可拖动' : claimed ? '占用中，不可拖动' : undefined}
+      title={locked ? '等待决策回答，暂不可拖动' : claimed ? '占用中，不可拖动' : reparentTarget ? '松手后将成为该任务的子任务' : undefined}
       // AUDIT-P0（I-01）：卡片本身可 Tab 聚焦、可 Enter/Space 打开详情，并且 focus-visible 有可见描边。
       // Space 的归属见 onKeyDown 注释：未占用卡片的 Space 留给 dnd-kit 键盘抓取，不抢。
       role="button"
@@ -263,9 +267,18 @@ export const IssueCard = memo(function IssueCard({
       }}
       onPointerDown={onPointerDown}
       onClick={onClick}
-      className={`${CARD_CLASS} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isDragging ? 'opacity-50' : ''} ${highlighted ? 'border-accent bg-accent-soft/40' : ''}`}
+      className={`${CARD_CLASS} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isDragging ? 'opacity-50' : ''} ${highlighted ? 'border-accent bg-accent-soft/40' : ''} ${reparentTarget ? 'ring-2 ring-accent' : ''}`}
     >
       <IssueCardPriority issue={issue} />
+      {reparentTarget && (
+        <span
+          data-testid={`reparent-hint-${issue.id}`}
+          aria-live="polite"
+          className="absolute inset-x-0 top-0 z-10 rounded-t-xl bg-accent px-2 py-0.5 text-[10px] font-medium text-accent-ink"
+        >
+          松手后成为「{issue.title}」的子任务
+        </span>
+      )}
       {selectable && (
         <span
           data-testid={`card-select-${issue.id}`}

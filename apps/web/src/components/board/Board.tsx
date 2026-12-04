@@ -15,6 +15,7 @@ import {
   useSensors,
   type DragEndEvent,
   type DragStartEvent,
+  type DragOverEvent,
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import type { Issue } from '@agentboard/shared';
@@ -22,6 +23,7 @@ import { listIssues as listIssuesApi, patchIssue as patchIssueApi } from '../../
 import { freezeIssueCache } from '../../api/ws-updaters';
 import { NO_SELECTED_LABELS, useAppStore } from '../../state/appStore';
 import { commitDrop, detectDropCollision, groupByColumn, resolveDrop } from '../../lib/dnd';
+import { resolveReparent, type ReparentPatch } from '../../lib/reparent';
 import { mapWithConcurrency } from '../../lib/promisePool';
 import { buildIssueTreeFilter } from '../../lib/issueTree';
 import { Column } from './Column';
@@ -87,6 +89,15 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
+  // 卡⑥（ad3af188）：拖拽改父级 —— 悬停在目标卡上超过阈值即切换为「归子」意图。
+  // REPARENT_DWELL_MS 是物理世界的旋钮：太短会误触（普通排序路过卡片就归子），太长手感钝。
+  // ponytail: 500ms 固定阈值，若用户反馈误触/迟钝再按目标卡尺寸自适应。
+  const REPARENT_DWELL_MS = 500;
+  const [reparentTargetId, setReparentTargetId] = useState<string | null>(null);
+  const hoverSinceRef = useRef<{ overId: string; since: number } | null>(null);
+  const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 卡⑥：onDragOver 闭包里取「当前拖动卡」—— ref 避免 handleDragOver 依赖 activeDrag 导致频繁重建
+  const activeDragIdRef = useRef<string | null>(null);
   // P3-14：拖拽沉降冻结的 release（拖拽开始取，结算/取消/卸载时释放）
   const dragFreezeRef = useRef<(() => void) | null>(null);
   useEffect(() => () => { dragFreezeRef.current?.(); }, []);
@@ -408,6 +419,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     if (!issue) return;
     const width = event.active.rect.current.initial?.width;
     setActiveDrag({ issue, ...(width && width > 0 ? { width } : {}) });
+    activeDragIdRef.current = String(event.active.id);
     // P3-14：拖拽期间冻结 issue 缓存，WS issue.changed 挂起，防止打翻即将产生的乐观移动
     if (workspaceId !== null) dragFreezeRef.current = freezeIssueCache(queryClient, workspaceId);
   };
@@ -418,9 +430,45 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     dragFreezeRef.current = null;
   };
 
+  /** 卡⑥：清掉悬停判定状态（拖拽结束/取消时调用） */
+  const clearReparentIntent = (): void => {
+    if (dwellTimerRef.current !== null) clearTimeout(dwellTimerRef.current);
+    dwellTimerRef.current = null;
+    hoverSinceRef.current = null;
+    setReparentTargetId(null);
+  };
+
+  const handleDragOver = (event: DragOverEvent): void => {
+    const overId = event.over ? String(event.over.id) : null;
+    if (overId === null || overId.startsWith('column:')) {
+      clearReparentIntent();
+      return;
+    }
+    if (hoverSinceRef.current?.overId === overId) return;
+    if (dwellTimerRef.current !== null) clearTimeout(dwellTimerRef.current);
+    hoverSinceRef.current = { overId, since: Date.now() };
+    dwellTimerRef.current = setTimeout(() => {
+      if (hoverSinceRef.current?.overId !== overId || !issues) return;
+      const intent = resolveReparent(issues, String(activeDragIdRef.current), overId);
+      if (intent !== null) setReparentTargetId(overId);
+      else setReparentTargetId(null);
+    }, REPARENT_DWELL_MS);
+  };
+
   const handleDragEnd = (event: DragEndEvent): void => {
     setActiveDrag(null);
+    activeDragIdRef.current = null;
     const { active, over } = event;
+    const reparentId = reparentTargetId;
+    clearReparentIntent();
+    // 卡⑥：悬停已达阈值且落点仍是这张卡 → 归子（改父级），不再走排序结算
+    if (reparentId !== null && over && String(over.id) === reparentId && issues && workspaceId !== null) {
+      const intent: ReparentPatch | null = resolveReparent(issues, String(active.id), reparentId);
+      if (intent !== null) {
+        commitReparent(intent);
+        return;
+      }
+    }
     if (!over || !issues) {
       releaseDragFreeze();
       return;
@@ -438,6 +486,48 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
       onError: (err) => setError(err instanceof Error ? err.message : '移动失败，请重试'),
       onSettled: releaseDragFreeze,
     });
+  };
+
+  /** 卡⑥：归子提交 —— PATCH parent_issue_id（CAS）+ 终态父卡拉回待规划（对齐服务端 agent 路径 PARENT_REOPEN_KINDS） */
+  const commitReparent = (intent: ReparentPatch): void => {
+    if (workspaceId === null) return;
+    const child = (issues ?? []).find((item) => item.id === intent.id);
+    const parent = (issues ?? []).find((item) => item.id === intent.parent_issue_id);
+    if (!child || !parent) {
+      releaseDragFreeze();
+      return;
+    }
+    const finish = (): void => {
+      releaseDragFreeze();
+      void queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
+    };
+    patchIssueApi(child.id, {
+      workspace_id: workspaceId,
+      expected_updated_at: child.updated_at,
+      parent_issue_id: intent.parent_issue_id,
+    })
+      .then(() => {
+        // 终态父卡（review/done/deprecated）挂上非终态子卡后回「待规划」：
+        // 服务端只在 create 的 agent 路径做这件事，用户路径（PATCH）由这里补齐。
+        // 父卡占用中时服务端会 409 —— 归子关系已成立，回退失败只提示，不回滚。
+        const parentKind = statuses.byName.get(parent.status)?.kind;
+        if (parentKind === 'review' || parentKind === 'done' || parentKind === 'deprecated') {
+          return patchIssueApi(parent.id, {
+            workspace_id: workspaceId,
+            expected_updated_at: parent.updated_at,
+            status: '待规划',
+          }).catch((err: unknown) => {
+            setError(err instanceof Error ? err.message : '父任务回待规划失败，请手动调整');
+            return null;
+          });
+        }
+        return null;
+      })
+      .then(() => finish())
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : '更改父级失败，请重试');
+        finish();
+      });
   };
 
   return (
@@ -589,8 +679,9 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
           sensors={sensors}
           collisionDetection={detectDropCollision}
           onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => { setActiveDrag(null); releaseDragFreeze(); }}
+          onDragCancel={() => { setActiveDrag(null); activeDragIdRef.current = null; clearReparentIntent(); releaseDragFreeze(); }}
         >
           {/* 列容器（BOARD-COLS / AUDIT-BOARD I-05）：grid 自适应，列数取当前列数组长度（不写死 4）。
               每列 minmax(240px, 1fr)：1440 宽下五列不横向滚动；列少时 1fr 撑满容器、右侧不留白；
@@ -624,6 +715,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
                 onToggleSelect={toggleCardSelection}
                 onToggleSelectColumn={toggleColumnSelection}
                 onCreateChild={openNewChild}
+                reparentTargetId={reparentTargetId}
                 {...(!archived && status === '待规划' ? { onCreateIssue: openNewIssue } : {})}
                 {...(status === '进行中' ? { onReleaseRunning: openReleaseRunning } : {})}
                 {...(status === '待规划'

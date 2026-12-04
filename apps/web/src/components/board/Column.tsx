@@ -37,6 +37,7 @@ export const Column = memo(function Column({
   selectedIds,
   onToggleSelect,
   onToggleSelectColumn,
+  reparentTargetId = null,
   loading = false,
   leafOnly = false,
 }: {
@@ -61,6 +62,8 @@ export const Column = memo(function Column({
   onToggleSelect?: (id: string) => void;
   /** 选择态下列头整列 toggle：只增删本列 id（全选本列 / 清空本列） */
   onToggleSelectColumn?: (ids: readonly string[]) => void;
+  /** 卡⑥（ad3af188）：当前拖拽悬停认定的归子目标卡 id；命中卡描一圈强调，提示「松手后成为其子任务」 */
+  reparentTargetId?: string | null;
   /**
    * PERF-9：真实加载中（React Query isPending）才为 true —— 渲染列骨架，不把 `[]` 当真空态。
    */
@@ -117,6 +120,7 @@ export const Column = memo(function Column({
           selected={selectedIds?.has(node.issue.id) ?? false}
           onToggleSelect={onToggleSelect}
           depth={node.depth}
+          reparentTarget={reparentTargetId === node.issue.id}
           treeExtras={
             <IssueCardTreeExtras
               issue={node.issue}
