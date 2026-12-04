@@ -2,8 +2,8 @@
  * SettingsDialog 测试（issue 65898a1b）：打开拉取接口值回填、保存发 PATCH、
  * 服务端 400 展示错误且不关闭、主题三选项即时生效（html.dark + localStorage）并同步选中态。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
@@ -32,6 +32,16 @@ beforeEach(() => {
   setTheme('system'); // 归一主题单一状态源（同步 currentTheme + 移除 dark class）
   // 账号管理区已随 W2 移除，无需再 mock /api/managed-accounts*
 });
+
+afterEach(() => {
+  delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+});
+
+function installShellCapture(initial: string): ReturnType<typeof vi.fn> {
+  const invoke = vi.fn(async (command: string) => command === 'capture_get_shortcut' ? initial : undefined);
+  (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke };
+  return invoke;
+}
 
 describe('SettingsDialog', () => {
   it('打开拉取 GET /api/settings 并回填端口/并发上限；中心库路径不再重复给输入框', async () => {
@@ -157,5 +167,41 @@ it('设置里不再混入账号管理内容（SETTINGS-CLEAN）：无 accounts-*
     // 设置自身内容仍在（不是靠整块卸载来「清理」）
     expect(screen.getByTestId('settings-save')).toBeInTheDocument();
     expect(screen.getByTestId('settings-version')).toBeInTheDocument();
+  });
+
+  it('57b5f320：设置页显示截图热键并提供可见的立即截引入口', async () => {
+    server.use(http.get('/api/settings', () => HttpResponse.json(settingsPayload)));
+    const invoke = installShellCapture('alt+t');
+    renderSettings();
+    await screen.findByDisplayValue('9000');
+
+    expect(screen.getByTestId('settings-section-capture-shortcut')).toBeInTheDocument();
+    expect(await screen.findByTestId('settings-capture-shortcut-current')).toHaveTextContent('alt+t');
+    await userEvent.click(screen.getByTestId('settings-capture-shortcut-trigger'));
+    expect(invoke).toHaveBeenCalledWith('capture_start');
+  });
+
+  it('57b5f320：截图热键与应用内快捷键冲突时提示占用者且不写壳配置', async () => {
+    server.use(http.get('/api/settings', () => HttpResponse.json(settingsPayload)));
+    const invoke = installShellCapture('alt+t');
+    renderSettings();
+    await screen.findByDisplayValue('9000');
+
+    await userEvent.click(screen.getByTestId('settings-capture-shortcut-edit'));
+    fireEvent.keyDown(screen.getByTestId('settings-capture-shortcut-recording'), { key: 'k', code: 'KeyK', ctrlKey: true });
+    expect(await screen.findByTestId('settings-capture-shortcut-error')).toHaveTextContent('命令面板');
+    expect(invoke).not.toHaveBeenCalledWith('capture_set_shortcut', { shortcut: 'ctrl+k' });
+  });
+
+  it('57b5f320：无冲突的截图热键写壳配置并回显', async () => {
+    server.use(http.get('/api/settings', () => HttpResponse.json(settingsPayload)));
+    const invoke = installShellCapture('ctrl+shift+t');
+    renderSettings();
+    await screen.findByDisplayValue('9000');
+
+    await userEvent.click(screen.getByTestId('settings-capture-shortcut-edit'));
+    fireEvent.keyDown(screen.getByTestId('settings-capture-shortcut-recording'), { key: 't', code: 'KeyT', altKey: true });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('capture_set_shortcut', { shortcut: 'alt+t' }));
+    expect(await screen.findByTestId('settings-capture-shortcut-current')).toHaveTextContent('alt+t');
   });
 });

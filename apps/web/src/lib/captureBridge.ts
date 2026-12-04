@@ -66,6 +66,32 @@ export async function readOcrAvailability(): Promise<OcrAvailability | null> {
   }
 }
 
+/** 读取壳侧当前截图全局热键（默认 alt+t）；浏览器或命令失败时返回 null。 */
+export async function readCaptureShortcut(): Promise<string | null> {
+  const tauri = internals();
+  if (tauri === undefined) return null;
+  try {
+    const result = await tauri.invoke<unknown>('capture_get_shortcut');
+    return typeof result === 'string' && result.trim() !== '' ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 改绑壳侧截图全局热键；失败时抛出的消息直接展示给用户。 */
+export async function setCaptureShortcut(shortcut: string): Promise<void> {
+  const tauri = internals();
+  if (tauri === undefined) return;
+  await tauri.invoke('capture_set_shortcut', { shortcut });
+}
+
+/** 主动触发一次截图，与全局热键走同一条壳侧实现；浏览器里无壳可触发。 */
+export async function triggerCapture(): Promise<void> {
+  const tauri = internals();
+  if (tauri === undefined) return;
+  await tauri.invoke('capture_start');
+}
+
 /** 关闭 capture 浮窗；浏览器里无壳可关，直接忽略。 */
 export function invokeCaptureClose(): void {
   const tauri = internals();

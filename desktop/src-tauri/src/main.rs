@@ -17,6 +17,7 @@
 mod autostart;
 mod capture;
 mod capture_geom;
+mod capture_shortcut;
 mod screen_access;
 mod diagnostics;
 mod ocr;
@@ -1749,7 +1750,8 @@ fn main() {
         // DEC-7：系统通知插件。Tauri v2 的插件必须在 builder 上注册，仅给 capabilities 权限不够；
         // 权限范围见 capabilities/decision-notifications.json（只覆盖 main 窗口与 127.0.0.1:8787）。
         .plugin(tauri_plugin_notification::init())
-        // capture-1/2：全局热键插件。alt+t 在 setup 里注册；回调触发截屏覆盖层（capture-2，GDI+原生 Win32）。
+        // capture-1/2 / 57b5f320：全局热键插件。用户配置的截图热键（默认 alt+t）在 setup 里注册；
+        // 回调触发截屏覆盖层（capture-2，GDI+原生 Win32）。
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -1773,6 +1775,8 @@ fn main() {
             capture::capture_start,
             capture::capture_selection,
             capture::capture_close,
+            capture_shortcut::capture_get_shortcut,
+            capture_shortcut::capture_set_shortcut,
             // capture-5：浮窗探活 OCR 引擎，available=false 时禁用识别入口。
             ocr::ocr_available
         ])
@@ -1903,12 +1907,13 @@ fn main() {
                 native_ocr::is_available(),
                 native_ocr::max_image_dimension()
             ));
-            // capture-1：注册 alt+t（用户已确认的快捷键）。回调只打日志；失败不致命，
-            // 热键被其他进程占用时壳其余功能照常。
+            // capture-1 / 57b5f320：注册用户配置的截图热键（默认 alt+t）。失败不致命，
+            // 热键被其他进程占用时壳其余功能照常；设置页可重新绑定。
             {
                 use tauri_plugin_global_shortcut::GlobalShortcutExt;
-                if let Err(error) = app.global_shortcut().register("alt+t") {
-                    diagnostics::warn(format!("capture 注册 alt+t 失败：{error}"));
+                let shortcut = capture_shortcut::load();
+                if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
+                    diagnostics::warn(format!("capture 注册快捷键 {shortcut} 失败：{error}"));
                 }
             }
 

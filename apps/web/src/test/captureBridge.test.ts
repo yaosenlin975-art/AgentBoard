@@ -6,8 +6,11 @@ import {
   captureImageSrc,
   invokeCaptureClose,
   readCaptureSelection,
+  readCaptureShortcut,
   readOcrAvailability,
+  setCaptureShortcut,
   subscribeCaptureOcr,
+  triggerCapture,
 } from '../lib/captureBridge';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
@@ -81,5 +84,36 @@ describe('captureBridge', () => {
 
   it('data URL 原样用于缩略图', () => {
     expect(captureImageSrc(PNG)).toBe(PNG);
+  });
+
+  it('读取壳侧截图热键，调用 capture_get_shortcut', async () => {
+    const { invoke } = installTauri();
+    invoke.mockImplementation(async (command: string) => command === 'capture_get_shortcut' ? 'alt+t' : undefined);
+    await expect(readCaptureShortcut()).resolves.toBe('alt+t');
+    expect(invoke).toHaveBeenCalledWith('capture_get_shortcut');
+  });
+
+  it('热键命令返回非法值或失败时回落 null', async () => {
+    const { invoke } = installTauri();
+    invoke.mockImplementation(async () => 42);
+    await expect(readCaptureShortcut()).resolves.toBeNull();
+    invoke.mockImplementation(async () => { throw new Error('not allowed'); });
+    await expect(readCaptureShortcut()).resolves.toBeNull();
+    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    await expect(readCaptureShortcut()).resolves.toBeNull();
+  });
+
+  it('改绑热键调用 capture_set_shortcut 并把失败消息抛给调用方', async () => {
+    const { invoke } = installTauri();
+    await expect(setCaptureShortcut('ctrl+shift+k')).resolves.toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith('capture_set_shortcut', { shortcut: 'ctrl+shift+k' });
+    invoke.mockImplementation(async () => { throw new Error('快捷键注册失败（可能与其他程序冲突）'); });
+    await expect(setCaptureShortcut('ctrl+k')).rejects.toThrow('快捷键注册失败');
+  });
+
+  it('立即截图与全局热键共用 capture_start 命令', async () => {
+    const { invoke } = installTauri();
+    await expect(triggerCapture()).resolves.toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith('capture_start');
   });
 });

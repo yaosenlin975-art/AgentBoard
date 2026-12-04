@@ -19,7 +19,6 @@ import { VoiceSection } from '../settings/VoiceSection';
 import {
   ACTION_LABEL,
   DEFAULT_BINDINGS,
-  findConflicts,
   formatBinding,
   hasModifier,
   loadBindings,
@@ -28,6 +27,7 @@ import {
   type Binding,
   type ShortcutAction,
 } from '../../lib/shortcuts';
+import { readCaptureShortcut, setCaptureShortcut, triggerCapture } from '../../lib/captureBridge';
 import { useAppStore } from '../../state/appStore';
 
 interface Settings {
@@ -48,6 +48,60 @@ const THEME_OPTIONS: Array<{ value: Theme; label: string }> = [
 
 /** C5：设置页可改键的动作清单（按默认表顺序展示） */
 const SHORTCUT_ACTIONS = Object.keys(DEFAULT_BINDINGS) as ShortcutAction[];
+
+const CAPTURE_MODIFIER_ALIAS: Record<string, string> = {
+  ctrl: 'control', control: 'control',
+  alt: 'alt', option: 'alt',
+  shift: 'shift',
+  meta: 'super', cmd: 'super', super: 'super',
+};
+
+/** tauri global-shortcut 接受 Code 名，这里把 DOM code 收敛为 alt+t / ctrl+shift+k 形式。 */
+function captureShortcutKey(code: string): string | null {
+  const value = code.toLowerCase();
+  if (/^key[a-z]$/.test(value)) return value.slice(3);
+  if (/^digit\d$/.test(value)) return value.slice(5);
+  if (/^f([1-9]|1[0-9]|2[0-4])$/.test(value)) return value;
+  const aliases: Record<string, string> = {
+    space: 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right',
+    enter: 'enter', tab: 'tab', slash: '/', backquote: '`', minus: '-', equal: '=',
+    bracketleft: '[', bracketright: ']', semicolon: ';', quote: "'", comma: ',', period: '.', backslash: '\\',
+  };
+  return aliases[value] ?? (value.length === 1 && /[a-z0-9]/.test(value) ? value : null);
+}
+
+function captureShortcutFromEvent(event: React.KeyboardEvent): string | null {
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return null;
+  const key = captureShortcutKey(event.code || event.key);
+  if (key === null) return null;
+  const modifiers: string[] = [];
+  if (event.ctrlKey) modifiers.push('ctrl');
+  if (event.altKey) modifiers.push('alt');
+  if (event.shiftKey) modifiers.push('shift');
+  if (event.metaKey) modifiers.push('super');
+  return modifiers.length > 0 ? [...modifiers, key].join('+') : null;
+}
+
+/** 规范到修饰键别名 + 排序，用于与应用内快捷键比对冲突。 */
+function canonicalShortcut(shortcut: string): string {
+  return shortcut
+    .split('+')
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part !== '')
+    .map((part) => CAPTURE_MODIFIER_ALIAS[part] ?? part)
+    .sort()
+    .join('+');
+}
+
+function bindingToCaptureShortcut(binding: Binding): string {
+  const parts: string[] = [];
+  if (binding.ctrl) parts.push('ctrl');
+  if (binding.alt) parts.push('alt');
+  if (binding.shift) parts.push('shift');
+  if (binding.meta) parts.push('super');
+  parts.push(binding.key.toLowerCase());
+  return canonicalShortcut(parts.join('+'));
+}
 
 /** C5 快捷键段：列出动作与当前绑定，点「改键」进入录制（keydown 一次即捕获），Esc 取消；
  *  录到裸键（无 Ctrl/Alt/Meta）拒绝；与其它动作冲突拒绝保存并提示占用者；一键恢复默认。 */
@@ -158,6 +212,113 @@ function ShortcutsSection() {
         恢复默认
       </button>
       <p className="mt-1 text-xs text-ink-3">快捷键保存在本浏览器；自定义组合键需带 Ctrl / Alt / Cmd 修饰键。</p>
+    </section>
+  );
+}
+
+/** 57b5f320：截图捕获全局热键（壳侧注册/持久化）+ 可见触发入口。 */
+function CaptureShortcutSection() {
+  const [shortcut, setShortcut] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void readCaptureShortcut().then((value) => { if (alive) setShortcut(value); });
+    return () => { alive = false; };
+  }, []);
+
+  const onRecordKeyDown = (event: React.KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setRecording(false);
+      setMessage(null);
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const next = captureShortcutFromEvent(event);
+    if (next === null) {
+      setMessage('请按下带 Ctrl / Alt / Cmd 修饰键的有效组合键');
+      return;
+    }
+    const bindings = loadBindings();
+    const occupant = SHORTCUT_ACTIONS.find(
+      (action) => canonicalShortcut(next) === bindingToCaptureShortcut(bindings[action]),
+    );
+    if (occupant !== undefined) {
+      setMessage(`该组合键已被「${ACTION_LABEL[occupant]}」占用，请换一个`);
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    void setCaptureShortcut(next)
+      .then(() => { setShortcut(next); setRecording(false); setBusy(false); })
+      .catch((error: unknown) => {
+        setMessage(error instanceof Error ? error.message : String(error));
+        setRecording(false);
+        setBusy(false);
+      });
+  };
+
+  const onTrigger = (): void => {
+    setMessage(null);
+    setBusy(true);
+    void triggerCapture()
+      .then(() => setBusy(false))
+      .catch((error: unknown) => {
+        setMessage(error instanceof Error ? error.message : String(error));
+        setBusy(false);
+      });
+  };
+
+  return (
+    <section data-testid="settings-section-capture-shortcut" className="mt-4 border-t border-hairline pt-3">
+      <h3 className="mb-2 text-xs font-medium text-ink-2">
+        截图捕获
+        <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">全局热键 · 重启后保留</span>
+      </h3>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-ink-2">触发截图</span>
+        {recording ? (
+          <button
+            type="button"
+            data-testid="settings-capture-shortcut-recording"
+            aria-label="正在录制截图全局热键，按 Esc 取消"
+            onKeyDown={onRecordKeyDown}
+            autoFocus
+            className="min-w-24 rounded border border-accent bg-accent-soft px-2 py-1 text-center text-xs font-medium text-accent"
+          >
+            按下组合键…（Esc 取消）
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid="settings-capture-shortcut-edit"
+            aria-label={`修改截图全局热键，当前 ${shortcut ?? 'alt+t'}`}
+            onClick={() => { setRecording(true); setMessage(null); }}
+            className="rounded border border-hairline bg-surface-card px-2 py-1 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
+          >
+            <span data-testid="settings-capture-shortcut-current">{shortcut ?? 'alt+t'}</span>
+          </button>
+        )}
+      </div>
+      <button
+        type="button"
+        data-testid="settings-capture-shortcut-trigger"
+        disabled={busy}
+        onClick={onTrigger}
+        className="mt-2 rounded border border-hairline bg-surface-card px-2 py-1 text-xs text-ink-2 transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none disabled:opacity-60"
+      >
+        立即截图
+      </button>
+      {message !== null && (
+        <p role="alert" data-testid="settings-capture-shortcut-error" className="mt-2 text-xs text-red-600 dark:text-red-400">
+          {message}
+        </p>
+      )}
+      <p className="mt-1 text-xs text-ink-3">全局热键在桌面壳内注册，改键即时生效、重启后保留；必须带 Ctrl / Alt / Cmd 修饰键。</p>
     </section>
   );
 }
@@ -345,6 +506,8 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
       </section>
       {/* C5：全局快捷键改键（录制 / Esc 取消 / 冲突拒绝并提示占用者 / 恢复默认；localStorage agentboard.shortcuts） */}
       <ShortcutsSection />
+      {/* 57b5f320：截图捕获全局热键（壳侧改键/持久化）+ 可见触发入口 */}
+      <CaptureShortcutSection />
       {/* MCP：本机 stdio 服务接入配置（mcpServers JSON / 工具清单） */}
       <McpSection />
       {/* SKILLS-SYNC：一键把 8 份配套技能复制到常见 agent skills 目录（含冲突三选与移除） */}
