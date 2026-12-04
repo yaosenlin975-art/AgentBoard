@@ -5,6 +5,7 @@ import { z } from 'zod/v4';
 import type { McpConfig } from '../config.js';
 import { McpError, requireAgentId } from '../config.js';
 import { AgentBoardApiClient } from '../apiClient.js';
+import { startClaimHeartbeat, stopClaimHeartbeat } from '../claimHeartbeats.js';
 import { registerBoardTool } from './register.js';
 import { resolveTaskContext, resolveWorkspaceContext } from './context.js';
 import {
@@ -378,9 +379,11 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...requestIdField,
   }).strict(), async ({ workspace_id, task_id, request_id }) => {
     const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
-    return api.mutate<Issue & { claim_fence: number }>('POST', `/issues/${encodeURIComponent(taskId)}/claim`, {
+    const claimed = await api.mutate<Issue & { claim_fence: number }>('POST', `/issues/${encodeURIComponent(taskId)}/claim`, {
       workspace_id: workspaceId, agent_id: agentId, knowledge_enabled: false,
     }, request_id, 'TASK_CLAIMED');
+    startClaimHeartbeat(api, agentId, taskId);
+    return claimed;
   }, false);
 
   register('start_task', 'Atomically claim and return task, description, blockers, recent comments.', z.object({
@@ -390,8 +393,9 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       .describe('Recent comments.'),
     ...requestIdField,
   }).strict(), async ({ workspace_id, task_id, comments, request_id }) => {
-    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
+    const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const claimed = await claimForWork(api, config, workspaceId, taskId, request_id);
+    startClaimHeartbeat(api, agentId, taskId);
     // A post-claim read failure leaves the task claimed; return the error instead of fabricating a package.
     const task = await api.get<TaskPreview>(`/issues/${encodeURIComponent(taskId)}`, {
       workspace_id: workspaceId,
@@ -425,9 +429,11 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, request_id, fence }) => {
     const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
-    return api.mutate<Issue & { comment: IssueComment | null }>('POST', `/issues/${encodeURIComponent(taskId)}/release`, {
+    const released = await api.mutate<Issue & { comment: IssueComment | null }>('POST', `/issues/${encodeURIComponent(taskId)}/release`, {
       workspace_id: workspaceId, agent_id: agentId,
     }, request_id, undefined, undefined, fence);
+    stopClaimHeartbeat(taskId);
+    return released;
   }, false);
 
   register('add_task_comment', 'Add a task comment under the agent audit label.', z.object({
@@ -461,9 +467,11 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, notes, scope, changelog_id, skip_changelog, board_only, request_id, fence }) => {
     const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
-    return completeForFinish(api, config, workspaceId, taskId, {
+    const completed = await completeForFinish(api, config, workspaceId, taskId, {
       notes, scope, changelog_id, skip_changelog, board_only, request_id, fence,
     });
+    stopClaimHeartbeat(taskId);
+    return completed;
   }, false);
 
   register('finish_task', 'Create changelog (unless skipped), complete task, return commit status.', z.object({
@@ -523,6 +531,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       request_id,
       fence,
     });
+    stopClaimHeartbeat(taskId);
     return {
       issue: compactTask(completed),
       changelog_id: changelogId ?? null,
@@ -549,9 +558,11 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...fenceField,
   }).strict(), async ({ workspace_id, task_id, reason, request_id, fence }) => {
     const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
-    return api.mutate<Issue & { comment: IssueComment | null }>('POST', `/issues/${encodeURIComponent(taskId)}/fail`, {
+    const failed = await api.mutate<Issue & { comment: IssueComment | null }>('POST', `/issues/${encodeURIComponent(taskId)}/fail`, {
       workspace_id: workspaceId, agent_id: agentId, reason,
     }, request_id, undefined, undefined, fence);
+    stopClaimHeartbeat(taskId);
+    return failed;
   }, false);
 
   register('close_task', 'Close a task in 待验收; rejected while claimed or with open descendants.', z.object({
