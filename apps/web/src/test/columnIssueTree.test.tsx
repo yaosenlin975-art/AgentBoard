@@ -159,7 +159,7 @@ describe('列内树 DOM', () => {
 });
 
 describe('列内树父子编辑入口', () => {
-  it('新建子任务提交时带 parent_issue_id，并刷新列表', async () => {
+  it('新建子任务打开新建任务弹窗，预填父任务并在提交时带 parent_issue_id', async () => {
     let captured: Record<string, unknown> | null = null;
     server.use(
       http.post('/api/issues', async ({ request }) => {
@@ -171,11 +171,14 @@ describe('列内树父子编辑入口', () => {
     await screen.findByTestId('issue-card-A');
 
     await userEvent.click(screen.getByTestId('card-create-child-A'));
-    await userEvent.type(screen.getByLabelText('子任务标题：父任务A'), '新子任务');
-    await userEvent.click(screen.getByRole('button', { name: '添加' }));
+    const dialog = await screen.findByRole('dialog', { name: '新建任务' });
+    expect(within(dialog).getByTestId('new-issue-parent')).toHaveTextContent('父任务A');
+    await userEvent.type(within(dialog).getByLabelText('标题'), '新子任务');
+    await userEvent.type(within(dialog).getByLabelText('描述'), '验收：挂到父任务A下');
+    await userEvent.click(within(dialog).getByTestId('new-issue-submit'));
 
     await waitFor(() => expect(captured).toMatchObject({ workspace_id: 'ws-1', parent_issue_id: 'A', title: '新子任务' }));
-    expect(screen.queryByTestId('card-create-child-form-A')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '新建任务' })).not.toBeInTheDocument());
   });
 
   it('移动父级提交带 expected_updated_at（CAS）', async () => {

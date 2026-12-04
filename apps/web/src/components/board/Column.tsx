@@ -26,6 +26,7 @@ export const Column = memo(function Column({
   status,
   issues,
   onCreateIssue,
+  onCreateChild,
   onReleaseRunning,
   sortControl,
   accent,
@@ -43,6 +44,8 @@ export const Column = memo(function Column({
   status: string;
   issues: Issue[];
   onCreateIssue?: () => void;
+  /** 新建子任务：打开新建任务弹窗并预填父任务 */
+  onCreateChild: (parentId: string) => void;
   /** REL-2：批量退回运行中任务（只由外层对「进行中」列传入） */
   onReleaseRunning?: () => void;
   sortControl?: ReactNode;
@@ -130,6 +133,7 @@ export const Column = memo(function Column({
               }
               descendantTotal={node.descendantTotal}
               descendantClosed={node.descendantClosed}
+              onCreateChild={onCreateChild}
             />
           }
         />

@@ -65,10 +65,14 @@ type CreateMode = 'manual' | 'smart';
 export function NewIssueDialog({
   open,
   workspaceId,
+  parentIssueId = null,
+  parentIssueTitle,
   onClose,
 }: {
   open: boolean;
   workspaceId: string;
+  parentIssueId?: string | null;
+  parentIssueTitle?: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -144,8 +148,8 @@ export function NewIssueDialog({
     setGenerating(false);
     setDraft(null);
     setSmartMessage(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, open]);
+    if (parentIssueId !== null) setMode('manual');
+  }, [workspaceId, open, parentIssueId]);
 
   // 生成中的计时：让用户看到「进度」（服务端超时 120s）
   useEffect(() => {
@@ -221,8 +225,15 @@ export function NewIssueDialog({
   };
 
   const create = useMutation({
-    mutationFn: (body: { workspace_id: string; title: string; description: string; priority: Priority; labels: string[]; attachment_ids: string[] }) =>
-      createIssue(body, { idempotencyKey: draftKeyRef.current }),
+    mutationFn: (body: {
+      workspace_id: string;
+      title: string;
+      description: string;
+      priority: Priority;
+      labels: string[];
+      attachment_ids: string[];
+      parent_issue_id?: string;
+    }) => createIssue(body, { idempotencyKey: draftKeyRef.current }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
       setTitle('');
@@ -278,6 +289,7 @@ export function NewIssueDialog({
         .filter((t) => t !== ''),
       // 只传附件 id；描述里不写 base64
       attachment_ids: attachmentIds,
+      ...(parentIssueId !== null ? { parent_issue_id: parentIssueId } : {}),
     });
   };
 
@@ -523,6 +535,19 @@ export function NewIssueDialog({
           <span className="text-xs text-neutral-500 dark:text-neutral-400">新建任务固定进入待规划</span>
         </div>
 
+        {parentIssueId !== null && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-neutral-600 dark:text-neutral-300">父任务</span>
+            <span
+              data-testid="new-issue-parent"
+              className="rounded-full bg-surface-raised px-2 py-0.5 text-xs font-medium text-ink-2"
+            >
+              {parentIssueTitle ?? parentIssueId}
+            </span>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">创建后自动挂到该父任务下</span>
+          </div>
+        )}
+
         <DraftCardsEditor controller={draftCards} />
 
         {mode === 'smart' ? smartPanel : (
@@ -623,16 +648,18 @@ export function NewIssueDialog({
             >
               手动创建
             </button>
-            <button
-              type="button"
-              role="tab"
-              data-testid="mode-smart"
-              aria-selected={mode === 'smart'}
-              onClick={() => setMode('smart')}
-              className={`rounded px-2 py-1 text-xs ${mode === 'smart' ? 'bg-accent-soft font-medium text-accent dark:bg-accent-soft dark:text-accent' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'}`}
-            >
-              智能创建
-            </button>
+            {parentIssueId === null && (
+              <button
+                type="button"
+                role="tab"
+                data-testid="mode-smart"
+                aria-selected={mode === 'smart'}
+                onClick={() => setMode('smart')}
+                className={`rounded px-2 py-1 text-xs ${mode === 'smart' ? 'bg-accent-soft font-medium text-accent dark:bg-accent-soft dark:text-accent' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800'}`}
+              >
+                智能创建
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button

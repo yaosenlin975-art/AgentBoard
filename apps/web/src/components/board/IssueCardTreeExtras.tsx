@@ -6,7 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Issue } from '@agentboard/shared';
 import { ApiError } from '../../api/client';
-import { createIssue, listIssues, patchIssue } from '../../api/endpoints';
+import { listIssues, patchIssue } from '../../api/endpoints';
 import { getIssueDescendantIds } from '../../lib/issueTree';
 import { useAppStore } from '../../state/appStore';
 
@@ -18,6 +18,7 @@ export interface IssueCardTreeExtrasProps {
   onToggleExpand: () => void;
   descendantTotal: number;
   descendantClosed: number;
+  onCreateChild: (parentId: string) => void;
 }
 
 interface MoveConflict {
@@ -37,11 +38,10 @@ export function IssueCardTreeExtras({
   onToggleExpand,
   descendantTotal,
   descendantClosed,
+  onCreateChild,
 }: IssueCardTreeExtrasProps) {
   const workspaceId = useAppStore((state) => state.workspaceId);
   const queryClient = useQueryClient();
-  const [creating, setCreating] = useState(false);
-  const [childTitle, setChildTitle] = useState('');
   const [moving, setMoving] = useState(false);
   const [parentId, setParentId] = useState(issue.parent_issue_id ?? '');
   const [openedAt, setOpenedAt] = useState(issue.updated_at);
@@ -56,24 +56,6 @@ export function IssueCardTreeExtras({
   const parentChoices = allIssues.filter((candidate) => !excludedParents.has(candidate.id));
 
   const stop = (event: { stopPropagation: () => void }): void => event.stopPropagation();
-
-  const submitChild = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    const title = childTitle.trim();
-    if (title === '' || busy || workspaceId === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await createIssue({ workspace_id: workspaceId, title, parent_issue_id: issue.id });
-      await queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
-      setChildTitle('');
-      setCreating(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '未知错误');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const submitMove = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -147,7 +129,7 @@ export function IssueCardTreeExtras({
               type="button"
               data-testid={`card-create-child-${issue.id}`}
               disabled={busy}
-              onClick={(event) => { stop(event); setCreating((value) => !value); setError(null); }}
+              onClick={(event) => { stop(event); onCreateChild(issue.id); }}
               className="rounded px-1 text-ink-3 hover:bg-surface-raised hover:text-accent focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
             >
               新建子任务
@@ -172,23 +154,6 @@ export function IssueCardTreeExtras({
           </>
         )}
       </div>
-      {creating && (
-        <form
-          data-testid={`card-create-child-form-${issue.id}`}
-          onSubmit={(event) => void submitChild(event)}
-          className="flex items-center gap-1"
-        >
-          <input
-            aria-label={`子任务标题：${issue.title}`}
-            value={childTitle}
-            onChange={(event) => setChildTitle(event.target.value)}
-            placeholder="子任务标题"
-            className="min-w-0 flex-1 rounded border border-hairline bg-surface-card px-1.5 py-1 text-xs"
-          />
-          <button type="submit" disabled={busy || childTitle.trim() === ''} className="rounded bg-accent px-1.5 py-1 text-xs text-accent-ink disabled:opacity-40">添加</button>
-          <button type="button" onClick={(event) => { stop(event); setCreating(false); }} className="rounded px-1 py-1 text-xs text-ink-3">取消</button>
-        </form>
-      )}
       {moving && (
         <form
           data-testid={`card-move-parent-form-${issue.id}`}

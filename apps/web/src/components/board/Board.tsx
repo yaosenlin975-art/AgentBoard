@@ -92,6 +92,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   useEffect(() => () => { dragFreezeRef.current?.(); }, []);
   // 新建任务弹窗（NEW-ISSUE-PLUS）：入口只在待规划列头，不再放顶栏
   const [newIssueOpen, setNewIssueOpen] = useState(false);
+  const [newIssueParentId, setNewIssueParentId] = useState<string | null>(null);
   useEffect(() => {
     if (archived) setNewIssueOpen(false);
   }, [archived]);
@@ -99,7 +100,10 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   useEffect(() => {
     const onShortcut = (event: Event): void => {
       const action = (event as CustomEvent<ShortcutEventDetail>).detail?.action;
-      if (action === 'new-issue') setNewIssueOpen(true);
+      if (action === 'new-issue') {
+        setNewIssueParentId(null);
+        setNewIssueOpen(true);
+      }
       if (action === 'focus-search') {
         const input = document.querySelector<HTMLInputElement>('[data-testid="board-search"]');
         input?.focus();
@@ -233,7 +237,20 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     }
     return out;
   }, [sortableColumns, columnSorts, changeColumnSort]);
-  const openNewIssue = useCallback(() => setNewIssueOpen(true), []);
+  const openNewIssue = useCallback(() => {
+    setNewIssueParentId(null);
+    setNewIssueOpen(true);
+  }, []);
+  const openNewChild = useCallback((parentId: string) => {
+    setNewIssueParentId(parentId);
+    setNewIssueOpen(true);
+  }, []);
+  const closeNewIssue = useCallback(() => {
+    setNewIssueOpen(false);
+    setNewIssueParentId(null);
+  }, []);
+  const newIssueParentTitle =
+    newIssueParentId === null ? undefined : (issues ?? []).find((issue) => issue.id === newIssueParentId)?.title;
   const openReleaseRunning = useCallback(() => setReleaseOpen(true), []);
   // BORROW-1.1：显示偏好即时生效并写 localStorage（刷新后保持）
   const changeDisplayOptions = (next: DisplayOptions): void => {
@@ -606,6 +623,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
                 selectedIds={selectedIds}
                 onToggleSelect={toggleCardSelection}
                 onToggleSelectColumn={toggleColumnSelection}
+                onCreateChild={openNewChild}
                 {...(!archived && status === '待规划' ? { onCreateIssue: openNewIssue } : {})}
                 {...(status === '进行中' ? { onReleaseRunning: openReleaseRunning } : {})}
                 {...(status === '待规划'
@@ -631,7 +649,13 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
       {/* 新建任务入口（NEW-ISSUE-PLUS）：平铺看板在「待规划」列头 */}
       {!archived && (
         <Suspense fallback={null}>
-          <NewIssueDialog open={newIssueOpen} workspaceId={workspaceId} onClose={() => setNewIssueOpen(false)} />
+          <NewIssueDialog
+            open={newIssueOpen}
+            workspaceId={workspaceId}
+            parentIssueId={newIssueParentId}
+            parentIssueTitle={newIssueParentTitle}
+            onClose={closeNewIssue}
+          />
         </Suspense>
       )}
       {/* REL-2：预览弹窗（dry_run 清单 → 勾选 → 提交） */}
