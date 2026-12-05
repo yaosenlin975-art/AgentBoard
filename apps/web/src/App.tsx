@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { parseKnowledgeDeepLink } from './lib/knowledgeDeepLink';
 import { useWsEvents } from './api/useWsEvents';
 import { useAppStore } from './state/appStore';
 import { useNavStore } from './state/navStore';
+import { SHORTCUT_EVENT, type ShortcutEventDetail } from './lib/shortcuts';
 import { SideBar } from './components/shell/SideBar';
 import { WindowTitleBar } from './components/shell/WindowTitleBar';
 import { Board } from './components/board/Board';
@@ -17,6 +18,11 @@ import { loadBindings, useShortcuts } from './lib/shortcuts';
 import { CommandPalette } from './components/shell/CommandPalette';
 import { ShortcutsHelpDialog } from './components/shell/ShortcutsHelpDialog';
 import { SmartCreatePanel } from './components/topbar/SmartCreatePanel';
+
+// e20aeaf9：新建任务弹窗升到 App 层，任意视图按 n 都能唤起（Board 只在 view==='board' 消费自己那份）
+const NewIssueDialog = lazy(() =>
+  import('./components/topbar/NewIssueDialog').then((m) => ({ default: m.NewIssueDialog })),
+);
 
 // WEB-BUNDLE（3451075e）：重视图改成动态导入，避免它们进首屏 modulepreload。
 // 只改加载时机，不改加载图：这些模块原本就只由主区/抽屉/右栏渲染，切换视图时才拉取。
@@ -73,6 +79,25 @@ export default function App() {
   const current = (workspaces ?? []).find((w) => w.id === workspaceId) ?? null;
   const archived = current?.archived_at != null;
   const allWorkspacesArchived = Boolean(workspaces?.length && workspaces.every((workspace) => workspace.archived_at != null));
+
+  // e20aeaf9：App 级消费 'new-issue' 快捷键——非看板视图也唤起新建任务弹窗。
+  // view==='board' 时 Board 自己也在监听并弹自己的实例，这里跳过避免双弹窗。
+  const [appNewIssueOpen, setAppNewIssueOpen] = useState(false);
+  useEffect(() => {
+    const onShortcut = (event: Event): void => {
+      const detail = (event as CustomEvent<ShortcutEventDetail>).detail;
+      if (detail?.action !== 'new-issue') return;
+      if (useNavStore.getState().view === 'board') return;
+      if (useAppStore.getState().workspaceId === null) return;
+      setAppNewIssueOpen(true);
+    };
+    window.addEventListener(SHORTCUT_EVENT, onShortcut);
+    return () => window.removeEventListener(SHORTCUT_EVENT, onShortcut);
+  }, []);
+  useEffect(() => {
+    if (archived) setAppNewIssueOpen(false);
+  }, [archived]);
+  const closeAppNewIssue = useCallback(() => setAppNewIssueOpen(false), []);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-surface-page text-ink">
@@ -173,6 +198,16 @@ export default function App() {
       <CommandPalette />
       <SmartCreatePanel />
       <ShortcutsHelpDialog />
+      {/* e20aeaf9：App 级新建任务弹窗（view!=='board' 时的 n 快捷键入口） */}
+      {appNewIssueOpen && workspaceId !== null && !archived && (
+        <Suspense fallback={null}>
+          <NewIssueDialog
+            open={appNewIssueOpen}
+            workspaceId={workspaceId}
+            onClose={closeAppNewIssue}
+          />
+        </Suspense>
+      )}
       {/* chat 浮窗（⌘J） */}
       <Suspense fallback={null}>
         <FloatingChat workspaceId={workspaceId} />
