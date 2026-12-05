@@ -15,10 +15,12 @@ let invokeMock: ReturnType<typeof vi.fn>;
 function installTauri(
   selection: { pngDataUrl: string } | null = null,
   availability: { available: boolean; maxImageDimension: number } = { available: true, maxImageDimension: 4096 },
+  replay: Record<string, unknown> | null = null,
 ): void {
   invokeMock = vi.fn(async (command: string) => {
     if (command === 'capture_selection') return selection;
     if (command === 'ocr_available') return availability;
+    if (command === 'capture_ocr_replay') return replay;
     return undefined;
   });
   (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke: invokeMock };
@@ -39,8 +41,9 @@ function mockDraft(cards: Record<string, unknown>[], status = 200): void {
 function renderWindow(
   selection: { pngDataUrl: string } | null = null,
   availability: { available: boolean; maxImageDimension: number } = { available: true, maxImageDimension: 4096 },
+  replay: Record<string, unknown> | null = null,
 ): void {
-  installTauri(selection, availability);
+  installTauri(selection, availability, replay);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
@@ -326,5 +329,65 @@ describe('capture 浮窗', () => {
     expect(screen.getByTestId('capture-ocr-entry')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('capture-ocr-unavailable')).toHaveTextContent('请安装 OCR 语言包后重启应用');
     expect(screen.queryByTestId('capture-ocr-status')).not.toBeInTheDocument();
+  });
+
+  it('挂载时先拉取缓存重放（capture_ocr_replay），命中后直接填充文本', async () => {
+    // 建窗竞态：事件没送达，壳侧缓存了结果；浮窗挂载后 fetch 命中。
+    renderWindow({ pngDataUrl: PNG }, { available: true, maxImageDimension: 4096 }, { text: '竞态缓存的需求' });
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('capture_ocr_replay'));
+    await waitFor(() => expect(screen.getByTestId('capture-requirement')).toHaveValue('竞态缓存的需求'));
+    expect(screen.getByTestId('capture-manual-title')).toHaveValue('竞态缓存的需求');
+    expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 已就绪');
+  });
+
+  it('直接创建：绕过 draft，按手动标题建单卡并带截图附件', async () => {
+    const created: Record<string, unknown>[] = [];
+    let draftCount = 0;
+    server.use(
+      http.post('/api/issues/draft', () => {
+        draftCount += 1;
+        return HttpResponse.json({ cards: [draftCard('c1', '不该被调用')] });
+      }),
+      http.post('/api/issues', async ({ request }) => {
+        created.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ id: 'new-direct' });
+      }),
+    );
+    renderWindow({ pngDataUrl: PNG });
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '首行标题\n第二行内容' } }));
+    });
+    await waitFor(() => expect(screen.getByTestId('capture-manual-title')).toHaveValue('首行标题'));
+    await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
+    await userEvent.click(screen.getByTestId('capture-create-direct'));
+
+    await waitFor(() => expect(screen.getByTestId('capture-status')).toHaveTextContent('已创建任务：首行标题'));
+    expect(draftCount).toBe(0);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ workspace_id: 'ws-1', title: '首行标题' });
+    expect(String(created[0]!.description)).toContain('第二行内容');
+    expect(String(created[0]!.description)).toContain('![capture.png](/api/workspaces/ws-1/attachments/att-1)');
+    expect((created[0]! as { attachment_ids: string[] }).attachment_ids).toEqual(['att-1']);
+    // 创建成功后输入清空，不再可再次直建
+    expect(screen.getByTestId('capture-manual-title')).toHaveValue('');
+    expect(screen.getByTestId('capture-create-direct')).toBeDisabled();
+  });
+
+  it('未选工作区或标题为空时禁用直接创建', async () => {
+    renderWindow({ pngDataUrl: PNG });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '首行标题' } }));
+    });
+    await waitFor(() => expect(screen.getByTestId('capture-manual-title')).toHaveValue('首行标题'));
+
+    // 标题有了但没选工作区 → 禁用
+    expect(screen.getByTestId('capture-create-direct')).toBeDisabled();
+
+    await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
+    expect(screen.getByTestId('capture-create-direct')).toBeEnabled();
+    await userEvent.clear(screen.getByTestId('capture-manual-title'));
+    expect(screen.getByTestId('capture-create-direct')).toBeDisabled();
   });
 });

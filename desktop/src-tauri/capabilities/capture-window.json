@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "capture-window",
-  "description": "capture-4/5：/capture 浮窗读选区、自关闭与 OCR 引擎探活",
+  "description": "capture-4/5 + e05c2e90：/capture 浮窗读选区、自关闭、OCR 探活与挂载后重放缓存结果",
   "windows": ["capture"],
   "remote": {
     "urls": ["http://127.0.0.1:*"]
@@ -10,6 +10,7 @@
     "core:default",
     "allow-capture-selection",
     "allow-capture-close",
-    "allow-ocr-available"
+    "allow-ocr-available",
+    "allow-capture-ocr-replay"
   ]
 }

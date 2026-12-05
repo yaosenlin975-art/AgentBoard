@@ -20,19 +20,21 @@ use tauri::Manager;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
-    GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
-    DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+    BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC,
+    DeleteObject, EndPaint, GetDC, GetDIBits, InvalidateRect, PatBlt, ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, DSTINVERT, HBITMAP, HDC,
+    HGDIOBJ, PAINTSTRUCT, SRCCOPY,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics,
-    PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST, LWA_ALPHA,
-    MA_ACTIVATE, MSG, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNA, WM_CLOSE, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN,
-    WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetWindowRect, PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
+    HWND_TOPMOST, LWA_ALPHA, MA_ACTIVATE, MSG, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNA,
+    WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT,
+    WM_QUIT, WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::diagnostics;
@@ -105,44 +107,14 @@ pub fn clip_to(rect: &VirtualRect, screen: &VirtualRect) -> Option<VirtualRect> 
     })
 }
 
-/// 窗口命中测试：返回包含该点的「顶层可见窗口矩形」，用于悬停高亮 + 单击选窗。
-pub fn window_rect_at(px: i32, py: i32) -> Option<VirtualRect> {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetAncestor, GetWindowRect, WindowFromPoint, GA_ROOT,
-    };
-    let hwnd = unsafe { WindowFromPoint(POINT { x: px, y: py }) };
-    if hwnd.0.is_null() {
-        return None;
-    }
-    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
-    if root.0.is_null() {
-        return None;
-    }
-    let mut rect = RECT::default();
-    if unsafe { GetWindowRect(root, &mut rect) }.is_err() {
-        return None;
-    }
-    let w = rect.right - rect.left;
-    let h = rect.bottom - rect.top;
-    if w <= 0 || h <= 0 {
-        return None;
-    }
-    Some(VirtualRect {
-        x: rect.left,
-        y: rect.top,
-        w,
-        h,
-    })
-}
-
 /// 一次捕获会话：虚拟桌面位图 + 每显示器矩形。
-/// 字段目前只由 teardown 读取用于释放 GDI 资源；后续卡（裁剪/OCR）会用到 screen/monitors。
-#[allow(dead_code)]
 pub struct CaptureSession {
     pub screen: VirtualRect,
+    #[allow(dead_code)]
     pub monitors: Vec<VirtualRect>,
     pub bitmap: HBITMAP,
     pub hdc: HDC,
+    #[allow(dead_code)]
     pub started: Instant,
 }
 
@@ -272,9 +244,14 @@ fn bitmap_to_rgba(dc: HDC, bitmap: HBITMAP, w: i32, h: i32) -> Result<Vec<u8>, S
 /// 覆盖层窗口过程的共享状态。
 struct Selector {
     origin: Option<(i32, i32)>,
+    /// 拖框中最新鼠标位置（虚拟桌面坐标）；None 表示尚未开始拖。
+    cur: Option<(i32, i32)>,
 }
 
-static STATE: Mutex<Selector> = Mutex::new(Selector { origin: None });
+static STATE: Mutex<Selector> = Mutex::new(Selector {
+    origin: None,
+    cur: None,
+});
 
 /// 覆盖层窗口句柄列表：HWND 是裸指针，这里只用作窗口标识且只在本进程内按序销毁，
 /// 用 newtype 显式声明 Send（跨线程 teardown 需要）。
@@ -310,7 +287,26 @@ unsafe extern "system" fn overlay_proc(
         // 覆盖层不抢焦点：吞掉激活点击但不激活窗口，随后照常收到 WM_LBUTTONDOWN。
         WM_MOUSEACTIVATE => LRESULT(MA_ACTIVATE as isize),
         WM_SETCURSOR => LRESULT(1),
-        WM_MOUSEMOVE => LRESULT(0),
+        WM_MOUSEMOVE => {
+            // 拖框中跟随鼠标重画选框（客户区坐标即物理像素，窗口与虚拟桌面对齐）。
+            let mut pt = POINT { x, y };
+            unsafe {
+                let _ = ClientToScreen(hwnd, &mut pt);
+            }
+            let mut state = STATE.lock().unwrap();
+            if state.origin.is_some() {
+                state.cur = Some((pt.x, pt.y));
+                drop(state);
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            paint_overlay(hwnd);
+            LRESULT(0)
+        }
         WM_LBUTTONDOWN => {
             // WM_LBUTTONDOWN 给的是客户端坐标；虚拟桌面坐标才跟抓屏位图对齐。
             let mut pt = POINT { x, y };
@@ -330,7 +326,7 @@ unsafe extern "system" fn overlay_proc(
             unsafe {
                 let _ = ClientToScreen(hwnd, &mut pt);
             }
-            match normalized_selection(x0, y0, pt.x, pt.y).or_else(|| window_rect_at(pt.x, pt.y)) {
+            match normalized_selection(x0, y0, pt.x, pt.y) {
                 Some(r) => finish(r),
                 None => cancel(),
             }
@@ -351,12 +347,93 @@ unsafe extern "system" fn overlay_proc(
     }
 }
 
+/// 把会话位图对应本显示器的部分贴到覆盖层；拖框中叠加反色虚线选框。
+fn paint_overlay(hwnd: HWND) {
+    unsafe {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = BeginPaint(hwnd, &mut ps);
+        if hdc.is_invalid() {
+            return;
+        }
+        let mut rect = RECT::default();
+        let ok = GetWindowRect(hwnd, &mut rect).is_ok();
+        let session = APP_HANDLE.lock().unwrap().as_ref().and_then(|app| {
+            let state = app.state::<CaptureState>();
+            let guard = state.session.lock().ok()?;
+            let session = guard.as_ref()?;
+            Some((session.screen, session.bitmap, session.hdc))
+        });
+        if !ok {
+            let _ = EndPaint(hwnd, &ps);
+            return;
+        }
+        let Some((screen, bitmap, session_hdc)) = session else {
+            let _ = EndPaint(hwnd, &ps);
+            return;
+        };
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        let mem = CreateCompatibleDC(Some(session_hdc));
+        let old = SelectObject(mem, bitmap.into());
+        let _ = BitBlt(
+            hdc,
+            0,
+            0,
+            w,
+            h,
+            Some(mem),
+            rect.left - screen.x,
+            rect.top - screen.y,
+            SRCCOPY,
+        );
+        SelectObject(mem, old);
+        let _ = DeleteDC(mem);
+
+        // 拖框中的选框：虚拟桌面坐标归一后与本显示器求交，四边 2px 反色描边。
+        let state = STATE.lock().unwrap();
+        if let (Some((x0, y0)), Some((x1, y1))) = (state.origin, state.cur) {
+            if let Some(sel) = normalized_selection(x0, y0, x1, y1) {
+                if let Some(local) = clip_to(
+                    &sel,
+                    &VirtualRect {
+                        x: rect.left,
+                        y: rect.top,
+                        w,
+                        h,
+                    },
+                ) {
+                    draw_marquee(hdc, &local);
+                }
+            }
+        }
+        drop(state);
+        let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+/// 四边 2px 反色描边（DSTINVERT，无需画刷）。
+fn draw_marquee(hdc: HDC, rect: &VirtualRect) {
+    const T: i32 = 2;
+    unsafe {
+        for (x, y, w, h) in [
+            (rect.x, rect.y, rect.w, T),
+            (rect.x, rect.y + rect.h - T, rect.w, T),
+            (rect.x, rect.y, T, rect.h),
+            (rect.x + rect.w - T, rect.y, T, rect.h),
+        ] {
+            let _ = PatBlt(hdc, x, y, w, h, DSTINVERT);
+        }
+    }
+}
+
 /// 选区确认：裁切会话位图 → 编码 PNG → 存好 → 清覆盖层 → 拉浮窗。
 fn finish(rect: VirtualRect) {
     diagnostics::info(format!("capture 确认选区：{rect:?}"));
     SESSION_ENDED.store(true, Ordering::SeqCst);
     *LAST_RECT.lock().unwrap() = Some(rect);
-    *STATE.lock().unwrap() = Selector { origin: None };
+    *STATE.lock().unwrap() = Selector {
+        origin: None,
+        cur: None,
+    };
     // 必须在 teardown 之前裁切：teardown 会释放会话位图和 DC。
     match crop_selection_png(rect) {
         Ok(url) => {
@@ -466,7 +543,10 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 fn cancel() {
     diagnostics::info("capture 取消（Esc/右键）：覆盖层关闭");
     SESSION_ENDED.store(true, Ordering::SeqCst);
-    *STATE.lock().unwrap() = Selector { origin: None };
+    *STATE.lock().unwrap() = Selector {
+        origin: None,
+        cur: None,
+    };
     teardown();
     unsafe {
         windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
@@ -536,7 +616,10 @@ pub fn start(app: &tauri::AppHandle) {
             hdc,
             started: Instant::now(),
         });
-        *STATE.lock().unwrap() = Selector { origin: None };
+        *STATE.lock().unwrap() = Selector {
+            origin: None,
+            cur: None,
+        };
         SESSION_ENDED.store(false, Ordering::SeqCst);
         diagnostics::info(format!("capture 会话开始：{screen:?}"));
 
@@ -672,7 +755,9 @@ fn emit_capture_error(app: &tauri::AppHandle, error: &str) {
     use tauri::{Emitter, Manager};
     match app.get_webview_window(CAPTURE_WINDOW) {
         Some(window) => {
-            if let Err(emit_error) = window.emit(crate::ocr::OCR_EVENT, serde_json::json!({ "error": error })) {
+            if let Err(emit_error) =
+                window.emit(crate::ocr::OCR_EVENT, serde_json::json!({ "error": error }))
+            {
                 diagnostics::error(format!("capture 授权错误事件发送失败：{emit_error}"));
             }
         }
@@ -758,7 +843,8 @@ fn build_capture_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, 
     .title("AgentBoard 截图生成任务")
     // 高度按 CaptureWindow 实测内容定：640 会裁掉底部「生成任务」按钮，720 完整露出。
     .inner_size(520.0, 720.0)
-    .decorations(true)
+    // 无系统边框：浮窗自绘标题栏（CaptureWindow.tsx），与主窗口观感一致。
+    .decorations(false)
     .resizable(true)
     .maximizable(false)
     .minimizable(true)

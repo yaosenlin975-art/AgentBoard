@@ -2,6 +2,8 @@
 //! 引擎特性修正放壳层（设计稿 §4）：Windows OCR 按单字切 CJK，`截 图 后` 必须还原成「截图后」，
 //! Web 侧拿到的是干净文本。识别是阻塞调用，只能在独立工作线程里跑。
 
+use std::sync::Mutex;
+
 use tauri::{Emitter, Manager};
 
 use crate::diagnostics;
@@ -150,6 +152,9 @@ pub fn recognize_data_url(url: &str) -> Result<String, String> {
 /// 在独立线程识别上次选区，结果经 `capture://ocr-ready` 广播。
 /// payload：成功 `{ text }`、空识别 `{ text: "", notice }`、失败 `{ error }`。
 /// 阻塞调用不进窗口消息循环；同一时刻只跑一个（`running` 锁被占时不重复 spawn）。
+/// 最近一次 OCR 结果缓存：浮窗缺席时事件没地方送，先存起来，浮窗挂载后拉取重放。
+static LAST_OCR: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+
 pub fn spawn_recognition(app: tauri::AppHandle, selection: String) {
     let app_for_thread = app.clone();
     let outcome = std::sync::Arc::new(std::sync::Mutex::new(()));
@@ -182,14 +187,22 @@ pub fn spawn_recognition(app: tauri::AppHandle, selection: String) {
                 serde_json::json!({ "error": "OCR 异常中止，请重试" })
             }
         };
+        // 先落缓存再尝试广播：浮窗缺席（建窗竞态）时结果不丢，挂载后由 capture_ocr_replay 取走。
+        *LAST_OCR.lock().unwrap() = Some(payload.clone());
         if let Some(window) = app_for_thread.get_webview_window(crate::capture::CAPTURE_WINDOW) {
             if let Err(error) = window.emit(OCR_EVENT, payload) {
                 diagnostics::error(format!("OCR 事件发送失败：{error}"));
             }
         } else {
-            diagnostics::warn("OCR 结果未送达：capture 浮窗不存在");
+            diagnostics::info("OCR 结果已缓存：capture 浮窗未就绪，挂载后重放");
         }
     });
+}
+
+/// 浮窗挂载后取走并清空最近一次 OCR 结果（None 表示没有待重放的结果）。
+#[tauri::command]
+pub fn capture_ocr_replay() -> Option<serde_json::Value> {
+    LAST_OCR.lock().unwrap().take()
 }
 
 /// 浮窗可显式拉取最近一次 OCR（调试与自动化探针用）；识别仍走事件推送。

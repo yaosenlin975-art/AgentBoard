@@ -1778,7 +1778,9 @@ fn main() {
             capture_shortcut::capture_get_shortcut,
             capture_shortcut::capture_set_shortcut,
             // capture-5：浮窗探活 OCR 引擎，available=false 时禁用识别入口。
-            ocr::ocr_available
+            ocr::ocr_available,
+            // e05c2e90：浮窗挂载后取走建窗竞态期间缓存的 OCR 结果。
+            ocr::capture_ocr_replay
         ])
         .setup(|app| {
             // D14：先初始化日志，后面的启动序列才有地方落盘。

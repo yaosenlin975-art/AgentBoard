@@ -92,6 +92,22 @@ export async function triggerCapture(): Promise<void> {
   await tauri.invoke('capture_start');
 }
 
+/** 浮窗挂载后取走建窗竞态期间壳侧缓存的 OCR 结果；没有待重放结果或无壳时返回 null。 */
+export async function replayCachedOcr(): Promise<CaptureOcrPayload | null> {
+  const tauri = internals();
+  if (tauri === undefined) return null;
+  try {
+    const result = await tauri.invoke<CaptureOcrPayload | null>('capture_ocr_replay');
+    if (result === null || typeof result !== 'object') return null;
+    const payload = result as CaptureOcrPayload;
+    if (typeof payload.error === 'string' && payload.error !== '') return payload;
+    if (typeof payload.text === 'string') return payload;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** 关闭 capture 浮窗；浏览器里无壳可关，直接忽略。 */
 export function invokeCaptureClose(): void {
   const tauri = internals();
