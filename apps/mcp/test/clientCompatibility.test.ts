@@ -210,7 +210,9 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
       })).result!;
       expect(task.isError).toBeFalsy();
       expect(task.structuredContent).toMatchObject({ ok: true });
-      expect(task.content?.[0]?.text).toBe('get_task succeeded.');
+      // 1cc0c400：text 不再是光秃 summary，payload JSON 内联（兼容丢弃 structuredContent 的宿主）
+      expect(task.content?.[0]?.text).toContain('get_task succeeded.');
+      expect(task.content?.[0]?.text).toContain('"id"');
     } finally {
       await harness.close();
     }
