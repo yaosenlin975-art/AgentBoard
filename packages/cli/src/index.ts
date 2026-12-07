@@ -264,7 +264,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .description('列任务（缺省=当前工作区·未完成·无主；找可领卡用 kb next；全量用 --all-status）')
     .option('--workspace <id|名>', '工作空间 id 或名称（缺省按 cwd 解析当前工作区）')
     .option('--all', '聚合全部工作空间；只读盘点，与 --workspace 互斥')
-    .option('--status <状态>', '走服务端过滤该状态全貌（含他人占用），不叠加无主筛选；非法值会列出可用状态')
+    .option('--status <状态>', '走服务端过滤该状态全貌（含他人占用），不叠加无主筛选；非法值会列出可用状态；派生状态「被阻塞」= 未完成且有未解除前置（与 kb stats 同口径，本地筛，不支持 --tree）')
     .option('--all-status', '全量，成本高（整区全状态、含他人占用与已关闭；实测量级 2.6 MB）')
     .option('--tree', '显示递归任务树；状态筛选保留祖先路径')
     .option('--full', '表格输出完整列（labels/决策/评论/parent_issue_id）；--raw-json 时一并输出 description 正文')

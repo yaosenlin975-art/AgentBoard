@@ -35,6 +35,18 @@ const BUILTIN_STATUSES: ReadonlySet<string> = new Set(['待规划', '进行中',
 const BUILTIN_CLOSED_STATUSES: ReadonlySet<string> = new Set(['已关闭', '已废弃']);
 
 /**
+ * 派生状态「被阻塞」（491ff81d）：不是状态字典成员，由 CLI 本地筛。
+ * 口径与 `kb stats` 的被阻塞（blocked_open）一致：状态 ∈ 待规划/进行中/待验收 且
+ * `blocked_by_open_count > 0`（有未解除前置）。
+ */
+const DERIVED_BLOCKED_STATUS = '被阻塞';
+const STATS_UNFINISHED_STATUSES: ReadonlySet<string> = new Set(['待规划', '进行中', '待验收']);
+
+function isBlockedOpen(issue: Issue): boolean {
+  return STATS_UNFINISHED_STATUSES.has(issue.status) && (issue.blocked_by_open_count ?? 0) > 0;
+}
+
+/**
  * CLI-20：状态字典进程内缓存——一条 kb 命令里同一工作区最多取一次，`--status` 校验与任务树的
  * 关闭态判定共用同一份缓存，不再各取一遍。
  * 跨工作区聚合（`--all`）时由 `prefetchStatuses` 走 `GET /api/statuses?workspace_ids=…` 一次取全
@@ -85,7 +97,7 @@ async function requireKnownStatus(ctx: Ctx, target: Workspace[], status: string)
   const available = [...new Set(dictionaries.flat().map(row => row.name))];
   if (available.includes(status)) return;
   const where = target.length === 1 ? `工作区 ${target[0]!.name}` : `全部 ${target.length} 个工作区`;
-  throw new Error(`未知状态：${status}（${where} 可用状态：${available.length > 0 ? available.join(' / ') : '（无）'}）`);
+  throw new Error(`未知状态：${status}（${where} 可用状态：${available.length > 0 ? available.join(' / ') : '（无）'}；派生状态「被阻塞」= 未完成且有未解除前置，也可用）`);
 }
 
 /**
@@ -490,6 +502,9 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
   // KB-CLI-4：多工作区（--all）先一次性预热状态字典，避免每区一次 GET /statuses
   if (selected.length > 1) await prefetchStatuses(ctx, selected.map(space => space.id));
   if (args.tree) {
+    if (args.status === DERIVED_BLOCKED_STATUS) {
+      throw new Error('--status 被阻塞 是派生状态，不支持与 --tree 组合（服务端无该骨架过滤）；用扁平 list-tasks --status 被阻塞，或 --all-status --tree 后本地筛');
+    }
     if (args.status !== undefined) await requireKnownStatus(ctx, selected, args.status);
     // PERF-4c：只有 `--json --full` 需要正文；其余场景带 fields= 裁剪（回落见 readWorkspaceIssues）
     const withFields = !(ctx.json === true && args.full === true);
@@ -530,7 +545,7 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
     }
     return;
   }
-  if (args.status !== undefined) {
+  if (args.status !== undefined && args.status !== DERIVED_BLOCKED_STATUS) {
     await requireKnownStatus(ctx, selected, args.status);
   }
   const flatWithFields = !(ctx.json === true && args.full === true);
@@ -538,6 +553,12 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
     selected.map(async (space) => {
       if (args.status === undefined) {
         return readWorkspaceIssues(ctx, space.id, flatWithFields, converged ? DEFAULT_CONVERGED_FILTER : '');
+      }
+      // 派生状态「被阻塞」：服务端无对应 status= 过滤，取未完成 kind 后本地筛（口径=kb stats 被阻塞）；
+      // 不走 tryStatusFilteredIssues，避免把「被阻塞」误记成 status= 不受支持而污染进程内回落标志
+      if (args.status === DERIVED_BLOCKED_STATUS) {
+        const rows = await readWorkspaceIssues(ctx, space.id, flatWithFields, '&kinds=open,started,review');
+        return rows.filter(isBlockedOpen);
       }
       // FETCHC-1：显式 status 走服务端过滤；`:filtered` 的本地筛保留作旧服务端兜底
       const narrowed = await tryStatusFilteredIssues(ctx, space.id, flatWithFields, args.status!);
@@ -547,7 +568,9 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
   if (args.allStatus === true && args.status === undefined) {
     ctx.io.writeErr(`--all-status 取整区全状态（${issues.length} 行），找活请用 kb next\n`);
   }
-  const filtered = args.status ? issues.filter((i) => i.status === args.status) : issues;
+  const filtered = args.status === undefined || args.status === DERIVED_BLOCKED_STATUS
+    ? issues
+    : issues.filter((i) => i.status === args.status);
   if (ctx.json) {
     writeListJson(ctx, projectForJson(filtered, args.full === true));
     return;

@@ -454,6 +454,8 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 
 **CLI 默认收敛（OPT-01 / ARCH-02）**：`kb list-tasks` 不带 `--status` / `--tree` 时，缺省只取「未完成（`kind ∈ open/started/review/blocked`）且无主（`claimed_by IS NULL`）」的卡，并在 stderr 首行提示 `默认已收敛为未完成无主卡，全量用 --all-status`；过滤通过 `GET /api/issues?kinds=open,started,review,blocked&unclaimed=1` 在服务端完成，CLI 不拉全量后本地筛。**口径写死：`kind=blocked` 的自定义状态卡归入「未完成」并展示**（阻塞仍需人处理，不隐藏）；`kb next` 仍只取「待规划」，行为不变。旧服务端不认 `kind=blocked`（400）时 CLI 自动回落到 `kinds=open,started,review`。`--all-status` 恢复改造前口径（整区全状态、含他人占用与已关闭，单次体量约 2.6 MB）；`--tree` 为保留整树上下文不做收敛；`--all` 跨区盘点同样适用缺省收敛，需要全量时配 `--all-status`。
 
+**CLI 派生状态「被阻塞」（491ff81d）**：`kb list-tasks --status 被阻塞` 是 CLI 本地派生筛选，不经服务端 `status=`：按 `kinds=open,started,review` 取数后本地过滤「状态 ∈ 待规划/进行中/待验收 且 `blocked_by_open_count > 0`」，口径与 `kb stats` 的「被阻塞」（blocked_open）一致；`--json` / `--full` / `--all` 照常可用；不支持与 `--tree` 组合（报错并指引扁平模式）；`--status` 传未知值时的报错会附派生状态提示。
+
 三条精确取数口径（①② 随 FETCHC-1 落地，③ 随 FETCHC-2 落地；落地前 CLI/MCP 仍按整区取回后本地筛）：
 
 1. **`--status` 不叠加 `unclaimed`**：`--status <状态>` 走服务端 `status=<状态>` 过滤，返回该状态**全貌**（含他人占用），不叠加 `kinds` / `unclaimed`。叠加会让 `--status 进行中` 恒空（进行中的卡都被占着），agent 会误判「没人干活」。

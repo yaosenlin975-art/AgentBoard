@@ -90,7 +90,7 @@ kb finish <完整卡-id> --title '<变更标题>' --type 修复 --scope <本卡�
 只有需要刷新卡面时才运行 `show --since`。收到 `UNCHANGED` 时沿用已读工作包。如果 `work` 输出 `NEXT`，按提示续读对应内容。`finish --preview` 显示当前提交候选、待处理文件和原因。正式收尾会生成看板快照并重新计算文件范围。
 
 - 工作区：`kb create-space` / `delete-space` / `workspace-db <enable|status|cleanup|revert|snapshot>` 的参数按需查 help。
-- 任务读：`kb next` 找可领卡，输出 READY/NEXT/BLOCKED；`kb list-tasks` 缺省为当前工作区·未完成·无主；`--status` 服务端过滤该状态全貌；`--all-status` 是全量逃生口。`kb stats` 含 `at=`；`kb grep` 退出码为 0 命中 / 1 未命中 / 2 出错。
+- 任务读：`kb next` 找可领卡，输出 READY/NEXT/BLOCKED；`kb list-tasks` 缺省为当前工作区·未完成·无主；`--status` 服务端过滤该状态全貌（`--status 被阻塞` 为派生状态：未完成且有未解除前置，与 `kb stats` 同口径，本地筛）；`--all-status` 是全量逃生口。`kb stats` 含 `at=`；`kb grep` 退出码为 0 命中 / 1 未命中 / 2 出错。
 - 流转：`kb work` 一次取齐卡面、依赖、知识、评论与 fence，`kb start` 是等价别名；`kb doctor` 只读诊断 CLI、服务与 cwd 工作区；`kb done` / `kb finish` 的 `--scope` 逐条传；`kb fail --reason <text> [--to <状态>]` 可把需人介入的卡送去非待规划状态；`kb release` 只释放当前占用者；`kb accept --verdict pass|fail --note <text>` 只写验收记录；`kb close` 要求待验收且后代已关闭；`kb reopen [--to <状态>]` 重开。
 - 写通道：`kb create-issue` 的描述用 `--description-stdin` 时与 `-d` 互斥；标题含引号时用 `--title-stdin`。`kb update` 直接改状态不经 claim/done 门禁，stderr 会提示。`kb delete-issue --yes` 才会执行删除。
 - 依赖：blocker 到待验收或已关闭才算解除；`kb dep ls` 头行为 `BLOCKERS open=<n> resolved=<m>`。
