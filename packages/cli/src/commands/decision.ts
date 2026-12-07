@@ -63,14 +63,14 @@ function agentCapabilities(raw: Record<string, unknown> | undefined): Record<str
   return raw === undefined ? undefined : { ...raw, can_answer: false };
 }
 
-/** 退出码 3 的客户端校验失败：先写错误（--json 走结构化体），再抛 CommanderError(3) */
+/** 退出码 3 的客户端校验失败：先写错误（--json 走结构化体、legacy 带 KBERR: 前缀），再抛 CommanderError(3) */
 function fail3(ctx: Ctx, message: string, code = 'INVALID_ARGUMENT', details?: unknown): never {
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ error: { code, message, ...(details === undefined ? {} : { details }) } })}\n`);
   } else if (ctx.outputMode === 'agent-v1') {
     ctx.io.writeErr(`${formatAgentError(code, message)}\n`);
   } else {
-    ctx.io.writeErr(`${message}\n`);
+    ctx.io.writeErr(`KBERR: ${message}\n`);
   }
   throw new CommanderError(3, 'agentboard.decision', '');
 }
@@ -81,7 +81,7 @@ function rethrowDecisionError(ctx: Ctx, err: unknown): never {
     const described = describeError(err);
     if (ctx.json) ctx.io.write(`${errorJson(described)}\n`);
     else if (ctx.outputMode === 'agent-v1') ctx.io.writeErr(`${formatAgentError(described.code, described.message)}\n`);
-    else ctx.io.writeErr(`${described.message}\n`);
+    else ctx.io.writeErr(`KBERR: ${described.message}\n`);
     throw new CommanderError(3, 'agentboard.decision', '');
   }
   throw err;
@@ -583,7 +583,7 @@ export async function askExtend(ctx: Ctx, ref: string, args: AskExtendArgs): Pro
       const text = `${message}（用 kb decisions 查看）`;
       if (ctx.json) ctx.io.write(`${JSON.stringify({ error: { code: 'DECISION_NOT_FOUND', message: text } })}\n`);
       else if (ctx.outputMode === 'agent-v1') ctx.io.writeErr(`${formatAgentError('DECISION_NOT_FOUND', text)}\n`);
-      else ctx.io.writeErr(`${text}\n`);
+      else ctx.io.writeErr(`KBERR: ${text}\n`);
       throw new CommanderError(1, 'agentboard.decision', '');
     }
     fail3(ctx, message, 'DECISION_NOT_FOUND');
@@ -612,7 +612,7 @@ export async function askExtend(ctx: Ctx, ref: string, args: AskExtendArgs): Pro
       const described = describeError(err);
       if (ctx.json) ctx.io.write(`${JSON.stringify({ error: { code: err.code, message: described.message } })}\n`);
       else if (ctx.outputMode === 'agent-v1') ctx.io.writeErr(`${formatAgentError(err.code, described.message)}\n`);
-      else ctx.io.writeErr(`${err.code}: ${described.message}\n`);
+      else ctx.io.writeErr(`KBERR: ${err.code}: ${described.message}\n`);
       throw new CommanderError(2, 'agentboard.decision', '');
     }
     rethrowDecisionError(ctx, err);

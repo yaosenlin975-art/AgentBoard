@@ -219,7 +219,8 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
         const mode = resolveOutputMode(opts.rawJson === true || opts.json === true);
         ctxIo.writeErr(text.startsWith('error:') && mode === 'agent-v1'
           ? `${formatAgentError('INVALID_ARGUMENT', localized.trim())}\n`
-          : localized);
+          // fd927877：用法错误在 legacy / raw-json 下统一 KBERR: 前缀（agent-v1 走上方 ERROR 协议行）
+          : `KBERR: ${localized}`);
       },
     })
     .option('--server <url>', '看板服务基址（默认取 KB_SERVER，再默认 http://127.0.0.1:8787）', process.env.KB_SERVER)

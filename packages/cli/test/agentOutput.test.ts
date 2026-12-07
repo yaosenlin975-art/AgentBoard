@@ -84,10 +84,10 @@ describe('输出模式与错误', () => {
     expect(output.err()).toBe('ERROR INVALID_ARGUMENT 坏输入|\\n继续\n');
   });
 
-  it('legacy 保留旧文本错误，raw-json 保留旧 JSON 错误体', () => {
+  it('legacy 错误带 KBERR: 前缀，raw-json 保持 JSON 错误体且 stderr 为空', () => {
     const legacy = capture();
     expect(toExit(new Error('坏输入'), legacy.io, 'legacy')).toBe(1);
-    expect(legacy.err()).toBe('坏输入\n');
+    expect(legacy.err()).toBe('KBERR: 坏输入\n');
 
     const raw = capture();
     expect(toExit(new Error('坏输入'), raw.io, 'raw-json')).toBe(1);
@@ -143,6 +143,6 @@ describe('输出模式与错误', () => {
     const legacy = capture();
     expect(await main(args, legacy.io)).toBe(1);
     expect(legacy.out()).toBe('');
-    expect(legacy.err()).toBe('坏|输入\n第二行\n');
+    expect(legacy.err()).toBe('KBERR: 坏|输入\n第二行\n');
   });
 });

@@ -2,13 +2,15 @@
 
 本文件是 kb 命令的首选口径。先查本文件；仅在命令或选项缺失、语义不明确、CLI 返回用法错误时，执行一次 `kb <cmd> --help`。同一会话复用已读 help；不得预先或重复查询已知命令。
 
+Windows 下从 Git Bash 直接调 `"D:\Program Files\...` 等含空格的 `kb.cmd` 路径会被拆词（报 `'D:\Program' is not recognized`）；推荐 `node "<安装目录>\cli\index.js" <cmd>`（路径加引号），或在 cmd / PowerShell 里调 `kb.cmd`。
+
 ## 参数与退出码
 
 - 全局选项：`--server <url>`、`--raw-json`、`--allow-cross-workspace`（仅当轮授权跨区写后使用）；可放子命令前或后。
 - 默认输出为 agent-v1 文本；`--raw-json` 输出完整 JSON，`KB_OUTPUT=legacy` 恢复旧文本，`--raw-json` 优先于该环境变量。列表给 8 位 id，写卡面、依赖边与提交信息一律用 `kb show` / `kb work` 输出的完整 36 位 UUID。
 - 标准 agent-v1 记录与列表行以 ` | ` 分隔字段；字段内 `\`、`|`、TAB、CR、LF 分别写作 `\\`、`\|`、`\t`、`\r`、`\n`，空值写作 `-`。汇总行与长度块标题按各命令定义的字段顺序输出。
 - 列表头为 `<KIND> <count>`，后接记录行与可选 `NEXT <offset>`。长度块为 `<SECTION> <Unicode code point 数>`、换行、原文内容、换行；长度不含最后的分隔换行。
-- 默认错误写 stderr：`ERROR <code> <message>`；标准运行期错误在 `--raw-json` 模式输出 JSON error envelope 到 stdout，退出码不变。用法错误仍写 stderr。
+- 默认错误写 stderr：`ERROR <code> <message>`（agent-v1；该前缀即统一机器可匹配标记，协议固定）；`KB_OUTPUT=legacy` 模式错误行统一 `KBERR: <message>`，用法错误同样带 `KBERR: ` 前缀；`--raw-json` 模式 JSON error envelope 走 stdout、stderr 保持空（机器计数用 JSON 的 error.code）。退出码不变。
 - 0 成功；1 参数/用法、404、400、服务不可达；2 冲突（占用、状态、依赖、CAS、幂等、知识文件冲突、前缀多命中）；3 `kb dep` 与待决策族参数错误（agent-v1 下 `ERROR DEP_INVALID`）；4 `dep rm` 边不存在（`ERROR DEP_EDGE_NOT_FOUND`）；5 `kb done` / `kb finish` 已生效（状态→待验收）但自动提交未完成（`NO_BASELINE` / `COMMIT_FAILED` / `ZERO_HIT` / `NO_SCOPE` / `PARALLEL_UNDECLARED`），补救命令见回执 stderr。
 - `KB_METRICS=1` 在 stderr 追加 `[kb] cmd=<命令> out=<UTF-8 字节>B lines=<行数>`。
 - 占用身份取 `KB_AGENT` 环境变量；未设置时以公共身份 `kb-cli` 记占用与评论，claim/work 会在 stderr 警告一次。

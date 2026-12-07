@@ -30,6 +30,13 @@ export interface DoctorResult {
     path: string | null;
     error: string | null;
   };
+  /** fd927877：AGENTBOARD_WORKSPACE_ID 绑定检查（MCP 写工具绑定工作区依赖它） */
+  environment: {
+    /** 环境变量原始值；未设置为 null */
+    workspace_id_env: string | null;
+    /** 命中的已登记工作区名；未设置或未命中为 null */
+    matched_workspace: string | null;
+  };
   issues: string[];
   warnings: string[];
 }
@@ -50,6 +57,7 @@ export async function doctor(ctx: Ctx): Promise<number> {
       error: null,
     },
     workspace: { status: 'unavailable', id: null, name: null, path: null, error: null },
+    environment: { workspace_id_env: process.env.AGENTBOARD_WORKSPACE_ID ?? null, matched_workspace: null },
     issues: [],
     warnings: [],
   };
@@ -94,6 +102,21 @@ export async function doctor(ctx: Ctx): Promise<number> {
           error: null,
         };
       }
+      // fd927877：AGENTBOARD_WORKSPACE_ID 绑定检查——缺失给 setx 修复命令与可用区列表（警告，不影响 ok）；
+      // 已设但不命中任何登记区属真实配置错误（issue，doctor 退出 1）
+      const envWorkspaceId = result.environment.workspace_id_env;
+      if (envWorkspaceId === null) {
+        result.warnings.push(
+          'AGENTBOARD_WORKSPACE_ID 未设置；MCP 写工具需它绑定工作区。'
+            + `修复：setx AGENTBOARD_WORKSPACE_ID <id>（当前可用：${spaces.map(space => `${space.id}=${space.name}`).join(' / ') || '（无登记工作区）'}）`,
+        );
+      } else {
+        const matched = spaces.find(space => space.id === envWorkspaceId);
+        result.environment.matched_workspace = matched?.name ?? null;
+        if (matched === undefined) {
+          result.issues.push(`AGENTBOARD_WORKSPACE_ID=${envWorkspaceId} 不在任何已登记工作区；请更正为有效工作区 id`);
+        }
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const ambiguous = message.includes('多个工作区');
@@ -113,6 +136,7 @@ export async function doctor(ctx: Ctx): Promise<number> {
     writeAgentRecord(ctx, ['CLI', `version=${result.cli.version}`, `agent=${result.cli.agent_id}`, `agent_source=${result.cli.agent_source}`]);
     writeAgentRecord(ctx, ['SERVER', `reachable=${result.server.reachable}`, `base=${result.server.base}`, `version=${result.server.version}`, `error=${result.server.error}`]);
     writeAgentRecord(ctx, ['WORKSPACE', `status=${result.workspace.status}`, `id=${result.workspace.id}`, `name=${result.workspace.name}`, `path=${result.workspace.path}`]);
+    writeAgentRecord(ctx, ['ENV', `workspace_id_env=${result.environment.workspace_id_env}`, `matched_workspace=${result.environment.matched_workspace}`]);
     if (result.issues.length > 0) writeAgentBlock(ctx, 'ISSUES', result.issues.join('\n'));
     if (result.warnings.length > 0) writeAgentBlock(ctx, 'WARNINGS', result.warnings.join('\n'));
   } else {
@@ -120,6 +144,7 @@ export async function doctor(ctx: Ctx): Promise<number> {
     ctx.io.write(`CLI version=${result.cli.version} agent=${result.cli.agent_id} agent_source=${result.cli.agent_source}\n`);
     ctx.io.write(`SERVER reachable=${result.server.reachable} base=${result.server.base} version=${result.server.version}\n`);
     ctx.io.write(`WORKSPACE status=${result.workspace.status} id=${result.workspace.id ?? '-'} name=${result.workspace.name ?? '-'} path=${result.workspace.path ?? '-'}\n`);
+    ctx.io.write(`ENV workspace_id_env=${result.environment.workspace_id_env ?? '-'} matched_workspace=${result.environment.matched_workspace ?? '-'}\n`);
     for (const issue of result.issues) ctx.io.write(`ISSUE ${issue}\n`);
     for (const warning of result.warnings) ctx.io.write(`WARNING ${warning}\n`);
   }

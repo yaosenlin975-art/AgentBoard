@@ -687,7 +687,7 @@ kb knowledge link cache-policy --scope common   # 默认输出 [[cache-policy]]�
 - 标准记录行与列表行以 ` | ` 分隔字段。字段值中的反斜杠、竖线、TAB、CR、LF 分别转义为 `\\`、`\|`、`\t`、`\r`、`\n`；null、undefined、空字符串写为 `-`。独立汇总行（如 `STATS`）按该命令列出的字段名与顺序输出。
 - 列表格式为 `<KIND> <count>` 头、记录行、可选 `NEXT <offset>`。`list-tasks` 行字段依次为 id/title/status/priority/parent/owner/labels/comment_count；`next` 行字段为 id/title/status/priority/parent；知识页行为 id/slug/title/revision/landed；变更日志行为 id/type/issue_id/title。`STATS` 单行字段依次为 workspace、五个内置状态计数、无主、被阻塞、总数。
 - 长度块格式为 `<SECTION> <Unicode code point 数>`、LF、未转义的原文内容、LF；长度按 Unicode code point 计，不含块尾分隔 LF。`show` 依次输出 `ISSUE`、`TITLE`、`META` 记录，`DESC` 长度块，`STATE` 记录、决策与子卡进度、评论数量行和 `COMMENT` 长度块；知识页详情用 `PAGE` / `TITLE` / `SLUG` / `META` 记录与 `BODY` 长度块。
-- 默认错误写 stderr，格式为 `ERROR <code> <message>`；错误消息中的 TAB、CR、LF 转义为 `\\t`、`\\r`、`\\n`。标准运行期错误在 `--raw-json` 模式写 stdout JSON error envelope；命令用法错误仍写 stderr。退出码不变。
+- 默认错误写 stderr，格式为 `ERROR <code> <message>`（agent-v1 统一机器可匹配标记）；错误消息中的 TAB、CR、LF 转义为 `\\t`、`\\r`、`\\n`。标准运行期错误在 `--raw-json` 模式写 stdout JSON error envelope（stderr 保持空，计数用 JSON 的 error.code）；`KB_OUTPUT=legacy` 模式错误行与命令用法错误统一 `KBERR: ` 前缀。命令用法错误仍写 stderr。退出码不变。
 - `KB_METRICS=1` 时在 stderr 追加 `[kb] cmd=<顶层命令名> out=<stdout UTF-8 字节数>B lines=<行数>`，不污染 stdout。
 
 ### 11.1b CLI `--raw-json` 完整 JSON 输出形状（KB-CLI-3c，契约 knowledge:bb929054-1d44-4542-bb96-4530e42b0546）

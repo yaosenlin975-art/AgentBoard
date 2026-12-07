@@ -96,6 +96,8 @@ export function toExit(err: unknown, io: Io, outputMode: AgentOutputMode | boole
   const described = describeError(err);
   const mode = typeof outputMode === 'boolean' ? (outputMode ? 'raw-json' : 'legacy') : outputMode;
   if (mode === 'raw-json') {
+    // CLI-04（契约钉死）：--json 错误写 stdout 的 {error:{code,message}}，stderr 保持空；
+    // 机器可计数走 JSON error.code，KBERR 文本标记只属于 legacy / 用法错误通道
     io.write(`${errorJson(described)}\n`);
     return described.exitCode;
   }
@@ -105,6 +107,8 @@ export function toExit(err: unknown, io: Io, outputMode: AgentOutputMode | boole
         ? '未被占用：如需推进请先 kb claim，或使用 kb close（待验收 → 已关闭）'
         : described.raw || described.message === '已被占用' ? described.message : `已被占用（${described.message}）`
       : described.message;
+    // fd927877：agent-v1 错误行保持协议格式 `ERROR <code> <message>`（KB-CLI-2 契约与既有 golden 钉死），
+    // 该前缀即机器可匹配标记；KBERR 标记只加在 legacy / raw-json，不改协议行
     io.writeErr(`${formatAgentError(described.code, message)}\n`);
     return described.exitCode;
   }
@@ -113,9 +117,9 @@ export function toExit(err: unknown, io: Io, outputMode: AgentOutputMode | boole
     const hint = described.message === '未被占用'
       ? '未被占用：如需推进请先 kb claim，或使用 kb close（待验收 → 已关闭）\n'
       : described.raw ? `${described.message}\n` : described.message === '已被占用' ? '已被占用\n' : `已被占用（${described.message}）\n`;
-    io.writeErr(hint);
+    io.writeErr(`KBERR: ${hint}`);
     return described.exitCode;
   }
-  io.writeErr(`${described.message}\n`);
+  io.writeErr(`KBERR: ${described.message}\n`);
   return described.exitCode;
 }
