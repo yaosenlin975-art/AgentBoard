@@ -20,7 +20,7 @@ import { Command, CommanderError } from 'commander';
 import { CliHttpError, fetchWorkspaces, request } from '../api.js';
 import { escapeAgentField, formatAgentError, writeAgentBlock, writeAgentList, writeAgentRecord } from '../agentOutput.js';
 import { loadClaimedFence } from '../claimStore.js';
-import { describeError, errorJson } from '../errors.js';
+import { CliExitError, describeError, errorJson } from '../errors.js';
 import type { Ctx, Io } from '../io.js';
 import { resolveIssueByRef } from '../issueRef.js';
 import { matchCurrentWorkspace, matchWorkspace } from '../workspace.js';
@@ -393,9 +393,37 @@ export async function decisions(ctx: Ctx, args: DecisionsArgs): Promise<void> {
   }
 }
 
+/** 决策查无此 id（前缀无命中或详情 404）：退出 1，报错指出「可能不在当前工作区」并给出 kb decisions / kb show 出路 */
+function decisionNotFoundError(ref: string, err: unknown): CliExitError {
+  const origin = err instanceof Error ? err.message : String(err);
+  const base = err instanceof CliHttpError ? `${origin}：${ref}` : origin.startsWith('决策不存在') ? origin : `决策不存在：${ref}`;
+  return new CliExitError(
+    'DECISION_NOT_FOUND',
+    `${base}（可能不在当前工作区；用 kb decisions 查列表定位，或 kb show <卡> 查看卡面引用）`,
+    1,
+  );
+}
+
+function isDecisionNotFound(err: unknown): boolean {
+  return (err instanceof CliHttpError && err.status === 404)
+    || (err instanceof Error && err.message.startsWith('决策不存在'));
+}
+
 export async function showDecision(ctx: Ctx, ref: string): Promise<void> {
-  const id = await resolveDecisionRef(ctx, ref);
-  const decision = await fetchDecision(ctx, id);
+  let id: string;
+  try {
+    id = await resolveDecisionRef(ctx, ref);
+  } catch (err) {
+    if (!isDecisionNotFound(err)) throw err;
+    throw decisionNotFoundError(ref, err);
+  }
+  let decision: DecisionDto;
+  try {
+    decision = await fetchDecision(ctx, id);
+  } catch (err) {
+    if (!isDecisionNotFound(err)) throw err;
+    throw decisionNotFoundError(id, err);
+  }
   if (ctx.json) {
     ctx.io.write(`${JSON.stringify({ decision }, null, 2)}\n`);
     return;

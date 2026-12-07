@@ -139,6 +139,19 @@ export function createRouter(deps: RouterDeps): Router {
       return [];
     }
   };
+  /**
+   * 全部已注册工作区（含未下沉与中心行 db_mode 漂移的区）：决策定位候选用这份清单，
+   * 逐区实际归属仍由 getDbForWorkspace 按文件+meta 判定——中心行漂移为 center 但文件已下沉的区
+   * （meta.localized=1）也能被扫到，与 decisions 列表的 dbForWorkspace 口径同源。
+   */
+  const listRegisteredWorkspaces = (): Array<{ id: string; path: string; dbMode: WorkspaceDbMode }> => {
+    try {
+      return (db.prepare("SELECT id, path FROM workspace WHERE path IS NOT NULL AND path != ''").all() as Array<{ id: string; path: string }>)
+        .map((row) => ({ id: row.id, path: row.path, dbMode: workspaceRowMode(row.id) }));
+    } catch {
+      return [];
+    }
+  };
   /** workspace_id 已知时的取库：走 resolver 判定（localized→工作区库，未下沉/localizing/disabled→中心库），未知工作区 404 */
   const dbForWorkspace = (workspaceId: string): Db => getDbForWorkspace(workspaceResolverDeps, requireWorkspaceRow(workspaceId)).db;
   // ---- STORE-4b：定位索引 ----
@@ -159,7 +172,8 @@ export function createRouter(deps: RouterDeps): Router {
   };
   /**
    * CR2-1：按 id 定位决策所在库。issue_decision 无 entity_locator 索引（历史表，未接入定位索引），
-   * 用一次主键探针按「中心库 → 已下沉区」扫描；已下沉区数量有限，决策详情类请求可接受。
+   * 用一次主键探针按「中心库 → 全部已注册工作区」扫描（实际归属逐区由 getDbForWorkspace 按文件+meta
+   * 判定，中心行 db_mode 漂移的已下沉区不漏）；区数量有限，决策详情类请求可接受。
    */
   const locateDecisionDb = (decisionId: string): Db | null => {
     const hasDecision = (candidate: Db): boolean =>
@@ -167,9 +181,9 @@ export function createRouter(deps: RouterDeps): Router {
     try {
       if (hasDecision(db)) return db;
     } catch {
-      /* 中心库异常不阻断，继续扫已下沉区 */
+      /* 中心库异常不阻断，继续扫已注册区 */
     }
-    for (const wsRow of listLocalizedWorkspaces()) {
+    for (const wsRow of listRegisteredWorkspaces()) {
       try {
         const rdb = getDbForWorkspace(workspaceResolverDeps, wsRow).db;
         if (hasDecision(rdb)) return rdb;
