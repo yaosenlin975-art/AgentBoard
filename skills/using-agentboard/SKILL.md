@@ -99,6 +99,7 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 - 状态：待规划 → 进行中 → 待验收 → 已关闭；另有已废弃和自定义状态。
 - `claim` 成功即 `进行中` 并写入 fence；`done` 到 `待验收`，`fail` 回 `待规划`，两者释放占用。
 - `accept` 只写验收记录，不改状态；`close` 只接受待验收且所有后代已关闭。
+- 批量转状态（一次会话把多张卡转「待验收」等）不是状态机白名单路径：转出的每张卡若同时有用户可见改动，必须按「执行与收尾」逐卡写变更日志；纯批量盘点转状态（如验收通过汇总）至少每工作区补 1 条汇总日志（type=调整，正文列卡数与窗口），或逐卡传显式 `--no-changelog` 留痕。`accept` 批量写验收记录本身不产生变更日志，验收人负责检查对应改动卡是否已有日志。
 - blocker 只有到「待验收 / 已关闭」才算解除。被依赖挡住时换卡或等前置，不删边绕过。
 - 遇到 409 先读 stderr：已被占用、状态不可领取、依赖未解除、决策锁不是同一件事。
 
@@ -116,6 +117,7 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 5. 有用户可见变更优先：
    `Get-Content -Raw notes.md | kb done <id> --close-record --changelog-title '<标题>' --type 新增|修复|调整 --notes-stdin --scope <path>`
 6. 无用户可见变更：加 `--no-changelog`。无法完成：`kb fail`。需要用户拍板：`ask-user`。
+7. 批量收尾（一次跑多张卡的 done / accept / 状态流转）：收尾前按工作区核对 `kb changelog list`——有用户可见改动的卡逐卡写归属日志（`--issue <卡id>`），纯看板操作的卡用 `--no-changelog` 留痕；都不适用时至少补 1 条汇总日志。零日志的批量收尾视为未按流程收尾（实例：2026-12-05 知间 126 张批量转待验收零 changelog，卡 0e299b0a）。
 
 完整提交原因码、路径规则和状态回读见 `references/workspace-and-git.md`；知识页、证据、设计页回改见 `references/knowledge-and-changelog.md`。
 
@@ -123,6 +125,7 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 
 1. 当前工作区知识：`kb knowledge list --scope workspace --workspace <id>`。
 2. 公共知识：`kb knowledge list --scope common`。
+3. `knowledge list` 必带 --scope（缺省报 INVALID_ARGUMENT）；`knowledge show/resolve` 支持省略 --scope 自动按 cwd resolve，show 兼容 slug 与 ≥8 位 id 前缀。
 3. 最近变更：`kb changelog list`。
 `category=open` 或 `landed=proposed|partial` 的页不得当作已实现事实。
 
@@ -139,5 +142,6 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 ## 平台与优先级
 
 - PowerShell 含 `" & | \` 的参数用单引号，长文走 `--stdin` / `--notes-stdin`；先设 `$OutputEncoding = New-Object System.Text.UTF8Encoding($false)`。
+- PowerShell 管道给 kb 传 UTF-8 中文仍可能被服务端判「编码损坏 U+FFFD」（实测 7 连败）；可靠做法是 python subprocess `input=title.encode('utf-8')` 直传 stdin，或 bash `cat | node index.js`。
 - 仓库文本一律 UTF-8 无 BOM；写入后跑 `node scripts/check-bom.mjs`。
 - 用户当轮明确指令 > 技能条款 > 默认行为。偏离技能须在回报里写明。

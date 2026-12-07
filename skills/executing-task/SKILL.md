@@ -100,6 +100,7 @@ Get-Content -Raw notes.md | kb done <id> --no-changelog --notes-stdin --scope <p
 - `--scope` 只列本卡实际改动，逐条传。
 - 有可复用结论时写/改知识页；没有则在 notes 写「未沉淀知识页：原因」。
 - notes 带知识页 id（或原因）和变更日志 id。
+- 批量收尾（一个会话连续 done / accept / 转状态多张卡）：收尾前按工作区核对 `kb changelog list`，保证每工作区至少 1 条新日志——有用户可见改动的卡逐卡写归属日志（`--issue <卡id>`），纯看板操作逐卡显式 `--no-changelog` 留痕，全批次无改动时写 1 条汇总日志（type=调整，列卡数与窗口）。零日志的批量收尾不算完成（实例：2026-12-05 知间 126 张批量转待验收零 changelog，卡 0e299b0a）。
 - done 后核对 `status=待验收`、占用为空；确认本次收尾后停止，不继续 accept、close、reopen。
 - 无法完成或自验失败：`kb fail <id> --reason '<具体阻塞>'`。
 - 不要把未验证写成通过；不要手动 `git commit`。
