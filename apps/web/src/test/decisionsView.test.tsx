@@ -2220,9 +2220,9 @@ describe('DEC-SIBLING 卡头信息与同卡其它决策', () => {
     expect(priority.className).toContain('border-accent');
     expect(screen.getByTestId('decision-sibling-count-sib-grace')).toHaveTextContent('同卡 1 条历史');
     expect(screen.getByTestId('decision-sibling-count-sib-answered')).toHaveTextContent('同卡 1 条历史');
-    expect(screen.getByTestId('decision-jump-sib-grace')).toHaveAttribute(
-      'aria-label',
-      `打开任务卡 ${siblingGrace.issue_id}`,
+    expect(screen.getByTestId('decision-open-sib-grace')).toHaveAttribute(
+      'title',
+      '打开任务卡 ↗',
     );
 
     fireEvent.click(screen.getByTestId('decision-toggle-sib-grace'));

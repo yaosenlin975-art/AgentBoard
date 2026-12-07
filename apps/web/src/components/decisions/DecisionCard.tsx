@@ -685,6 +685,25 @@ export function DecisionCard({
         >
           {item.issue_title}
         </button>
+        {/* 用户标注 amxcnghhpz8k71s：卡详情 / 展开 收起移到标题右侧 */}
+        <button
+          type="button"
+          data-testid={`decision-open-${item.id}`}
+          onClick={() => onOpenIssue(item.issue_id, item.workspace_id)}
+          title="打开任务卡 ↗"
+          className="shrink-0 whitespace-nowrap rounded border border-hairline px-1.5 py-0.5 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        >
+          卡详情
+        </button>
+        <button
+          type="button"
+          data-testid={`decision-toggle-${item.id}`}
+          aria-expanded={expanded}
+          onClick={() => onToggle(item.id)}
+          className="shrink-0 whitespace-nowrap rounded border border-hairline px-1.5 py-0.5 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        >
+          {expanded ? '收起' : '展开'}
+        </button>
         {item.issue_priority && (
           <span
             data-testid={`decision-priority-${item.id}`}
@@ -743,29 +762,6 @@ export function DecisionCard({
             {formatRelative(now - item.answered_at) ?? formatClock(item.answered_at)}
           </span>
         )}
-        <button
-          type="button"
-          data-testid={`decision-toggle-${item.id}`}
-          aria-expanded={expanded}
-          onClick={() => onToggle(item.id)}
-          className="shrink-0 whitespace-nowrap rounded border border-hairline px-1.5 py-0.5 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-        >
-          {expanded ? '收起' : '展开'}
-        </button>
-        <button
-          type="button"
-          data-testid={`decision-jump-${item.id}`}
-          aria-label={`打开任务卡 ${item.issue_id}`}
-          title="打开任务卡 ↗"
-          onClick={() => onOpenIssue(item.issue_id, item.workspace_id)}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-        >
-          <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 fill-none stroke-current stroke-[1.5]">
-            <path d="M6 3h7v7" />
-            <path d="M13 3 6.5 9.5" />
-            <path d="M12 10.5V13H3V4h2.5" />
-          </svg>
-        </button>
       </div>
 
       {/* DEC-V4-EXTEND：宽限进度条（remaining / 原宽限 + 已延长）；规格：2px 贴卡片底边、1s 线性 */}
@@ -1014,16 +1010,6 @@ export function DecisionCard({
             {withdrawMutation.isPending ? '撤回中…' : confirmWithdraw ? '确认撤回' : '撤回决策'}
           </button>
         )}
-        <button
-          type="button"
-          data-testid={`decision-open-${item.id}`}
-          onClick={() => onOpenIssue(item.issue_id, item.workspace_id)}
-          className={`whitespace-nowrap rounded-md border border-hairline px-2 py-1 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
-            narrow ? 'w-full' : 'ml-auto'
-          }`}
-        >
-          卡详情
-        </button>
       </div>
     </li>
   );
