@@ -312,7 +312,7 @@ describe('eventToQueryKeys 类型护栏', () => {
   it('夹具覆盖 ServerWsEvent 的全部 type（缺键由 satisfies 编译期拦截）', () => {
     // RETIRE-CHAT / RETIRE-ACCOUNT：session.* / message.added / account.notice / team_update 移除后共 13 类；
     // knowledge.changed 加入后 14 类；P0-4 task:* 事件族 6 类加入后 20 类；P1-7 supplement.changed 加入后 21 类；
-    // chat 私聊域（卡 3699c9e5）chat:message/chat:status 加入后 23 类
+    // chat 会话域（卡 3699c9e5 建，卡 77d1a6b5 改名）chat:message/chat:status 加入后 23 类
     expect(Object.keys(EVENT_FIXTURES)).toHaveLength(23);
   });
 

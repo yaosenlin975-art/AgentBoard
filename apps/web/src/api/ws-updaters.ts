@@ -13,7 +13,7 @@ import { mergeTaskEvents } from './runs';
 export { mergeTaskEvents } from './runs';
 
 /**
- * chat 私聊域（卡 3699c9e5）：live 行状态。
+ * chat 会话域（卡 3699c9e5 建，卡 77d1a6b5 改名「会话」）：live 行状态。
  * `['chat-live', chatSessionId]` 只在轮次进行中存在；chat:status 终态后保留文本，
  * 由 ChatMessages 在 REST 消息回填（含同 run_id 的 assistant 行）后隐藏——
  * live 行与落库行共享 key `task:<runId>`，回填瞬间不重挂、不重复。

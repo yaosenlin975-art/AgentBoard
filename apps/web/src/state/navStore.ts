@@ -29,7 +29,7 @@ export type NavDrawer = 'settings';
 /** SIDEBAR-1：侧栏形态 —— 展开 176px / 收起 56px 图标栏 */
 export type SidebarMode = 'expanded' | 'collapsed';
 
-/** GUIDE-1：`guide` = 教程主入口；`chat` = 私聊整页（卡 3699c9e5，⌘J 是浮窗，不走 setView） */
+/** GUIDE-1：`guide` = 教程主入口；`chat` = 会话整页（卡 3699c9e5 建，卡 77d1a6b5 改名，⌘J 是浮窗，不走 setView） */
 export const NAV_VIEWS: readonly NavView[] = ['home', 'board', 'decisions', 'knowledge', 'log', 'guide', 'chat'];
 export const NAV_DRAWERS: readonly NavDrawer[] = ['settings'];
 export const SIDEBAR_MODES: readonly SidebarMode[] = ['expanded', 'collapsed'];
@@ -85,6 +85,8 @@ export interface NavState {
    * Board 消费后负责滚动到该卡并清空，避免下次进看板莫名跳过去。
    */
   boardFocus: string | null;
+  /** 卡 77d1a6b5：左栏会话抽屉/新建弹窗要打开的会话 id（ChatPage 消费后清空；不持久化） */
+  chatSessionFocus: string | null;
   /** 切视图（入口互斥）；非法值回落默认视图 */
   setView: (view: NavView) => void;
   /** DEC-6 深链：切到待决策视图并选中一条决策（通知点击 / 列表跳转） */
@@ -93,6 +95,10 @@ export interface NavState {
   focusIssue: (issueId: string | null) => void;
   /** Board 消费完定位后清空 */
   clearBoardFocus: () => void;
+  /** 卡 77d1a6b5：切到会话整页并定位一条会话（工作区切换由调用方先行完成） */
+  focusChatSession: (sessionId: string | null) => void;
+  /** ChatPage 消费完定位后清空 */
+  clearChatSessionFocus: () => void;
   /** 打开滑出面板（与另一个面板互斥，不影响 view） */
   openDrawer: (drawer: NavDrawer) => void;
   closeDrawer: () => void;
@@ -111,6 +117,7 @@ export const useNavStore = create<NavState>()(
       sidebarModeExplicit: false,
       decisionFocus: null,
       boardFocus: null,
+      chatSessionFocus: null,
       setSidebarMode: (mode) =>
         set({ sidebarMode: normalizeSidebarMode(mode), sidebarModeExplicit: true }),
       toggleSidebar: () =>
@@ -127,12 +134,17 @@ export const useNavStore = create<NavState>()(
             decisionFocus: next === 'decisions' ? state.decisionFocus : null,
             // DEC-JUMP-WS：离开看板即丢弃未消费的定位目标
             boardFocus: next === 'board' ? state.boardFocus : null,
+            // 卡 77d1a6b5：离开会话整页即丢弃未消费的会话定位目标
+            chatSessionFocus: next === 'chat' ? state.chatSessionFocus : null,
           };
         }),
       focusDecision: (decisionId) => set({ view: 'decisions', decisionFocus: decisionId, boardFocus: null }),
       focusIssue: (issueId) =>
         set({ view: 'board', boardFocus: issueId, decisionFocus: null }),
       clearBoardFocus: () => set({ boardFocus: null }),
+      // 卡 77d1a6b5：左栏会话抽屉/新建弹窗 → 会话整页并定位该会话
+      focusChatSession: (sessionId) => set({ view: 'chat', chatSessionFocus: sessionId, boardFocus: null }),
+      clearChatSessionFocus: () => set({ chatSessionFocus: null }),
       openDrawer: (drawer) => set({ drawer }),
       closeDrawer: () => set({ drawer: null }),
       toggleDrawer: (drawer) => set((state) => ({ drawer: state.drawer === drawer ? null : drawer })),

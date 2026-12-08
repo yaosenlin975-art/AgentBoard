@@ -41,7 +41,7 @@ const ChangelogPanel = lazy(() =>
 const GuideView = lazy(() => import('./components/guide/GuideView').then((m) => ({ default: m.GuideView })));
 // HOME-01：首页（跨工作区总览，左栏首位入口）
 const HomeView = lazy(() => import('./components/home/HomeView').then((m) => ({ default: m.HomeView })));
-// chat 私聊整页（卡 3699c9e5，左栏「私聊」入口）
+// chat 会话整页（卡 3699c9e5 建，卡 77d1a6b5 全局改名「会话」，左栏入口）
 const ChatPage = lazy(() => import('./components/chat/ChatPage').then((m) => ({ default: m.ChatPage })));
 // chat 浮窗（卡 3699c9e5，⌘J 开关；常驻挂载，自管开关态）
 const FloatingChat = lazy(() => import('./components/chat/FloatingChat').then((m) => ({ default: m.FloatingChat })));

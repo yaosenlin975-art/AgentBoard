@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { getWorkspace } from '../../db/repos/workspace.js';
+import { getWorkspace, listWorkspaces } from '../../db/repos/workspace.js';
 import type { Db } from '../../db/connection.js';
 import { ApiError, ConflictError, NotFoundError, ValidationError } from '../../errors.js';
 import { getCachedClis } from '../../services/cliDetect.js';
@@ -106,6 +106,23 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       `SELECT id, workspace_id, agent_cli, model, session_id, created_at FROM chat_session WHERE workspace_id = ? AND user_id = 'user' ORDER BY created_at DESC, id`,
     ).all(workspaceId);
     res.json({ sessions: rows });
+  });
+  /** 卡 77d1a6b5：左栏会话抽屉跨工作区清单——遍历全部未归档工作区查 chat_session（每库一小查询）。
+   * 中心库模式/禁用回退下多个工作区解析到同一个库，按库实例去重只查一次，否则会话按工作区数重复计数。 */
+  router.get('/sessions/all', (req, res) => {
+    const sessions: Array<{ id: string; workspace_id: string; agent_cli: string; model: string | null; created_at: number }> = [];
+    const seenDbs = new Set<Db>();
+    for (const ws of listWorkspaces(deps.db)) {
+      const wdb = deps.dbForWorkspace(ws.id);
+      if (seenDbs.has(wdb)) continue;
+      seenDbs.add(wdb);
+      const rows = wdb.prepare(
+        `SELECT id, workspace_id, agent_cli, model, created_at FROM chat_session WHERE user_id = 'user'`,
+      ).all() as Array<{ id: string; workspace_id: string; agent_cli: string; model: string | null; created_at: number }>;
+      sessions.push(...rows);
+    }
+    sessions.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1));
+    res.json({ sessions });
   });
 
   router.get('/sessions/:id/messages', (req, res) => {

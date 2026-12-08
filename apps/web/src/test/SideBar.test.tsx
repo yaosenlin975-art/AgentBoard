@@ -86,7 +86,7 @@ describe('SideBar 品牌位与控件（NAV-TOPBAR-01）', () => {
     expect(firstEntry).toBeLessThan(lastEntry);
     expect(lastEntry).toBeLessThan(settings);
     expect(settings).toBeLessThan(status);
-    // 账号入口已随 W2 删除：全树不存在账号按钮；chat 入口回归（3699c9e5），label 为「私聊」
+    // 账号入口已随 W2 删除：全树不存在账号按钮；chat 入口回归（3699c9e5），卡 77d1a6b5 起改 label「会话」
     expect(screen.queryByTestId('topbar-chat')).toBeNull();
     expect(screen.getByTestId('sidebar-entry-chat')).toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: '聊天' })).toHaveLength(0);

@@ -39,4 +39,7 @@ export const server = setupServer(
   http.get('/api/issues/:id/supplements', () => HttpResponse.json({ supplements: [] })),
   // 顶栏/设置弹窗版本号（各测试可覆盖）
   http.get('/api/version', () => HttpResponse.json({ name: 'agentboard-server', version: '0.1.0' })),
+  // 卡 77d1a6b5：会话抽屉/新建会话弹窗默认数据（各测试按需覆盖）
+  http.get('/api/chat/sessions/all', () => HttpResponse.json({ sessions: [] })),
+  http.get('/api/clis/:id/models', () => HttpResponse.json([])),
 );

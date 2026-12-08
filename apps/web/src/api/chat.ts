@@ -1,11 +1,12 @@
 /**
- * chat 私聊域 REST（卡 3699c9e5）：会话列表/创建、消息读取、发消息、停止（退款）。
+ * chat 会话域 REST（卡 3699c9e5；卡 77d1a6b5 改名「会话」）：会话列表/创建、消息读取、发消息、停止（退款）。
  * 路径只在这里拼接；类型与 chatRoutes.ts 响应形状对应。
  */
 import { api } from './client';
 
 export interface ChatSessionRow {
   id: string;
+  workspace_id: string;
   agent_cli: string;
   model: string | null;
   created_at: number;
@@ -23,9 +24,15 @@ export async function listChatSessions(workspaceId: string): Promise<ChatSession
   const res = await api.get<{ sessions: ChatSessionRow[] }>(`/api/chat/sessions?workspace_id=${encodeURIComponent(workspaceId)}`);
   return res.sessions;
 }
+/** 卡 77d1a6b5：左栏会话抽屉跨工作区清单（GET /api/chat/sessions/all），按 created_at 倒序 */
+export async function listAllChatSessions(): Promise<ChatSessionRow[]> {
+  const res = await api.get<{ sessions: ChatSessionRow[] }>('/api/chat/sessions/all');
+  return res.sessions;
+}
 
-export function createChatSession(workspaceId: string, agentCli: string): Promise<ChatSessionRow> {
-  return api.post<ChatSessionRow>('/api/chat/sessions', { workspace_id: workspaceId, agent_cli: agentCli });
+/** 卡 77d1a6b5：新建会话可带模型（服务端 upsertSchema 可选 model；模型清单来自 CLI 能力接口 /api/clis/:id/models） */
+export function createChatSession(workspaceId: string, agentCli: string, model?: string | null): Promise<ChatSessionRow> {
+  return api.post<ChatSessionRow>('/api/chat/sessions', { workspace_id: workspaceId, agent_cli: agentCli, ...(model ? { model } : {}) });
 }
 
 export async function getChatMessages(workspaceId: string, sessionId: string): Promise<ChatMessageRow[]> {

@@ -1,9 +1,9 @@
 /**
  * chat 浮窗（卡 3699c9e5）：Ctrl/Cmd+J 全局开关（SHORTCUT_EVENT 'chat'）；
- * 关闭时右下角 FAB（未读徽标按 WS 消息计数），Esc 关闭。整页视图与浮窗共用
+ * 卡 77d1a6b5：改名「会话」；新增「创建任务」浮标（拍板④，点击弹 NewIssueDialog 直接新建卡）。
  * ChatMessages/Composer，状态都在 query cache 里互不干扰。
  */
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { createChatSession, listChatSessions } from '../../api/chat';
 import { useWsEvent } from '../../api/wsBus';
@@ -12,12 +12,19 @@ import { useNavStore } from '../../state/navStore';
 import { ChatMessages } from './ChatMessages';
 import { Composer } from './Composer';
 
+// 拍板④：新建任务弹窗与 App/Board 同款 lazy 分包
+const NewIssueDialog = lazy(
+  () => import('../topbar/NewIssueDialog').then((m) => ({ default: m.NewIssueDialog })),
+);
+
 const CHAT_SHORTCUT: ShortcutEventDetail['action'] = 'chat';
 
 export function FloatingChat({ workspaceId }: { workspaceId: string | null }) {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
-  // 卡 c0d784b4：全页私聊（view==='chat'）自身就是聊天界面，右下角 FAB 不再叠加
+  // 拍板④：创建任务浮标弹窗开关（仅 !open 且有当前工作区时出现）
+  const [taskOpen, setTaskOpen] = useState(false);
+  // 卡 c0d784b4：全页会话（view==='chat'）自身就是聊天界面，右下角 FAB 不再叠加
   const view = useNavStore((s) => s.view);
 
   // ⌘J 开关（App 级 useShortcuts 派发动作事件）
@@ -58,40 +65,62 @@ export function FloatingChat({ workspaceId }: { workspaceId: string | null }) {
 
   if (!open) {
     return (
-      <button
-        type="button"
-        data-testid="chat-fab"
-        aria-label={`打开私聊${unread > 0 ? `，${unread} 条未读` : ''}`}
-        onClick={() => { setOpen(true); setUnread(0); }}
-        className="fixed bottom-6 right-6 z-40 flex size-12 items-center justify-center rounded-full border border-hairline bg-surface-card text-ink shadow-lg hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z" />
-        </svg>
-        {unread > 0 && (
-          <span
-            data-testid="chat-fab-unread"
-            className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-medium text-white"
+      <>
+        {/* 拍板④：创建任务浮标（有当前工作区才可建卡），位于 chat FAB 正上方、互不重叠 */}
+        {workspaceId !== null && (
+          <button
+            type="button"
+            data-testid="chat-task-fab"
+            aria-label="创建任务"
+            title="创建任务"
+            onClick={() => setTaskOpen(true)}
+            className="fixed bottom-[84px] right-6 z-40 flex size-12 items-center justify-center rounded-full border border-hairline bg-surface-card text-ink shadow-lg hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
           >
-            {unread > 99 ? '99+' : unread}
-          </span>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
         )}
-      </button>
+        <button
+          type="button"
+          data-testid="chat-fab"
+          aria-label={`打开会话${unread > 0 ? `，${unread} 条未读` : ''}`}
+          onClick={() => { setOpen(true); setUnread(0); }}
+          className="fixed bottom-6 right-6 z-40 flex size-12 items-center justify-center rounded-full border border-hairline bg-surface-card text-ink shadow-lg hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z" />
+          </svg>
+          {unread > 0 && (
+            <span
+              data-testid="chat-fab-unread"
+              className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-medium text-white"
+            >
+              {unread > 99 ? '99+' : unread}
+            </span>
+          )}
+        </button>
+        {workspaceId !== null && (
+          <Suspense fallback={null}>
+            <NewIssueDialog open={taskOpen} workspaceId={workspaceId} onClose={() => setTaskOpen(false)} />
+          </Suspense>
+        )}
+      </>
     );
   }
 
   return (
     <aside
       data-testid="chat-floating"
-      aria-label="私聊浮窗"
+      aria-label="会话浮窗"
       className="fixed bottom-6 right-6 z-40 flex h-[600px] w-[420px] max-h-[80vh] flex-col overflow-hidden rounded-xl border border-hairline bg-surface-card shadow-lg"
     >
       <header className="flex items-center justify-between border-b border-hairline px-3 py-2">
-        <span className="text-sm font-medium text-ink">私聊</span>
+        <span className="text-sm font-medium text-ink">会话</span>
         <button
           type="button"
           data-testid="chat-floating-close"
-          aria-label="关闭私聊浮窗"
+          aria-label="关闭会话浮窗"
           onClick={() => setOpen(false)}
           className="rounded-md p-1 text-ink-3 hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         >
@@ -124,7 +153,7 @@ function FloatingStream({ workspaceId }: { workspaceId: string }) {
         }}
         className="flex-1 text-sm text-ink-3 hover:text-ink"
       >
-        开始私聊
+        开始会话
       </button>
     );
   }

@@ -23,6 +23,7 @@ import { useDecisionLayerCounts } from '../decisions/useDecisions';
 import { useDecisionsScope } from '../../state/useDecisionsScope';
 import { useSidebarShortcut } from './useSidebarShortcut';
 import { DRAWER_ANCHOR_MIN_VIEWPORT } from '../../lib/drawerAnchor';
+import { SessionDrawers } from '../chat/SessionDrawers';
 
 const ENTRY_ICON: Record<NavView, string> = {
   home: 'M3 11l9-8 9 8M5 10v10h14V10M9 20v-6h6v6',
@@ -32,7 +33,7 @@ const ENTRY_ICON: Record<NavView, string> = {
   log: 'M4 6h16M4 12h16M4 18h10',
   // GUIDE-1：教程（摊开的书，区别于知识库的文档图标）
   guide: 'M4 5a2 2 0 012-2h5v16H6a2 2 0 01-2-2zM20 5a2 2 0 00-2-2h-5v16h5a2 2 0 002-2z',
-  // chat 私聊（卡 3699c9e5）：气泡
+  // chat 会话（卡 3699c9e5 建，卡 77d1a6b5 全局改名）：气泡
   chat: 'M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z',
 };
 
@@ -40,7 +41,7 @@ const ENTRIES: Array<{ view: NavView; label: string }> = [
   { view: 'home', label: '首页' },
   { view: 'board', label: '任务看板' },
   { view: 'decisions', label: '待决策' },
-  { view: 'chat', label: '私聊' },
+  { view: 'chat', label: '会话' },
   { view: 'knowledge', label: '知识库' },
   { view: 'log', label: '日志' },
   // GUIDE-1：教程与其余主入口平级
@@ -330,6 +331,8 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
           );
         })}
       </ul>
+      {/* 卡 77d1a6b5：会话抽屉区（拍板①手风琴切换工作区、②无聊天工作区不渲染）；收起态不渲染 */}
+      {!collapsed && <SessionDrawers currentWorkspaceId={workspace?.id ?? null} />}
 
       {/* ③ 设置 */}
       <div className="ab-sidebar-bottom mt-auto flex flex-col gap-1 px-2 pb-1">

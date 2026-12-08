@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>会话界面重构 · 交互原型</title>
+<style>
+:root{
+  --bg:#0a0e13; --panel:#0f141b; --panel2:#141b24; --panel3:#1a2330;
+  --line:rgba(255,255,255,.10); --line2:rgba(255,255,255,.18);
+  --text:#e6ecf5; --muted:#8b9bb0; --accent:#5b9dff; --accent-soft:rgba(91,157,255,.14);
+  --gold:#e0b264; --danger:#ff6b6b; --ok:#5fd39e;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:14px/1.5 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+select,input,textarea{font:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+
+/* 顶部原型说明栏 */
+.banner{position:fixed;top:0;left:0;right:0;height:44px;display:flex;align-items:center;gap:10px;
+  padding:0 14px;background:#1c1408;border-bottom:1px solid rgba(224,178,100,.35);
+  color:#f0d9a8;font-size:12.5px;z-index:60;white-space:nowrap;overflow:hidden}
+.banner .tag{background:rgba(224,178,100,.18);border:1px solid rgba(224,178,100,.5);
+  color:#e8c987;border-radius:999px;padding:2px 9px;font-weight:600}
+.banner .sep{width:1px;height:18px;background:rgba(224,178,100,.35)}
+.banner .lbl{color:#c9ae7a}
+.seg{display:inline-flex;border:1px solid rgba(224,178,100,.4);border-radius:8px;overflow:hidden}
+.seg button{padding:4px 10px;font-size:12.5px;color:#c9ae7a}
+.seg button.on{background:rgba(224,178,100,.22);color:#ffe6b6}
+.banner .grow{flex:1}
+
+.app{position:fixed;top:44px;left:0;right:0;bottom:0;display:grid;grid-template-columns:252px 1fr}
+
+/* 左栏 */
+.sidebar{background:var(--panel);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;min-height:0}
+.ws-head{padding:12px 12px 8px;border-bottom:1px solid var(--line)}
+.ws-name{font-weight:600;font-size:14px}
+.ws-path{font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav{padding:8px 8px 4px;display:flex;flex-direction:column;gap:2px}
+.nav-item{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:8px;
+  font-size:13px;color:var(--text);text-align:left;transition:background .12s}
+.nav-item:hover{background:var(--panel2)}
+.nav-item.on{background:var(--accent-soft);color:#cfe2ff}
+.nav-item .dot{width:6px;height:6px;border-radius:50%;background:transparent;margin-left:auto;flex:none}
+.nav-item.on .dot{background:var(--accent)}
+.nav-item .ico{width:16px;height:16px;flex:none;color:var(--muted)}
+.nav-item.on .ico{color:var(--accent)}
+
+.sec-head{display:flex;align-items:center;justify-content:space-between;
+  padding:10px 12px 6px;margin-top:6px;border-top:1px solid var(--line)}
+.sec-head .t{font-size:11.5px;letter-spacing:.08em;color:var(--muted)}
+.link-btn{font-size:12px;color:var(--accent);padding:3px 6px;border-radius:6px}
+.link-btn:hover{background:var(--accent-soft)}
+
+.drawers{flex:1;min-height:0;overflow:auto;padding:0 8px 8px;display:flex;flex-direction:column;gap:6px}
+.drawer{background:var(--panel2);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.drawer.open{border-color:rgba(91,157,255,.45);background:var(--panel3)}
+.drawer-head{display:flex;align-items:center;gap:7px;width:100%;padding:8px 9px;font-size:13px;text-align:left}
+.drawer-head:hover{background:rgba(255,255,255,.04)}
+.drawer-head .chev{color:var(--muted);transition:transform .15s;font-size:11px;flex:none}
+.drawer.open .drawer-head .chev{transform:rotate(90deg);color:var(--accent)}
+.drawer-head .d-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer-head .d-path{display:none}
+.badge-cur{font-size:10px;color:var(--accent);border:1px solid rgba(91,157,255,.5);
+  border-radius:999px;padding:1px 6px;flex:none}
+.d-count{margin-left:auto;font-size:11px;color:var(--muted);
+  background:rgba(255,255,255,.06);border-radius:999px;padding:1px 7px;flex:none}
+.drawer-body{padding:2px 6px 6px}
+.session-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.session-item{display:block;width:100%;text-align:left;padding:7px 8px;border-radius:7px;
+  border:1px solid transparent}
+.session-item:hover{background:rgba(255,255,255,.05)}
+.session-item.on{background:var(--accent-soft);border-color:rgba(91,157,255,.35)}
+.session-item .s-title{display:block;font-size:12.5px;color:var(--text);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.session-item .s-meta{display:block;font-size:11px;color:var(--muted);margin-top:1px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer-empty{font-size:11.5px;color:var(--muted);padding:6px 8px 8px}
+
+.side-foot{border-top:1px solid var(--line);padding:8px 12px 10px;font-size:11.5px;color:var(--muted)}
+.chk{display:flex;gap:7px;align-items:center;cursor:pointer;color:var(--text);font-size:12px}
+.chk input{accent-color:var(--accent)}
+.foot-note{margin-top:3px;color:var(--muted);font-size:11px}
+
+/* 主区 */
+.stage{min-width:0;overflow:auto;position:relative}
+.view{padding:18px 22px 100px}
+.page-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.page-head h1{font-size:17px;margin:0;font-weight:600}
+.page-head .note{font-size:12px;color:var(--muted)}
+.back-btn{font-size:12.5px;color:var(--accent);border:1px solid rgba(91,157,255,.4);
+  border-radius:7px;padding:3px 9px}
+.back-btn:hover{background:var(--accent-soft)}
+
+.board{display:grid;grid-template-columns:repeat(3,minmax(200px,1fr));gap:12px;align-items:start}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:180px}
+.col h2{font-size:12px;margin:0 0 8px;color:var(--muted);letter-spacing:.06em;font-weight:600}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 10px;
+  margin-bottom:8px;font-size:12.5px}
+.card .cid{font-size:11px;color:var(--muted)}
+.card .ct{display:block;margin-top:2px}
+.pill{display:inline-block;font-size:10.5px;border-radius:999px;padding:1px 7px;margin-top:6px;
+  background:rgba(255,255,255,.06);color:var(--muted)}
+
+/* 会话整页 */
+.chat-wrap{max-width:760px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);
+  color:var(--muted)}
+.chip.on{border-color:rgba(91,157,255,.55);background:var(--accent-soft);color:#cfe2ff}
+.msgs{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.msg{max-width:76%;padding:9px 12px;border-radius:10px;background:var(--panel2);
+  border:1px solid var(--line);font-size:13px}
+.msg .who{display:block;font-size:10.5px;color:var(--muted);margin-bottom:2px}
+.msg.me{align-self:flex-end;background:var(--accent-soft);border-color:rgba(91,157,255,.3)}
+.chat-empty{border:1px dashed var(--line2);border-radius:10px;padding:18px;color:var(--muted);
+  font-size:12.5px;margin-bottom:14px}
+.composer{display:flex;gap:8px;align-items:flex-end}
+.composer textarea{flex:1;min-height:64px;resize:vertical;background:#0d131b;
+  border:1px solid var(--line);border-radius:9px;color:var(--text);padding:9px 10px;font-size:13px}
+.composer textarea::placeholder{color:#5d6b7d}
+.btn{font-size:13px;padding:7px 14px;border-radius:8px;border:1px solid var(--line2);
+  background:var(--panel2)}
+.btn:hover{background:var(--panel3)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#06101f;font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+
+/* 浮标区 */
+.fab-zone{position:fixed;right:24px;bottom:24px;z-index:50;display:flex;flex-direction:column;
+  gap:12px;align-items:flex-end}
+body.chat-mode .fab-zone{display:none}
+.fab{position:relative;width:48px;height:48px;border-radius:999px;
+  display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line2);
+  box-shadow:0 10px 26px rgba(0,0,0,.5);transition:transform .12s,background .12s}
+.fab:hover{transform:translateY(-1px);background:var(--panel3)}
+.fab svg{width:21px;height:21px}
+.fab-task{border-color:rgba(95,211,158,.45);color:#8ff0c4}
+.fab-chat{color:#cfe2ff;border-color:rgba(91,157,255,.4)}
+.fab-tip{position:absolute;right:58px;top:50%;transform:translate(4px,-50%);
+  white-space:nowrap;background:#0b0f14;border:1px solid var(--line2);border-radius:6px;
+  padding:4px 8px;font-size:11.5px;color:var(--text);opacity:0;pointer-events:none;
+  transition:opacity .12s,transform .12s}
+.fab:hover .fab-tip,.fab:focus-visible .fab-tip{opacity:1;transform:translate(0,-50%)}
+
+/* 弹窗 */
+.overlay{position:fixed;inset:0;background:rgba(3,6,10,.64);display:grid;place-items:center;z-index:80;padding:20px}
+.modal{width:420px;max-width:100%;max-height:90vh;overflow:auto;background:var(--panel);
+  border:1px solid var(--line2);border-radius:12px;padding:18px 18px 14px;
+  box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.modal h2{font-size:15px;margin:0 0 4px;font-weight:600}
+.modal .sub{font-size:11.5px;color:var(--muted);margin:0 0 14px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.field select,.field input,.field textarea{width:100%;background:#0d131b;border:1px solid var(--line2);
+  border-radius:8px;color:var(--text);padding:8px 9px;font-size:13px}
+.field textarea{min-height:64px;resize:vertical}
+.hint{font-size:11.5px;color:var(--muted);margin:-4px 0 12px}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);
+  padding-top:12px;margin-top:4px}
+.demo-note{font-size:11.5px;color:var(--gold);background:rgba(224,178,100,.1);
+  border:1px solid rgba(224,178,100,.28);border-radius:8px;padding:7px 9px;margin-bottom:12px}
+.toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);
+  background:#101a26;border:1px solid rgba(95,211,158,.5);color:#a9f2d2;border-radius:9px;
+  padding:8px 14px;font-size:12.5px;z-index:90;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+</style>
+</head>
+<body>
+<div class="banner" role="note">
+  <span class="tag">交互原型</span>
+  <span>本页为交互原型，非最终实现。术语沿用现有代码：agent CLI / 模型 / 目标工作区。</span>
+  <span class="sep"></span>
+  <span class="lbl">旧「私聊」→ 新「会话」</span>
+  <span class="sep"></span>
+  <span class="lbl">2026-12-08 拍板：未读徽标不纳入本卡（占位已移除）；模型清单改走后端 CLI 能力接口</span>
+  <span class="grow"></span>
+  <span class="lbl">视图</span>
+  <div class="seg" role="group" aria-label="切换视图">
+    <button id="seg-normal" class="on" aria-pressed="true">普通视图（有浮标）</button>
+    <button id="seg-chat" aria-pressed="false">会话整页（无浮标）</button>
+  </div>
+</div>
+
+<div class="app">
+  <aside class="sidebar" aria-label="左栏导航">
+    <div class="ws-head">
+      <div class="ws-name">任务看板</div>
+      <div class="ws-path" title="D:\WorkSpaces\任务看板">D:\\WorkSpaces\\任务看板</div>
+    </div>
+    <nav class="nav" aria-label="主入口">
+      <button class="nav-item" data-nav="home"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 11l9-8 9 8M5 10v10h14V10M9 20v-6h6v6"/></svg>首页<span class="dot"></span></button>
+      <button class="nav-item" data-nav="board"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>任务看板<span class="dot"></span></button>
+      <button class="nav-item" data-nav="decisions"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7 4v10l-7 4-7-4V7zM5 7l7 4 7-4M12 11v10"/></svg>待决策<span class="dot"></span></button>
+      <button class="nav-item" data-nav="chat"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z"/></svg>会话<span class="dot"></span></button>
+      <button class="nav-item" data-nav="knowledge"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>知识库<span class="dot"></span></button>
+      <button class="nav-item" data-nav="log"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10"/></svg>日志<span class="dot"></span></button>
+      <button class="nav-item" data-nav="guide"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5a2 2 0 012-2h5v16H6a2 2 0 01-2-2zM20 5a2 2 0 00-2-2h-5v16h5a2 2 0 002-2z"/></svg>教程<span class="dot"></span></button>
+    </nav>
+    <div class="sec-head">
+      <span class="t">会话列表</span>
+      <button class="link-btn" id="btn-new-session">＋ 新建会话</button>
+    </div>
+    <div class="drawers" id="drawers"></div>
+    <div class="side-foot">
+      <label class="chk"><input type="checkbox" id="chk-empty" /> 演示：显示无聊天的工作区</label>
+      <div class="foot-note">实际规则：无聊天的工作区不显示</div>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <!-- 普通视图：任务看板 -->
+    <section class="view" id="view-board">
+      <div class="page-head">
+        <h1>任务看板</h1>
+        <span class="note">普通视图：右下角浮标区两张浮标叠放（创建任务在上，会话在下）</span>
+      </div>
+      <div class="board">
+        <div class="col"><h2>待规划</h2>
+          <div class="card"><span class="cid">77d1a6b5</span><span class="ct">会话界面重构：改名+工作区抽屉列表+新建弹窗+创建任务浮标</span><span class="pill">高 · 进行中</span></div>
+          <div class="card"><span class="cid">a10c33e4</span><span class="ct">Knowledge 面板分页与筛选</span><span class="pill">中 · 待规划</span></div>
+        </div>
+        <div class="col"><h2>进行中</h2>
+          <div class="card"><span class="cid">c0d784b4</span><span class="ct">浮窗与整页复用消息流</span><span class="pill">中 · 进行中</span></div>
+        </div>
+        <div class="col"><h2>待验收</h2>
+          <div class="card"><span class="cid">3699c9e5</span><span class="ct">chat 域接入</span><span class="pill">中 · 待验收</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 会话整页（对应 view==='chat'） -->
+    <section class="view hidden" id="view-chat">
+      <div class="page-head">
+        <h1>会话</h1>
+        <span class="note">会话整页：本页自身即聊天界面，右下角不显示浮标</span>
+        <button class="back-btn" id="btn-back-board">← 回到任务看板</button>
+      </div>
+      <div class="chat-wrap">
+        <div class="chips" id="chips"></div>
+        <div id="chat-panel"></div>
+      </div>
+    </section>
+    <section class="view hidden" id="view-placeholder">
+      <div class="page-head"><h1 id="ph-title">占位页</h1><span class="note">原型只演示会话相关界面，其余入口为占位</span></div>
+      <div class="chat-empty">切到「会话」查看改名效果、抽屉列表与新会话弹窗。</div>
+    </section>
+  </main>
+</div>
+
+<!-- 浮标区：创建任务（上）+ 会话（下） -->
+<div class="fab-zone">
+  <button class="fab fab-task" id="fab-task" aria-label="创建任务">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+    <span class="fab-tip">创建任务</span>
+  </button>
+   <button class="fab fab-chat" id="fab-chat" aria-label="打开会话">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z"/></svg>
+    <span class="fab-tip">会话 · ⌘J</span>
+  </button>
+</div>
+
+<!-- 新建会话弹窗 -->
+<div class="overlay hidden" id="dlg-session" role="dialog" aria-modal="true" aria-labelledby="dlg-session-title">
+  <div class="modal">
+    <h2 id="dlg-session-title">新建会话</h2>
+    <p class="sub">三个 dropdown：agent CLI → 该 CLI 的模型 → 目标工作区（默认当前工作区）</p>
+    <div class="demo-note">原型演示：CLI 与模型为级联关系，切换 CLI 会重置模型。</div>
+    <div class="field">
+      <label for="sel-cli">agent CLI</label>
+      <select id="sel-cli"></select>
+    </div>
+    <div class="field">
+      <label for="sel-model">模型</label>
+      <select id="sel-model"></select>
+    </div>
+    <p class="hint" id="model-hint">模型列表随所选 CLI 变化</p>
+    <div class="field">
+      <label for="sel-ws">目标工作区</label>
+      <select id="sel-ws"></select>
+    </div>
+    <p class="hint" id="ws-hint">默认：当前工作区 任务看板</p>
+    <div class="modal-foot">
+      <button class="btn" id="btn-cancel-session">取消</button>
+      <button class="btn primary" id="btn-create-session">新建会话</button>
+    </div>
+  </div>
+</div>
+
+<!-- 创建任务弹窗 -->
+<div class="overlay hidden" id="dlg-task" role="dialog" aria-modal="true" aria-labelledby="dlg-task-title">
+  <div class="modal">
+    <h2 id="dlg-task-title">创建任务</h2>
+    <p class="sub">从浮标进入的创建任务界面（对齐现有 NewIssueDialog 字段）</p>
+    <div class="field">
+      <label for="task-title">标题</label>
+      <input id="task-title" placeholder="例如：会话左栏抽屉收起后保持滚动位置" />
+    </div>
+    <div class="field">
+      <label for="task-desc">描述</label>
+      <textarea id="task-desc" placeholder="写目标、范围与验收标准"></textarea>
+    </div>
+    <div class="field">
+      <label for="task-priority">优先级</label>
+      <select id="task-priority"><option>低</option><option selected>中</option><option>高</option></select>
+    </div>
+    <div class="field">
+      <label for="task-ws">目标工作区</label>
+      <select id="task-ws"></select>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="btn-cancel-task">取消</button>
+      <button class="btn primary" id="btn-create-task">创建任务</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---------- 数据（对齐现有代码术语：workspace / agent_cli / model） ----------
+  var WORKSPACES = [
+    { id: 'e41eb0fb-c367-43cf-a99d-6dc5239a5694', name: '任务看板', path: 'D:\\WorkSpaces\\任务看板', sessions: [
+      { id: 's1', title: '浮窗未读计数走 WS 事件', meta: 'opencode · glm-5.3 · 2 小时前' },
+      { id: 's2', title: '抽屉收起后滚动位置丢失', meta: 'deepseek · deepseek-chat · 昨天' }
+    ]},
+    { id: '5ec27a90-7aab-43b7-b3d8-65b4c234341c', name: 'History', path: 'D:\\WorkSpaces\\History', sessions: [
+      { id: 's3', title: 'Hub 骨架原型走查', meta: 'deepseek · deepseek-reasoner · 3 小时前' }
+    ]},
+    { id: '46ce893f-b267-4b05-b56a-a1bc558dd0e9', name: 'REA', path: 'D:\\WorkSpaces\\REA', sessions: [
+      { id: 's4', title: '面板默认视图被筛选藏数据', meta: 'opencode · glm-5.3 · 昨天' },
+      { id: 's5', title: 'start.bat 编码问题', meta: 'deepseek · deepseek-chat · 3 天前' }
+    ]},
+    { id: '6f529fb9-ac03-4439-857f-b490b809a2b6', name: 'dsh-plugins', path: 'D:/WorkSpaces/dsh-plugins', sessions: [
+      { id: 's6', title: '插件图标在暗色下失真', meta: 'opencode · glm-5.3 · 5 天前' }
+    ]},
+    { id: '1ecb823a-72b6-4431-9a65-7678d41125b2', name: '芯位宇宙·知间', path: 'D:\\WorkSpaces\\Knowledges', sessions: [
+      { id: 's7', title: '知识页追加证据格式', meta: 'deepseek · deepseek-chat · 6 天前' }
+    ]},
+    { id: 'dd7d6e2a-7e69-4dbe-8484-6402c4acb904', name: 'NetworkUsage', path: 'D:/WorkSpaces/NetworkUsage', sessions: [
+      { id: 's8', title: '面板速率单位换算', meta: 'opencode · glm-5.3 · 1 周前' }
+    ]},
+    { id: '78527db2-0202-40f9-980b-135fbc24f064', name: 'OpenCode Plugins', path: 'D:\\WorkSpaces\\OpenCode Plugins', sessions: [
+      { id: 's9', title: '上下文压缩区间不相交', meta: 'deepseek · deepseek-reasoner · 1 周前' }
+    ]},
+    { id: '3ec7cd0d-97e4-4693-982e-e7d5575c4c58', name: 'hippy-agents', path: 'd:\\WorkSpaces\\hippy-agents', sessions: [
+      { id: 's10', title: '多端渲染一致性排查', meta: 'codex · gpt-5.2-codex · 2 周前' }
+    ]},
+    { id: '1d92fc3f-8bc1-4afe-acf5-69a67d460b69', name: 'win-tasks', path: 'D:\\tools\\win-tasks', sessions: [
+      { id: 's11', title: '计划任务日志读取失败', meta: 'deepseek · deepseek-chat · 2 周前' }
+    ]},
+    // 以下三个工作区无聊天：默认不显示
+    { id: 'b1c871ae-c0ef-4037-848e-00762a2cd56f', name: 'dust', path: 'D:\\Unity\\Projects\\dust', sessions: [] },
+    { id: '7d8dc68f-03f9-46e4-b64b-c1b06776316c', name: 'SETUNA2', path: 'D:\\WorkSpaces\\SETUNA2', sessions: [] },
+    { id: 'f73379a5-26a1-41a8-a37c-53a06ec2cac3', name: '三亚学院', path: 'D:\\WorkSpaces\\三亚学院', sessions: [] }
+  ];
+  var CURRENT_WS = 'e41eb0fb-c367-43cf-a99d-6dc5239a5694';
+
+  // 现有后端 cli 枚举：deepseek / opencode_go / codex / commandcode
+  var CLIS = [
+    { id: 'deepseek', name: 'DeepSeek CLI', models: ['deepseek-chat', 'deepseek-reasoner'] },
+    { id: 'opencode_go', name: 'OpenCode', models: ['glm-5.3', 'claude-sonnet-4.5'] },
+    { id: 'codex', name: 'Codex', models: ['gpt-5.2-codex'] },
+    { id: 'commandcode', name: 'CommandCode', models: ['cc-max'] }
+  ];
+
+  var state = { view: 'board', ws: CURRENT_WS, expanded: CURRENT_WS, sessionId: 's1', showEmpty: false };
+
+  function $(id) { return document.getElementById(id); }
+  function wsById(id) {
+    for (var i = 0; i < WORKSPACES.length; i++) if (WORKSPACES[i].id === id) return WORKSPACES[i];
+    return null;
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
+    });
+  }
+
+  // ---------- 左栏抽屉 ----------
+  function renderDrawers() {
+    var host = $('drawers');
+    var html = '';
+    var shown = 0;
+    for (var i = 0; i < WORKSPACES.length; i++) {
+      var w = WORKSPACES[i];
+      if (w.sessions.length === 0 && !state.showEmpty) continue;
+      shown++;
+      var open = w.id === state.expanded;
+      html += '<div class="drawer' + (open ? ' open' : '') + '" data-ws="' + w.id + '">' +
+        '<button class="drawer-head" data-toggle="' + w.id + '" aria-expanded="' + open + '">' +
+          '<span class="chev" aria-hidden="true">▶</span>' +
+          '<span class="d-name" title="' + esc(w.path) + '">' + esc(w.name) + '</span>' +
+          (w.id === CURRENT_WS ? '<span class="badge-cur">当前</span>' : '') +
+          '<span class="d-count">' + w.sessions.length + '</span>' +
+        '</button>';
+      if (open) {
+        html += '<div class="drawer-body"><ul class="session-list">';
+        if (w.sessions.length === 0) {
+          html += '<li class="drawer-empty">无聊天记录</li>';
+        } else {
+          for (var j = 0; j < w.sessions.length; j++) {
+            var s = w.sessions[j];
+            html += '<li><button class="session-item' + (s.id === state.sessionId ? ' on' : '') +
+              '" data-session="' + s.id + '" data-owner="' + w.id + '">' +
+              '<span class="s-title">' + esc(s.title) + '</span>' +
+              '<span class="s-meta">' + esc(s.meta) + '</span></button></li>';
+          }
+        }
+        html += '</ul></div>';
+      }
+      html += '</div>';
+    }
+    host.innerHTML = html;
+    $('chk-empty').checked = state.showEmpty;
+    var note = document.querySelector('.foot-note');
+    if (note) note.textContent = state.showEmpty
+      ? '演示状态：已显示 3 个无聊天的工作区（实际隐藏）'
+      : '实际规则：无聊天的工作区不显示（共 ' + shown + ' 个抽屉）';
+  }
+
+  function toggleDrawer(wsId) {
+    // 手风琴：点某工作区时展开它并收起其他；再点同一个则收起全部
+    state.expanded = (state.expanded === wsId) ? null : wsId;
+    if (state.expanded !== null) {
+      state.ws = wsId;
+      var w = wsById(wsId);
+      if (w && w.sessions.length > 0) state.sessionId = w.sessions[0].id;
+    }
+    renderDrawers();
+    if (state.view === 'chat') renderChat();
+  }
+
+  // ---------- 会话整页 ----------
+  function renderChips() {
+    var w = wsById(state.ws);
+    var host = $('chips');
+    if (!w) { host.innerHTML = ''; return; }
+    var html = '';
+    for (var i = 0; i < w.sessions.length; i++) {
+      var s = w.sessions[i];
+      html += '<button class="chip' + (s.id === state.sessionId ? ' on' : '') + '" data-chip="' + s.id + '">' +
+        esc(s.title) + '</button>';
+    }
+    html += '<button class="chip" data-chip="__new">＋ 新建会话</button>';
+    host.innerHTML = html;
+  }
+
+  function renderChat() {
+    var w = wsById(state.ws);
+    renderChips();
+    var panel = $('chat-panel');
+    var session = null;
+    if (w) for (var i = 0; i < w.sessions.length; i++) if (w.sessions[i].id === state.sessionId) session = w.sessions[i];
+    if (!w || !session) {
+      panel.innerHTML = '<div class="chat-empty">该工作区还没有会话。点「＋ 新建会话」开始。</div>';
+      return;
+    }
+    panel.innerHTML =
+      '<div class="msgs">' +
+        '<div class="msg me"><span class="who">我</span>左栏抽屉要按工作区分组，点某个工作区优先展开当前工作区的列表。</div>' +
+        '<div class="msg"><span class="who">' + esc(session.meta.split(' · ')[0]) + '</span>收到。收起其他抽屉、展开被点的那个，无聊天的工作区不渲染。</div>' +
+      '</div>' +
+      '<div class="composer"><textarea placeholder="给 ' + esc(session.meta.split(' · ')[0]) + ' 发消息（Enter 发送，Shift+Enter 换行）"></textarea>' +
+      '<button class="btn primary" id="btn-send">发送</button></div>';
+  }
+
+  // ---------- 视图切换 ----------
+  function setView(view) {
+    state.view = view;
+    var items = document.querySelectorAll('.nav-item');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('on', items[i].getAttribute('data-nav') === view);
+    }
+    $('view-board').classList.toggle('hidden', view !== 'board');
+    $('view-chat').classList.toggle('hidden', view !== 'chat');
+    $('view-placeholder').classList.toggle('hidden', view === 'board' || view === 'chat');
+    if (view !== 'board' && view !== 'chat') {
+      var labels = { home: '首页', decisions: '待决策', knowledge: '知识库', log: '日志', guide: '教程' };
+      $('ph-title').textContent = labels[view] || '占位页';
+    }
+    // 会话整页不显示右下角浮标
+    document.body.classList.toggle('chat-mode', view === 'chat');
+    $('seg-normal').classList.toggle('on', view !== 'chat');
+    $('seg-normal').setAttribute('aria-pressed', String(view !== 'chat'));
+    $('seg-chat').classList.toggle('on', view === 'chat');
+    $('seg-chat').setAttribute('aria-pressed', String(view === 'chat'));
+    if (view === 'chat') renderChat();
+  }
+
+  // ---------- 新建会话弹窗 ----------
+  function fillCli() {
+    var sel = $('sel-cli');
+    sel.innerHTML = CLIS.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + '</option>'; }).join('');
+  }
+  function fillModels() {
+    var cliId = $('sel-cli').value;
+    var cli = null;
+    for (var i = 0; i < CLIS.length; i++) if (CLIS[i].id === cliId) cli = CLIS[i];
+    var sel = $('sel-model');
+    sel.innerHTML = (cli ? cli.models : []).map(function (m) {
+      return '<option value="' + esc(m) + '">' + esc(m) + '</option>';
+    }).join('');
+    $('model-hint').textContent = '模型列表随所选 CLI 变化 · ' + (cli ? cli.name : '') + ' 共 ' + (cli ? cli.models.length : 0) + ' 个';
+  }
+  function fillWorkspaces(selectId, current) {
+    var sel = $(selectId);
+    sel.innerHTML = WORKSPACES.map(function (w) {
+      return '<option value="' + w.id + '"' + (w.id === current ? ' selected' : '') + '>' +
+        esc(w.name) + (w.id === CURRENT_WS ? '（当前）' : '') + '</option>';
+    }).join('');
+  }
+  function openSessionDialog() {
+    fillCli();
+    fillModels();
+    fillWorkspaces('sel-ws', CURRENT_WS);
+    $('ws-hint').textContent = '默认：当前工作区 ' + (wsById(CURRENT_WS) || {}).name;
+    $('dlg-session').classList.remove('hidden');
+    $('sel-cli').focus();
+  }
+  function openTaskDialog() {
+    fillWorkspaces('task-ws', state.ws);
+    $('dlg-task').classList.remove('hidden');
+    $('task-title').focus();
+  }
+  function toast(msg) {
+    var old = document.querySelector('.toast');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 2200);
+  }
+
+  // ---------- 事件 ----------
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    var send = t.closest && t.closest('#btn-send');
+    if (send) { sendDemo(); return; }
+    var fab = t.closest && t.closest('.fab');
+    if (fab) { return; }
+    var nav = t.closest && t.closest('.nav-item');
+    if (nav) { setView(nav.getAttribute('data-nav')); return; }
+
+    var toggle = t.closest && t.closest('[data-toggle]');
+    if (toggle) {
+      toggleDrawer(toggle.getAttribute('data-toggle'));
+      return;
+    }
+    var sess = t.closest && t.closest('[data-session]');
+    if (sess) {
+      state.sessionId = sess.getAttribute('data-session');
+      state.ws = sess.getAttribute('data-owner');
+      state.expanded = state.ws;
+      renderDrawers();
+      setView('chat');
+      return;
+    }
+    var chip = t.closest && t.closest('[data-chip]');
+    if (chip) {
+      var c = chip.getAttribute('data-chip');
+      if (c === '__new') { openSessionDialog(); return; }
+      state.sessionId = c;
+      renderChat();
+      renderDrawers();
+      return;
+    }
+  });
+
+  function sendDemo() {
+    var ta = document.querySelector('.composer textarea');
+    if (!ta || !ta.value.trim()) return;
+    var msgs = document.querySelector('.msgs');
+    var el = document.createElement('div');
+    el.className = 'msg me';
+    el.innerHTML = '<span class="who">我</span>';
+    el.appendChild(document.createTextNode(ta.value.trim()));
+    msgs.appendChild(el);
+    ta.value = '';
+    ta.focus();
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && e.target.matches('.composer textarea')) {
+      e.preventDefault();
+      sendDemo();
+    }
+  });
+
+  $('btn-new-session').addEventListener('click', openSessionDialog);
+  $('sel-cli').addEventListener('change', fillModels);
+  $('btn-cancel-session').addEventListener('click', function () { $('dlg-session').classList.add('hidden'); });
+  $('btn-create-session').addEventListener('click', function () {
+    var cliId = $('sel-cli').value;
+    var model = $('sel-model').value;
+    var wsId = $('sel-ws').value;
+    var w = wsById(wsId);
+    var cliName = '';
+    for (var i = 0; i < CLIS.length; i++) if (CLIS[i].id === cliId) cliName = CLIS[i].name;
+    var s = { id: 'new-' + Date.now(), title: cliName + ' 新会话', meta: cliId + ' · ' + model + ' · 刚刚' };
+    if (w) w.sessions.unshift(s);
+    state.ws = wsId;
+    state.expanded = wsId;
+    state.sessionId = s.id;
+    $('dlg-session').classList.add('hidden');
+    renderDrawers();
+    setView('chat');
+    toast('已创建会话：' + (w ? w.name : '') + ' · ' + cliName + ' · ' + model);
+  });
+
+  $('fab-task').addEventListener('click', openTaskDialog);
+  $('fab-chat').addEventListener('click', function () {
+    setView('chat');
+  });
+  $('btn-cancel-task').addEventListener('click', function () { $('dlg-task').classList.add('hidden'); });
+  $('btn-create-task').addEventListener('click', function () {
+    var title = $('task-title').value.trim() || '未命名任务';
+    var wsName = (wsById($('task-ws').value) || {}).name || '';
+    $('dlg-task').classList.add('hidden');
+    toast('已创建任务：' + title + '（' + wsName + '）');
+  });
+
+  $('btn-back-board').addEventListener('click', function () { setView('board'); });
+  $('seg-normal').addEventListener('click', function () { setView('board'); });
+  $('seg-chat').addEventListener('click', function () { setView('chat'); });
+  $('chk-empty').addEventListener('change', function (e) {
+    state.showEmpty = e.target.checked;
+    renderDrawers();
+  });
+  $('dlg-session').addEventListener('click', function (e) {
+    if (e.target === $('dlg-session')) $('dlg-session').classList.add('hidden');
+  });
+  $('dlg-task').addEventListener('click', function (e) {
+    if (e.target === $('dlg-task')) $('dlg-task').classList.add('hidden');
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    $('dlg-session').classList.add('hidden');
+    $('dlg-task').classList.add('hidden');
+  });
+
+  // ---------- 初始态 ----------
+  renderDrawers();
+  setView('board');
+})();
+</script>
+</body>
+</html>

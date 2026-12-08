@@ -7,7 +7,7 @@
  */
 import express, { type Express } from 'express';
 import request from 'supertest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -138,5 +138,51 @@ describe('chat 私聊域 REST', () => {
     expect(messages.body.messages).toEqual([]);
     const run = t.db.prepare('SELECT status FROM chat_run WHERE id = ?').get(sent.body.run_id) as { status: string };
     expect(run.status).toBe('cancelled');
+  });
+});
+/**
+ * 卡 77d1a6b5：左栏会话抽屉数据面。
+ * 1) GET /api/chat/sessions/all——跨工作区聚合（每工作区库各查一份），created_at 倒序；
+ *    无会话工作区自然不出现在响应里（前端按拍板②不渲染）。
+ * 2) POST /api/chat/sessions 可带 model（拍板③链路：模型清单来自 /api/clis/:id/models，创建时落库）。
+ */
+describe('卡 77d1a6b5：sessions/all 跨工作区清单 + 带 model 创建', () => {
+  it('GET /api/chat/sessions/all 聚合全部工作区会话并按 created_at 倒序', async () => {
+    await createSession(); // ws（主工作区）
+    const secondDir = join(spaceDir, 'second');
+    mkdirSync(secondDir, { recursive: true });
+    const ws2 = createWorkspace(t.db, { name: '第二区', path: secondDir }).id;
+    await new Promise((resolve) => setTimeout(resolve, 5)); // 保证 created_at 严格递增
+    await request(app).post('/api/chat/sessions').send({ workspace_id: ws2, agent_cli: 'codebuddy' });
+
+    const res = await request(app).get('/api/chat/sessions/all');
+    expect(res.status).toBe(200);
+    expect(res.body.sessions).toHaveLength(2);
+    expect(res.body.sessions.map((s: { workspace_id: string }) => s.workspace_id)).toEqual([ws2, ws]); // created_at 倒序：后建的 ws2 会话在前
+    for (const s of res.body.sessions as Array<Record<string, unknown>>) {
+      expect(Object.keys(s).sort()).toEqual(['agent_cli', 'created_at', 'id', 'model', 'workspace_id']);
+    }
+  });
+
+  it('全库无会话 → 空数组；GET /sessions（单工作区）仍正常', async () => {
+    const res = await request(app).get('/api/chat/sessions/all');
+    expect(res.status).toBe(200);
+    expect(res.body.sessions).toEqual([]);
+    const single = await request(app).get('/api/chat/sessions').query({ workspace_id: ws });
+    expect(single.body.sessions).toEqual([]);
+  });
+
+  it('POST /api/chat/sessions 带 model 落库并回显；不带 model 为 null', async () => {
+    const withModel = await request(app).post('/api/chat/sessions')
+      .send({ workspace_id: ws, agent_cli: 'codebuddy', model: 'fake-model-x' });
+    expect(withModel.status).toBe(201);
+    expect(withModel.body.model).toBe('fake-model-x');
+
+    const all = await request(app).get('/api/chat/sessions/all');
+    expect(all.body.sessions).toHaveLength(1);
+    expect(all.body.sessions[0]).toMatchObject({ workspace_id: ws, agent_cli: 'codebuddy', model: 'fake-model-x' });
+
+    const single = await request(app).get('/api/chat/sessions').query({ workspace_id: ws });
+    expect(single.body.sessions[0].model).toBe('fake-model-x');
   });
 });

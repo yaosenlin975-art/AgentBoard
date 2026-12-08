@@ -84,7 +84,7 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
       // 不再失效重取；防乱序合并与状态投影归 ws-updaters。
       return [];
     case 'chat:message':
-      // chat 私聊域：流式增量直接写 live 行缓存，无需失效
+      // chat 会话域：流式增量直接写 live 行缓存，无需失效
       return [];
     case 'chat:status':
       // 终态：REST 消息列表回填（含 assistant 行）交给失效兜底重取

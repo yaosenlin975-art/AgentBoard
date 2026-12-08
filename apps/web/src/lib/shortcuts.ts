@@ -30,7 +30,7 @@ export const ACTION_LABEL: Record<ShortcutAction, string> = {
   'view:knowledge': '切到知识库',
   'view:log': '切到日志',
   'view:guide': '切到教程',
-  'chat': '私聊浮窗',
+  'chat': '会话浮窗',
   'new-issue': '新建任务',
   'focus-search': '聚焦搜索',
   'palette': '命令面板',
