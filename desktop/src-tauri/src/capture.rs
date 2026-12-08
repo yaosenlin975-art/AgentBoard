@@ -20,10 +20,10 @@ use tauri::Manager;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC,
-    DeleteObject, EndPaint, GetDC, GetDIBits, InvalidateRect, PatBlt, ReleaseDC, SelectObject,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, DSTINVERT, HBITMAP, HDC,
-    HGDIOBJ, PAINTSTRUCT, SRCCOPY,
+    BeginPaint, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, CreatePen,
+    DeleteDC, DeleteObject, EndPaint, GetDC, GetDIBits, GetStockObject, InvalidateRect, Rectangle,
+    ReleaseDC, SelectObject, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
+    DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, SRCCOPY,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
@@ -309,7 +309,12 @@ unsafe extern "system" fn overlay_proc(
                 state.cur = Some((pt.x, pt.y));
                 drop(state);
                 unsafe {
+                    // Invalidate 之后必须 UpdateWindow 同步上屏：分层窗口的反色中间帧
+                    // 不进 DWM 重绘追踪，只靠异步 WM_PAINT 攒帧会让旧帧残影叠在新帧上
+                    // （0.1.0+2612082141 实测拖影）。同步重绘保证每帧（位图铺底 + 选框
+                    // 描边）在下一条鼠标消息处理前完整覆盖上一帧，残影无从累积。
                     let _ = InvalidateRect(Some(hwnd), None, false);
+                    let _ = UpdateWindow(hwnd);
                 }
             }
             LRESULT(0)
@@ -438,7 +443,7 @@ fn paint_overlay(hwnd: HWND) {
         SelectObject(mem, old);
         let _ = DeleteDC(mem);
 
-        // 拖框中的选框：虚拟桌面坐标归一后与本显示器求交，四边 2px 反色描边。
+        // 拖框中的选框：虚拟桌面坐标归一后与本显示器求交，双层画笔描边（红 2px + 白 1px）。
         let state = STATE.lock().unwrap();
         if let (Some((x0, y0)), Some((x1, y1))) = (state.origin, state.cur) {
             if let Some(sel) = normalized_selection(x0, y0, x1, y1) {
@@ -460,18 +465,51 @@ fn paint_overlay(hwnd: HWND) {
     }
 }
 
-/// 四边 2px 反色描边（DSTINVERT，无需画刷）。
+/// 选框描边总厚度：外层 2px 红 + 内层 1px 白。
+const MARQUEE_BORDER: i32 = 3;
+
+/// 选框双层描边几何（可测纯函数）：外框 = 选区本身；内框各边内缩 2px（外层描边厚度）。
+/// 选区边长小于描边总厚度时 clamp，保证内框宽高非负 —— GDI Rectangle 对负宽高会反向绘制。
+/// 调用方对两个矩形各画一笔普通画笔描边：普通 GDI 合成走 DWM 正常重绘追踪，彻底
+/// 替代 DSTINVERT 反色（反色的中间帧不被追踪，是拖拽残影的根因，0.1.0+2612082141 实测）。
+fn marquee_rects(rect: &VirtualRect) -> (VirtualRect, VirtualRect) {
+    const OUTER: i32 = 2;
+    let inner = VirtualRect {
+        x: rect.x + OUTER,
+        y: rect.y + OUTER,
+        w: (rect.w - MARQUEE_BORDER).max(0),
+        h: (rect.h - MARQUEE_BORDER).max(0),
+    };
+    (*rect, inner)
+}
+
+/// 双层描边选框：外层 2px 红（RGB 220,38,38）+ 内层 1px 白（SETUNA2 风格，深浅桌面都清晰）。
+/// 空心刷只描边不填充；画完恢复旧对象并删自建笔，不泄漏 GDI 句柄。
 fn draw_marquee(hdc: HDC, rect: &VirtualRect) {
-    const T: i32 = 2;
+    let (outer, inner) = marquee_rects(rect);
     unsafe {
-        for (x, y, w, h) in [
-            (rect.x, rect.y, rect.w, T),
-            (rect.x, rect.y + rect.h - T, rect.w, T),
-            (rect.x, rect.y, T, rect.h),
-            (rect.x + rect.w - T, rect.y, T, rect.h),
-        ] {
-            let _ = PatBlt(hdc, x, y, w, h, DSTINVERT);
+        let red_pen = CreatePen(PS_SOLID, 2, COLORREF(0x0026_2600 | 220));
+        let white_pen = CreatePen(PS_SOLID, 1, COLORREF(0x00FF_FFFF));
+        if red_pen.is_invalid() || white_pen.is_invalid() {
+            return;
         }
+        let hollow_brush = GetStockObject(NULL_BRUSH);
+        let old_pen = SelectObject(hdc, red_pen.into());
+        let old_brush = SelectObject(hdc, hollow_brush);
+        stroke_rect(hdc, &outer);
+        SelectObject(hdc, white_pen.into());
+        stroke_rect(hdc, &inner);
+        SelectObject(hdc, old_pen);
+        SelectObject(hdc, old_brush);
+        let _ = DeleteObject(red_pen.into());
+        let _ = DeleteObject(white_pen.into());
+    }
+}
+
+/// 用当前画笔画矩形轮廓（GDI Rectangle 含右/下边线）。
+fn stroke_rect(hdc: HDC, r: &VirtualRect) {
+    unsafe {
+        let _ = Rectangle(hdc, r.x, r.y, r.x + r.w, r.y + r.h);
     }
 }
 
@@ -1009,5 +1047,30 @@ mod tests {
         assert_eq!(base64_encode(b"foobarbaz"), "Zm9vYmFyYmF6");
         let png: [u8; 4] = [0x89, b'P', b'N', b'G'];
         assert_eq!(base64_encode(&png), "iVBORw==");
+    }
+
+    /// 拖影修复锚点：选框几何 = 外框（选区本身）+ 内框（各边内缩 2px 描边厚度）。
+    #[test]
+    fn marquee_rects_insets_inner_border() {
+        let sel = rect(100, 200, 300, 200);
+        let (outer, inner) = marquee_rects(&sel);
+        assert_eq!(outer, rect(100, 200, 300, 200));
+        assert_eq!(inner, rect(102, 202, 297, 197));
+    }
+
+    /// 小于描边总厚度（2px 红 + 1px 白 = 3px）的选区把内框 clamp 到非负宽高：
+    /// GDI Rectangle 对负宽高会反向绘制。鼠标拖框有 MIN_SELECTION=10 兜底，
+    /// 这里的极小选区来自跨屏显示器裁剪（clip_to）后的交集。
+    #[test]
+    fn marquee_rects_clamps_tiny_selection() {
+        // 4x4：内框 1x1，不出负宽高。
+        let (_, inner) = marquee_rects(&rect(0, 0, 4, 4));
+        assert_eq!((inner.x, inner.y, inner.w, inner.h), (2, 2, 1, 1));
+        // 2x2：内框 clamp 到 0x0，只剩外层红描边。
+        let (_, inner) = marquee_rects(&rect(0, 0, 2, 2));
+        assert_eq!((inner.w, inner.h), (0, 0));
+        // 3x3：边长恰等于描边总厚度，内框 0x0。
+        let (_, inner) = marquee_rects(&rect(5, 5, 3, 3));
+        assert_eq!((inner.w, inner.h), (0, 0));
     }
 }
