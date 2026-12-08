@@ -351,7 +351,7 @@ kb create-issue <workspace> <title> -d '<描述>'  # 创建任务；workspace �
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Get-Content title.txt -Raw -Encoding UTF8 | kb create-issue <workspace> --title-stdin -d '<描述>'
 kb list-spaces
-kb list-tasks [--workspace <id|名>] [--status 待规划]  # 缺省只列未完成无主卡；--status 给该状态全貌，不叠加无主筛选
+kb list-tasks [--workspace <id|名>] [--status 待规划] [--limit N]  # 缺省只列未完成无主卡；--status 给该状态全貌，不叠加无主筛选；--limit（1–500）本地截断输出，不支持 --tree
 kb next [--workspace <id|名>] [--limit N] [--offset N]  # 找可领卡入口（待规划 · 无占用 · 前置已解除）；agent-v1 表头 READY，NEXT 游标配 --offset 续页，未解除前置出 BLOCKED 段
 # list-tasks --all-status 为全量（整区全状态、含占用与已关闭），单次约 2.6 MB，仅在确需整盘时用
 kb stats --workspace <id>          # 五状态计数 + 未完成无主 + 被阻塞（收尾复算用）

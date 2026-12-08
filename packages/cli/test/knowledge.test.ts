@@ -297,6 +297,39 @@ describe('knowledge CLI：B 缺省 cwd 解析', () => {
     expect(await main(['node', 'kb', 'knowledge', 'list', '--scope', 'workspace'], stream)).toBe(1);
     expect(stream.err.join('')).toContain('--workspace');
   });
+
+  // 3de60a24：knowledge list 缺省 --scope 时按 cwd 解析当前工作区（对齐 show/resolve）
+  it('list 省略 --scope 时缺省 workspace 并按 cwd 解析', async () => {
+    const ws = { id: 'w1', name: '项目', path: process.cwd(), created_at: 1 };
+    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes('/api/workspaces') ? [ws] : { items: [], next_offset: null })));
+    vi.stubGlobal('fetch', fetch);
+    const stream = io();
+    expect(await main(['node', 'kb', 'knowledge', 'list'], stream)).toBe(0);
+    const pagesUrl = fetch.mock.calls.map(call => String(call[0])).find(url => url.includes('/api/knowledge/pages'));
+    expect(pagesUrl).toBeDefined();
+    expect(pagesUrl).toContain('scope=workspace');
+    expect(pagesUrl).toContain('workspace_id=w1');
+  });
+
+  it('list --scope common 省略 workspace_id（公共知识不绑定工作区）', async () => {
+    const ws = { id: 'w1', name: '项目', path: process.cwd(), created_at: 1 };
+    const fetch = vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes('/api/workspaces') ? [ws] : { items: [], next_offset: null })));
+    vi.stubGlobal('fetch', fetch);
+    const stream = io();
+    expect(await main(['node', 'kb', 'knowledge', 'list', '--scope', 'common'], stream)).toBe(0);
+    const pagesUrl = fetch.mock.calls.map(call => String(call[0])).find(url => url.includes('/api/knowledge/pages'));
+    expect(pagesUrl).toBeDefined();
+    expect(pagesUrl).toContain('scope=common');
+    expect(pagesUrl).not.toContain('workspace_id=');
+  });
+
+  it('list --scope 传非法值时报错并提示可省略', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify([]))));
+    const stream = io();
+    expect(await main(['node', 'kb', 'knowledge', 'list', '--scope', 'both'], stream)).toBe(1);
+    expect(stream.err.join('')).toContain('workspace 或 common');
+    expect(stream.err.join('')).toContain('可省略');
+  });
 });
 
 describe('knowledge CLI：C category/landed', () => {

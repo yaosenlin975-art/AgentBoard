@@ -125,8 +125,9 @@ CLI 默认输出 agent-v1 文本，按头部、记录字段和长度块读取，
 
 1. 当前工作区知识：`kb knowledge list --scope workspace --workspace <id>`。
 2. 公共知识：`kb knowledge list --scope common`。
-3. `knowledge list` 必带 --scope（缺省报 INVALID_ARGUMENT）；`knowledge show/resolve` 支持省略 --scope 自动按 cwd resolve，show 兼容 slug 与 ≥8 位 id 前缀。
-3. 最近变更：`kb changelog list`。
+3. `knowledge list` 的 --scope 可省略（缺省 workspace 按 cwd 解析当前工作区）；`knowledge show/resolve` 支持省略 --scope 自动 resolve，show 兼容 slug 与 ≥8 位 id 前缀。
+4. `kb list-tasks --limit <n>`（1–500）本地截断输出，降低只读盘点成本；不支持与 --tree 组合。
+5. 最近变更：`kb changelog list`。
 `category=open` 或 `landed=proposed|partial` 的页不得当作已实现事实。
 
 ## 停止条件

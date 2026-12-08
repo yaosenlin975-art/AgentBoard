@@ -456,6 +456,8 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 
 **CLI 派生状态「被阻塞」（491ff81d）**：`kb list-tasks --status 被阻塞` 是 CLI 本地派生筛选，不经服务端 `status=`：按 `kinds=open,started,review` 取数后本地过滤「状态 ∈ 待规划/进行中/待验收 且 `blocked_by_open_count > 0`」，口径与 `kb stats` 的「被阻塞」（blocked_open）一致；`--json` / `--full` / `--all` 照常可用；不支持与 `--tree` 组合（报错并指引扁平模式）；`--status` 传未知值时的报错会附派生状态提示。
 
+**CLI `--limit` 本地截断（3de60a24）**：`kb list-tasks --limit <n>`（1–500 整数）在取数完成后按现有排序本地截断到前 n 行——省的是输出量，不是服务端流量；`--raw-json` 的 `items[]` 与 agent-v1 的 `TASKS <n>` 计数同样按截断后计；截断无 `NEXT` 续页语义，要更多就调大 n 或换 `--offset` 型命令（`kb next`）。非法值报错并回显原值；与 `--tree` 组合被显式拒绝（树需要整树上下文，截断会破坏层级）。
+
 三条精确取数口径（①② 随 FETCHC-1 落地，③ 随 FETCHC-2 落地；落地前 CLI/MCP 仍按整区取回后本地筛）：
 
 1. **`--status` 不叠加 `unclaimed`**：`--status <状态>` 走服务端 `status=<状态>` 过滤，返回该状态**全貌**（含他人占用），不叠加 `kinds` / `unclaimed`。叠加会让 `--status 进行中` 恒空（进行中的卡都被占着），agent 会误判「没人干活」。
@@ -651,7 +653,7 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 | 端点 | CLI | 必填 | 备注 |
 | --- | --- | --- | --- |
 | `GET /api/knowledge/search` | `kb knowledge search <query>` | `<query>` | `--scope both` 默认；`--limit` 1-20 |
-| `GET /api/knowledge/pages` | `kb knowledge list` | `--scope`（workspace\|common，`requiredOption`，缺省 exit 1，不按 cwd 猜） | 默认 agent-v1 每页一行，有下一页时打印 `NEXT <offset>`；`--raw-json` 输出完整分页响应 |
+| `GET /api/knowledge/pages` | `kb knowledge list` | 无（`--scope` 可省略：缺省 workspace 并按 cwd 解析当前工作区，可用 `--workspace` 覆盖；显式给时必须是 workspace\|common，非法值 exit 1） | 默认 agent-v1 每页一行，有下一页时打印 `NEXT <offset>`；`--raw-json` 输出完整分页响应 |
 | `GET /api/knowledge/pages/:id` | `kb knowledge show <page-id>` | 无（`--scope` 可省略，省略时先 `resolve` 再取页） | `--history` 输出空历史（单页历史已退役）；显式 `--scope` 时行为与旧版一致 |
 | `POST /api/knowledge/pages` | `kb knowledge create` | `--scope`、`--title`、`--slug`、`--domain`（必填）、`--stdin`、`--sources`/`--sources-file`、`--evidence`/`--evidence-file` | 缺项一次列全；字段级中文报错 |
 | `PUT /api/knowledge/pages/:id` | `kb knowledge revise <page-id>` | `--scope`、`--expected-revision`、至少一个改动字段 | revision 冲突 / 文件冲突退出码 2 |

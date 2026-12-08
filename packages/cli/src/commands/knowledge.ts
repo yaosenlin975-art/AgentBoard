@@ -507,12 +507,13 @@ P2-02：把旧库知识页一次性导出为文件事实源 Docs/*.md（§7.7 / 
 `;
 
 const LIST_HELP = `
-必填：--scope <workspace|common>（workspace 范围缺省按 cwd 解析，可用 --workspace 覆盖）
+可选：--scope <workspace|common>（省略时缺省 workspace 并按 cwd 解析当前工作区，可用 --workspace 覆盖；显式给出时必须是 workspace 或 common）
 可选：--status active|archived|deleted|all（默认 active）、--offset <n>（默认 0，≥0 整数）、--limit <n>（默认 20，1–100 整数）、--include-expired
 输出：agent-v1 输出 PAGES 及 id/slug/title/revision/landed 记录，有下一页时追加 NEXT；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复逐页文本
 示例：
   kb knowledge list --scope common --status active --limit 50
   kb knowledge list --scope workspace --workspace 任务看板 --include-expired
+  kb knowledge list --limit 5                      # 缺省按 cwd 列当前工作区 active 页
 找同主题的既有页（含已归档/软删/过期，决定 revise 还是 create）：--status all --include-expired
 退出码：0 成功；1 参数或服务端错误
 
@@ -771,13 +772,25 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
         ctx.io.write(`rev:${rev.revision}  ${rev.change_kind}  ${rev.actor ?? '-'}  ${new Date(rev.created_at).toISOString()}  ${rev.title_snapshot ?? ''}\n`);
       }
     });
-  scoped(knowledge.command('list').description('列出知识页（默认只看 active）').option('--status <status>', 'active|archived|deleted|all', 'active').option('--invalid', 'K3：只列「文件存在但校验失败」的坏页（排障入口）').option('--offset <n>', '分页偏移', '0').option('--limit <n>', '分页数量（上限 100）', '20').option('--include-expired', '包含过期页面'))
+  // 3de60a24：--scope 可省略，缺省按 cwd 解析当前工作区（与 show/resolve 的缺省解析对齐）；
+  // 显式 --scope workspace|common 行为不变
+  knowledge.command('list').description('列出知识页（默认只看 active；--scope 可省略，缺省按当前工作区列出）').option('--scope <scope>', 'workspace|common（省略按 cwd 解析当前工作区）').option('--workspace <id|名>').option('--status <status>', 'active|archived|deleted|all', 'active').option('--invalid', 'K3：只列「文件存在但校验失败」的坏页（排障入口）').option('--offset <n>', '分页偏移', '0').option('--limit <n>', '分页数量（上限 100）', '20').option('--include-expired', '包含过期页面')
     .addHelpText('after', LIST_HELP)
-    .action(async (opts: ScopeOptions & { status: string; offset: string; limit: string; includeExpired?: boolean; invalid?: boolean }) => {
+    .action(async (opts: Partial<ScopeOptions> & { status: string; offset: string; limit: string; includeExpired?: boolean; invalid?: boolean }) => {
       const ctx = context();
+      // 3de60a24：--scope 可省略（缺省 workspace 按 cwd 解析）；给了 --scope 就走原校验，
+      // 无效值报错保持「只能 workspace 或 common」口径并附省略时的行为说明
+      if (opts.scope !== undefined) {
+        if (!['workspace', 'common'].includes(opts.scope)) {
+          throw new Error('知识范围无效：--scope 只能是 workspace 或 common（list 可省略 --scope，缺省按 cwd 解析当前工作区）');
+        }
+      }
+      const scope = opts.scope === undefined
+        ? { scope: 'workspace' as const, workspace_id: await resolveWorkspaceId(ctx.base, opts.workspace) }
+        : await scopeFor(ctx, opts as ScopeOptions);
       // 新增查询参数必须「只在用户显式要求时才发」：旧服务端的 query schema 是 strict，
       // 无条件带新键会让整个命令被 Unrecognized key 拒绝（连普通 list 都挂）。
-      const res = await request<{ items: unknown[]; next_offset: number | null; invalid_count?: number; invalid?: Array<{ slug: string | null; file_name: string; issues: string[] }> }>(ctx.base, 'GET', `/api/knowledge/pages?${query({ ...await scopeFor(ctx, opts), status: opts.status, offset: validateOffset(opts.offset), limit: validateLimit(opts.limit), include_expired: String(!!opts.includeExpired), invalid_only: opts.invalid ? 'true' : undefined })}`);
+      const res = await request<{ items: unknown[]; next_offset: number | null; invalid_count?: number; invalid?: Array<{ slug: string | null; file_name: string; issues: string[] }> }>(ctx.base, 'GET', `/api/knowledge/pages?${query({ ...scope, status: opts.status, offset: validateOffset(opts.offset), limit: validateLimit(opts.limit), include_expired: String(!!opts.includeExpired), invalid_only: opts.invalid ? 'true' : undefined })}`);
       // K3：--invalid 只列坏页（JSON 原样出信封）
       if (opts.invalid) {
         if (ctx.json) { ctx.io.write(`${JSON.stringify(res)}\n`); return; }

@@ -404,6 +404,67 @@ describe('list-tasks', () => {
     expect(t.out()).toBe('TASKS 0\n');
   });
 
+  // 3de60a24：--limit 本地截断，降低只读盘点输出量（取数口径不变）
+  it('--limit 3 只显示前 3 行且退出码 0', async () => {
+    const many = [1, 2, 3, 4, 5].map(n => ({ ...ISSUE, id: `iss${n}`, title: `任务${n}`, labels: [], comment_count: 0 }));
+    handler = (m, u) => {
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: many };
+      return undefined;
+    };
+    const t = makeIo();
+    const code = await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', '前端', '--limit', '3'], t.io);
+    expect(code).toBe(0);
+    expect(t.out()).toContain('TASKS 3\n');
+    expect(t.out()).toContain('任务1');
+    expect(t.out()).toContain('任务3');
+    expect(t.out()).not.toContain('任务4');
+    expect(t.out()).not.toContain('任务5');
+  });
+
+  it('--limit 与 --raw-json / --all-status 组合同样生效', async () => {
+    const many = [1, 2, 3, 4].map(n => ({ ...ISSUE, id: `iss${n}`, title: `任务${n}`, labels: [], comment_count: 0 }));
+    handler = (m, u) => {
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
+      if (m === 'GET' && u.startsWith('/api/issues?workspace=ws1')) return { status: 200, body: many };
+      return undefined;
+    };
+    const raw = makeIo();
+    expect(await main(['node', 'kb', '--server', base, '--raw-json', 'list-tasks', '--workspace', '前端', '--all-status', '--limit', '2'], raw.io)).toBe(0);
+    const envelope = JSON.parse(raw.out()) as { items: unknown[] };
+    expect(envelope.items).toHaveLength(2);
+
+    const legacy = makeIo();
+    vi.stubEnv('KB_OUTPUT', 'legacy');
+    expect(await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', '前端', '--limit', '1'], legacy.io)).toBe(0);
+    expect(legacy.out()).toContain('任务1');
+    expect(legacy.out()).not.toContain('任务2');
+  });
+
+  it('--limit 非法值报错（0 / 负数 / 超 500 / 非整数）', async () => {
+    handler = (m, u) => {
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
+      return undefined;
+    };
+    for (const bad of ['0', '-1', '501', '2.5', 'abc']) {
+      const t = makeIo();
+      const code = await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', '前端', '--limit', bad], t.io);
+      expect(code, `--limit ${bad}`).toBe(1);
+      expect(t.err()).toContain('--limit 必须是 1–500 的整数');
+    }
+  });
+
+  it('--limit 与 --tree 组合被拒绝', async () => {
+    handler = (m, u) => {
+      if (m === 'GET' && u.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
+      return undefined;
+    };
+    const t = makeIo();
+    const code = await main(['node', 'kb', '--server', base, 'list-tasks', '--workspace', '前端', '--limit', '5', '--tree'], t.io);
+    expect(code).toBe(1);
+    expect(t.err()).toContain('--limit 不支持与 --tree 组合');
+  });
+
   it('TASKS uses complete issue UUID; raw-json and legacy remain available', async () => {
     const workspaceId = '11111111-1111-4111-8111-111111111111';
     const issueId = '22222222-2222-4222-8222-222222222222';

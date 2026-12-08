@@ -15,6 +15,8 @@ export interface ListTasksArgs {
   status?: string;
   /** OPT-01：保留改造前口径（整区全状态全占用），关闭缺省收敛 */
   allStatus?: boolean;
+  /** 3de60a24：最多显示 n 行（1–500 整数；取数完成后本地截断，省输出不省流量；不支持 --tree） */
+  limit?: string;
   /** 以展开的层级视图列出全部任务 */
   tree?: boolean;
   /** --json 时是否连 description 正文一起输出（默认裁剪，避免把大量上下文灌给 agent） */
@@ -483,6 +485,17 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
   if (args.all === true && args.workspace !== undefined) {
     throw new Error('--all 与 --workspace 不能同时使用');
   }
+  // 3de60a24：--limit 本地截断——取数口径与不加时完全一致（省的是输出量，不是服务端流量）；
+  // 只在扁平输出生效，--tree 需要整树上下文所以拒绝组合
+  let limit: number | undefined;
+  if (args.limit !== undefined) {
+    if (args.tree === true) throw new Error('--limit 不支持与 --tree 组合（树需要整树上下文，截断会破坏层级）；扁平 list-tasks --limit <n> 或 --raw-json 自行截断');
+    const parsed = Number(args.limit);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+      throw new Error(`--limit 必须是 1–500 的整数（当前 ${args.limit}）`);
+    }
+    limit = parsed;
+  }
   // OPT-07：--full 同时作用于表格（恢复 labels/决策/评论/parent_issue_id 等列）与 --json（带 description 正文）
   // OPT-01：缺省收敛为「当前工作区 · 未完成 · 无主」；`--status` 显式覆盖，`--tree` 保留整树上下文，
   // 需要改造前的整区全状态口径时用 `--all-status`。
@@ -571,17 +584,19 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
   const filtered = args.status === undefined || args.status === DERIVED_BLOCKED_STATUS
     ? issues
     : issues.filter((i) => i.status === args.status);
+  // 3de60a24：--limit 本地截断（保持取数口径不变；截断后不再有 NEXT 续页语义——要更多就调大 n）
+  const shown = limit === undefined ? filtered : filtered.slice(0, limit);
   if (ctx.json) {
-    writeListJson(ctx, projectForJson(filtered, args.full === true));
+    writeListJson(ctx, projectForJson(shown, args.full === true));
     return;
   }
   if (ctx.outputMode === 'agent-v1') {
-    writeAgentList(ctx, 'TASKS', filtered.map(issue => agentTaskFields(
+    writeAgentList(ctx, 'TASKS', shown.map(issue => agentTaskFields(
       issue, args.full === true, undefined, titleWithChildProgress(issue),
     )));
     return;
   }
-  if (filtered.length === 0) {
+  if (shown.length === 0) {
     ctx.io.write('（无任务）\n');
     return;
   }
@@ -590,7 +605,7 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
     ctx.io.write(
       table(
         ['id', '状态', '优先级', 'labels', '占用者', '决策', '评论', 'parent_issue_id', '标题'],
-        filtered.map((i) => [
+        shown.map((i) => [
           i.id.slice(0, 8), // CLI-09：id 列短 ID
           i.status,
           i.priority,
@@ -608,7 +623,7 @@ export async function listTasks(ctx: Ctx, args: ListTasksArgs): Promise<void> {
   ctx.io.write(
     table(
       ['id', '状态', '优先级', '占用者', '标题'],
-      filtered.map((i) => [
+      shown.map((i) => [
         i.id.slice(0, 8),
         i.status,
         i.priority,
