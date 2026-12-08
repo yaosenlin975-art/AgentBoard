@@ -26,15 +26,16 @@ use windows::Win32::Graphics::Gdi::{
     HGDIOBJ, PAINTSTRUCT, SRCCOPY,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics,
-    GetWindowRect, PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
-    HWND_TOPMOST, LWA_ALPHA, MA_ACTIVATE, MSG, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNA,
-    WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT,
-    WM_QUIT, WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    GetWindowRect, LoadCursorW, PeekMessageW, PostMessageW, RegisterClassW, SetCursor,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage,
+    CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST, IDC_CROSS, LWA_ALPHA, MA_ACTIVATE, MSG, PM_REMOVE,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNA, WM_CAPTURECHANGED, WM_CLOSE, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SETCURSOR,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::diagnostics;
@@ -240,17 +241,19 @@ fn bitmap_to_rgba(dc: HDC, bitmap: HBITMAP, w: i32, h: i32) -> Result<Vec<u8>, S
         Ok(buf)
     }
 }
-
 /// 覆盖层窗口过程的共享状态。
 struct Selector {
     origin: Option<(i32, i32)>,
     /// 拖框中最新鼠标位置（虚拟桌面坐标）；None 表示尚未开始拖。
     cur: Option<(i32, i32)>,
+    /// 是否已 SetCapture 持有鼠标捕获；WM_CAPTURECHANGED / WM_LBUTTONUP 依据它复位拖拽态。
+    capturing: bool,
 }
 
 static STATE: Mutex<Selector> = Mutex::new(Selector {
     origin: None,
     cur: None,
+    capturing: false,
 });
 
 /// 覆盖层窗口句柄列表：HWND 是裸指针，这里只用作窗口标识且只在本进程内按序销毁，
@@ -284,9 +287,17 @@ unsafe extern "system" fn overlay_proc(
     let x = lparam.0 as i16 as i32;
     let y = (lparam.0 >> 16) as i16 as i32;
     match msg {
-        // 覆盖层不抢焦点：吞掉激活点击但不激活窗口，随后照常收到 WM_LBUTTONDOWN。
+        // 覆盖层返回 MA_ACTIVATE：激活窗口并交付这次点击，保证首按进入 WM_LBUTTONDOWN。
         WM_MOUSEACTIVATE => LRESULT(MA_ACTIVATE as isize),
-        WM_SETCURSOR => LRESULT(1),
+        WM_SETCURSOR => {
+            // 框选光标：SETUNA2 用 Cursors.Cross；本窗口类无 hCursor 且吞掉默认处理，必须自设。
+            unsafe {
+                if let Ok(cursor) = LoadCursorW(None, IDC_CROSS) {
+                    SetCursor(Some(cursor));
+                }
+            }
+            LRESULT(1)
+        }
         WM_MOUSEMOVE => {
             // 拖框中跟随鼠标重画选框（客户区坐标即物理像素，窗口与虚拟桌面对齐）。
             let mut pt = POINT { x, y };
@@ -313,11 +324,29 @@ unsafe extern "system" fn overlay_proc(
             unsafe {
                 let _ = ClientToScreen(hwnd, &mut pt);
             }
-            STATE.lock().unwrap().origin = Some((pt.x, pt.y));
+            {
+                let mut state = STATE.lock().unwrap();
+                state.origin = Some((pt.x, pt.y));
+                state.cur = None;
+                state.capturing = true;
+            }
+            // SETUNA2 靠 WinForms 在 MouseDown 隐式捕获鼠标；原生 Win32 必须显式 SetCapture，
+            // 否则拖出窗口/焦点变化时后续 mousemove、mouseup 丢失，拖选表现为“卡死”。
+            unsafe {
+                SetCapture(hwnd);
+            }
+            diagnostics::info(format!("capture 鼠标按下：({},{})", pt.x, pt.y));
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            let origin = STATE.lock().unwrap().origin.take();
+            let origin = {
+                let mut state = STATE.lock().unwrap();
+                state.capturing = false;
+                state.origin.take()
+            };
+            unsafe {
+                let _ = ReleaseCapture();
+            }
             // 没按下就松开（例如 teardown 后残留的鼠标消息）不当作选区，避免默认矩形扩成整屏。
             let Some((x0, y0)) = origin else {
                 return LRESULT(0);
@@ -328,19 +357,40 @@ unsafe extern "system" fn overlay_proc(
             }
             match normalized_selection(x0, y0, pt.x, pt.y) {
                 Some(r) => finish(r),
-                None => cancel(),
+                // 小选区/原地点击：只清拖拽态、保留覆盖层让用户重新拖（对齐 SETUNA2
+                // 不因误触关闭整场）；旧实现直接 cancel 导致“按一下截图就没了”。
+                None => {
+                    diagnostics::info(format!(
+                        "capture 选区过小（{dx}x{dy}，< {MIN_SELECTION}px）：忽略，覆盖层保留",
+                        dx = (pt.x - x0).abs(),
+                        dy = (pt.y - y0).abs(),
+                    ));
+                }
+            }
+            LRESULT(0)
+        }
+        // 拖拽中丢失鼠标捕获（如被系统弹窗打断）：只复位拖拽态，不关整场会话。
+        WM_CAPTURECHANGED => {
+            let mut state = STATE.lock().unwrap();
+            if state.capturing {
+                state.capturing = false;
+                state.origin = None;
+                state.cur = None;
+                diagnostics::info("capture 鼠标捕获丢失：拖拽态已复位");
             }
             LRESULT(0)
         }
         WM_KEYDOWN => {
             let vk = wparam.0 as u32;
-            if vk == 0x1B || vk == 0x30 {
-                cancel();
+            if vk == 0x1B {
+                cancel("Esc");
+            } else if vk == 0x30 {
+                cancel("数字0键");
             }
             LRESULT(0)
         }
         WM_RBUTTONDOWN => {
-            cancel();
+            cancel("右键");
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -433,6 +483,7 @@ fn finish(rect: VirtualRect) {
     *STATE.lock().unwrap() = Selector {
         origin: None,
         cur: None,
+        capturing: false,
     };
     // 必须在 teardown 之前裁切：teardown 会释放会话位图和 DC。
     match crop_selection_png(rect) {
@@ -540,12 +591,13 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn cancel() {
-    diagnostics::info("capture 取消（Esc/右键）：覆盖层关闭");
+fn cancel(reason: &str) {
+    diagnostics::info(format!("capture 取消（{reason}）：覆盖层关闭"));
     SESSION_ENDED.store(true, Ordering::SeqCst);
     *STATE.lock().unwrap() = Selector {
         origin: None,
         cur: None,
+        capturing: false,
     };
     teardown();
     unsafe {
@@ -619,6 +671,7 @@ pub fn start(app: &tauri::AppHandle) {
         *STATE.lock().unwrap() = Selector {
             origin: None,
             cur: None,
+            capturing: false,
         };
         SESSION_ENDED.store(false, Ordering::SeqCst);
         diagnostics::info(format!("capture 会话开始：{screen:?}"));
@@ -686,8 +739,8 @@ fn build_overlay(screen: &VirtualRect) -> Result<HWND, String> {
             lpszClassName: PCWSTR(class_name.as_ptr()),
             ..Default::default()
         };
-        // WM_MOUSEACTIVATE：鼠标按下时返回 MA_ACTIVATEANDEAT（吞掉这次点击）但**不激活窗口**，
-        // 覆盖层因此不会抢走当前应用的焦点。activation 事件只用来选中本覆盖层自己的窗口。
+        // WM_MOUSEACTIVATE：返回 MA_ACTIVATE（激活窗口并交付这次点击），保证第一次
+        // 按下能正常进入 WM_LBUTTONDOWN 开始拖框；覆盖层是 TOPMOST 弹层，激活不影响使用。
         let _ = RegisterClassW(&wc);
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
@@ -931,6 +984,19 @@ mod tests {
                 let _ = DeleteDC(hdc);
             }
         }
+    }
+
+    /// WM_LBUTTONUP 拿到 `normalized_selection` 为 None 时走「忽略并保留覆盖层」分支，
+    /// 不再 cancel 整场会话；这里固化各点击/抖动形态下的判定结果（修复回归锚点）。
+    #[test]
+    fn click_sized_drags_are_ignored_not_cancelled() {
+        // 原地点击（零位移）。
+        assert!(normalized_selection(500, 400, 500, 400).is_none());
+        // 1px 抖动。
+        assert!(normalized_selection(500, 400, 501, 400).is_none());
+        assert!(normalized_selection(500, 400, 500, 399).is_none());
+        // 反向斜向小拖拽。
+        assert!(normalized_selection(500, 400, 495, 396).is_none());
     }
 
     /// Web 侧 captureBridge 只认 `data:image/png;base64,` 前缀，且要能解回真 PNG。
