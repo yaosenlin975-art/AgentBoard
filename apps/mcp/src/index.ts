@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { AgentBoardApiClient } from './apiClient.js';
 import type { McpConfig } from './config.js';
-import { loadMcpConfig } from './config.js';
+import { loadMcpConfig, prepareMcpConfig } from './config.js';
 import { registerTaskTools } from './tools/tasks.js';
 import { registerBoardViewTools } from './tools/boardViews.js';
 import { registerDependencyTools } from './tools/dependencies.js';
@@ -49,7 +49,7 @@ export function createTaskMcpServer(config: McpConfig, fetcher: typeof fetch = f
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const config = loadMcpConfig();
+    const config = await prepareMcpConfig(loadMcpConfig());
     serveStdio(() => createTaskMcpServer(config));
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Invalid MCP configuration.'}\n`);
