@@ -2,7 +2,7 @@
 id: c9eec547-af32-4001-90ad-74c002f663ee
 slug: retire-chat-experts-accounts
 title: "看板聊天、专家组与账号管理下线边界"
-revision: 1
+revision: 2
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -39,18 +39,20 @@ evidence:
     locator: apps/server/src/index.ts
   - source_id: "file:packages/cli/src/index.ts"
     locator: packages/cli/src/index.ts
-content_hash: 69dd75fc78a4068282af983aed128099dd5bbb1369fd8d323f48f2fe8255414a
+content_hash: 2c6792ec80c2c3348d78e6f497c0d345ebbefc549b726d5ab2def682acead773
 expires_at: null
 created_at: 1795832866226
-updated_at: 1795832866226
+updated_at: 1796209744748
 created_by: codex-ses_ded23b28
-updated_by: codex-ses_ded23b28
+updated_by: kb-cli
 change_note: ""
 ---
 
 ## 功能边界
 
 从看板删除聊天、专家组、账号管理及任务执行派发。看板任务评论继续保存并显示，移除由站内会话触发的评论唤醒。保留外部代理的任务状态、认领、待决策、通知和任务草稿生成。
+
+**方向反转（2026-12-02）**：用户决定按 multica 架构重建执行域（蓝图知识页 868fac25-28f3-40a8-a9ed-3ea094355214「multica 移植蓝图：执行域重建+触发交互+ACP」）。本页原「删除站内会话触发的评论唤醒」边界被该蓝图取代：站内任务评论唤醒、常驻 run 执行器与会话复用按蓝图 P0–P3 重建。外部代理经 kb CLI 工作的通道保持不变。
 
 ## 接口和执行
 

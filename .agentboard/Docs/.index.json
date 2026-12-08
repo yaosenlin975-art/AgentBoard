@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated_at": "2026-12-02T07:54:09.600Z",
+ "generated_at": "2026-12-08T02:14:56.616Z",
  "files": {
   "agent-skill-context-budget.md": {
    "mtimeMs": 1795945844773.0544,
@@ -50,6 +50,10 @@
    "mtimeMs": 1795945844776.5652,
    "size": 8692
   },
+  "chat-domain-plan.md": {
+   "mtimeMs": 1796307677578.3494,
+   "size": 4320
+  },
   "cli-ref-resolution-and-epipe.md": {
    "mtimeMs": 1795945844777.974,
    "size": 5499
@@ -59,12 +63,16 @@
    "size": 13355
   },
   "docs-source-readonly-index.md": {
-   "mtimeMs": 1796198049594.285,
-   "size": 11042
+   "mtimeMs": 1796210110943.29,
+   "size": 11318
   },
   "error-text-proxy-for-code-version.md": {
    "mtimeMs": 1795945844777.974,
    "size": 2942
+  },
+  "homepage-cross-workspace-focus.md": {
+   "mtimeMs": 1796308392367.2969,
+   "size": 14849
   },
   "kb-cli-agent-output-protocol.md": {
    "mtimeMs": 1795945844779.47,
@@ -74,6 +82,10 @@
    "mtimeMs": 1796083585394.435,
    "size": 25093
   },
+  "magpie-plugin-dev-guide.md": {
+   "mtimeMs": 1796606555397.9783,
+   "size": 5025
+  },
   "master-panel-claimed-task-widget.md": {
    "mtimeMs": 1796175779894.3225,
    "size": 4963
@@ -82,13 +94,21 @@
    "mtimeMs": 1795945844780.48,
    "size": 2725
   },
+  "mcp-simplify-optimization.md": {
+   "mtimeMs": 1796308975282.8374,
+   "size": 15753
+  },
   "multica-paseo-portability.md": {
    "mtimeMs": 1796137516393.0693,
    "size": 7549
   },
   "multica-porting-blueprint.md": {
-   "mtimeMs": 1796194415536.4417,
-   "size": 18358
+   "mtimeMs": 1796668049656.979,
+   "size": 18849
+  },
+  "opencode-db-retrospect-gap.md": {
+   "mtimeMs": 1796696096611.7034,
+   "size": 8063
   },
   "opencode-v2-sse.md": {
    "mtimeMs": 1795945844780.48,
@@ -103,12 +123,16 @@
    "size": 3105
   },
   "retire-chat-experts-accounts.md": {
-   "mtimeMs": 1795945844781.479,
-   "size": 2777
+   "mtimeMs": 1796668049668.496,
+   "size": 3194
   },
   "skill-watch-design.md": {
    "mtimeMs": 1795945844792.469,
    "size": 15305
+  },
+  "smart-create-panel-redesign.md": {
+   "mtimeMs": 1796344889984.4575,
+   "size": 7262
   },
   "task-fetch-convergence.md": {
    "mtimeMs": 1795945844793.9456,
@@ -1101,13 +1125,13 @@
     "id": "209ee67a-8ac5-405d-b51e-4ceeaf91291b",
     "slug": "docs-source-readonly-index",
     "title": "普通项目文档只读索引（Docs/**.md）",
-    "revision": 3,
+    "revision": 4,
     "scope": "workspace",
     "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
     "status": "active",
     "domain": "knowledge",
     "category": "design",
-    "landed": "partial",
+    "landed": "landed",
     "sources": [
      {
       "source_id": "file:apps/server/src/knowledge/index.ts",
@@ -1219,15 +1243,15 @@
       "snapshot": "engines 要求 Node ^22.13.0 || >=24，与项目 engines.node>=20 不兼容。"
      }
     ],
-    "content_hash": "c69647d1c1bc3b053144d2114433673330437b5eaeedb3162866727067c0af44",
+    "content_hash": "75b28a8e7249756413a286752c87730363301095d9b84d1c868709c70987e25b",
     "expires_at": null,
     "created_at": 1796141017473,
-    "updated_at": 1796198049591,
+    "updated_at": 1796210110939,
     "created_by": "lead-goal40a30",
-    "updated_by": "kb-cli",
+    "updated_by": "webdev-settings-82cf",
     "change_note": ""
    },
-   "body_md": "# 普通项目文档只读索引（partial）\n\n## 落地情况（2026-12-02）\n\n服务端与前端已落地（提交 173e2ca8、7d970e98）：`apps/server/src/knowledge/sourceIndex.ts` 扫描 Docs/**/*.md，按 mtime+size 差量刷新，id=rel_path sha256 前 16 位；`apps/server/src/knowledge/search.ts` 提取 trigramsOf/bm25Rank 共用；`apps/server/src/api/knowledgeRoutes.ts` 新增 `GET /api/knowledge/sources` 与 `/sources/detail`；`KnowledgePanel.tsx` 增加「项目文档」视图。详情读取前重跑 realpath 校验（sourceIndex.ts:129-146），未知 id 返回 404 `KNOWLEDGE_SOURCE_NOT_FOUND`，symlink 一律拒绝。验证：knowledgeSources.test.ts 5/5 通过，server build tsc exit0，web 测试绿。\n\n标记 partial 的原因：`Docs/api.md` 尚未更新两个新端点；Windows 环境无法创建 symlink，symlink 逃逸用例未在本机实测（其余安全用例已覆盖）。补齐后转 landed。\n\n## 结论\n\n`Docs/**/*.md`（仓库内项目资料，105 篇 / 11 个子目录）作为**只读来源索引**接入知识库；`.agentboard/Docs` 继续由既有 managed knowledge 独占，不合并、不互相写。\n\n普通文档不生成 front matter、不生成 slug、不进 managed knowledge 的检索/星图/读写链路，只作为独立可读列表与详情。\n\n## 为什么这样切\n\n| 维度 | 现状 | 方案 |\n| --- | --- | --- |\n| 事实源 | `.agentboard/Docs/*.md` 有 front matter，是 managed knowledge 唯一事实源 | 不动 |\n| 普通 `Docs/` | 105 篇裸 md，无 front matter，无任何索引 | 新增独立只读索引 |\n| 重复 | 无 | 普通 `Docs/` 与 `.agentboard/Docs` 路径不相交，天然不重复 |\n\n原卡设想「自动补 front matter → 转正为知识页 → 同权读写」被否：它会把 105 个文件塞进 19 字段 front matter 契约，产生 slug 冲突（同名 basename 有 4 组）、写回污染项目源文件、且 reconcile 的 409 语义无处安放。\n\n## 数据模型\n\n新增 `DocSource`（独立类型，不复用 `KnowledgePage`）：\n\n```\nid            string    // sha256(relPath) 前 16 位十六进制，路径移动即变更\nworkspace_id  string\nrel_path      string    // 归一化 POSIX 相对路径，如 designs/spec-2026-11-14-knowledge-file-first.md\ntitle         string    // 首个 H1 标题；无 H1 用文件名去扩展名\nbytes         number\nmtime_ms      number\ncontent_hash  string    // sha256(文件字节)，用于刷新判定\n```\n\n身份 = `workspace_id + rel_path`。不用 slug：文件名会冲突，路径是唯一自然键。\n\n## 服务端\n\n新增 `apps/server/src/knowledge/sourceIndex.ts`：\n\n- `DocSourceIndex(workspacePath)`：递归扫描 `<workspacePath>/Docs`，只收 `*.md`，跳过隐藏目录项、跳过 symlink、跳过非普通文件。\n- 扫描用 `node:fs/promises.readdir(path, { withFileTypes: true })` 手工递归，**不引入 glob 依赖**。\n- 缓存：首次全量扫描建索引；每次请求前按 `mtime_ms` 差量刷新（新增/修改/删除各自处理），沿用 `DocsIndex.ensureFresh` 的「索引非事实源」口径。\n- `title` 提取：正文首个 `# ` 标题行；无则文件名去 `.md`。\n- 检索：把 `trigramsOf` / `bm25Rank`（现 `apps/server/src/knowledge/index.ts:497,505`，模块内私有）提取到 `apps/server/src/knowledge/search.ts` 供两边共用，参数口径不变（title 权重 5 / body 1，k1=1.2 b=0.75，score 取负、越小越相关）。普通来源走同一套排序，避免两套相关度定义。\n\n新增端点（`apps/server/src/api/knowledgeRoutes.ts`）：\n\n| 方法 | 路径 | 参数 | 返回 |\n| --- | --- | --- | --- |\n| GET | `/api/knowledge/sources` | `workspace_id`（必填）、`q`（可选）、`limit`（默认 50，上限 200）、`offset` | `{ items: DocSource[], total, limit, offset }` |\n| GET | `/api/knowledge/sources/detail` | `workspace_id`（必填）、`id`（必填） | `{ source: DocSource, body_md }` |\n\n- `workspace_id` 必须对应到真实工作区（复用既有 `getWorkspaceRow`），根路径由服务端从工作区行推导，**不接受客户端传绝对路径或根目录**。\n- 详情按 `id` 在索引内查得 `rel_path`，再读文件；读前重跑与 `apps/server/src/services/fileOpener.ts:124-176` 同口径的校验：路径必须在 `<workspacePath>/Docs` 内、无 `..` 段、realpath 不逃逸（含 symlink）、是普通文件、扩展名 `.md`。\n- 未知工作区返回 404（不同于既有 `/search` 的空集语义，因为来源目录本身就是工作区资产）；未知 `id` 返回 404；越界路径返回 400 且不回显绝对路径。\n- 只读：这套端点没有任何写副作用，不提供 revise / rename / delete。\n\n## 前端\n\n`apps/web/src/components/knowledge/KnowledgePanel.tsx` 增加「项目文档」视图：\n\n- 独立列表：标题 + 相对路径 + 修改时间；支持关键词搜索（走 `/api/knowledge/sources?q=`）。\n- 独立详情：只读正文，用 `apps/web/src/lib/markdown.tsx` 的 `MarkdownView`（该模块不启用原始 HTML，渲染失败退回纯文本），加现成 `OpenPathButton`（`apps/web/src/components/knowledge/KnowledgePageDetail.tsx:311`）打开原文件。\n- 普通来源详情不出现知识页的编辑、归档、星标、引用管理控件。\n- 不把普通来源塞进既有 `/api/knowledge/search` 与 `/api/knowledge/pages` 响应，避免破坏 `KnowledgePage` 契约。\n\n## 边界\n\n- 不改 `.agentboard/Docs` managed knowledge 的任何行为、接口、文件布局。\n- 不写任何普通 `Docs/` 文件，不生成 front matter、`.index.json`、锁文件。\n- 不新增 npm 依赖（不引入 fast-glob：其 4.0.0 要求 Node `^22.13.0 || >=24`，项目 `engines.node>=20` 不兼容）。\n- 不改既有 `/api/knowledge/search`、`/api/knowledge/pages`、`/api/knowledge/graph` 契约。\n\n## 验收\n\n1. 端点契约测试：列表返回 105 篇中当前工作区可见的普通 md，含 `rel_path`、`title`、`content_hash`；`q` 命中标题与正文；`limit`/`offset` 分页正确。\n2. 安全测试：`..` 逃逸、绝对路径、symlink 逃逸、非 `.md`、非普通文件一律被拒且不回显绝对路径；未知 `workspace_id` / `id` 返回 404。\n3. 只读性测试：整套流程后 `Docs/` 下文件 mtime 与内容哈希不变，无新文件生成。\n4. 前端测试：列表渲染、搜索、详情正文渲染、打开原文件按钮请求参数正确；页面无知识页专属写操作控件。\n5. 回归：既有 knowledge 相关测试与 web 测试全绿。\n\n## 未决\n\n- 详情接口的 `id` 用内容哈希还是路径哈希：定稿为**路径哈希**（内容变化不应换 id）。\n- 搜索是否支持中文分词：沿用现有 trigram 口径，不额外做分词。"
+   "body_md": "# 普通项目文档只读索引\n\n## 落地情况（2026-12-02）\n\n服务端与前端已落地（提交 173e2ca8、7d970e98）：`apps/server/src/knowledge/sourceIndex.ts` 扫描 Docs/**/*.md，按 mtime+size 差量刷新，id=rel_path sha256 前 16 位；`apps/server/src/knowledge/search.ts` 提取 trigramsOf/bm25Rank 共用；`apps/server/src/api/knowledgeRoutes.ts` 新增 `GET /api/knowledge/sources` 与 `/sources/detail`；`KnowledgePanel.tsx` 增加「项目文档」视图。详情读取前重跑 realpath 校验（sourceIndex.ts:129-146），未知 id 返回 404 `KNOWLEDGE_SOURCE_NOT_FOUND`，symlink 一律拒绝。验证：knowledgeSources.test.ts 5/5 通过，server build tsc exit0，web 测试绿。\n\n原 partial 缺口已关闭（2026-12-02）：`Docs/api.md` §11 已补 `GET /api/knowledge/sources` 与 `/sources/detail` 完整契约（参数/返回/错误码，与 `knowledgeRoutes.ts:220-239` 一致）；symlink 逃逸用例（`knowledgeSources.test.ts` TOCTOU 回归）在本机真实执行通过（不再 skip），并新增 junction 目录逃逸用例（Windows 无需特权创建）覆盖「Docs 子目录被换成指向外部的链接目录」路径。无剩余缺口。\n\n## 结论\n\n`Docs/**/*.md`（仓库内项目资料，105 篇 / 11 个子目录）作为**只读来源索引**接入知识库；`.agentboard/Docs` 继续由既有 managed knowledge 独占，不合并、不互相写。\n\n普通文档不生成 front matter、不生成 slug、不进 managed knowledge 的检索/星图/读写链路，只作为独立可读列表与详情。\n\n## 为什么这样切\n\n| 维度 | 现状 | 方案 |\n| --- | --- | --- |\n| 事实源 | `.agentboard/Docs/*.md` 有 front matter，是 managed knowledge 唯一事实源 | 不动 |\n| 普通 `Docs/` | 105 篇裸 md，无 front matter，无任何索引 | 新增独立只读索引 |\n| 重复 | 无 | 普通 `Docs/` 与 `.agentboard/Docs` 路径不相交，天然不重复 |\n\n原卡设想「自动补 front matter → 转正为知识页 → 同权读写」被否：它会把 105 个文件塞进 19 字段 front matter 契约，产生 slug 冲突（同名 basename 有 4 组）、写回污染项目源文件、且 reconcile 的 409 语义无处安放。\n\n## 数据模型\n\n新增 `DocSource`（独立类型，不复用 `KnowledgePage`）：\n\n```\nid            string    // sha256(relPath) 前 16 位十六进制，路径移动即变更\nworkspace_id  string\nrel_path      string    // 归一化 POSIX 相对路径，如 designs/spec-2026-11-14-knowledge-file-first.md\ntitle         string    // 首个 H1 标题；无 H1 用文件名去扩展名\nbytes         number\nmtime_ms      number\ncontent_hash  string    // sha256(文件字节)，用于刷新判定\n```\n\n身份 = `workspace_id + rel_path`。不用 slug：文件名会冲突，路径是唯一自然键。\n\n## 服务端\n\n新增 `apps/server/src/knowledge/sourceIndex.ts`：\n\n- `DocSourceIndex(workspacePath)`：递归扫描 `<workspacePath>/Docs`，只收 `*.md`，跳过隐藏目录项、跳过 symlink、跳过非普通文件。\n- 扫描用 `node:fs/promises.readdir(path, { withFileTypes: true })` 手工递归，**不引入 glob 依赖**。\n- 缓存：首次全量扫描建索引；每次请求前按 `mtime_ms` 差量刷新（新增/修改/删除各自处理），沿用 `DocsIndex.ensureFresh` 的「索引非事实源」口径。\n- `title` 提取：正文首个 `# ` 标题行；无则文件名去 `.md`。\n- 检索：把 `trigramsOf` / `bm25Rank`（现 `apps/server/src/knowledge/index.ts:497,505`，模块内私有）提取到 `apps/server/src/knowledge/search.ts` 供两边共用，参数口径不变（title 权重 5 / body 1，k1=1.2 b=0.75，score 取负、越小越相关）。普通来源走同一套排序，避免两套相关度定义。\n\n新增端点（`apps/server/src/api/knowledgeRoutes.ts`）：\n\n| 方法 | 路径 | 参数 | 返回 |\n| --- | --- | --- | --- |\n| GET | `/api/knowledge/sources` | `workspace_id`（必填）、`q`（可选）、`limit`（默认 50，上限 200）、`offset` | `{ items: DocSource[], total, limit, offset }` |\n| GET | `/api/knowledge/sources/detail` | `workspace_id`（必填）、`id`（必填） | `{ source: DocSource, body_md }` |\n\n- `workspace_id` 必须对应到真实工作区（复用既有 `getWorkspaceRow`），根路径由服务端从工作区行推导，**不接受客户端传绝对路径或根目录**。\n- 详情按 `id` 在索引内查得 `rel_path`，再读文件；读前重跑与 `apps/server/src/services/fileOpener.ts:124-176` 同口径的校验：路径必须在 `<workspacePath>/Docs` 内、无 `..` 段、realpath 不逃逸（含 symlink）、是普通文件、扩展名 `.md`。\n- 未知工作区返回 404（不同于既有 `/search` 的空集语义，因为来源目录本身就是工作区资产）；未知 `id` 返回 404；越界路径返回 400 且不回显绝对路径。\n- 只读：这套端点没有任何写副作用，不提供 revise / rename / delete。\n\n## 前端\n\n`apps/web/src/components/knowledge/KnowledgePanel.tsx` 增加「项目文档」视图：\n\n- 独立列表：标题 + 相对路径 + 修改时间；支持关键词搜索（走 `/api/knowledge/sources?q=`）。\n- 独立详情：只读正文，用 `apps/web/src/lib/markdown.tsx` 的 `MarkdownView`（该模块不启用原始 HTML，渲染失败退回纯文本），加现成 `OpenPathButton`（`apps/web/src/components/knowledge/KnowledgePageDetail.tsx:311`）打开原文件。\n- 普通来源详情不出现知识页的编辑、归档、星标、引用管理控件。\n- 不把普通来源塞进既有 `/api/knowledge/search` 与 `/api/knowledge/pages` 响应，避免破坏 `KnowledgePage` 契约。\n\n## 边界\n\n- 不改 `.agentboard/Docs` managed knowledge 的任何行为、接口、文件布局。\n- 不写任何普通 `Docs/` 文件，不生成 front matter、`.index.json`、锁文件。\n- 不新增 npm 依赖（不引入 fast-glob：其 4.0.0 要求 Node `^22.13.0 || >=24`，项目 `engines.node>=20` 不兼容）。\n- 不改既有 `/api/knowledge/search`、`/api/knowledge/pages`、`/api/knowledge/graph` 契约。\n\n## 验收\n\n1. 端点契约测试：列表返回 105 篇中当前工作区可见的普通 md，含 `rel_path`、`title`、`content_hash`；`q` 命中标题与正文；`limit`/`offset` 分页正确。\n2. 安全测试：`..` 逃逸、绝对路径、symlink 逃逸、非 `.md`、非普通文件一律被拒且不回显绝对路径；未知 `workspace_id` / `id` 返回 404。\n3. 只读性测试：整套流程后 `Docs/` 下文件 mtime 与内容哈希不变，无新文件生成。\n4. 前端测试：列表渲染、搜索、详情正文渲染、打开原文件按钮请求参数正确；页面无知识页专属写操作控件。\n5. 回归：既有 knowledge 相关测试与 web 测试全绿。\n\n## 未决\n\n- 详情接口的 `id` 用内容哈希还是路径哈希：定稿为**路径哈希**（内容变化不应换 id）。\n- 搜索是否支持中文分词：沿用现有 trigram 口径，不额外做分词。"
   },
   {
    "fileName": "error-text-proxy-for-code-version.md",
@@ -1266,6 +1290,44 @@
     "change_note": ""
    },
    "body_md": "## 结论\n\n用**错误文案反推代码版本**：不同时段的实现报不同措辞，看到旧措辞即可判定请求打到了旧服务进程，而不是自己引入了回归。比记环境变量名更可靠。\n\n## 判例：export-legacy 的两个文案\n\n| 文案 | 代码版本 | 含义 |\n|---|---|---|\n| `回读校验失败：<path> 正文与旧库行不一致（零丢失红线）` | **R1 之前** | 逐页「写盘 → 回读 → 校验」；CRLF 页必炸且已落盘 |\n| `导出前校验失败：<file> 正文与旧库行不一致（零丢失红线）；未写入任何文件` | **R1 之后** | 两阶段：先全量内存校验，全过后才写盘 |\n\n实测经过：S4 验证 CLI 时看到 `回读校验失败…正文与旧库行不一致`，第一反应是 R1 严重回归。实际是 CLI 默认打 `http://127.0.0.1:8787`（旧 dist 的看板进程），而我猜的环境变量 `AGENTBOARD_URL` 根本不生效——CLI 用的是 `--server <url>` 参数。\n\n## 为什么这条比「记环境变量名」有用\n\n- 环境变量名会随实现变化，且每个命令可能不同；文案是**代码自身的一部分**，改名必须同步改代码\n- 文案差异同时告诉你**行为差异**（旧版是写盘后失败 = 半迁移；新版是未写任何文件），不只是版本号\n- 排查时你手上只有报错文本这一个信息，从它反推比去翻配置更快\n\n## 适用条件\n\n只在「文案随修复一起改过」时成立。因此修复 bug 时**主动改写错误文案**是给未来埋线索：\n\n- 不要保留容易与旧版混淆的措辞\n- 在新文案里加进**只有新版才有的信息**（如上例的「导出前」与「未写入任何文件」）\n- 阶段前缀（`导出前` / `回读`）比句子更长但更容易一眼分辨\n\n## 验证 CLI 与新 dist 配合的正确做法\n\n```\nnode packages/cli/dist/index.js knowledge export-legacy --server http://127.0.0.1:<临时端口> --to <临时目录>\n```\n\n必须显式 `--server`，不能假设环境变量。默认 `DEFAULT_BASE = 'http://127.0.0.1:8787'`（`packages/cli/src/api.ts:4`）。\n\n"
+  },
+  {
+   "fileName": "homepage-cross-workspace-focus.md",
+   "meta": {
+    "id": "20dc5cd1-5c08-49f8-95f5-4dd520717d24",
+    "slug": "homepage-cross-workspace-focus",
+    "title": "首页：跨工作区总览与当前系统推进",
+    "revision": 4,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "import:d5642639928e",
+      "source_type": "file",
+      "locator": "D:\\WorkSpaces\\任务看板\\Docs\\design-2026-12-03-homepage.md",
+      "captured_at": 1796259619821,
+      "content_hash": "d5642639928e1183cc5ad181e672990b21a40631d3b6419f2de13ed7d5ab8c32"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "import:d5642639928e",
+      "locator": "D:\\WorkSpaces\\任务看板\\Docs\\design-2026-12-03-homepage.md"
+     }
+    ],
+    "content_hash": "8ecd3a71cc355b061a3cd6cd73c222612e3121736d589c186558383f27569b16",
+    "expires_at": null,
+    "created_at": 1796259619821,
+    "updated_at": 1796308392363,
+    "created_by": "kb-cli",
+    "updated_by": "kb-cli",
+    "change_note": ""
+   },
+   "body_md": "# 首页：跨工作区总览与当前系统推进 · 设计\n\n- 状态：v3（首页总览、当前系统、待决策与个人重点均已实现）\n- 日期：2026-12-03\n- 作者：产品经理 许清楚\n- 范围：AgentBoard Web 侧边栏新增「首页」入口；新增系统归属与当前系统；个人重点；独立的待决策区域\n\n## 1. 意图与为何现在做\n\n用户同时推进多个工作区，并在单个项目内按「系统」逐个交付。现有入口只有任务看板、待决策、任务树、知识库、日志、教程，没有一个页面回答三个日常问题：\n\n1. 我现在在推哪个系统，它还差什么？\n2. 有哪些事只有我能处理（决策、验收）？\n3. 其他工作区整体处在什么状态？\n\n首页的定位是**跨工作区的工作台**，不是装饰性仪表盘。首页每一块都要能点进一件能做的事。\n\n## 2. 目标、非目标、反目标\n\n### 目标\n\n- G1 展示全部有权访问、未归档、未删除的工作区，每个工作区一个状态圆环，数量与点开后的任务集合一致。\n- G2 每个工作区可手动指定一个「当前推进系统」；首页围绕该系统展示下一步可做的事，直到用户主动切换。\n- G3 首页独立展示所有尚未决策的事项（宽限中 + 已锁待答），并能直达原决策。\n- G4 个人可跨工作区手动挑选重点任务并排序，独立于任务自身的优先级。\n- G5 展示当前工作区的待验收任务，作为人工验收入口。\n\n### 非目标\n\n- 不做趋势图、活动流、任意可配置小组件、工作量加权进度。\n- 不把「已关闭」自动等同于「已验证」或「已验收」；不在首版新增独立的验证阶段。\n- 不改任务状态机、决策状态机、claim/release/done 生命周期。\n- 不新增跨工作区的全局系统概念；系统属于工作区。\n\n### 反目标\n\n- 用占位卡片或假数据填满首页。\n- 当前系统全部完成后自动跳到下一个系统（用户明确要求手动切换）。\n- 待决策只显示在通知条或 toast 中，首页本体不可见。\n\n## 3. 约束与既有系统事实\n\n| 事实 | 证据 |\n| --- | --- |\n| 内置状态为 `待规划(open) / 进行中(started) / 待验收(review) / 已关闭(done) / 已废弃(deprecated)`，工作区可加自定义状态 | `apps/server/src/db/migrations/workspaceStatus.ts:27` |\n| `GET /api/workspaces` 默认只返回活跃工作区；归档是软删除，物理删除会移除记录 | `Docs/api.md:62-65` |\n| `GET /api/issues/counts?workspace_ids=…` 按工作区批量返回 `total` 与各状态数量 | `Docs/api.md:355` |\n| 决策状态为 `grace / open / answered / withdrawn`；列表缺省返回 `grace`+`open`；支持 `scope=accessible` 跨工作区查询，列表项含 `workspace_name`、`blocked_downstream_count`、`capabilities.can_answer` | `apps/server/src/db/repos/decision.ts:13,259`、`Docs/api.md:891` |\n| 决策只能由人类回答；只读成员可以查看 | `Docs/api.md:909-920` |\n| `accept` 只写验收记录，不改状态；`close` 才把待验收转为已关闭 | `Docs/api.md:465-470` |\n| 任务有 `priority`、`labels`（多值，≤4 个）、`parent_issue_id`、依赖边；**没有**独立的「系统」或「个人重点」字段 | `Docs/api.md:49,356-371,755-763` |\n| 现有 `DecisionNotifier` 顶部条与 toast 在非决策视图可见；「忽略」只影响当前会话 | `apps/web/src/components/decisions/DecisionNotifier.tsx:136-187` |\n| 工作区置顶/排序、归档、搜索已存在于工作区列表 | `apps/web/src/components/workspace/WorkspaceList.tsx:83-140` |\n\n## 4. 方案与取舍\n\n### 4.1 「系统」如何表达\n\n| 方案 | 取舍 | 结论 |\n| --- | --- | --- |\n| A. 复用多值标签（如 `系统/订单`） | 零迁移、可立即用；但标签多值，同一任务可同时属于多个系统，无法保证「每张任务归一个主系统」，也无法承载「当前系统」的稳定性 | 不采用 |\n| B. 工作区内新增「系统」实体，任务单选归属 | 新增一张表与一个外键；换来明确的当前系统、单一归属、可重命名且统计口径稳定 | **采用** |\n| C. 用父任务表示系统 | 无需迁移；但父子关系已用于任务拆解，与「系统」语义冲突，汇总父卡本身也会被统计 | 不采用 |\n\n用户已选定：每个工作区手动指定一个当前系统，首页围绕它展示，直到主动切换。\n\n### 4.2 首页信息结构\n\n| 区域 | 内容 | 动作 |\n| --- | --- | --- |\n| 当前推进 | 当前工作区的主攻系统；已关闭/有效任务数；待决策、待验收、进行中、可开工的任务列表；仍被前置依赖挡住的任务标注「阻塞」 | 打开任务；查看系统全部任务；切换当前系统 |\n| 待决策 | 所有权可访问活跃工作区中 `grace` + `open` 的决策；显示问题、所属工作区/任务/系统、等待时长、阻塞卡数 | 直达决策详情；有权限者可回答 |\n| 我的重点 | 本人从任意工作区挑出的任务，按手动顺序；显示所属工作区、系统、状态 | 加入、移除、排序、直达 |\n| 待验收 | 当前工作区的待验收任务 | 直达任务写验收记录 |\n| 工作区总览 | 全部活跃工作区；每区一个圆环 + 状态数量；展开显示各系统与「未分系统」 | 点击状态查看任务；进入看板；切换首页当前工作区 |\n\n页面自上而下按「先处理、再推进、再看全局」排列。待决策独立成区，放在当前推进之前或并列，确保切换工作区不影响其可见性。\n\n### 4.3 当前系统规则\n\n- 每个工作区记住一个当前系统；工作区管理权限者可设置、切换、清除；工作区内可见。\n- 首次使用无当前系统时显示「选择当前系统」。\n- 首页切换当前查看的工作区时，显示该工作区自己的当前系统。\n- 当前系统即使全部完成也保留，显示「本系统任务已全部关闭」+「切换系统」入口。\n- 切换系统不改变已领取任务归属；已被领走的任务继续由原执行者处理。\n- 行动顺序：可处理的阻塞决策 → 待验收 → 进行中 → 可开工。\n\n### 4.4 我的重点规则\n\n- 每个用户独立维护；可跨工作区。\n- 标记重点不改变任务的 `priority`。\n- 关闭、废弃或失去访问权限后，任务自动退出当前列表。\n- 切换当前系统不影响「我的重点」中其他系统的任务。\n\n### 4.5 统计口径\n\n- 独立任务与末级子任务各计一次；汇总父卡不计数，只用于导航。\n- 已废弃任务单列数量，排除出圆环与完成率分母。\n- 圆环按真实状态分布（含自定义状态），圆心显示「已关闭 / 有效任务数」。\n- 系统进度使用同一口径；「未分系统」计入工作区总数。\n- 空工作区显示「暂无任务」；只有废弃卡时显示「无有效任务」与废弃数量。\n\n## 5. 数据与接口（供架构师评估）\n\n- 新增 `system` 表：`id, workspace_id, name, sort_order, created_at, updated_at`；`issue` 增加 `system_id NULL`。\n- 工作区增加 `current_system_id NULL`。\n- 新增个人重点存储：`user_key, issue_id, sort_order`；按用户键隔离，跨工作区。\n- 需要的查询：按系统聚合的状态数量；当前系统的任务列表（含阻塞标记）；个人重点列表（联查状态与权限）。\n- 复用：`/api/workspaces`、`/api/issues/counts`、`/api/decisions?scope=accessible`、现有任务详情与决策详情跳转。\n- 具体 REST 路径、权限角色映射、是否需要迁移脚本由架构师决定。\n\n## 6. 边缘情况\n\n- 工作区被归档或删除：从总览消失；若它是首页当前工作区，回落到第一个活跃工作区。\n- 当前系统被删除：`current_system_id` 置空，任务归入「未分系统」，首页提示重新选择。\n- 决策在宽限期结束落锁：从 `grace` 变 `open`，仍在列表，等待时长继续累计。\n- 决策被回答或撤回：立即退出列表，总数同步。\n- 用户关闭通知 toast：首页待决策区不受影响。\n- 任务被重新打开（reopen）：回到对应状态并重新计入圆环。\n- 无权限工作区：不出现在任何区域；个人重点中失去权限的任务静默退出。\n- 待验收但存在未关闭子任务：显示在待验收列表，但标注「子任务未全部关闭」。\n\n## 7. 验收方式\n\n1. **范围**：准备活跃、归档、已删除、空、无权限五类工作区，首页仅展示有权访问的活跃工作区。\n2. **计数**：用含父子卡、废弃卡、自定义状态、未分系统卡的样例，核对每个圆环分段与点击后的任务集合一致；工作区总数 = 各系统 + 未分系统之和。\n3. **聚焦**：两个工作区各设当前系统，刷新与往返切换后选择保留；当前系统全部完成后显示完成与切换入口，选择不丢失。\n4. **决策**：两个工作区各放一条未决决策；切换当前系统后两条均可见；阻塞当前系统的决策排前；回答一条后列表与总数同步。\n5. **重点**：从两个工作区加任务、排序、刷新；关闭其中一张后其余顺序保留，该张退出。\n6. **试用**：用真实任务试用，目标为打开首页后 30 秒内找到当前系统的一件可处理事项，或确认它在等什么。\n\n## 8. 风险与回滚\n\n- 新增表与外键属于数据库迁移；回滚需保留 `system_id` 与个人重点数据，迁移脚本应可逆。\n- 标签到系统的存量迁移不在首版范围；未分系统任务可见、可后续归类。\n- 待决策区与现有 `DecisionNotifier` 并存时避免重复计数；以首页区域为常驻入口，通知条保持现状。\n\n## 9. 未决项\n\n- U1 已定：当前系统与系统管理仅 workspace owner 可写，member/viewer 只读（HOME-02）。\n- U2 已定：沿用 `X-AgentBoard-Actor` + `resolveActor`，缺省 `user`（HOME-FOCUS）。\n- U3 系统是否需要描述、负责人、目标日期。首版建议只做名称与排序。\n- U4 「已验证」是否要成为独立阶段。首版不做，待验证依据与记录时点明确后另议。\n\n## 10. 参考\n\n- Plane Modules：项目内按共同目标聚合任务，展示完成数/总数。https://docs.plane.so/core-concepts/modules\n- ClickUp 个人重点：手动选取、排序、独立于任务优先级。https://help.clickup.com/hc/en-us/articles/18946599443095-Use-the-Priorities-card-in-My-Tasks\n- Asana Portfolio：跨项目状态与任务进度。https://help.asana.com/hc/en-us/articles/22897907224859-Portfolio-views\n\n\n## 11. 落地状态（HOME-SYS，2026-12-03）\n\n已实现（server + shared）：\n\n- 表：system(id, workspace_id, name, sort_order, is_current?, created_at, updated_at)，唯一索引 ux_system_workspace_name(workspace_id, name)；issue.system_id（可空，ON DELETE SET NULL）；workspace.current_system_id（可空，指向本区系统）。\n- 迁移：migrateSystemScope 幂等建表/加列；issueStatusModel 重建 issue 表前先 ensureSystemTable，旧库升级保留任务与既有归属。\n- API：GET/POST /api/workspaces/:workspaceId/systems、PATCH/DELETE /api/workspaces/:workspaceId/systems/:systemId、PUT /api/workspaces/:workspaceId/systems/current、GET /api/systems/summary?workspace_ids=a,b（见 Docs/api.md 系统章节）。\n- 任务：POST/PATCH /api/issues 接受 system_id（null=未分）；跨区引用返回 409 SYSTEM_WORKSPACE_MISMATCH。\n- 计数口径：叶子任务计一次；有子任务的父卡只进汇总不进分段；自定义 done 状态按 kind 计 closed；deprecated 单列且不进有效分母；未分系统独立成桶；工作区 \total = 各系统 + 未分。\n- 下沉/回迁/快照：system 随工作区库下沉与回迁（LocalizeCounts.system）；快照新增 snapshot/systems.jsonl，旧快照缺该文件仍可导入。\n- 验证：\u0007pps/server/test/systemScope.test.ts（7 用例，真实 createApp HTTP）覆盖上述条目。\n\n## 12. 落地状态（HOME-02 / HOME-FOCUS，2026-12-03）\n\n- Web 首页：`apps/web/src/components/home/HomeView.tsx` 渲染跨区总览；当前系统面板在活跃工作区卡内提供选择/清除/管理，`GET /api/workspaces` 返回 `can_manage`，server 系统写路由仅 owner 可写。\n- 待决策：`apps/web/src/components/home/HomeFocusSections.tsx` 复用 `useDecisionLists(null,'all')` 展示 accessible 活跃区 grace+open；按 `issue_system_id === current_system_id` 置顶并标阻塞；首页无回答入口，决策仍走既有人类回答端点。\n- 个人重点：`user_focus_issue(user_key, issue_id, sort_order)`；REST 为 GET/POST/DELETE `/api/home/focus`、GET `/api/home/focus/candidates`、PUT `/api/home/focus/order`；按 actor 隔离，关闭/废弃/失权后退出，不改 issue priority。\n- 验证：server `test/homeFocus.test.ts` 5 passed；web `homeView + decisionNotify + decisionsPermission + decisionsView` 117 passed；真实 server + Vite + Playwright UI 通过，含 actor:nobody 反向 403。\n\n## 13. 落地验收（aad27b22，2026-12-03）\n\n- 按 §7 六组完成真实隔离实例（server 8899 + Vite 5174 + Playwright）验收：范围/计数/聚焦/决策/重点/30 秒试用全部通过；试用耗时 1.317 秒。截图 sha256 fe925f7220ff94c351b63a95242908a3251a72c16469d4aa371dfc7ba228e56c。\n- 实现差异：`GET /api/workspaces` 现按 actor 过滤——缺省 `user` 兼容旧全量行为，非成员 actor 只返回其可访问活跃工作区；分页与 `can_manage` 语义保持不变。\n- 回归：`systemScopePermission/workspaceListPerf/pagination/workspaceDbOpsApi/workspaceDbOps` 5 files / 31 tests passed；server tsc、eslint、server build 通过。\n- 已记录未修缺陷：HomeFocus UI 收到 `issue.changed` WS 帧但不即时失效/刷新个人重点；API 已正确退出该任务，页面刷新后显示正确。该缺陷已记入卡 aad27b22，由后续卡处理。\n"
   },
   {
    "fileName": "kb-cli-agent-output-protocol.md",
@@ -1612,6 +1674,55 @@
    "body_md": "# kb CLI 与技能族 agent 可用性修复\n\n- status: landed\n- date: 2026-11-26\n- 依据：2026-11-26 评审实测（工作区 e41eb0fb-c367-43cf-a99d-6dc5239a5694，HEAD 6a07ce0，kb 0.1.0）；token 数按 o200k_base 估算\n- 延续：[[agent-token-efficient-workflow]]（landed）与 [[task-fetch-convergence]]（partial）；不改 agent-v1 语法，只补缺口\n- 开源选型：只改既有命令与既有 REST 参数的使用方式，不引入第三方库、不加依赖，故不做库对比\n\n## 1. 问题\n\n| 级别 | 现象 | 证据 |\n| --- | --- | --- |\n| P0 | 身份与 fence 软：`KB_AGENT` 缺省 `kb-cli`，所有 agent 同名；fence 文件按进程 cwd 落盘，换目录即丢，服务端缺席放行 | `packages/cli/src/index.ts:144`、`packages/cli/src/claimStore.ts:18`、`apps/server/src/services/claim.ts:23`；80 个 claim 文件（`blank-agent`、测试端口 18984）已被提交进 git |\n| P0 | `kb work` 是空壳：agent-v1 只回 4 个字段；`kb claim` 丢弃知识提示；技能流程不用它，热路径 claim→show→dep ls 共 6 次往返 | `packages/cli/src/commands/work.ts:65`、`packages/cli/src/commands/claim.ts:48` |\n| P0 | 评论预览 500 码位截断后，续读提示给的是裸 REST，CLI 无对应命令；全文只能 `--comments all`（4769 token） | `packages/cli/src/commands/show.ts:141`；服务端单条端点已存在 `apps/server/src/api/routes/issueRoutes.ts:572` |\n| P0 | 引用断裂：两份技能指向不存在的「开工前必读（项目上下文）」；swing-dev 三处指向不存在的「worker 完成后的滚动续派」；`SUBAGENT-STOP`、`CLOSE-RECORD` 无定义 | `skills/writing-task/SKILL.md:45`、`skills/handoff/SKILL.md:53`、`skills/swing-dev/SKILL.md:58,71,95,101,114`；实际标题是 `skills/executing-task/references/parallel-dispatch.md:16` |\n| P0 | help 漂移：`stats` 称五行+生成时间（实际一行无时间）；`next` 称含前置/后继/同标签（实际 5 列）；`done` 称未声明 scope 只提交快照（实际按 ZERO_HIT 全不提交并退出 1）；`dep` 报错无 `ERROR <code>` 前缀 | `packages/cli/src/index.ts:219,230-237,451-452`、`packages/cli/src/commands/dep.ts:75,152,214` |\n| P0 | `done` 退出码 1 二义（参数错误与「done 已生效但没提交」同码）；`--close-record` 先写日志，done 被拒不回滚；claim 前脏文件被强制提交但回执不可见 | `packages/cli/src/commands/done.ts:20,303-310,399-401`、`apps/server/src/services/gitBaseline.ts:387,442-449` |\n| P0 | `kb next` 表头 `NEXT n` 与分页游标 `NEXT n` 同名，且没有 `--offset` 消费游标 | `packages/cli/src/commands/next.ts:100`、`packages/cli/src/agentOutput.ts:31` |\n| P1 | swing-dev 12 处强制 `--raw-json`；无增量读；列表全量 UUID（`next` 250→143、`list-tasks` 1926→1415 token）；changelog 缺省 50 条且无日期；时间是 epoch 毫秒 | `skills/swing-dev/SKILL.md`、`packages/cli/src/commands/{next,listTasks,changelog,show}.ts` |\n| P1 | 规则只在散文：`fail` 只回待规划（被 `next` 再次捞出）、`update --status` 绕过 claim/done 门禁、跨区写无拦截、占用中的卡任何人可改描述 | `apps/server/src/services/claim.ts:66,401-411`、`apps/server/src/api/schemas.ts:209-226` |\n| P1 | `create-issue` 无 `--description-stdin`；`knowledge create` 的 `captured_at`/`content_hash` 全靠手填；CLI help、技能、README 带内部变更码 | `packages/cli/src/index.ts:632`、`packages/cli/src/commands/knowledge.ts:204-208` |\n\n评审体量：`show` 单卡 644–2398 token、`next` 250、`list-tasks` 1926、`changelog list` 3315、`kb --help` 1756；技能族合计 33,274；`Docs/api.md` 61,775。\n\n## 2. 决策\n\n| 做 | 不做（理由） |\n| --- | --- |\n| `kb work` 做实为热路径唯一入口，`kb claim` 回知识提示与 fence | MCP alias 删除（卡 f78d7465-2644-41f0-b13a-8f729fca3035 锁定 ≥1.0.0） |\n| fence 文件落工作区根、`--fence` 显式传参、唯一 `KB_AGENT` | 结构化文件 ownership（`--files`，需单独设计） |\n| `kb show --comment/--since`、可读时间 | `--comments new`（`--mark-read` 已覆盖未读标记） |\n| `kb next` 改 `READY`+`--offset`+`BLOCKED` 段；列表 8 位 id；changelog 缺省 10 条带日期 | 服务端 fence 硬校验（丢失本地文件的占用者将无法收尾，只能人工强制释放） |\n| 退出码 5、close-record 回滚、`COMMIT_NOTE`、`fail --to` | `nextCandidates` 按 kind 取卡（共享逻辑，牵动 MCP） |\n| 跨工作区写闸门、占用中卡内容守卫 | 单工作区回退（读命令便利；写命令由闸门覆盖） |\n| `create-issue --description-stdin`、`knowledge create` 自动 hash/时间 | 前缀解析端点（实测前缀仅比完整 UUID 慢约 90 ms） |\n| help 漂移修正、`dep` 错误前缀、CLI help/技能/README 去变更码、预算门禁加章节引用检查 | `Docs/api.md` 既有标题里的变更码锚点（卡与知识页在引用） |\n\n## 3. 接口设计\n\n### 3.1 `kb work` 与 `kb claim`\n\n`kb work <id> [--no-knowledge] [--knowledge-query <q>] [--comments <n|all>] [--request-id <uuid>]`\n\n- 未占用 → claim；已被本 `KB_AGENT` 占用且状态为进行中 → 不重复 claim，直接出包（`resumed=1`）；被他人占用 → 409，退出 2（不变）。\n- agent-v1 输出（字段顺序固定，段标题后跟码点数）：\n\n```text\nOK work id=<完整UUID> | resumed=<0|1>\nTITLE <标题>\nMETA priority=<低|中|高> | labels=<a,b|-> | parent=<完整UUID|-> | due=<日期 时间|->\nDESC <码点数>\n<描述窗口，上限 12000 码点>\nDESC_NEXT <offset>            仅窗口截断时出现\nSTATE status=<状态> | owner=<agent|-> | fence=<n|-> | workspace=<工作区id> | path=<工作区路径> | comments=<总数> | updated_at=<YYYY-MM-DD HH:mm> | updated_ms=<epoch ms>\nDEPS blockers=<8位id:状态 空格分隔|-> | blocked=<同上|->\nKNOWLEDGE <n>                 仅 n>0\n<完整页id> [workspace|common] v<rev> <标题>\nCOMMENTS <shown>/<total>      仅 total>0\nCOMMENT <id> <author> <ts> new=false\n<正文预览，窗口 500 码点>\nNEXT <续读命令>               仅当有隐藏评论或截断预览\n```\n\n- `--raw-json`：`{ issue, fence, blockers, blocked, comments }`（原字段不变，新增 `fence`、`comments`）。\n- `kb claim` agent-v1 在原记录行追加 `fence=<n>`、`workspace=<id>`、`path=<路径>`，并追加 `KNOWLEDGE` 段（只出页 id 与标题，不出 snippet）与 `NEXT kb work <完整UUID>`。\n- `KB_AGENT` 未设置时，`claim`/`work` 在 stderr 各出一行警告。\n\n### 3.2 fence 持久化\n\n- 路径 `<工作区根>/.agentboard/claims/<issueId>.json`；工作区根取 `GET /api/workspaces` 中 `issue.workspace_id` 的 `path`，解析失败回落进程 cwd（同旧行为）。\n- 文件内 `agent_id` ≠ 当前 `KB_AGENT` → 视为无记录。\n- `kb done|finish|fail|release` 新增 `--fence <n>`，显式值优先于本地文件。\n- `.gitignore` 增 `.agentboard/claims/`；已跟踪的 claim 文件 `git rm --cached`；服务端快照模板同步加 `claims/`。\n\n### 3.3 `kb show`\n\n- `--comment <comment-id> [--offset <n>] [--max-chars <n>]`：单条评论续读，走既有 `GET /api/issues/:id/comments/:commentId`；输出 `COMMENT <id> <author> <ts>`、`CONTENT <码点数>` 块，截断时 `NEXT_OFFSET <n>`；与多 id 同用为参数错误（退出 1）。\n- 评论预览的截断提示改为 `kb show <完整UUID> --comment <id> --offset 500`。\n- `--since <epoch-ms>`：`issue.updated_at <= since` 时只输出 `UNCHANGED <完整UUID> updated_at=<YYYY-MM-DD HH:mm> updated_ms=<epoch ms>`，不取评论，退出 0。\n- `STATE` 行的 `updated_at` 改 `YYYY-MM-DD HH:mm`（本地时区），并追加 `updated_ms=<epoch ms>`。\n\n### 3.4 `kb next` / `list-tasks` / `stats` / `changelog list`\n\n- `kb next [--offset <n>] [--limit <n>]` agent-v1：头部 `READY <shown>`；行 `<8位id> | <标题> | <状态> | <优先级> | <父卡8位id|-> | <labels|->`；还有更多时 `NEXT <next_offset>`；存在前置未解除的无主候选时追加 `BLOCKED <n>` 段，行 `<8位id> | <标题> | <状态> | <前置 \"8位id:状态\" 空格分隔>`。legacy 文本不变。\n- `kb list-tasks` agent-v1 行 id 改 8 位前缀；`--raw-json` 仍完整。\n- `kb stats` agent-v1 行追加 `at=YYYY-MM-DD HH:mm`。\n- `kb changelog list` 缺省 `--limit 10`；agent-v1 行 `<8位id> | <类型> | <YYYY-MM-DD HH:mm> | <issue 8位id|-> | <标题>`。\n- 8 位 id 可直接用于所有按 id 取卡的命令；写卡面、依赖边、提交信息仍用 `kb show`/`kb work` 输出的完整 UUID。\n\n### 3.5 `kb done` / `finish` / `fail`\n\n- 退出码 5：done 已生效（待验收）但自动提交未完成（NO_BASELINE / COMMIT_FAILED / ZERO_HIT / NO_SCOPE / PARALLEL_UNDECLARED）；`--close` 遇此跳过 close，同为 5。\n- `git_commit.note` 非空时回执输出 `COMMIT_NOTE`（agent-v1 为长度块），强制提交清单在其中可见；记录行追加 `pending=<n>`。\n- `--close-record`：日志已建而 done 被服务端明确拒绝（收到 4xx）→ 自动删除该日志（CAS revision 取创建返回值）并回显「已回滚」；无响应类失败不删，回显「日志保留，确认卡状态后处理」。\n- `kb fail <id> --reason <text> [--to <状态>]`：目标状态须在本工作区状态字典且 kind ∈ {open, blocked}，否则 400 并列出可用状态；释放占用；reason 落评论。\n- 强制提交（claim 前已脏且在声明范围内）默认行为不变，靠 `COMMIT_NOTE` 可见。\n- `kb update --status` 放行不变，stderr 提示一行：直接改状态不经 claim/done 门禁（不提交、不写变更日志、不校验 fence 与设计页）。\n\n### 3.6 写闸门\n\n- 跨工作区：CLI 对 `/api/issues*` 的非 GET 请求带 `X-AgentBoard-CWD-Workspace: <cwd 所在工作区 id>`（cwd 不属于任何工作区或 `/api/workspaces` 取不到则不带）；服务端对 `/api/issues/:id*` 的非 GET 请求比较卡所属工作区，不同且未带 `X-AgentBoard-Allow-Cross-Workspace: 1` → 409 `CROSS_WORKSPACE_WRITE`（CLI 退出 2）。全局选项 `--allow-cross-workspace` 置该头，只在当轮有用户授权时使用。显式带 workspace 参数的命令（create-issue、knowledge、changelog、status）不在闸门内。\n- 占用中卡内容：`PATCH /api/issues/:id` 新增可选 `agent_id`；卡被占用且 `agent_id` 存在、≠ `user`、≠ `claimed_by`、patch 含内容字段（title / description / priority / labels / sort_order / parent_issue_id / due_date / due_time）→ 409 `NOT_TASK_OWNER`。状态字段仍按原规则拒绝；web 端不带 `agent_id`，不受影响。\n\n### 3.7 建卡与知识页\n\n- `kb create-issue … [--description-stdin]`：与 `-d` 二选一；UTF-8、剥 BOM、CRLF→LF；空描述校验不变。\n- `kb knowledge create`：`source_type=file` 的来源缺 `captured_at` → 取当前时间；缺 `content_hash` 且 `locator` 指向 cwd 下存在的文件 → 自动算 sha256；显式给出的值不覆盖；`--hash-from-file` 保留。\n\n### 3.8 help 与错误\n\n- 全局 OpenCode 规则、`using-agentboard` 入口与 `references/commands.md` 统一为参考优先；help 仅在缺项、语义不明或用法错误时查询，同一会话复用已读结果。\n- `stats`/`next`/`done` 的 help 与实际输出对齐；`EXIT_CODE_HELP` 增 5。\n- `kb dep` 的 agent-v1 错误统一 `ERROR <code> <message>`，退出码 3/4 不变。\n- CLI help/description、技能、README 去掉内部变更码（OPT-xx、CLI-xx、BORROW-x、ARCH-xx、SK-05、GIT-ON-DONE 等）。\n- `scripts/check-agent-context.mjs` 新增「章节引用可解析」：``<技能> 的「<标题>」`` 与 ``<技能> 的 `<CODE>` `` 必须能在目标技能的 .md 里找到对应标题或字面量。\n\n### 3.9 技能族\n\n- `using-agentboard`：新增「开工前必读（项目上下文）」节（工作区知识、公共知识、最近变更日志，及 `category=open`、`landed=proposed|partial` 不得当作已实现事实的判据）；绑定步骤要求唯一 `KB_AGENT`；热路径改 `kb work`；补 `--since`、`--comment`、`--fence`、`--to`、`--allow-cross-workspace`、退出码 5。\n- `references/commands.md` 增加高频命令签名；help 改为按需兜底，禁止预先或重复查询。\n- `writing-task`、`handoff`、`swing-dev`、`executing-task`：修悬空引用；swing-dev 的 `--raw-json` 改 agent-v1 文本读法。\n- `executing-task`：执行候选仅限待规划与进行中；进行中允许本会话占用续做或无主复核后领取；待验收与已关闭卡不执行 accept、close、reopen；done 后只回读状态确认收尾。\n\n## 4. 关键流程\n\n```text\nkb work <id>\n  → 解析卡（前缀或完整 id）\n  → claimed_by == KB_AGENT 且 进行中 ？ 是：resumed=1，fence 取本地文件\n                                      否：POST /claim → fence\n  → GET /dependencies\n  → 输出工作包（1 次命令代替 claim + show + dep ls + knowledge）\n\nkb done（退出码）\n  → 待验收 且 commit ∈ {committed, nothing, unavailable, skipped} → 0\n  → 待验收 且 commit=not-committed（阻断类原因）→ 5（回执带 COMMIT_NOTE 与补救命令）\n  → done 未生效 → 1/2（不变）\n\n跨工作区写\n  → CLI 带 X-AgentBoard-CWD-Workspace\n  → 服务端中间件（/api/issues/:id* 非 GET）比较卡所属工作区\n  → 不同且无放行头 → 409，零写入\n```\n\n## 5. 数据结构\n\n无表结构变更、无迁移。REST 只做增量：`POST /issues/:id/fail` 增 `to_status`；`PATCH /issues/:id` 增 `agent_id`；请求头 `X-AgentBoard-CWD-Workspace`、`X-AgentBoard-Allow-Cross-Workspace`。\n\n## 6. 文件所有权与拆卡\n\n| 卡 | 独占文件 |\n| --- | --- |\n| CLI-1 work/claim/fence | `commands/{work,claim}.ts`、`claimStore.ts`、`render.ts`、`index.ts`（work/claim 段）、`packages/cli/test/claimFence.test.ts` |\n| CLI-2 show | `commands/show.ts`、`index.ts`（show 段） |\n| CLI-3 next/list/stats/changelog | `commands/{next,listTasks,stats,changelog}.ts`、`agentOutput.ts`、`index.ts`（对应段） |\n| CLI-4 done/finish/fail | `commands/{done,fail,finish,release}.ts`、`index.ts`（对应段） |\n| CLI-5 闸门与易用性 | `api.ts`、`io.ts`、`issueRef.ts`、`commands/{createIssue,dep,lifecycle}.ts`、`index.ts`（其余段与 help） |\n| CLI-6 收口 | `commands/knowledge.ts`、`Docs/api.md`、`skills/using-agentboard/references/*.md`、`README.md` |\n| SERVER-1 | `apps/server/src/api/schemas.ts`、`services/claim.ts`、`api/routes/issueRoutes.ts`（fail/PATCH 段）及其测试 |\n| SERVER-2 | `api/routes.ts` 或 `issueRoutes.ts`（闸门中间件）、`services/workspaceSnapshot.ts` 及其测试 |\n| SKILLS | `skills/**/*.md`（`using-agentboard/references/*` 除外）、`scripts/check-agent-context.mjs` |\n\n`packages/cli/src/index.ts` 是注册中枢，CLI-1 至 CLI-5 串行（`blocks` 边），同一个执行会话按序领取。\n\n## 7. 验收与证伪\n\n- 体量：`kb list-tasks` 输出 ≤ 2700 字符（改前 3339）；`kb changelog list` ≤ 1500 字符（改前 5366）；`kb next` 行 id 为 8 位。复算：`(kb list-tasks \\| Out-String).Length`。\n- 一致性：`--raw-json` 形状除新增字段外不变；legacy 输出不变。\n- 变异：去掉退出码 5 分支、去掉跨区中间件、去掉占用内容守卫，各自用例必须红。\n- 真实触达：CLI 新选项用构建后的 `node packages/cli/dist/index.js` 对隔离 app（`createApp` + 独立端口 + 独立 APPDATA）跑通；服务端新行为用真实 app 断言状态码与零写入。\n- 回归：`packages/cli` 与 `apps/server` 全量 vitest 通过；`node scripts/check-agent-context.mjs` 与 `node scripts/check-bom.mjs` 通过。\n\n## 8. 待用户确认（跨工作区文件，不擅改）\n\n`C:\\Users\\31633\\.codex\\AGENTS.md` 三处与仓库现状矛盾：\n\n1. 设计落库命令缺 `--domain`，而服务端必填（`apps/server/src/db/repos/knowledge.ts:37`）。\n2. 交接页 slug 写 `handoff-<issue-uuid>`，而 `skills/handoff/SKILL.md:81` 明确不使用该命名。\n3. 禁止 `Docs/` 物理设计文件，而 `.agentboard/Docs/` 现存 3 份未跟踪设计稿。\n\n\n## 9. 落地状态与出入点（2026-11-28，KB-FIX 线收口）\n\n10 张子卡全部实施并关闭（CLI-1~6、SRV-1~2、SKILLS、TEST-1；提交 99d4f26 / 5daebde / 4990c6e / d1ea09c / 71c00e4 / a51f24a / f8d4a6e / 43addc4 / 4b8ca79 / 34643c7）。与设计页的出入点：\n\n- **CLI-3 体量基线未达**：设计页 §3.4 以 list-tasks ≤2700 字符为验收基线（改前 3339/26 行）。实测 4401 字符，因无主卡在实施期间由 26 张增至 45 张（数据增长），行格式压缩本身达标（行内 0 个完整 UUID、8 位 id 生效）；本卡边界不允许进一步裁剪字段。\n- **Docs/api.md 既有变更码锚保留**：ARCH-04 / GIT-OBSERVABLE / SK-05 等历史标题锚点按父卡范围约定不删，仅本轮新增段落不带内部变更码；README 与 references 的变更码已清零。\n- **cliE2E 旧断言最小放宽**（TEST-1）：卡面约束「其余断言不动」与「定向全绿」冲突——claim/done 用例断言的是 legacy 文本（「领取成功」「状态: 进行中」），CLI-1 后 agent-v1 为默认口径。编排拍板：断言改 agent-v1 字段（`OK claim` / `status=进行中` / `status=待验收` / `owner=-`），不用 KB_OUTPUT=legacy 固化旧文本。\n- **服务端生效待重启**：SRV-1/SRV-2 与 CLI-5 闸门对运行中的 8787 实例需重启才生效（约束不重启，验收一律 createApp 真实 app + 隔离端口）。\n- **README 不逐条列 `--fence`**：首小时高频表定位；完整选项仅在需要时按需查 help。\n- **§8 待用户确认项未动**：全局 `C:\\Users\\31633\\.codex\\AGENTS.md` 三处矛盾、MCP alias 删除等「不做」清单维持原状。\n\n## 多卡开工与提交候选\n\n- 会话绑定工作区一次。用 `kb next` 选卡，`kb work` 只读一次任务详情。工作包复用领取返回的工作区路径来写 fence 并渲染输出。\n- 普通 `kb show` 返回卡面。需要增量时传 `--since <updated_ms>`，游标由调用方保存。\n- `kb finish --preview --scope <path>` 读取当前工作树和任务提交基线，调用服务端自动提交共用的路径筛选。正式收尾生成看板快照后重新筛选。预览不流转任务、不写变更日志、不修改 Git 索引。\n"
   },
   {
+   "fileName": "magpie-plugin-dev-guide.md",
+   "meta": {
+    "id": "7b59781e-3bad-46e3-b4ad-8631af867ad4",
+    "slug": "magpie-plugin-dev-guide",
+    "title": "Magpie 插件开发六形态与落地要点（hooks/tool/provider + manifest + 安装验证）",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "knowledge",
+    "category": "open",
+    "landed": null,
+    "sources": [
+     {
+      "source_id": "file:magpie-plugin-agentboard-kb",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/Magpie Plugins/magpie-plugin-agentboard-kb",
+      "captured_at": 1796606356,
+      "content_hash": "bbc0c72f4c4e48cd7a5db5af8679a78352fb5e2469cb78d7437110e5dd79dd94"
+     },
+     {
+      "source_id": "file:openviking-magpie-plugin",
+      "source_type": "file",
+      "locator": "C:/Users/31633/.config/magpie/plugins/node_modules/@openviking/magpie-plugin",
+      "captured_at": 1796606356,
+      "content_hash": "8a1ad28556219b1af4f8136879aa7a87cea7321c9b22f1253e0cee7f9f6c480d"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:magpie-plugin-agentboard-kb",
+      "locator": "hooks.mjs:17"
+     },
+     {
+      "source_id": "file:openviking-magpie-plugin",
+      "locator": "hooks.mjs:7-20"
+     }
+    ],
+    "content_hash": "3b53a8c75b8d0c710f5994a1e3bb65a231186cac5516a84a61b5526330654199",
+    "expires_at": null,
+    "created_at": 1796606555392,
+    "updated_at": 1796606555392,
+    "created_by": "magpie-kb-plugin",
+    "updated_by": "magpie-kb-plugin",
+    "change_note": "初始版本：六形态+manifest+三个陷阱+验证清单"
+   },
+   "body_md": "# Magpie 插件开发六形态与落地要点\n\n2026-12-07 实证整理。目标读者：要写「能被 Magpie 宿主真实加载」的插件的人。全部字段与行为都在本机已装插件里核验过，非转述文档。\n\n## 插件即 npm 包\n\n一个插件 = 一个 npm 包：`package.json` + ESM 入口 + 兄弟模块。插件目录是 bun workspace：`C:\\Users\\31633\\.config\\magpie\\plugins\\package.json`（name: magpie-plugins）。运行时是 `magpie-bun`（`C:\\Users\\31633\\.cache\\magpie\\bun\\1.4.5\\magpie-bun.exe`），ESM 优先，Node 22+，无构建步骤（宿主直接 import 源码）。\n\n## manifest：package.json 的 magpie 字段\n\n- `name`（展示名）、`summary`（{zh,en} 双语一句话）、`icon`（URL 或 data:base64 URI）、`maxConcurrency`（可选）。\n- `middleware`：同步热路径文件，导出 onRequest(body, ctx)，改写 LLM 请求体。\n- `hooks`：异步网关钩子文件（如 `./hooks.mjs`），导出 onRequest(body, ctx)。处理重活，默认超时约 1500-3000ms。\n- `options`：配置默认值（宿主不自动应用，代码里 `??` 兜底）。声明了 options 的插件在 Plugins 页有配置 UI。\n- `provider` 型走入口导出 async (input, options) => ({config, auth, provider})。\n\n## 六形态\n\nprovider（配 LLM 网关）/ middleware（同步改写请求体）/ hooks（异步网关钩子）/ tool（给模型加工具）/ agent（宿主 agent 集成）/ page（自带 UI 的 HTML 页 + deep link `magpie://plugins/<name>/<page>`）。\n\n## hooks ctx 契约（实证）\n\nonRequest(body, ctx) 可用：ctx.options / ctx.protocol（responses|chat|anthropic|gemini）/ ctx.session / ctx.cwd / ctx.agent / ctx.query / ctx.signal / ctx.state / ctx.report(category, count)。\n\n协议消息位置：responses→body.input，chat/anthropic→body.messages，gemini→body.contents。\n\n## 三个致命陷阱（都真踩过）\n\n### 陷阱一：入口导出多个函数\n\n宿主把入口文件导出的每个函数都当插件入口调用。入口只留 export default（hooks/tool 型留空对象返回即可）；helper 一律拆兄弟模块。索引页多一个「供应商」标签的根因就是 `export { onRequest } from \"./hooks.mjs\"` 这行 re-export。\n\n### 陷阱二：wand 扫描用 undefined ctx 探测\n\n宿主 wand 扫描会用 undefined ctx 调 onRequest 探测能力。函数头必须先守卫：`if (!body || typeof body !== \"object\" || !ctx || ctx.signal?.aborted) return body;` 否则 ctx.options 直接抛 TypeError，插件加载失败（日志报 didn't load）。\n\n### 陷阱三：bun install 与手工放置\n\nfile: 自指路径依赖（file:node_modules/<pkg>）会让 bun 删目录且失败。正确安装：`magpie.exe plugin add \"<绝对路径>\"`（注册为绝对路径 spec，从源码目录加载，可热改）。裸包名会去 npm registry 找（404）。改完 .mjs 存盘即生效（宿主每次请求重新 import），plugin off/on 可强制重扫。\n\n## 安装与验证清单\n\n1. node --check 每个 .mjs\n2. node --test（注意：路径有空格时用引号包文件路径，别传目录）\n3. magpie plugin add \"<绝对路径>\" → plugin on\n4. 查日志：C:\\Users\\31633\\AppData\\Local\\magpie\\logs\\app.log grep \"didn't load\"（空=好）\n5. 查注册：C:\\Users\\31633\\.config\\magpie\\plugin-loaded.json\n6. 热路径必须 fail-safe：任何异常 catch 后原样放行 body\n\n## 参考实现\n\n- hooks 型：@openviking/magpie-plugin（hooks.mjs + conversation.mjs 注入四协议）\n- middleware+hooks 型：magpie-squeeze（图像压缩，gatewayTimeoutMs 3000）\n- 本机自研：magpie-plugin-agentboard-kb（D:\\WorkSpaces\\Magpie Plugins\\magpie-plugin-agentboard-kb，检索 AgentBoard 知识库并注入卡引用）"
+  },
+  {
    "fileName": "master-panel-claimed-task-widget.md",
    "meta": {
     "id": "b069cd40-3e07-4f5c-99e3-daf1b774f383",
@@ -1784,6 +1895,77 @@
    "body_md": "# MCP 聚合工作包与紧凑回执\n\n## 结论\n\nMCP 高频入口用 `start_task` / `finish_task` 减少读卡与收尾往返；底层仍复用 claim、changelog、done 的既有 REST 契约，不增加服务端事务。\n\n## 已落地契约\n\n- `start_task` 先原子 claim。冲突、依赖、决策锁沿用原 REST 安全码并以 `isError` 返回；claim 成功后的读取失败不回滚占用。\n- 工作包含紧凑任务字段、12,000 字描述窗口、依赖视图、claim fence 与有限条数最近评论。\n- `finish_task` 默认先写带本卡 `issue_id` 的 changelog，再调用 done；changelog 幂等键由 done 的 `request_id` 稳定派生。\n- changelog 正文取 `changelog_body`，缺省取 `notes`；两者 trim 后为空时写“本轮无用户可见变更”，避免服务端 `body_md` 非空校验失败。\n- `no_changelog=true` 跳过日志并映射 `changelog_ack=true`；`board_only` 与 `scope` 互斥。\n- 任务列表返回紧凑投影并省略正文；任务树额外保留 `child_count`、`descendant_count`、`descendants_closed_count`。\n- 写回执只保留下一步所需字段；非任务实体回执（删除、验收）保留自身结果形状。评论正文窗口保持 12,000 字和续读偏移。\n\n## 约束\n\n- 旧 `claim_task`、`complete_task`、`create_changelog` 与 `agentboard_*` 别名保留。\n- 使用 `finish_task` 时不要再先写 changelog；使用 `complete_task` 才需要单独创建日志。\n- MCP 元数据预算由 `node scripts/check-agent-context.mjs` 检查。\n"
   },
   {
+   "fileName": "mcp-simplify-optimization.md",
+   "meta": {
+    "id": "ff0c782c-903a-498d-aec3-a890b0b32dab",
+    "slug": "mcp-simplify-optimization",
+    "title": "MCP 简化优化：包内收敛 + schema 瘦身 + 前缀解析服务端化",
+    "revision": 3,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "board",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "s1",
+      "source_type": "file",
+      "locator": "apps/mcp/src/tools/idRef.ts",
+      "captured_at": 1796305801047,
+      "content_hash": "a4453fe072e932c473d2457ee825a44b4c93df9800a2627534143c85499eb624"
+     },
+     {
+      "source_id": "s2",
+      "source_type": "file",
+      "locator": "apps/mcp/src/tools/tasks.ts",
+      "captured_at": 1796305801047,
+      "content_hash": "c0af0f11cd1cccf46961a79e445645213b42776c765f28743e6ee3b1af132876"
+     },
+     {
+      "source_id": "s3",
+      "source_type": "file",
+      "locator": "apps/server/src/api/knowledgeRoutes.ts",
+      "captured_at": 1796305801047,
+      "content_hash": "b35fdadc61769eaa813257e8ca9d3c7cb73b06fdb9bd13040e051a615ebbd07c"
+     },
+     {
+      "source_id": "s4",
+      "source_type": "file",
+      "locator": "apps/server/src/db/repos/issue.ts",
+      "captured_at": 1796305801047,
+      "content_hash": "fc23403f66bfd60f4d204cb8b0ff7b5a1d01f4e3e9e2ca60cbe9b80dfe30d243"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "s1",
+      "locator": "apps/mcp/src/tools/idRef.ts:1-76"
+     },
+     {
+      "source_id": "s2",
+      "locator": "apps/mcp/src/tools/tasks.ts:236-245"
+     },
+     {
+      "source_id": "s3",
+      "locator": "apps/server/src/api/knowledgeRoutes.ts:388-397"
+     },
+     {
+      "source_id": "s4",
+      "locator": "apps/server/src/db/repos/issue.ts:332-378"
+     }
+    ],
+    "content_hash": "1d10b3a4d704d73e23077dd12cdc8836dcad59dff6f2e25f09ff5d943ff9366a",
+    "expires_at": null,
+    "created_at": 1796305801053,
+    "updated_at": 1796308975280,
+    "created_by": "lead-mcp-simplify",
+    "updated_by": "mcp-dev-00000000",
+    "change_note": ""
+   },
+   "body_md": "# MCP 简化优化：包内收敛 + schema 瘦身 + 前缀解析服务端化\n\n- status: landed\n- date: 2026-12-03\n- card: f69bb7ca-1702-4c69-a64b-22469315ce76（父卡）｜子卡 5513eb21（A）/ 4a06bfa4（B）/ 5e76d020（C）\n- supersedes: 无（延续 `task-fetch-convergence` 的「精简默认」路线；CLI 侧先例见 `kb-cli-agent-usability-fixes`）\n- 用户授权：m00001 请求对 apps/mcp 做与 KB CLI 同性质的简化优化；范围选项 C（A 包内收敛 + B schema/描述瘦身 + C 前缀解析服务端化）已选定。\n\n## 1. 问题与需求\n\n### 1.1 工具面体量（B 的动机）\n\n实测基线（进程内探针，PassThrough + StdioServerTransport，initialize + tools/list）：\n\n| 指标 | 值 |\n| --- | --- |\n| 工具数 | 46 |\n| 描述总字符 | 4,138（7%） |\n| inputSchema 总字符 | 49,616（85%） |\n| tools/list 线上总字符 | 58,104 |\n\n复算：`node apps/mcp/scripts/zz-size-probe.mjs`（临时探针，收尾删除；正式复算用 `pnpm --filter @agentboard/mcp list-tools --json` 后按同口径求和）。\n\nschema 大户（字符）：revise_knowledge 3,538 / create_knowledge 3,401 / ask_decision 2,463 / complete_task 2,374 / read_knowledge 2,062 / update_task 1,928。\n\n根因：zod `.describe()` 长文案 + JSON Schema 展开（enum、format、pattern、default、min/max 全量序列化）。每个会话启动都付这 ~58k 字符（约 15–18k tokens）。\n\n### 1.2 包内重复（A 的动机）\n\n- `apps/mcp/src/tools/tasks.ts:236` register 局部包装（写工具 onResult=compactMutationReceipt(boundedMutationData(data))）与 `:659` registerTaskMutation 完全重复。\n- `apps/mcp/src/tools/changelog.ts:41-56` 手写 server.registerTool 包装，未用 `register.ts` 的 registerBoardTool（CR2-8 收敛漏网）。\n- 样板三行组合 `resolveWorkspaceId(config,workspace_id,'task') + resolveTaskId(api,workspaceId,task_id) + requireAgentId(config)` 在 tasks.ts 重复 14 组；dependencies.ts 3 工具同模式。\n- `apps/mcp/src/tools/knowledge.ts` history 三段体积拟合（:299-323）对真实服务端是死路径：`apps/server/src/api/knowledgeRoutes.ts:388-394` GET /pages/:id/revisions 恒返回 `{items:[],next_offset:null}`（§8 #5 放弃单页历史）。测试 mock 覆盖它，删除=契约变更，本轮保留+注释标注。\n\n### 1.3 前缀解析整区扫描（C 的动机）\n\n- `apps/mcp/src/tools/idRef.ts` resolveIdByRef：非 hex 或 ≥36 透传；否则 listAll() 整区翻页 → lowercase startsWith 过滤。\n- `apps/mcp/src/tools/taskRef.ts` listAllIssueIds：GET /issues?workspace&fields=id,title,status,workspace_id&limit=100&offset 逐页直到 next_offset=null。本工作区 1,171 卡 = 12 次请求、~800 KB 传输，只为解析一个 8 位前缀。\n- `apps/mcp/src/tools/decisionRef.ts` listAllDecisionIds：GET /decisions?workspace_id&limit 打满翻倍重试（MAX_SCAN=1000）。\n- changelog_id 直接透传无前缀支持（`changelog.ts:89` describe 'Change-log entry UUID from list_changelog.'）。\n- knowledge page_id 明说「an 8+ char unique prefix is not accepted here — pass the full id」（`knowledge.ts:21`），但服务端已有 `/knowledge/resolve` 四态端点（`knowledgeRoutes.ts:397`）未被 MCP 使用。\n- CLI 同样客户端整区扫描（`packages/cli/src/issueRef.ts:51-55` 并发逐工作区 GET /api/issues?workspace&fields，无分页）。本轮只改 MCP，CLI 不动；端点设计兼容 CLI 未来接入。\n\n需求：\n\n- 工具面 schema 显著瘦身，不改变任何工具的参数语义、校验规则、错误码与错误文案契约。\n- 包内注册/解析样板收敛为公共实现，行为逐字不变。\n- 前缀解析从「客户端整区扫描」改为「服务端一次查询」，错误码/文案/候选清单格式不变。\n- 不新增依赖、不改数据库 schema、不改既有 REST 响应结构（只新增查询参数/端点）。\n\n## 2. 方案比较\n\n| 方案 | 做法 | 取舍 | 结论 |\n| --- | --- | --- | --- |\n| A 只做包内收敛 | 合并 register 包装、抽样板三行组合、changelog 并入 registerBoardTool | 零行为变化、零契约风险；工具面 token 不动 | 采用（子卡 1） |\n| B schema/描述瘦身 | 压缩 .describe() 文案、去冗余 JSON Schema 展开 | 每会话省 ~4–5k tokens；需逐工具核对语义不变 | 采用（子卡 2） |\n| C 前缀解析服务端化 | 服务端新增前缀查询能力，MCP 改调 | 跨 apps/server；12 次请求→1 次；需契约评审 | 采用（子卡 3） |\n| D 删 knowledge history 参数 | 去掉死路径 include_history 等 4 参数 | 公开契约变更，测试 mock 覆盖 | 否决（本轮保留+注释；删除需用户单独确认） |\n| E 全局改 zod→手写 JSON Schema | 绕过 zod 展开 | 失去运行时校验单一事实源，双份维护 | 否决 |\n\n开源选型：不引入第三方库、不新增依赖，故不做库对比。\n\n## 3. 接口设计\n\n### 3.1 A：包内收敛（零契约变化）\n\n- `register.ts` registerBoardTool 增加可选 `mutation?: boolean`（或独立 registerMutationTool）：写工具统一 onResult=compactMutationReceipt(boundedMutationData(data))。tasks.ts register/registerTaskMutation 合并为一个入口；changelog.ts 手写包装改用 registerBoardTool。\n- 新增 `tools/context.ts`（或并入现有 helpers）：`resolveTaskContext(config, api, workspace_id, task_id)` 返回 {workspaceId, taskId, agentId}，替换 14 组三行样板。dependencies.ts 同模式复用。\n- knowledge.ts history 死路径加注释标注（指向 knowledgeRoutes.ts:388 恒空事实），不删参数。\n\n### 3.2 B：schema 瘦身（语义不变）\n\n原则：`.describe()` 只留执行必需信息（做什么、约束、单位、默认值）；删原因/出处/历史/自我辩护/否定性声明（遵循全局「规范文本输出纪律」）。JSON Schema 展开层面：\n\n- enum 值已在 describe 中列出的，不重复展开（zod enum 本身保留校验）。\n- format/pattern 等校验元数据保留（运行时校验依赖），但 describe 不再复述正则。\n- default 值保留（客户端可见），describe 中的「(default X)」与 schema default 二选一，优先 schema default。\n- 共享字段（workspace_id/request_id/fence/task_id/pageFields）已在 schemaText.ts 集中，逐条压缩文案。\n\n目标：SCHEMA_TOTAL 从 49,616 降到 ≤35,000 字符（-30%）；DESC_TOTAL 从 4,138 降到 ≤3,000。具体逐工具清单在子卡 2 卡面列出。\n\n不可破契约（测试锁定）：\n- `clientCompatibility.test.ts:213` content[0].text==='get_task succeeded.'\n- SAFE_MESSAGES 脱敏（错误文案不含 raw server text）\n- `contractParity.test.ts:65-157` 前缀六用例文案（ambiguous/too short/TASK_NOT_FOUND/deadbeef/非 hex 透传）\n- `cliMcpParity.test.ts` Docs/api.md §21 对照表与 CLI 命令集合一致\n\n### 3.3 C：前缀解析服务端化\n\n**新增服务端查询参数（不改既有响应结构）：**\n\n| 端点 | 新增参数 | 语义 | 落点 |\n| --- | --- | --- | --- |\n| GET /api/issues | `id_prefix=<hex>` | lower(id) LIKE prefix%，与既有 workspace/status/kinds/unclaimed/fields 叠加；返回投影行（复用 fields） | `apps/server/src/db/repos/issue.ts` appendIssueListFilters 加 id_prefix 分支；`issueRoutes.ts:375` 解析参数 |\n| GET /api/decisions | `id_prefix=<hex>` | 同上，与 workspace_id/state/issue_id 叠加 | `apps/server/src/db/repos/decision.ts` listDecisions filter 加 id_prefix；`decisionRoutes.ts:378` 解析 |\n| GET /api/workspaces/:ws/changelog | `id_prefix=<hex>` | 同上，workspace 内 | `apps/server/src/db/repos/workspaceChangeLog.ts` buildFilter 加 id_prefix；`changelogRoutes.ts:64` 解析 |\n| GET /api/knowledge/resolve | 已存在 | 四态（resolved/ambiguous/not_found/deleted/invalid），MCP 改调它 | `knowledgeRoutes.ts:397` 不改；MCP knowledge.ts pageIdField 改走 resolve |\n\n**MCP 侧改动：**\n\n- `idRef.ts` resolveIdByRef：listAll 回调改为「带 id_prefix 的单次查询」（limit 足够覆盖候选，如 100）；骨架判定（isShortIdRef/assertPrefixLength）、错误码、错误文案、候选清单格式（前 10 个 + and M more）逐字保留。\n- `taskRef.ts` listAllIssueIds → 改为 GET /issues?workspace&id_prefix&fields=id,title,status,workspace_id&limit=100（一次）。\n- `decisionRef.ts` listAllDecisionIds → GET /decisions?workspace_id&id_prefix&limit=100（一次；未绑定工作区仍透传，P4-C7 不变）。\n- `changelog.ts` get_changelog：changelog_id 短前缀时先 GET /workspaces/:ws/changelog?id_prefix 解析，再 GET /:id。\n- `knowledge.ts` read_knowledge/create/revise/archive/restore：page_id 短前缀时先 GET /knowledge/resolve?ref&scope 解析（四态映射到既有错误码）。\n\n**旧服务端兼容：** id_prefix 参数被拒（400）或端点不存在（404）时，回落一次既有整区扫描路径（输出不变）。与 task-fetch-convergence 的回落策略一致。\n\n**错误码映射：** 服务端前缀歧义若复用 KNOWLEDGE_REF_AMBIGUOUS 码，MCP apiClient.ts SAFE_MESSAGES 需补映射（当前不在表内→落 UPSTREAM_ERROR）。issues/decisions/changelog 前缀歧义由 MCP 客户端判定（服务端只返回候选行），不新增服务端错误码。\n\n## 4. 关键流程\n\n前缀解析（改后）：\n```\nMCP get_task(task_id='5f1b2c34')\n  → isShortIdRef → assertPrefixLength(≥8)\n  → GET /api/issues?workspace=<ws>&id_prefix=5f1b2c34&fields=id,title,status,workspace_id&limit=100\n  → 1 行 → 取 id → GET /api/issues/<full-id>（详情窗口）\n  （旧服务端 400/404 → 回落逐页扫描，输出不变）\n```\n\nknowledge 前缀（改后）：\n```\nMCP read_knowledge(page_id='20dc5cd1', scope='workspace')\n  → GET /api/knowledge/resolve?ref=20dc5cd1&scope=workspace&workspace_id=<ws>\n  → resolved → 取 id → GET /api/knowledge/pages/<full-id>\n  → ambiguous → INVALID_ARGUMENT + candidates（文案同 contractParity）\n```\n\n## 5. 数据结构\n\n不改任何表、任何既有响应结构。新增 query 参数 id_prefix（可选，缺省不影响既有行为）。knowledge/resolve 已存在，不改。\n\n## 6. 验收与证伪\n\n- A：apps/mcp 全量测试绿（vitest run）；register 包装合并后 46 工具注册数不变；样板三行组合 grep 计数从 14 降到 ≤2（公共入口 + 特殊分支）。\n- B：SCHEMA_TOTAL ≤35,000、DESC_TOTAL ≤3,000（复算：list-tools --json 求和）；46 工具参数名/类型/必填/默认值/校验规则逐一不变（对照改前 schema diff，只允许 describe 文案与冗余展开变化）；clientCompatibility/contractParity/cliMcpParity 测试绿。\n- C：前缀解析请求数从 12（1,171 卡工作区）降到 1（复算：mock fetch 计数或真实服务端日志）；contractParity 六用例文案逐字不变；旧服务端回落路径测试绿；新增服务端 id_prefix 参数测试（唯一/歧义/零命中/<8 位拒绝）。\n- 变异：去掉 id_prefix 参数 → 对应请求数用例必须红；去掉 register 合并 → 注册数/行为用例必须红。\n- 接线（RULE-3）：新增 id_prefix 参数必须证明真实 app 可触达（起 createApp 断言 GET /api/issues?id_prefix=… 返回过滤行，非 404/400）。\n\n## 7. 文件所有权\n\n- 子卡 1（A）：apps/mcp/src/tools/{register,tasks,changelog,dependencies,knowledge}.ts + 新增 context.ts；不碰 apps/server。\n- 子卡 2（B）：apps/mcp/src/tools/*.ts 的 describe 文案 + schemaText.ts；不碰 apps/server；与子卡 1 串行（同文件）。\n- 子卡 3（C）：apps/server/src/db/repos/{issue,decision,workspaceChangeLog}.ts + apps/server/src/api/{routes/issueRoutes,decisionRoutes,changelogRoutes}.ts + apps/mcp/src/tools/{idRef,taskRef,decisionRef,changelog,knowledge}.ts + apiClient.ts SAFE_MESSAGES；与子卡 1/2 串行（同文件）。\n- Docs/api.md §21 对照表：子卡 3 同步（若新增 CLI 命令则 cliMcpParity 要求；本轮不新增 CLI 命令，只新增 query 参数，对照表不变）。\n- 在飞卡冲突检查：aad27b22（server-home-data，首页验收）触及 apps/server 但范围是首页路由/计数，不碰 issueRoutes 前缀参数/decisionRoutes/changelogRoutes；a56e082f（webdev-diff-redact）纯前端；9ae978b8（desktop-capture）桌面端。无同文件 owner 冲突。\n\n## 8. 坑与约束\n\n- pwsh 沙箱 spawn+管道 EPERM：vitest forks/threads 跑不了；进程内探针（PassThrough+StdioServerTransport）可行。teammate 跑测试用 `packages/cli/node_modules/.bin/vitest run` 直调或进程内模式。\n- pnpm 在本机 `--filter … exec` 触发 ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY；直接跑 node_modules/.bin/vitest。\n- knowledge history 参数是死路径但有测试 mock 覆盖，删除=契约变更，本轮不动。\n- 前缀解析错误文案是 contractParity 测试锁定的契约，服务端化后必须逐字保留。\n- SAFE_MESSAGES 脱敏是契约：新增服务端错误码必须补映射，否则落 UPSTREAM_ERROR 文案。\n- 临时文件收尾删除：apps/mcp/scripts/zz-size-probe.mjs、.tmp/b10-restore.txt。\n\n## 9. 落地结果（2026-12-03）\n\n- 三子卡 commit：A `1f988d4`、B `bc03369`、C `d2a6f47`；父卡 f69bb7ca 收口。\n- 工具面终值：DESC 2,837、SCHEMA 34,662、WIRE 41,849；均低于 3,000 / 35,000 目标。\n- 前缀解析请求数：12 → 1（mock fetch 计数；唯一前缀单次 id_prefix 查询 + 详情请求，旧服务端 400/404 回落整区扫描）。\n- 已验证：apps/mcp vitest 15 files/137 tests 全绿；apps/mcp 与 apps/server tsconfig.build.json --noEmit exit 0；服务端 id_prefix 2 tests 绿；check-bom OK。\n- 契约保持：46 工具注册数不变；contractParity 六用例文案逐字不变；schema diff 仅 describe/冗余展开差异；knowledge 四态与候选清单格式不变（safeDetails 已放行 KNOWLEDGE_REF_AMBIGUOUS details.candidates）。\n- 已知缺口：Docs/api.md 的 id_prefix 参数说明与 knowledge 四态专项测试已在父卡收口补齐；服务端全量 vitest 的既有环境失败与本轮无关。\n\n"
+  },
+  {
    "fileName": "multica-paseo-portability.md",
    "meta": {
     "id": "4805ce8a-fab2-41a5-af29-68258c75af32",
@@ -1854,13 +2036,13 @@
     "id": "868fac25-28f3-40a8-a9ed-3ea094355214",
     "slug": "multica-porting-blueprint",
     "title": "multica 移植蓝图：执行域重建+触发交互+ACP",
-    "revision": 3,
+    "revision": 4,
     "scope": "workspace",
     "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
     "status": "active",
     "domain": "chat",
     "category": "design",
-    "landed": "proposed",
+    "landed": "partial",
     "sources": [
      {
       "source_id": "file:refs-multica",
@@ -1895,15 +2077,107 @@
       "locator": "apps/server/src/db/schema.ts:98-109"
      }
     ],
-    "content_hash": "9860df2d9be332d7e7d2a57491a47120c719ba05b95bbdf41eaf595d9316825b",
+    "content_hash": "86edff254f059e05ee70ac27bcc15f7b91f4355076aa3ea075f0a8bd0b250f91",
     "expires_at": null,
     "created_at": 1796179937979,
-    "updated_at": 1796194415534,
+    "updated_at": 1796222988766,
     "created_by": "opencode-ses_dcb6a",
     "updated_by": "kb-cli",
     "change_note": ""
    },
-   "body_md": "# multica 移植蓝图（2026-12-02）\n\n调研基线：multica HEAD `1d46981`（2026-12-01，D:\\WorkSpaces\\refs\\multica）；AgentBoard HEAD `9d98387`。全部坐标实读核验；未核项标注「未验证」。本页取代旧报告 Docs/research/refs-portability.md / ours-vs-refs.md 中「D 类共同前提缺失」的结论——用户已决定重建执行域（见下）。\n\n## 一、两个必须先说的事实\n\n### 1. multica 有完整会话复用（用户此前判断有误）\n同 issue 同 agent 默认续接上一会话，不是每次全新上下文：\n- 派发时取最近 (agent,issue) 会话：server/internal/handler/daemon.go:3813-3830 → `GetLastTaskSession(AgentID, IssueID)`（server/pkg/db/queries/agent.sql:1175），要求 RuntimeID 一致，连同 PriorWorkDir 一起复用。\n- 入队默认 forceFreshSession=false（service/task.go:1236/:1310、comment.go:2680、issue.go:984）；fresh 仅手动 --fresh rerun、瞬态失败自动重试、渠道 /new。\n- 毒化防护：resumeUnsafeFailureReason（service/task.go:5922）列 iteration_limit/context_overflow/codex_resume_oversized 等终局错误不复用；retired_session_id 永久退役取消且零输出的会话（MUL-8188）。\n- 续接失败降级：workdir/session store 不可达 → 丢指针并告知 agent 上下文已断（daemon.go:7287）；resume 被拒且零工具输出 → 清 session 重跑一次（daemon.go:9799 shouldRetryWithFreshSession）。\n- ACP 侧：session/resume 或 session/load（opencode_acp.go:529-548，load 会回放全部历史为 session/update）；isACPResumeRejected 宽词表判定拒绝（acp_session.go）。\n- 另有 warm pool（pkg/agent/warm_pool.go:55）按 (provider,sessionID) 保暖进程跨轮免 spawn。\nAgentBoard 旧实现只有一条 `reuse_session==='last'` SQL（git show b372899^:apps/server/src/services/sessionManager.ts:649-657），无毒化/降级/退役。重建时应抄 multica 这套，而不是恢复旧版。\n\n### 2. AgentBoard 的聊天/派发域是 4 天前主动下线的，本次是方向反转\n2026-11-28 提交链 78d0fb1→33d1f4d→b372899 删除 chat 视图 16 组件、sessionRoutes(527行)/sessionManager(1339行)/dispatch/persona/team/expertPackage；父卡明确「按确认范围删除…包括任务派发与评论唤醒」，知识页 c9eec547（slug retire-chat-experts-accounts）记录边界。DB 表全部保留（schema.ts:98-109 session/message + sessionTurn/sessionEvent/approvalRule 等迁移仍注册）。旧代码可 `git show b372899^:<path>` 恢复参考。重建方案必须显式声明推翻该次瘦身决定，并更新该知识页边界。\n\n## 二、架构对照：差在哪一层\n\n| 层 | multica | AgentBoard 现状 | 差距 |\n|---|---|---|---|\n| 执行器 | server 建 run→daemon claim→pkg/agent 适配→回写；单表 agent_task_queue 全生命周期 | 唯一生产 runTurn 是 SMART-CREATE 草稿一次性调用（issueRoutes.ts:178）；外部 agent 经 kb CLI 自驱 | **核心缺口**：无常驻轮次执行器 |\n| 协议 | 三族并存：stream-json(Claude/Cursor)、手写 Go ACP JSON-RPC(Hermes/Kimi/Grok/OpenCode≥1.15)、Codex app-server | packages/adapters 四家 CLI 子进程+UnifiedEvent，已有 adapterSessionId resume | 契约可保留，缺 ACP 通道与常驻进程管理 |\n| 会话 | session_id 早钉（首条 system 消息即 PinTaskSession）+毒化/退役/降级 | 表在、逻辑删 | 重建逻辑，表可复用 |\n| 触发 | 评论 @mention 路由 5 source + preview + steer + coalesce | 评论纯记录（woke 恒 false） | 全新建 |\n| 前端状态 | TanStack Query staleTime∞ + WS patch 缓存，不轮询 | react-query 5.90 已在但无 WS→cache patch 体系 | 补 realtime 层 |\n| UI 分层 | ui(无业务原语)/views(业务页面)/core(数据层) 三包，web/desktop 薄壳共享 | apps/web 单包 components/* | 可选演进，非必须 |\n\n关键判断：**不需要照搬 multica 的 server/daemon 分离**。multica 分 daemon 是因为 SaaS 多机执行；AgentBoard 单机本地，执行器直接放 apps/server 进程内即可（旧 sessionManager 就是这个形态）。要抄的是它的**语义**（run 状态机、会话复用规则、触发路由、steer 回执），不是部署拓扑。\n\n## 三、移植清单（按依赖排序）\n\n### P0 执行域重建（其余一切的前提）\n1. **run 状态机 + 常驻执行器**：queued→dispatched→running→completed|failed|cancelled（+waiting_local_directory 可省，单机无此态）。参考 migrations/001_init.up.sql:127 agent_task_queue、055 租约/attempt/max_attempts 默认 2/failure_reason/last_heartbeat_at。并发三级可简化为全局+per-agent 两级（multica 默认 20/6）。落点：复活 sessionManager 骨架 + 新 taskQueue 服务。\n2. **会话复用四件套**：GetLastTaskSession 等价查询（每会话取最新终态行再过滤）+ 毒化 reason 表 + resume 拒绝降级重跑 + retired 标记。packages/shared SessionErrorCode 已有 QUOTA_EXCEEDED/RATE_LIMITED/AUTH_FAILED/CONTEXT_OVERFLOW 词表（types.ts:225）、messageSignals.ts:35 classifySessionError 已在——扩词表即可，不用重写分类器。\n3. **失败分类与重试白名单**：只重试瞬态（进程崩溃/网络/provider_network），auth/quota/配置/context_overflow 终局。参考 service/task.go:6048 MaybeRetryFailedTask。现有 classifySessionError 已把前四类判 retryable=false，方向一致。\n4. **事件流持久化 + WS 推送**：task_message(task_id,seq,type,tool,input,output) 等价表已有（message + sessionEvent 迁移）；批量 flush 150ms、幂等 seq 去重、mid-run usage snapshot。WS 事件名对齐 task:queued/running/message/completed/failed/cancelled。\n\n### P1 触发与交互（用户点名要的「评论区交流」「聊天触发动作」）\n5. **评论触发路由**：@agent/@squad 显式 mention 优先，隐式回落 assignee/thread-parent/conversation；/note 不触发；同 agent 去重；等待 run 合并后续评论（coalesce）。参考 handler/comment.go:2738 computeCommentAgentTriggers + util/mention.go:50。AgentBoard 旧版是「占用者唤醒」（claimed_by+session_id），比 multica 粗糙，建议直接上 mention 路由。\n6. **发送前 trigger preview + chips**：POST preview 返回每个收件人将发生什么；前端 chip 显示动作菜单（steer/after_run/restart/start/skip），blocked 目标显名警告。参考 comment-trigger-chips.tsx:33-44、use-comment-trigger-preview.ts:12（debounce 300ms）、core/issues/run-steering.ts:36-118（RecipientAction 模型可直接翻译成 TS 共用类型）。\n7. **steer（运行中追加输入）**：supplement 表(pending/delivering/delivered/failed)+daemon poll/WS 提示+注入。ACP 通道天然支持（session/prompt 二次调用或厂商 steer RPC）；stream-json 通道按厂商能力降级为 after_run。回执 SteerBadge 挂评论上。参考 task_supplement.go:317、migrations/538。\n8. **chat 私聊域**：per-user×per-agent 会话、⌘J 浮窗+整页、停止未产出退回输入框、quick_actions pills。旧 ChatPanel/Composer/MessageList 可作起点但按 multica 交互重做：live 行与落库行共享 key `task:<taskId>` 防重挂（chat-message-list.tsx:156-174）、闭合 fence 才升级富块（streaming-fence.ts:6-25）、live-end latch 跟随状态机（transcript-follow.ts:1-30）。\n\n### P2 执行可视化（multica UI 最值得抄的部分）\n9. **transcript 步骤折叠**：tool_use+tool_result 按 call ID 配对成一行（build-steps.ts:1-60），连续同工具≥3 折叠（shell 永不折叠），durationMs 双时间戳才计。75 调用 150 行→75 行。\n10. **内联 run 卡 + 执行日志侧栏**：评论 header 压缩 live run（inline-comment-run.tsx:63-80）、侧栏 LIST_ROWS=3 活跃永不截断、全史只在 Runs dialog 打开时加载、历史折叠 run 不拉 transcript。thinking 预览先 redactSecrets 再截断。\n11. **diff 高亮整块再拆行**（diff-highlight.ts:1-9，lowlight 与评论区同一引擎）；密钥脱敏 redact.ts。\n12. **agent presence 两维**：availability（runtime 健康 3 色点）与 workload（working/queued/idle chip）分开；行级 hover 卡 OPEN_DELAY_MS=900 防路过误触。\n\n### P3 前端基建（随 P1/P2 顺带落地，不单独立项）\n13. **WS→query cache patch 体系**：集中 use-realtime-sync + 各域 ws-updaters + revision 防乱序 + 批量 flush；staleTime∞ 不轮询。消息合并 mergeTaskMessagesBySeq/unionTaskMessagesBySeq（core/chat/queries.ts:331/:373）防 WS 与 backfill 竞态丢帧。\n14. **拖拽沉降冻结**：use-drag-settle.ts:36-50 拖拽期间冻结本地列镜像防 WS 打翻乐观移动（现有 dnd.ts commitDrop 回滚已在，补冻结层）。\n15. **虚拟化 + 首帧种子**：react-virtuoso + VIRTUOSO_SEED_COUNT=30 真实行切片防白闪（virtuoso-seed.tsx:14）。旧核对判 C（无性能证据），重建后长 transcript/长时间线使其变为必需。\n16. **命令面板 cmdk + Linear 风格快捷键表**（Mod+K/C/Mod+J/G 序列）+ 可撤销 toast（10s 窗口）。对应旧 B37。\n17. **设计 token 收敛**：角色命名字号阶梯（micro11…display36 绑 line-height，--font-scale 只缩字号）、oklch + WCAG AA 钉死 muted-foreground、动效 token。tokens.css:97-131/:163-242 可整段借鉴进现有 Tailwind 4 @theme。\n\n### 明确不移植\n- server/daemon 分离、runtime 心跳/重连宽限、cloud runtime、channels（Slack/飞书等）、VCS GitHub App、Yjs 协同编辑、i18n 9 语言、mobile、autopilots cron/webhook（swing-dev 已覆盖巡检）、inbox 全套（先做通知徽标即可）、squads 完整协议（先单人 agent，leader 委派后置）、skills 市场/URL 导入（本地 skillsSync 已在）、密钥 KMS（DPAPI 已更贴合单机）、analytics 计费。\n- 许可证注意：Apache-2.0 + Part I 附加条款（托管/嵌入商用需授权、品牌署名），server/ee 与 packages/ee 商业许可。**抄语义与交互模式安全；整段复制代码需遵守 NOTICE 署名，ee 目录不碰**。\n\n## 四、ACP 引入方式（用户点名）\nmultica 的 ACP 客户端是 Go 手写 JSON-RPC（hermes.go:1315 request、:697 initialize、:736 session/resume、:917 session/prompt），非 npm SDK。我们是 TS：直接用官方 `@agentclientprotocol/sdk`（Zed 维护，MIT，未验证版本兼容细节，实施前核）。落点 packages/adapters 新增 acp backend：initialize→session/new|load→session/prompt→session/update 流映射到现有 UnifiedEvent（text/thinking/tool/ask/end 一一对应）；ask 事件对接现有 TurnHandle.answer。opencode≥1.15 原生 ACP，可作首个试点替换现有 opencode 子进程适配；codebuddy/dsh 无 ACP 则保留 stream-json 通道。**契约 AgentAdapter 不动，ACP 只是第五种实现**。\n\n## 五、建议实施顺序（每阶段独立可验收）\n1. 阶段一：P0 执行域（run 表+执行器+会话复用+事件流 WS）——验收：站内派一张卡给 opencode，跑完回写评论，二次派发续接同一 adapter session。\n2. 阶段二：P1 触发（mention 路由+preview chips+steer）——验收：评论 @agent 触发 run，运行中追评 steer 进当前轮，chip 预告与实际一致。\n3. 阶段三：P2 可视化（transcript 折叠+内联 run 卡+侧栏）+P3 基建随附。\n4. 阶段四：chat 私聊浮窗 + ACP 试点。\n每阶段建父卡拆子卡；阶段一开工前先修订知识页 c9eec547 下线边界（记录方向反转）。\n\n## 六、验证缺口\n- @agentclientprotocol/sdk 版本/许可/opencode ACP 兼容性：未验证，实施前核。\n- multica 行号基于 HEAD 1d46981，上游更新会漂移。\n- 旧 sessionManager 恢复可行性未实测（git show 可读，编译依赖未核）。\n- 未跑任何构建/测试；本页全部结论来自源码阅读。\n\n---\n\n## 附录（2026-12-02 增补）：任务分配全链与 Rust 评估\n\n### A. 分配机制三层（源码坐标基于 multica HEAD 1d46981）\n\n**1. 判定层——单一谓词 WillEnqueueRun**（server/internal/service/issue_trigger.go:115-246）：preview 与写路径共用（MUL-3375 修四入口漂移）。source=assign(create/换 assignee)|status(backlog→active)。拒绝顺序：open blockers→triage→assign+backlog(Deferred)→canAccess(先于 readiness 防探测)→archived→无 runtime→自环(status)/自认领(assign)→hasPendingRun(Coalesced,fail-closed)。squad 解析 leader 同检但不做 pair-scoped 自认领抑制。offline 仍入队（等机器回来），仅 BLOCKED 拒且留系统评论解释（MUL-6164）。\n\n**2. 路由层——评论触发 computeCommentAgentTriggers**（server/internal/handler/comment.go:2738-2852）：/note→nil；显式 @agent/@squad 赢过 @all（MUL-5411）；member @人/@all 无 agent→nil；agent 作者只走 squad leader 回路；member 回复 agent 评论→父作者；回复 member 根→根首个显式 mention 定 owner，否则 ListConversationRootOwners 查参与 agents（conversation_continuation）；纯人对人回复不启动 assignee；顶层→assignee fallback。**@mention 无 status 门控——done/cancelled 也可触发**。每路 canInvokeAgent+thread 级 hasPending。\n\n**3. 队列层——唯一索引+claim SQL**：pending 唯一索引现为 **thread 级** (issue_id,agent_id,COALESCE(comment_thread_id,零UUID)) WHERE queued/dispatched（server/migrations/452_agent_task_pending_thread_unique.up.sql:2-5）——同 issue 同 agent 不同线程可各有 pending run。ClaimAgentTask（server/pkg/db/queries/agent.sql:877-942）：FOR UPDATE SKIP LOCKED；runtime online+新鲜+rebind fence；NOT EXISTS 同 (issue,agent) 活跃（chat 按 session、doc 按 doc、quick-create 按四 FK 全 NULL）——**不同 agent 并行同 issue，同 agent 同 issue 串行**；ORDER BY priority DESC,created_at ASC。三级并发：daemon 20/agent 6/runtime cap 行锁。\n\n**合并防丢**（comment.go:2182-2293）：maxAttempts=4；不变量「success-shaped 结果必须有 COMPLETED 写背书」：(a)同 head QUEUED→MergeCommentIntoPendingTask 原子重归因（agent.sql:1902，trigger/originator/accountable/MCP overlay 全套移到新评论的人，MUL-4302）；(b)AlreadyPending→completion reconcile 按时间戳覆盖；(c)worker reply/lost race→registerPlannedCommentForActiveTask 登记 planned input；(d)fresh enqueue 撞索引再循环；不收敛→Blocked+InternalError 绝不假 deferred。\n\n**上下文经济**：issue_snapshot v1 只比 title+description SHA-256（handler/issue_snapshot.go:33；status 剔除因 agent 自翻状态误报，实测 unchanged 17→4）；prompt 三态渲染（daemon/execenv/issue_state_instructions.go:45）：cold 无条件读/resumed+known+unchanged 免读/resumed+changed 列字段名+读。decode ok=false 必须映射「未比较」绝非「未变化」。coalesced 评论逐条带 thread id 嵌入 prompt（MUL-4195）；多线程各自回复（MUL-4348）；reply --parent 每轮重发+taskCoversReplyParent 白名单守卫（防 resumed 漂移 GH#6264）。\n\n**preview 端点**：POST /api/issues/preview-trigger（router.go:2376，支持 is_create+批量）与 POST /api/issues/{id}/comments/trigger-preview（:2386，sanitizeNullBytes 同入口 GH#5388）。前端 packages/views/issues/hooks/use-issue-trigger-preview.ts:54 故意不被 WS task 事件失效（advisory，写路径权威重判）。\n\n### B. issue 详情绘制\n\nTimelineItem 判别联合 run|comment|resolved-bar|activity-group（packages/views/issues/components/issue-detail.tsx:519-523）→flattenGroups(:530) 投影成 Virtuoso 扁平行。活动块折叠 LAST_ACTIVITY_BLOCK_VISIBLE_LIMIT=8；TIMELINE_OVERSCAN 800px；深链 LANDING_OVERSCAN_STEPS=[0,200,400]+CHROME_HOLD 500ms 防跳动。runs 穿插排序 comment-runs.ts:242 orderTimelineWithRuns（已发布 reply 的 run 让位给 reply 行；整秒平局按 slot 行 created_at,id 破）+:302 orderThreadWithRuns（working run 插在 anchor 输入后+同输入更早 run 后+enqueue 前发生的行后）。resolved 折叠只留 resolution reply+仍工作的 run。\n\n### C. Rust 后端评估结论：不换\n\n- 前后端已分离：apps/web(vite SPA)↔apps/server(express REST+WS 127.0.0.1:8787)；桌面壳 desktop/src-tauri 已是 Rust（spawn node server）。\n- 规模：apps/server/src 25,513 行 TS + packages/{adapters,shared,cli}/src 12,978 行 + apps/mcp/src 2,501 行。kb CLI 是外部 agent 唯一工作面（Node 生态）；换 Rust 则四包重写或跨语言 IPC。\n- 瓶颈在 CLI 子进程与 LLM 网络，不在 server 语言；better-sqlite3 同步驱动单机足够。sherpa-onnx-node 语音无成熟 Rust 等价绑定（未核）。\n- multica 用 Go 单二进制+daemon 同语言复用 pkg/agent；我们单机形态执行器放 server 进程内即可，不需要为语言统一而换语言。\n- 若未来要多机 daemon 分发，再评估把执行器单独抽进程（语言仍可 TS）；Rust 收益（内存/单二进制分发）对本地单人工具不构成决策因素。\n"
+   "body_md": "# multica 移植蓝图（2026-12-02）\n\n调研基线：multica HEAD `1d46981`（2026-12-01，D:\\WorkSpaces\\refs\\multica）；AgentBoard HEAD `9d98387`。全部坐标实读核验；未核项标注「未验证」。本页取代旧报告 Docs/research/refs-portability.md / ours-vs-refs.md 中「D 类共同前提缺失」的结论——用户已决定重建执行域（见下）。\n\n## 一、两个必须先说的事实\n\n### 1. multica 有完整会话复用（用户此前判断有误）\n同 issue 同 agent 默认续接上一会话，不是每次全新上下文：\n- 派发时取最近 (agent,issue) 会话：server/internal/handler/daemon.go:3813-3830 → `GetLastTaskSession(AgentID, IssueID)`（server/pkg/db/queries/agent.sql:1175），要求 RuntimeID 一致，连同 PriorWorkDir 一起复用。\n- 入队默认 forceFreshSession=false（service/task.go:1236/:1310、comment.go:2680、issue.go:984）；fresh 仅手动 --fresh rerun、瞬态失败自动重试、渠道 /new。\n- 毒化防护：resumeUnsafeFailureReason（service/task.go:5922）列 iteration_limit/context_overflow/codex_resume_oversized 等终局错误不复用；retired_session_id 永久退役取消且零输出的会话（MUL-8188）。\n- 续接失败降级：workdir/session store 不可达 → 丢指针并告知 agent 上下文已断（daemon.go:7287）；resume 被拒且零工具输出 → 清 session 重跑一次（daemon.go:9799 shouldRetryWithFreshSession）。\n- ACP 侧：session/resume 或 session/load（opencode_acp.go:529-548，load 会回放全部历史为 session/update）；isACPResumeRejected 宽词表判定拒绝（acp_session.go）。\n- 另有 warm pool（pkg/agent/warm_pool.go:55）按 (provider,sessionID) 保暖进程跨轮免 spawn。\nAgentBoard 旧实现只有一条 `reuse_session==='last'` SQL（git show b372899^:apps/server/src/services/sessionManager.ts:649-657），无毒化/降级/退役。重建时应抄 multica 这套，而不是恢复旧版。\n\n### 2. AgentBoard 的聊天/派发域是 4 天前主动下线的，本次是方向反转\n2026-11-28 提交链 78d0fb1→33d1f4d→b372899 删除 chat 视图 16 组件、sessionRoutes(527行)/sessionManager(1339行)/dispatch/persona/team/expertPackage；父卡明确「按确认范围删除…包括任务派发与评论唤醒」，知识页 c9eec547（slug retire-chat-experts-accounts）记录边界。DB 表全部保留（schema.ts:98-109 session/message + sessionTurn/sessionEvent/approvalRule 等迁移仍注册）。旧代码可 `git show b372899^:<path>` 恢复参考。重建方案必须显式声明推翻该次瘦身决定，并更新该知识页边界。\n\n## 二、架构对照：差在哪一层\n\n| 层 | multica | AgentBoard 现状 | 差距 |\n|---|---|---|---|\n| 执行器 | server 建 run→daemon claim→pkg/agent 适配→回写；单表 agent_task_queue 全生命周期 | 唯一生产 runTurn 是 SMART-CREATE 草稿一次性调用（issueRoutes.ts:178）；外部 agent 经 kb CLI 自驱 | **核心缺口**：无常驻轮次执行器 |\n| 协议 | 三族并存：stream-json(Claude/Cursor)、手写 Go ACP JSON-RPC(Hermes/Kimi/Grok/OpenCode≥1.15)、Codex app-server | packages/adapters 四家 CLI 子进程+UnifiedEvent，已有 adapterSessionId resume | 契约可保留，缺 ACP 通道与常驻进程管理 |\n| 会话 | session_id 早钉（首条 system 消息即 PinTaskSession）+毒化/退役/降级 | 表在、逻辑删 | 重建逻辑，表可复用 |\n| 触发 | 评论 @mention 路由 5 source + preview + steer + coalesce | 评论纯记录（woke 恒 false） | 全新建 |\n| 前端状态 | TanStack Query staleTime∞ + WS patch 缓存，不轮询 | react-query 5.90 已在但无 WS→cache patch 体系 | 补 realtime 层 |\n| UI 分层 | ui(无业务原语)/views(业务页面)/core(数据层) 三包，web/desktop 薄壳共享 | apps/web 单包 components/* | 可选演进，非必须 |\n\n关键判断：**不需要照搬 multica 的 server/daemon 分离**。multica 分 daemon 是因为 SaaS 多机执行；AgentBoard 单机本地，执行器直接放 apps/server 进程内即可（旧 sessionManager 就是这个形态）。要抄的是它的**语义**（run 状态机、会话复用规则、触发路由、steer 回执），不是部署拓扑。\n\n## 三、移植清单（按依赖排序）\n\n### P0 执行域重建（其余一切的前提）\n1. **run 状态机 + 常驻执行器**：queued→dispatched→running→completed|failed|cancelled（+waiting_local_directory 可省，单机无此态）。参考 migrations/001_init.up.sql:127 agent_task_queue、055 租约/attempt/max_attempts 默认 2/failure_reason/last_heartbeat_at。并发三级可简化为全局+per-agent 两级（multica 默认 20/6）。落点：复活 sessionManager 骨架 + 新 taskQueue 服务。\n2. **会话复用四件套**：GetLastTaskSession 等价查询（每会话取最新终态行再过滤）+ 毒化 reason 表 + resume 拒绝降级重跑 + retired 标记。packages/shared SessionErrorCode 已有 QUOTA_EXCEEDED/RATE_LIMITED/AUTH_FAILED/CONTEXT_OVERFLOW 词表（types.ts:225）、messageSignals.ts:35 classifySessionError 已在——扩词表即可，不用重写分类器。\n3. **失败分类与重试白名单**：只重试瞬态（进程崩溃/网络/provider_network），auth/quota/配置/context_overflow 终局。参考 service/task.go:6048 MaybeRetryFailedTask。现有 classifySessionError 已把前四类判 retryable=false，方向一致。\n4. **事件流持久化 + WS 推送**：task_message(task_id,seq,type,tool,input,output) 等价表已有（message + sessionEvent 迁移）；批量 flush 150ms、幂等 seq 去重、mid-run usage snapshot。WS 事件名对齐 task:queued/running/message/completed/failed/cancelled。\n\n### P1 触发与交互（用户点名要的「评论区交流」「聊天触发动作」）\n5. **评论触发路由**：@agent/@squad 显式 mention 优先，隐式回落 assignee/thread-parent/conversation；/note 不触发；同 agent 去重；等待 run 合并后续评论（coalesce）。参考 handler/comment.go:2738 computeCommentAgentTriggers + util/mention.go:50。AgentBoard 旧版是「占用者唤醒」（claimed_by+session_id），比 multica 粗糙，建议直接上 mention 路由。\n6. **发送前 trigger preview + chips**：POST preview 返回每个收件人将发生什么；前端 chip 显示动作菜单（steer/after_run/restart/start/skip），blocked 目标显名警告。参考 comment-trigger-chips.tsx:33-44、use-comment-trigger-preview.ts:12（debounce 300ms）、core/issues/run-steering.ts:36-118（RecipientAction 模型可直接翻译成 TS 共用类型）。\n7. **steer（运行中追加输入）**【已落地，卡 77a8bc15】：`run_supplement` 表(pending/delivering/delivered/failed + failure_reason/attempt_count/delivered_at) + `agent_run.supplement_capability` 能力列（steer/after_run）+ 注入 + WS `supplement.changed` + 回执 SteerBadge 挂评论。注入能力由 `TurnHandle.supplement?`（adapters 可选成员）声明；未实现 supplement 的适配器降级 after_run（回执 pending，下一轮 run start 时并入 prompt 并置 delivered）。run 终态时 delivering 回执落 failed(turn_ended)。注入为 fire-and-forget（httpMutation 要求同步返回）。参考 task_supplement.go:317、migrations/538。\n8. **chat 私聊域**：per-user×per-agent 会话、⌘J 浮窗+整页、停止未产出退回输入框、quick_actions pills。旧 ChatPanel/Composer/MessageList 可作起点但按 multica 交互重做：live 行与落库行共享 key `task:<taskId>` 防重挂（chat-message-list.tsx:156-174）、闭合 fence 才升级富块（streaming-fence.ts:6-25）、live-end latch 跟随状态机（transcript-follow.ts:1-30）。\n\n### P2 执行可视化（multica UI 最值得抄的部分）\n9. **transcript 步骤折叠**：tool_use+tool_result 按 call ID 配对成一行（build-steps.ts:1-60），连续同工具≥3 折叠（shell 永不折叠），durationMs 双时间戳才计。75 调用 150 行→75 行。\n10. **内联 run 卡 + 执行日志侧栏**：评论 header 压缩 live run（inline-comment-run.tsx:63-80）、侧栏 LIST_ROWS=3 活跃永不截断、全史只在 Runs dialog 打开时加载、历史折叠 run 不拉 transcript。thinking 预览先 redactSecrets 再截断。\n11. **diff 高亮整块再拆行**（diff-highlight.ts:1-9，lowlight 与评论区同一引擎）；密钥脱敏 redact.ts。\n12. **agent presence 两维**：availability（runtime 健康 3 色点）与 workload（working/queued/idle chip）分开；行级 hover 卡 OPEN_DELAY_MS=900 防路过误触。\n\n### P3 前端基建（随 P1/P2 顺带落地，不单独立项）\n13. **WS→query cache patch 体系**：集中 use-realtime-sync + 各域 ws-updaters + revision 防乱序 + 批量 flush；staleTime∞ 不轮询。消息合并 mergeTaskMessagesBySeq/unionTaskMessagesBySeq（core/chat/queries.ts:331/:373）防 WS 与 backfill 竞态丢帧。\n14. **拖拽沉降冻结**：use-drag-settle.ts:36-50 拖拽期间冻结本地列镜像防 WS 打翻乐观移动（现有 dnd.ts commitDrop 回滚已在，补冻结层）。\n15. **虚拟化 + 首帧种子**：react-virtuoso + VIRTUOSO_SEED_COUNT=30 真实行切片防白闪（virtuoso-seed.tsx:14）。旧核对判 C（无性能证据），重建后长 transcript/长时间线使其变为必需。\n16. **命令面板 cmdk + Linear 风格快捷键表**（Mod+K/C/Mod+J/G 序列）+ 可撤销 toast（10s 窗口）。对应旧 B37。\n17. **设计 token 收敛**：角色命名字号阶梯（micro11…display36 绑 line-height，--font-scale 只缩字号）、oklch + WCAG AA 钉死 muted-foreground、动效 token。tokens.css:97-131/:163-242 可整段借鉴进现有 Tailwind 4 @theme。\n\n### 明确不移植\n- server/daemon 分离、runtime 心跳/重连宽限、cloud runtime、channels（Slack/飞书等）、VCS GitHub App、Yjs 协同编辑、i18n 9 语言、mobile、autopilots cron/webhook（swing-dev 已覆盖巡检）、inbox 全套（先做通知徽标即可）、squads 完整协议（先单人 agent，leader 委派后置）、skills 市场/URL 导入（本地 skillsSync 已在）、密钥 KMS（DPAPI 已更贴合单机）、analytics 计费。\n- 许可证注意：Apache-2.0 + Part I 附加条款（托管/嵌入商用需授权、品牌署名），server/ee 与 packages/ee 商业许可。**抄语义与交互模式安全；整段复制代码需遵守 NOTICE 署名，ee 目录不碰**。\n\n## 四、ACP 引入方式（用户点名）\nmultica 的 ACP 客户端是 Go 手写 JSON-RPC（hermes.go:1315 request、:697 initialize、:736 session/resume、:917 session/prompt），非 npm SDK。我们是 TS：直接用官方 `@agentclientprotocol/sdk`（Zed 维护，MIT，未验证版本兼容细节，实施前核）。落点 packages/adapters 新增 acp backend：initialize→session/new|load→session/prompt→session/update 流映射到现有 UnifiedEvent（text/thinking/tool/ask/end 一一对应）；ask 事件对接现有 TurnHandle.answer。opencode≥1.15 原生 ACP，可作首个试点替换现有 opencode 子进程适配；codebuddy/dsh 无 ACP 则保留 stream-json 通道。**契约 AgentAdapter 不动，ACP 只是第五种实现**。\n\n## 五、建议实施顺序（每阶段独立可验收）\n1. 阶段一：P0 执行域（run 表+执行器+会话复用+事件流 WS）——验收：站内派一张卡给 opencode，跑完回写评论，二次派发续接同一 adapter session。\n2. 阶段二：P1 触发（mention 路由+preview chips+steer）——验收：评论 @agent 触发 run，运行中追评 steer 进当前轮，chip 预告与实际一致。\n3. 阶段三：P2 可视化（transcript 折叠+内联 run 卡+侧栏）+P3 基建随附。\n4. 阶段四：chat 私聊浮窗 + ACP 试点。\n每阶段建父卡拆子卡；阶段一开工前先修订知识页 c9eec547 下线边界（记录方向反转）。\n\n## 六、验证缺口\n- @agentclientprotocol/sdk 版本/许可/opencode ACP 兼容性：未验证，实施前核。\n- multica 行号基于 HEAD 1d46981，上游更新会漂移。\n- 旧 sessionManager 恢复可行性未实测（git show 可读，编译依赖未核）。\n- 未跑任何构建/测试；本页全部结论来自源码阅读。\n\n---\n\n## 附录（2026-12-02 增补）：任务分配全链与 Rust 评估\n\n### A. 分配机制三层（源码坐标基于 multica HEAD 1d46981）\n\n**1. 判定层——单一谓词 WillEnqueueRun**（server/internal/service/issue_trigger.go:115-246）：preview 与写路径共用（MUL-3375 修四入口漂移）。source=assign(create/换 assignee)|status(backlog→active)。拒绝顺序：open blockers→triage→assign+backlog(Deferred)→canAccess(先于 readiness 防探测)→archived→无 runtime→自环(status)/自认领(assign)→hasPendingRun(Coalesced,fail-closed)。squad 解析 leader 同检但不做 pair-scoped 自认领抑制。offline 仍入队（等机器回来），仅 BLOCKED 拒且留系统评论解释（MUL-6164）。\n\n**2. 路由层——评论触发 computeCommentAgentTriggers**（server/internal/handler/comment.go:2738-2852）：/note→nil；显式 @agent/@squad 赢过 @all（MUL-5411）；member @人/@all 无 agent→nil；agent 作者只走 squad leader 回路；member 回复 agent 评论→父作者；回复 member 根→根首个显式 mention 定 owner，否则 ListConversationRootOwners 查参与 agents（conversation_continuation）；纯人对人回复不启动 assignee；顶层→assignee fallback。**@mention 无 status 门控——done/cancelled 也可触发**。每路 canInvokeAgent+thread 级 hasPending。\n\n**3. 队列层——唯一索引+claim SQL**：pending 唯一索引现为 **thread 级** (issue_id,agent_id,COALESCE(comment_thread_id,零UUID)) WHERE queued/dispatched（server/migrations/452_agent_task_pending_thread_unique.up.sql:2-5）——同 issue 同 agent 不同线程可各有 pending run。ClaimAgentTask（server/pkg/db/queries/agent.sql:877-942）：FOR UPDATE SKIP LOCKED；runtime online+新鲜+rebind fence；NOT EXISTS 同 (issue,agent) 活跃（chat 按 session、doc 按 doc、quick-create 按四 FK 全 NULL）——**不同 agent 并行同 issue，同 agent 同 issue 串行**；ORDER BY priority DESC,created_at ASC。三级并发：daemon 20/agent 6/runtime cap 行锁。\n\n**合并防丢**（comment.go:2182-2293）：maxAttempts=4；不变量「success-shaped 结果必须有 COMPLETED 写背书」：(a)同 head QUEUED→MergeCommentIntoPendingTask 原子重归因（agent.sql:1902，trigger/originator/accountable/MCP overlay 全套移到新评论的人，MUL-4302）；(b)AlreadyPending→completion reconcile 按时间戳覆盖；(c)worker reply/lost race→registerPlannedCommentForActiveTask 登记 planned input；(d)fresh enqueue 撞索引再循环；不收敛→Blocked+InternalError 绝不假 deferred。\n\n**上下文经济**：issue_snapshot v1 只比 title+description SHA-256（handler/issue_snapshot.go:33；status 剔除因 agent 自翻状态误报，实测 unchanged 17→4）；prompt 三态渲染（daemon/execenv/issue_state_instructions.go:45）：cold 无条件读/resumed+known+unchanged 免读/resumed+changed 列字段名+读。decode ok=false 必须映射「未比较」绝非「未变化」。coalesced 评论逐条带 thread id 嵌入 prompt（MUL-4195）；多线程各自回复（MUL-4348）；reply --parent 每轮重发+taskCoversReplyParent 白名单守卫（防 resumed 漂移 GH#6264）。\n\n**preview 端点**：POST /api/issues/preview-trigger（router.go:2376，支持 is_create+批量）与 POST /api/issues/{id}/comments/trigger-preview（:2386，sanitizeNullBytes 同入口 GH#5388）。前端 packages/views/issues/hooks/use-issue-trigger-preview.ts:54 故意不被 WS task 事件失效（advisory，写路径权威重判）。\n\n### B. issue 详情绘制\n\nTimelineItem 判别联合 run|comment|resolved-bar|activity-group（packages/views/issues/components/issue-detail.tsx:519-523）→flattenGroups(:530) 投影成 Virtuoso 扁平行。活动块折叠 LAST_ACTIVITY_BLOCK_VISIBLE_LIMIT=8；TIMELINE_OVERSCAN 800px；深链 LANDING_OVERSCAN_STEPS=[0,200,400]+CHROME_HOLD 500ms 防跳动。runs 穿插排序 comment-runs.ts:242 orderTimelineWithRuns（已发布 reply 的 run 让位给 reply 行；整秒平局按 slot 行 created_at,id 破）+:302 orderThreadWithRuns（working run 插在 anchor 输入后+同输入更早 run 后+enqueue 前发生的行后）。resolved 折叠只留 resolution reply+仍工作的 run。\n\n### C. Rust 后端评估结论：不换\n\n- 前后端已分离：apps/web(vite SPA)↔apps/server(express REST+WS 127.0.0.1:8787)；桌面壳 desktop/src-tauri 已是 Rust（spawn node server）。\n- 规模：apps/server/src 25,513 行 TS + packages/{adapters,shared,cli}/src 12,978 行 + apps/mcp/src 2,501 行。kb CLI 是外部 agent 唯一工作面（Node 生态）；换 Rust 则四包重写或跨语言 IPC。\n- 瓶颈在 CLI 子进程与 LLM 网络，不在 server 语言；better-sqlite3 同步驱动单机足够。sherpa-onnx-node 语音无成熟 Rust 等价绑定（未核）。\n- multica 用 Go 单二进制+daemon 同语言复用 pkg/agent；我们单机形态执行器放 server 进程内即可，不需要为语言统一而换语言。\n- 若未来要多机 daemon 分发，再评估把执行器单独抽进程（语言仍可 TS）；Rust 收益（内存/单二进制分发）对本地单人工具不构成决策因素。\n\n"
+  },
+  {
+   "fileName": "opencode-db-retrospect-gap.md",
+   "meta": {
+    "id": "d21f32f8-4a11-4130-a3e5-653b70916d77",
+    "slug": "opencode-db-retrospect-gap",
+    "title": "复盘数据缺口三线调研：opencode.db 收缩与遗留表迁移、kb CLI 选项矩阵、dsh-plugins DSH_HOME 事故",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "infra",
+    "category": "solved",
+    "landed": null,
+    "sources": [
+     {
+      "source_id": "file:probe_out.json",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/REA/.tmp-research/probe_out.json",
+      "captured_at": 1796695509754,
+      "content_hash": "65464524714890b7875f0b217b33a42de5d661876a922a0fafddc7792509a4f9"
+     },
+     {
+      "source_id": "file:workbuddy.js",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-personas/src/host/workbuddy.js",
+      "captured_at": 1796695509754,
+      "content_hash": "ac6072ad448e262a5ec0560963bad13121079c9cce5541bf0787be1029c2fdd7"
+     },
+     {
+      "source_id": "file:knowledge.ts",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/任务看板/packages/cli/src/commands/knowledge.ts",
+      "captured_at": 1796695509754,
+      "content_hash": "13cb5944560b85a48bfc908ace2802f1fdfc3fc21399c8d3d4ea8915c4c1b97f"
+     },
+     {
+      "source_id": "agent:swing-d-review",
+      "source_type": "agent",
+      "locator": "swing-d-review",
+      "captured_at": 1796695509754,
+      "content_hash": "aca71d50a281a7fbd0d9826a72e9d0bd5b0691c07011172a4869964a94494252",
+      "snapshot": "只读调研 opencode.db（PRAGMA/count 级）、kb CLI --help 实测、dsh-plugins 垃圾文件定位与 asar 字节扫描。"
+     },
+     {
+      "source_id": "issue:5dec806b-e96c-4732-8102-4dcedd84242f",
+      "source_type": "agent",
+      "locator": "swing-d-review",
+      "captured_at": 1796695509754,
+      "content_hash": "7cd55cf34ac1a63ba299ddb3363a9f806105967524caa03a4f88a78fcd119992",
+      "snapshot": "卡面 2026-12-07 复盘发现四节：opencode.db 遗留表、kb CLI 矩阵、dsh-plugins 一致性、复盘方法。"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:probe_out.json",
+      "locator": "D:/WorkSpaces/REA/.tmp-research/probe_out.json:1-40"
+     },
+     {
+      "source_id": "file:probe_out.json",
+      "locator": "D:/WorkSpaces/REA/.tmp-research/probe_out.json:pragma"
+     },
+     {
+      "source_id": "file:probe_out.json",
+      "locator": "D:/WorkSpaces/REA/.tmp-research/probe_out.json:legacy_ids_in_session_message"
+     },
+     {
+      "source_id": "file:workbuddy.js",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-personas/src/host/workbuddy.js:31-35"
+     },
+     {
+      "source_id": "file:knowledge.ts",
+      "locator": "D:/WorkSpaces/任务看板/packages/cli/src/commands/knowledge.ts:297-320"
+     },
+     {
+      "source_id": "issue:5dec806b-e96c-4732-8102-4dcedd84242f",
+      "locator": "issue:5dec806b-e96c-4732-8102-4dcedd84242f"
+     },
+     {
+      "source_id": "agent:swing-d-review",
+      "locator": "cmd:python .tmp-research/_scan_asar.py（app.asar 209MB 字节扫描，resolveDshHome/nonEmpty 命中均为守卫式）"
+     }
+    ],
+    "content_hash": "9b796ad30891feeb47aac14199526ef24a2e1aeb092b280d1ef0ffdab9685ff0",
+    "expires_at": null,
+    "created_at": 1796696096604,
+    "updated_at": 1796696096604,
+    "created_by": "swing-d-review",
+    "updated_by": "swing-d-review",
+    "change_note": ""
+   },
+   "body_md": "# 复盘数据缺口三线调研（opencode.db / kb CLI / dsh-plugins 一致性）\n\n来源卡 5dec806b（2026-12-07 复盘发现），本页为只读调研后的技术结论。\n\n## 1. opencode.db：遗留表 → session_message/session_part 迁移评估\n\n- 库文件 `C:\\Users\\31633\\.local\\share\\opencode\\opencode.db`，52,065,431,552 B；journal_mode=wal，page_size=4096，page_count=12,711,287，freelist_count=12,584,282 → **空闲页 51,545,219,072 B（99.05%）**，活数据 ≈520 MB。\n- 52GB 不是数据大，是删数据留下的空闲页；auto_vacuum=0（sqlite 3.40.1）下 OS 无法回收。收缩路径只有两条：① 停写窗口内 `VACUUM`（需临时空间 ≈ 活数据大小）；② `VACUUM INTO` 出新库再原子替换。dbstat 虚表不可用（`no such table: dbstat`），页级画像只能靠 pragma。\n- 遗留表 `message`(2951 行/payload 153MB)、`part`(12801/30MB)：12-07 窗口 0 行，time_created 上限 1792569327033。活跃表 `session_message`(30758/61MB)、`session_part`(43308/139MB)，PK=(message_id, ordinal)，session_part 起点 1795530776231（≈2026-11-22 起）。payload 为 JSON（type/tool/state）。\n- 交叉验证：session_message 内 legacy_id 与 message 表 id 重叠 2890/2951（98%）→ 遗留内容已被新表覆盖，确认无消费方后可归档 DROP（省 183MB）。\n- 结论：任何按旧表写的复盘/统计脚本已查不到近期数据，须改读 session_message/session_part。其他表：kv 147 行 46MB、session_search_* 为 FTS5 影子表族、event/blob/blob_v2/session_share/permission/job/machine/workspace 等 13 张表 0 行。\n\n## 2. kb CLI 选项矩阵（12-07 实测）\n\n- `show`：`--mark-read`、`--comments <n|all>`（缺省 5、未读优先）、`--description-max-chars`（缺省 12000 上限 40000）、`--description-offset`；多 id 为摘要视图；不支持 `--workspace`。\n- `claim/work/start`：`--request-id` 幂等、`--no-knowledge`、`--knowledge-query`、`--allow-cross-workspace`；start 返回紧凑工作包（fence/DEPS/KNOWLEDGE）。\n- `release`：单卡或 `--ids-file` 批量、`--dry-run`、`--fence`；`comment`：`--stdin`、`--image` ≤5 张、`--request-id`，作者记 `agent:<KB_AGENT>`。\n- `create-issue`：`--title-stdin`、`-d/--description-stdin/--file` 互斥、`--allow-empty`、`--status <待规划|待验收>`、`-p/-l/--parent/--due/--workspace`、`--request-id`。\n- `done`：`--notes`、`--scope`、`--close`（待验收+关闭一步）、`--close-record --changelog-title --type 新增|修复|调整 --knowledge-page <id>`、`--design-not-advanced`；`update` 走 `--expected_updated_at` CAS。\n- `decisions --issue <id>` 是跨工作区取决策详情的唯一路径（`decision <id> --workspace` 不支持）；`decisions --all` 不存在，需逐工作区循环；`stats` 一次返回五状态计数；`grep` 本地检索不读 .gitignore。\n- 坑：kb 错误走 stderr，PowerShell `2>&1` 合流产生 RemoteException 噪音（不影响内容）。\n\n## 3. dsh-plugins 垃圾文件与数据一致性\n\n- 实况：根 `undefined/` 为目录（内含 `personas/index.json` 1,985,106B、12-08 08:01 仍在被写 + market-cache/ 结构与正常数据目录一致）；`dsh-personas/undefined/` 同构（12-06）；根 `makeNode` 0B 文件。\n- 根因链（部分确认）：`dsh-personas/src/host/workbuddy.js:31-35` 的 `dshHome(env)`：`env.DSH_HOME !== undefined && env.DSH_HOME !== '' ? override : join(homedir(), '.dsh')` —— 守卫了 undefined/空串，但若 DSH_HOME 被赋成字符串 `\"undefined\"`，`join(\"undefined\", \"personas\")` 变相对路径落到进程 cwd。真库 `C:\\Users\\31633\\.dsh\\personas\\index.json`（12-08 09:31）与坏目录并行写入 → 正常/异常进程并存，异常进程 cwd=dsh-plugins。\n- harness 侧已排除：app.asar（209MB）字节扫描确认核心读取点 `resolveDshHome → resolveRoot(configured, env, DSH_HOME_ENV, defaultDshHome)` 与 `nonEmpty(process.env.DSH_HOME) ?? join(homedir(),'.dsh')` 均为守卫式，bundle 内无字符串化赋值路径；dsh-harnessmm python runner 用 tempfile 临时 home；Node spawn env 值为 undefined 时该键被静默丢弃，不会产生字符串 `\"undefined\"`。\n- **真凶未定论**：需按「写入时刻正在运行且 cwd=dsh-plugins 的进程」锁定，怀疑某个 CLI 包装器把未定义的 `${DSH_HOME}` shell 插值成字面 `\"undefined\"`。\n- `makeNode` 名字本身不是垃圾代码：`dsh-session-tree/src/dom.js:91` 的正常函数；根目录 0B 文件是 shell 重定向事故残留。\n- 卡面 12-07 记载的 changelog 重复（fc514ac2/580b4d3c 同文、同 commit 38b36c7c）与旧卡 91e73f56→8ccfc59e 替代，本次在当前 changelog 列表首页未复现，口径以卡面记载为准。\n\n## 4. 方法坑\n\n- context-insights jsonl 的 `tools[]` 是清单不是调用计数，不可用于统计调用次数。\n- `ELECTRON_RUN_AS_NODE=1` 下 `fs.readFileSync` 直读 asar 报 ENOENT（asar 协议限制）；用 Python 字节扫描 asar 文件体可行。\n- opencode.db 这类大库画像用 `PRAGMA`（page_count/freelist_count/journal_mode）+ 定点 count，不要全表扫描。\n"
   },
   {
    "fileName": "opencode-v2-sse.md",
@@ -2086,7 +2360,7 @@
     "id": "c9eec547-af32-4001-90ad-74c002f663ee",
     "slug": "retire-chat-experts-accounts",
     "title": "看板聊天、专家组与账号管理下线边界",
-    "revision": 1,
+    "revision": 2,
     "scope": "workspace",
     "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
     "status": "active",
@@ -2141,15 +2415,15 @@
       "locator": "packages/cli/src/index.ts"
      }
     ],
-    "content_hash": "69dd75fc78a4068282af983aed128099dd5bbb1369fd8d323f48f2fe8255414a",
+    "content_hash": "2c6792ec80c2c3348d78e6f497c0d345ebbefc549b726d5ab2def682acead773",
     "expires_at": null,
     "created_at": 1795832866226,
-    "updated_at": 1795832866226,
+    "updated_at": 1796209744748,
     "created_by": "codex-ses_ded23b28",
-    "updated_by": "codex-ses_ded23b28",
+    "updated_by": "kb-cli",
     "change_note": ""
    },
-   "body_md": "## 功能边界\n\n从看板删除聊天、专家组、账号管理及任务执行派发。看板任务评论继续保存并显示，移除由站内会话触发的评论唤醒。保留外部代理的任务状态、认领、待决策、通知和任务草稿生成。\n\n## 接口和执行\n\n移除只服务于上述功能的 UI、导航和引导章节，以及专属 REST 路由、WebSocket 投递、恢复和定时操作。移除账号查询、切换、签到、账号额度及 kb accounts。附件限额继续由附件服务处理。智能建卡和外部代理所需的适配器、工作区操作及任务接口继续运行。\n\n## 数据\n\n保留旧数据、凭据文件和仍服务于旧库兼容的结构。升级时不清理用户数据，不启动已下线功能的后台操作。\n\n## 验收\n\n检查实际界面、下线路由和命令，运行保留能力的回归验证，并确认旧结构可打开。验证在隔离构建和数据下执行。\n"
+   "body_md": "## 功能边界\n\n从看板删除聊天、专家组、账号管理及任务执行派发。看板任务评论继续保存并显示，移除由站内会话触发的评论唤醒。保留外部代理的任务状态、认领、待决策、通知和任务草稿生成。\n\n**方向反转（2026-12-02）**：用户决定按 multica 架构重建执行域（蓝图知识页 868fac25-28f3-40a8-a9ed-3ea094355214「multica 移植蓝图：执行域重建+触发交互+ACP」）。本页原「删除站内会话触发的评论唤醒」边界被该蓝图取代：站内任务评论唤醒、常驻 run 执行器与会话复用按蓝图 P0–P3 重建。外部代理经 kb CLI 工作的通道保持不变。\n\n## 接口和执行\n\n移除只服务于上述功能的 UI、导航和引导章节，以及专属 REST 路由、WebSocket 投递、恢复和定时操作。移除账号查询、切换、签到、账号额度及 kb accounts。附件限额继续由附件服务处理。智能建卡和外部代理所需的适配器、工作区操作及任务接口继续运行。\n\n## 数据\n\n保留旧数据、凭据文件和仍服务于旧库兼容的结构。升级时不清理用户数据，不启动已下线功能的后台操作。\n\n## 验收\n\n检查实际界面、下线路由和命令，运行保留能力的回归验证，并确认旧结构可打开。验证在隔离构建和数据下执行。\n"
   },
   {
    "fileName": "skill-watch-design.md",
@@ -2230,6 +2504,89 @@
     "change_note": ""
    },
    "body_md": "# 技能观察周报（Skill Watch）设计\n\n工作区：任务看板（e41eb0fb-c367-43cf-a99d-6dc5239a5694）D:\\WorkSpaces\\任务看板\n\n状态：已落地（landed=partial）。跨周账本一致性尚未被第二次真实运行触达；B2 自动修复路径尚无用例，其余按实现回写。\n\n## 目标与边界\n\n每周一次回顾近 7 天全部 Codex 本地会话，产出两类结论：\n\n- A 线：跨会话重复的人工流程 → 新技能候选，仅提案。\n- B 线：现有技能使用中的缺陷 → 按分级授权修订 SKILL.md。\n\n不做：不改 AGENTS.md 与全局规则；不改看板服务端数据；不删除技能（只进退役候选清单）；不纳入 ChatGPT 云端对话（本地无原文，仅摘要）；不新建技能文件（新建会触发任务看板 AGENTS.md 四处同源清单，只出提案卡）。\n\n## 数据源\n\n| 源 | 路径 | 用途 |\n| --- | --- | --- |\n| 会话原文 | `%USERPROFILE%\\.codex\\sessions\\YYYY\\MM\\DD\\rollout-*.jsonl` | 唯一证据源 |\n| 技能清单 | `C:\\Users\\31633\\.agents\\skills`；`D:\\WorkSpaces\\skills\\<分类>`；`D:\\WorkSpaces\\任务看板\\skills` | 三处递归 SKILL.md，运行时动态发现，不硬编码 |\n| 账本 | `C:\\Users\\31633\\.codex\\skill-watch\\state.json` | 跨周状态 |\n\n`.jsonl` 为近 7 天未压缩形态，`.jsonl.zst` 为归档；7 天窗口内归档数为 0，只读 `.jsonl`，归档数计入 `archived_skipped` 上报。\n\n技能清单实测口径（2026-11-23）：三根 raw 38 / 79 / 8，按 realpath 去重后 **111 个唯一 SKILL.md**，14 个 junction 别名；`.system` 下 6 个平台自带技能排除在诊断之外。原设计写的 119 未去重，作废。\n\n## 记录解析契约\n\n- `session_meta` 的 `type` 在**记录顶层**，不在 `payload.type`；取 `cwd`、`parent_thread_id`（非空即子代理）、`id`。\n- `payload.type == \"message\" && role == \"user\"` → 人工指令原文。\n- `payload.type in (\"function_call\",\"custom_tool_call\")` → `name` 与 `arguments`/`input`。\n- `payload.type in (\"function_call_output\",\"custom_tool_call_output\")` → 错误信号与 `exit_code`。\n- `event_msg/task_started` → turn 边界。\n\n技能读取判定（实现差异，关键）：只取 tool-call 参数与 user 消息中的 SKILL.md 提及，且**绝对路径必须真实存在**才计一次读取。裸 grep 全会话会把系统提示里的技能表（`r0/pdf/SKILL.md` 一类别名）与脚本自身源码里的路径字面量算成读取，实测造成 `pdf` 虚高到 165；收紧后同一窗口 `pdf` 由 2 归零。\n\n## A 线信号\n\n| 编号 | 信号 | 实现判定 |\n| --- | --- | --- |\n| A1 | 人工指令模板重复 | `clean_user` 剥 harness 注入块（标签对、AGENTS.md 头、Files mentioned、codex-clipboard、Image attachment）→ `norm_text`（Windows/POSIX 路径→`<P>`、UUID→`<U>`、日期→`<D>`、时间→`<T>`、长十六进制→`<H>`、数字→`<N>`）→ difflib 相似度 ≥0.8，命中 ≥2 且跨 ≥2 顶层会话；标记 `skill_invoked`（模板内已含技能调用即视为现成覆盖） |\n| A2 | 动作序列重复 | 每 turn **命令头 2-gram**，命中 ≥3 且跨 ≥2 顶层会话；排除样板技能（出现在 ≥35% turn 的技能，实测 `executing-task`、`using-agentboard`） |\n| A3 | 一次性脚本重复落盘 | 写入命令与 `*** Add File:` 提取的文件名（数字→`<N>`）跨 ≥2 会话重复 |\n| A4 | 分类库缺技能 | 读了 `*-router` 且同轮及其后无任何非-router 技能读取 |\n\n实现差异：A2 原设计用「工具名 3-gram」，实测无信息量（`exec` 与 `wait_agent` 占绝对多数），改为命令头 2-gram；命令头经 `is_cmd_head` 过滤（PATH 可解析 / PowerShell 动词 / 路径存在），否则 `}` `>` `@` 一类碎片会成串命中。\n\n排除项：AgentBoard 每轮加载 `using-agentboard` 属合规流程不计重复；子代理会话内重复属派发扇出，A1/A2/A3 只统计顶层会话（A4 与 B 线读全部会话）。\n\n评分 `score = 独立顶层会话数 × 覆盖工作区数`；≥3 独立顶层会话且无现成技能覆盖才提案。\n\n## B 线信号\n\n| 编号 | 信号 | 判定 | 授权 |\n| --- | --- | --- | --- |\n| B1 | 引用失效 | 只查 `citation_spans`（代码块 + 反引号）内带目录前缀（`scripts/`、`references/`、`sub-skills/`、`assets/`、`templates/`、`bin/`、`skills/`、`../`）的文件引用是否存在，候选基准为技能目录 4 层祖先 + `--repo`；`kb` 子命令对 `kb --help` 权威校验；示例句与假设句（`for example`/`e.g.`/`would be`/`could be`/`示例`/`例如`）不算缺陷 | 直接改 |\n| B2 | 加载后报错 | 同时满足：错误正则命中（行首锚定）+ 5 turn 窗口内**唯一** owner 技能且其 `skill_cmds(doc)` 与失败命令首 token 相交；owner 判定前先剔除被 >3 个技能声明的通用命令 token | 需 ≥2 条不同 `thread_id` 才修 |\n\nB2 归因收紧（2026-11-23）：`python`/`node`/`git`/`kb` 一类命令被大量技能代码块声明，按原判定等于「谁都能背锅」。首班唯一一条 B2（`anatomy-research`）经回读证实是假阳性——真实失败来自 agent 临时写的 `python -c 'import weasyprint, markdown'`，该技能全文未提 weasyprint。剔除通用 token 后同一窗口 B2 由 1 归 0，`self-test` 第 7 组锁死该行为（通用 token 不归因、技能独有命令仍归因）。`exit_code` 不再作门槛：7 天窗口 66 条报错中 54 条拿不到退出码，硬要求会砍掉八成真实信号。\n| B3 | 触发漏检 | user 消息命中技能触发词但全会话无该技能读取记录 | 提案 |\n| B4 | 纠正性语言 | 读取后 user 消息含「又/还是/上次/之前说过/不是让你/错了」 | 提案 |\n| B5 | 重复澄清 | 读取后紧跟 ask-user 调用 | 提案 |\n| B6 | 规则冲突 | 两份 SKILL.md 指令互斥 | 只报告 |\n\n实现状态：B1、B2、B4、B5 已实现；**B3、B6 未实现**（B3 依赖非结构化触发词解析，覆盖率未知；B6 需跨文件语义比对）。评分 `score = 严重度(B1/B2=3, B3/B4=2, B5=1) × 复现次数 × min(被读次数,5)`，≥4 进入本周修复队列；首班未按评分裁剪，全量进队列。\n\n## 流水线\n\n1. L0 抽取（Python，无 LLM）：`skill_watch.py extract --days 7` → `findings.json`，每条信号带 `thread_id` 与字节 offset。\n2. L1 判定（LLM）：只读 `findings.json` 与 `verify.json`，聚类、A/B 归类、打分排序，不重扫会话库。\n3. L2 复核（LLM）：按 offset 回读原始 turn 片段确认，不重扫全库。\n4. L3 落地：B1/B2 改 SKILL.md（先 grep 全部调用点，改后复验）；A 线与 B3–B6 建看板卡提案；写周报与账本。\n\n## 修复授权与配额（发现即修）\n\n- 无冷启动观察期：`report` 直接输出「立即修复清单」，当班修完。\n- B1 静态可复证缺陷（`verify` 报出的 wiring-missing / kb-cmd-missing / kb-subcmd-missing）无条件入清单。\n- B2 运行时缺陷须 ≥2 条不同 `thread_id`（`B2_EVIDENCE=2`）才入清单，不足则留在队列并标注。\n- A 线与 B4/B5 不入清单，只提案。\n- 单班上限 8 个文件（`FIX_QUOTA=8`），超出保留在 `state.json.queue` 顺延下周。\n- 改前 `backup --file <绝对路径>`（可重复）备份到 `C:\\Users\\31633\\.codex\\skill-watch\\back\\<ISO周>\\<技能名>__SKILL.md`；改后复跑 `verify` + `self-test`，该条未消失或总条数上升即回滚。\n- 修完用 `record --change \"类别 · 技能 · 改动\"` 回填当周账本并重渲染周报「本周改动」。\n- 措辞、触发词、流程、偏好类一律只提案。\n\n实现差异：脚本本身不写 SKILL.md，只算清单与校验；修订由自动化会话按清单执行。修复手法三选一：资源在别处真实存在（含平台自带副本）→ 连 license 一起补进技能目录，正文不动；资源从未存在且正文已有等价内容 → 引用改指文内真标题（代码块外）；资源确该有 → 按正文承诺补最小实现。禁止无据只删引用。\n\n## 生命周期账本\n\n`state.json` 字段：`runs`、`weeks[]`（week、runs_after、window、sessions、counts、verify、changed）、`skills{}`（`reads`、`zero_read_weeks`、`last_changed`）、`queue[]`（kind、skill、value、file、first_seen_week、hits、threads）、`retire_candidates[]`。\n\n`zero_read_weeks >= 4` → 进 `retire_candidates`，只报告不删。队列按 `(kind, skill, value)` 去重，重复命中只累加 `hits`。同周重跑默认直接返回「本周已跑过」，需 `--force` 才累加；`--dry-run` 渲染 `weeks/<周>.dryrun.md` 且不写账本。\n\n## 修复授权判定\n\n`fix_list(findings, verify)` 取代原 `tier(runs)`：B1 全量入列，B2 按证据数入列，A 线永不入列，截断到 `FIX_QUOTA`。`runs` 只作运行计数，不再决定写权限。\n\n## 定时任务参数\n\ncron 型自动化 `skill-watch`：`FREQ=WEEKLY;BYDAY=SU;BYHOUR=21;BYMINUTE=0;BYSECOND=0`（每周日 21:00 本地），执行环境 local，项目挂任务看板（`ddc258c6-dd75-4a3c-94e9-27471ee45e95`），model `gpt-6.2-astra` / reasoning high，notification `failed_runs_only`。\n\n踩坑：`BYDAY` 必须两字母码 `SU`，写 `SUN` 会被判「no future runs」；`mode=create` 禁止带 `DTSTART`（会把本地挂钟时间转 UTC），需要锚定时刻用 `BYHOUR/BYMINUTE`。\n\n## 文件契约\n\n- `C:\\Users\\31633\\.codex\\skill-watch\\skill_watch.py`：L0 抽取 + B1 静态校验 + 账本 + 周报，子命令 `inventory` / `extract` / `verify` / `report` / `record` / `backup` / `self-test`。\n- `C:\\Users\\31633\\.codex\\skill-watch\\findings.json`、`verify.json`：本周信号。\n- `C:\\Users\\31633\\.codex\\skill-watch\\state.json`：账本。\n- `C:\\Users\\31633\\.codex\\skill-watch\\weeks\\<YYYY-Www>.md`：周报。\n\n脚本与账本放 `~\\.codex\\skill-watch\\` 而非仓库内，也不得放进 `~\\.codex\\skills\\`：后者是指向 `C:\\Users\\31633\\.agents\\skills` 的 junction，备份副本会被技能清单扫描命中并污染 inventory。仓库内不放是因为运行期 cwd 不固定，且避免把个人工具纳入产品 lint 与便携包清单。\n\n## 验收标准\n\n| 项 | 状态（2026-11-23） |\n| --- | --- |\n| `inventory` 列出三根去重后 111 个唯一 SKILL.md，含 `iso-explode-film` | 通过（111 + 14 别名，三个 probe 全 OK） |\n| `extract` 的 `skill_reads` 中 `pdf` 计数为 0（裸 grep 污染回归探针） | 通过（修正前为 2） |\n| `extract` 分列顶层与子代理会话数，子代理不参与 A1/A2/A3 | 通过（63 = 11 顶层 + 52 子代理） |\n| `verify` 对不存在引用能报条目、对现存引用零误报 | 通过（6 条全部人工核对为真缺陷） |\n| 首班发现的 6 条 B1 全部修掉，复跑 `verify` → findings 0 | 通过（2026-11-23 当班完成） |\n| `report` 输出立即修复清单；`record` 回填当周改动并重渲染周报 | 通过 |\n| `self-test` 断言全绿 | 通过（8 组，含 B2 通用 token 不归因回归） |\n| 跨周账本一致性 | 未验证（需第二次真实运行） |\n| B2 证据门槛分支（≥2 thread_id 才入清单） | 仅 `self-test` 覆盖，无真实用例 |\n\n首班实测：窗口 2026-11-17→2026-11-23，A1=1、A2=9、A3=0、A4=0、B1=6、B2=1、B4=0、B5=0。6 条 B1 当班修完（`skill-creator` 补齐平台副本的 3 个脚本 + `references/openai_yaml.md` + `license.txt`；`shipping-and-launch`、`security-and-hardening` 的 See Also 改指文内真标题），复跑 `verify` → 0 条，`inventory` 仍 111 唯一（补文件未污染清单）。队列剩 1 条（B2 `anatomy-research`，单会话证据不足，未修）。\n\n## 未验证项\n\n- A1 相似度阈值 0.8 与 A2 的 2-gram 长度仅按首班样本观察，未做假阳性率标定；A2 命中的 9 条目前全为 `kb`/`git`/`ConvertFrom-Json` 组合，倾向噪声而非新技能候选。\n- B3 触发漏检、B6 规则冲突未实现。\n- 定时自动触发（每周日 21:00）未经过一次真实运行，首次为 2026-11-29；当班修复闭环在 2026-11-23 由手动等价运行验证。\n- B2 自动修复路径无真实用例（收紧归因后首班窗口 B2=0），`fix_list` 的 B2 分支只由 `self-test` 覆盖。\n\n"
+  },
+  {
+   "fileName": "smart-create-panel-redesign.md",
+   "meta": {
+    "id": "86cc936d-ef13-4c66-81f7-48530d34e2ba",
+    "slug": "smart-create-panel-redesign",
+    "title": "智能创建重设计（方案 B：独立面板）",
+    "revision": 2,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:apps/web/src/components/topbar/NewIssueDialog.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/components/topbar/NewIssueDialog.tsx",
+      "captured_at": 1796341881095,
+      "content_hash": "4e683a3d00a7fd3cfcacce153af3dc376727c6a4cac4b58086f87695ed262155"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/smartDraft.ts",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/smartDraft.ts",
+      "captured_at": 1796341881097,
+      "content_hash": "e5bf45bf845345b3fc1c477aa7e1f10895e071f5d2036cf599cdfefc6f19b422"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/draftCards.tsx",
+      "source_type": "file",
+      "locator": "apps/web/src/lib/draftCards.tsx",
+      "captured_at": 1796341881097,
+      "content_hash": "1a30cc2b4f9300aaa79499f2da4f2b2308f28c7ca68a8e90eefd702555b56075"
+     },
+     {
+      "source_id": "file:Docs/api.md",
+      "source_type": "file",
+      "locator": "Docs/api.md",
+      "captured_at": 1796341881098,
+      "content_hash": "cb0ffc90ecc7fcdefa33bc0ed31f15c022cf05bf22aeb68e5d89ba170c760a1c"
+     },
+     {
+      "source_id": "agent:lead",
+      "source_type": "agent",
+      "locator": "lead",
+      "captured_at": 1764849000000,
+      "content_hash": "6c2ced82d4e24837aa407934f8363f0a89e85c5e31c27a57368a50e1fa1887e0",
+      "snapshot": "用户拍板：采纳方案 B，默认只创建草稿，派发为显式二次确认。"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:apps/web/src/components/topbar/NewIssueDialog.tsx",
+      "locator": "apps/web/src/components/topbar/NewIssueDialog.tsx:63-128"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/smartDraft.ts",
+      "locator": "apps/web/src/lib/smartDraft.ts:106-217"
+     },
+     {
+      "source_id": "file:apps/web/src/lib/draftCards.tsx",
+      "locator": "apps/web/src/lib/draftCards.tsx:44-193"
+     },
+     {
+      "source_id": "file:Docs/api.md",
+      "locator": "Docs/api.md:494-495"
+     },
+     {
+      "source_id": "agent:lead",
+      "locator": "issue:73319181"
+     }
+    ],
+    "content_hash": "3ad7ee2b52cbea8773fbb2909c07afd0e92823edebbfb1a2f4d2ecb3a2d57349",
+    "expires_at": null,
+    "created_at": 1796341881184,
+    "updated_at": 1796344889979,
+    "created_by": "webdev-board-tree",
+    "updated_by": "webdev-board-tree",
+    "change_note": ""
+   },
+   "body_md": "# 智能创建重设计（2026-12-04）\n\n## 意图\n\n旧 agent 框架删除后，新建任务弹窗内的「智能创建」入口与执行链路已失去承接。把创建过程接到已落地的 P0 执行域，并解决入口隐蔽、手动/智能状态混排、生成结果不可复用等问题。\n\n## 目标\n\n- 用户从命令面板直达独立「智能创建」面板。\n- 流程为：描述需求与选择适配器 → 生成可编辑草稿卡 → 确认落库。\n- 默认只创建草稿；派发给 agent 执行为显式二次确认，不改变既有默认语义。\n- 复用已有草稿链路与 P0 派发接口，不新增服务端接口。\n\n## 非目标 / 反目标\n\n- 不恢复旧 chat、persona、team 或 agent 框架。\n- 不实现图片像素识别；图片仍以说明文字参与草稿。\n- 不改服务端契约，不做对话式多轮创建（另立卡评估）。\n- 本轮不改 `NewIssueDialog.tsx` 的智能创建 tab；独立面板与命令入口先落地，旧入口的移除另立卡评估。\n\n## 既有系统事实\n\n- `apps/web/src/lib/smartDraft.ts`：`requestDraft()` 调 `POST /api/issues/draft`（不落库），兼容 `cards[]` 与旧单卡响应；`composeRequirementWithImages()` 把图片整理为说明文本；`mapDraftError()` 已有中文错误映射。\n- `apps/web/src/lib/draftCards.tsx`：`useDraftCards()` 与 `DraftCardsEditor()` 已统一「cards[] → 可编辑卡 → 逐张取消/创建 → invalidate」；本轮新增 `onIssuesCreated` 回调用途区分。\n- `apps/web/src/components/shell/CommandPalette.tsx`：cmdk 命令面板已挂载，可新增命令项。\n- `Docs/api.md`：`POST /api/issues/:id/dispatch` 与 `GET /api/issues/:id/runs` 已存在，可承接创建后派发与运行态入口。\n- 测试基线：`src/test/smartCreate.test.tsx` + `src/test/draftCards.test.tsx` 共 12 例通过。\n\n## 方案\n\n采用方案 B：独立智能创建面板。\n\n### 模块边界\n\n- 新增 `apps/web/src/components/topbar/SmartCreatePanel.tsx`：独立 UI 与三步流程状态。\n- `apps/web/src/lib/smartCreateEvents.ts`：跨组件打开面板的事件常量与 `openSmartCreate()`。\n- `apps/web/src/App.tsx`：挂载面板并处理打开事件。\n- `CommandPalette.tsx`：新增「智能创建」命令（`palette-item-smart-create`），打开面板。\n- `apps/web/src/api/endpoints.ts`：新增 `dispatchIssue()` 封装 `POST /api/issues/:id/dispatch`。\n- `draftCards.tsx`：不改公共契约，新增可选 `onIssuesCreated` 回调供独立面板汇总创建结果。\n- `NewIssueDialog.tsx`：本轮不改，保留旧入口，避免扩大写范围。\n\n### 关键流程\n\n1. 输入：需求文本、执行适配器、优先级、可选图片说明。\n2. 生成：调用 `requestDraft()`；生成中可取消，显示进度/耗时；错误用中文提示并保留原文。\n3. 审阅：`DraftCardsEditor` 展示草稿卡，可编辑标题/正文、跳过、逐张创建。\n4. 落库：先创建任务；默认只创建并展示结果。\n5. 派发：用户显式选择「创建并派发」时，`window.confirm` 二次确认后调用 `POST /api/issues/:id/dispatch`，结果区提供 run 状态入口。\n\n### API\n\n- 不新增服务端接口。\n- `POST /api/issues/draft`：生成草稿。\n- `POST /api/issues`：落库。\n- `POST /api/issues/:id/dispatch`：显式派发。\n- `GET /api/issues/:id/runs`：运行态入口。\n\n## 验收\n\n- 现有 12 例基线保持绿。\n- 新增单测覆盖：事件打开面板、生成成功进入草稿审阅、默认只创建、派发二次确认、失败态保留输入。\n- 反向验证：把派发二次确认改为自动派发时，相关测试失败。\n- 真实浏览器：走通「描述 → 生成 → 编辑 → 仅创建」与「描述 → 生成 → 创建并派发」两条路径。\n- `tsc --noEmit`、定向 eslint、`pnpm build` 本卡文件零新增违规。\n\n## 落地结果\n\n- 实现文件：`apps/web/src/components/topbar/SmartCreatePanel.tsx`、`apps/web/src/lib/smartCreateEvents.ts`、`apps/web/src/App.tsx`、`apps/web/src/api/endpoints.ts`、`apps/web/src/lib/draftCards.tsx`、`apps/web/src/components/shell/CommandPalette.tsx` 及对应测试。\n- 验证结果：定向 vitest 4 文件 / 20 例通过；反向测试 RED→GREEN；`tsc --noEmit`、定向 eslint、`pnpm --filter @agentboard/web build` 均退出码 0。\n- 浏览器实机：默认流程 `issuePosts=2, dispatchPosts=0, confirmCalls=0`；派发流程 `issuePosts=2, dispatchPosts=2, confirmCalls=1`，确认文案与派发通知均与方案一致。控制台只有 Vite HMR WebSocket 警告。\n\n## 风险与回滚\n\n- 风险：派发按钮可能改变默认创建语义。缓解：默认只创建，派发需二次确认。\n- 风险：图片仍非像素识别。缓解：界面明确写「图片转文字说明」。\n- 风险：旧智能创建 tab 仍保留，入口短期内不统一。缓解：新面板由命令面板直达，旧入口移除另立卡。\n- 回滚：保留 NewIssueDialog 手动创建路径；新面板与命令入口可独立回退。\n\n"
   },
   {
    "fileName": "task-fetch-convergence.md",

@@ -2,13 +2,13 @@
 id: 868fac25-28f3-40a8-a9ed-3ea094355214
 slug: multica-porting-blueprint
 title: "multica 移植蓝图：执行域重建+触发交互+ACP"
-revision: 3
+revision: 4
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: chat
 category: design
-landed: proposed
+landed: partial
 sources:
   - source_id: "file:refs-multica"
     source_type: file
@@ -29,10 +29,10 @@ evidence:
     locator: "apps/server/src/api/routes.ts:355"
   - source_id: "file:agentboard"
     locator: "apps/server/src/db/schema.ts:98-109"
-content_hash: 9860df2d9be332d7e7d2a57491a47120c719ba05b95bbdf41eaf595d9316825b
+content_hash: 86edff254f059e05ee70ac27bcc15f7b91f4355076aa3ea075f0a8bd0b250f91
 expires_at: null
 created_at: 1796179937979
-updated_at: 1796194415534
+updated_at: 1796222988766
 created_by: opencode-ses_dcb6a
 updated_by: kb-cli
 change_note: ""
@@ -81,7 +81,7 @@ AgentBoard 旧实现只有一条 `reuse_session==='last'` SQL（git show b372899
 ### P1 触发与交互（用户点名要的「评论区交流」「聊天触发动作」）
 5. **评论触发路由**：@agent/@squad 显式 mention 优先，隐式回落 assignee/thread-parent/conversation；/note 不触发；同 agent 去重；等待 run 合并后续评论（coalesce）。参考 handler/comment.go:2738 computeCommentAgentTriggers + util/mention.go:50。AgentBoard 旧版是「占用者唤醒」（claimed_by+session_id），比 multica 粗糙，建议直接上 mention 路由。
 6. **发送前 trigger preview + chips**：POST preview 返回每个收件人将发生什么；前端 chip 显示动作菜单（steer/after_run/restart/start/skip），blocked 目标显名警告。参考 comment-trigger-chips.tsx:33-44、use-comment-trigger-preview.ts:12（debounce 300ms）、core/issues/run-steering.ts:36-118（RecipientAction 模型可直接翻译成 TS 共用类型）。
-7. **steer（运行中追加输入）**：supplement 表(pending/delivering/delivered/failed)+daemon poll/WS 提示+注入。ACP 通道天然支持（session/prompt 二次调用或厂商 steer RPC）；stream-json 通道按厂商能力降级为 after_run。回执 SteerBadge 挂评论上。参考 task_supplement.go:317、migrations/538。
+7. **steer（运行中追加输入）**【已落地，卡 77a8bc15】：`run_supplement` 表(pending/delivering/delivered/failed + failure_reason/attempt_count/delivered_at) + `agent_run.supplement_capability` 能力列（steer/after_run）+ 注入 + WS `supplement.changed` + 回执 SteerBadge 挂评论。注入能力由 `TurnHandle.supplement?`（adapters 可选成员）声明；未实现 supplement 的适配器降级 after_run（回执 pending，下一轮 run start 时并入 prompt 并置 delivered）。run 终态时 delivering 回执落 failed(turn_ended)。注入为 fire-and-forget（httpMutation 要求同步返回）。参考 task_supplement.go:317、migrations/538。
 8. **chat 私聊域**：per-user×per-agent 会话、⌘J 浮窗+整页、停止未产出退回输入框、quick_actions pills。旧 ChatPanel/Composer/MessageList 可作起点但按 multica 交互重做：live 行与落库行共享 key `task:<taskId>` 防重挂（chat-message-list.tsx:156-174）、闭合 fence 才升级富块（streaming-fence.ts:6-25）、live-end latch 跟随状态机（transcript-follow.ts:1-30）。
 
 ### P2 执行可视化（multica UI 最值得抄的部分）
@@ -146,3 +146,4 @@ TimelineItem 判别联合 run|comment|resolved-bar|activity-group（packages/vie
 - 瓶颈在 CLI 子进程与 LLM 网络，不在 server 语言；better-sqlite3 同步驱动单机足够。sherpa-onnx-node 语音无成熟 Rust 等价绑定（未核）。
 - multica 用 Go 单二进制+daemon 同语言复用 pkg/agent；我们单机形态执行器放 server 进程内即可，不需要为语言统一而换语言。
 - 若未来要多机 daemon 分发，再评估把执行器单独抽进程（语言仍可 TS）；Rust 收益（内存/单二进制分发）对本地单人工具不构成决策因素。
+
