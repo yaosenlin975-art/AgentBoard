@@ -16,7 +16,7 @@ import {
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
 type OcrHandler = (event: { payload: { text: string } }) => void;
 
-function installTauri(selection: { pngDataUrl: string } | null = null): { invoke: ReturnType<typeof vi.fn>; listen: ReturnType<typeof vi.fn> } {
+function installTauri(selection: { pngDataUrl: string; width?: number; height?: number } | null = null): { invoke: ReturnType<typeof vi.fn>; listen: ReturnType<typeof vi.fn> } {
   const invoke = vi.fn(async (command: string) => {
     if (command === 'capture_selection') return selection;
     if (command === 'ocr_available') return { available: true, maxImageDimension: 4096 };
@@ -41,6 +41,23 @@ describe('captureBridge', () => {
   it('非 PNG data URL 视为没有选区', async () => {
     installTauri({ pngDataUrl: 'https://example.test/shot.png' });
     await expect(readCaptureSelection()).resolves.toBeNull();
+  });
+
+  it('卡 ce3feee2 D：capture_selection 带正有限尺寸时成对透传给浮窗', async () => {
+    const { invoke } = installTauri({ pngDataUrl: PNG, width: 640, height: 360 });
+    await expect(readCaptureSelection()).resolves.toEqual({ pngDataUrl: PNG, width: 640, height: 360 });
+    expect(invoke).toHaveBeenCalledWith('capture_selection');
+  });
+
+  it('卡 ce3feee2 D：尺寸不完整或非法（缺一/0/NaN/Infinity）时整对忽略', async () => {
+    installTauri({ pngDataUrl: PNG, width: 640 });
+    await expect(readCaptureSelection()).resolves.toEqual({ pngDataUrl: PNG });
+    installTauri({ pngDataUrl: PNG, width: 0, height: 360 });
+    await expect(readCaptureSelection()).resolves.toEqual({ pngDataUrl: PNG });
+    installTauri({ pngDataUrl: PNG, width: Number.NaN, height: 360 });
+    await expect(readCaptureSelection()).resolves.toEqual({ pngDataUrl: PNG });
+    installTauri({ pngDataUrl: PNG, width: Number.POSITIVE_INFINITY, height: 360 });
+    await expect(readCaptureSelection()).resolves.toEqual({ pngDataUrl: PNG });
   });
 
   it('读取 OCR 可用性，调用 ocr_available 并保留尺寸上限', async () => {

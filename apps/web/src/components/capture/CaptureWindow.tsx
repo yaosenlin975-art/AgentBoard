@@ -2,6 +2,7 @@
  * capture 浮窗（卡 9ae978b8）：工作区必选 + OCR 文本可编辑 + 截图缩略图 + 生成任务。
  * 复用 POST /api/issues/draft 与 NewIssueDialog 的多卡编辑器；选区截图由 capture_selection 拉取，
  * OCR 文本由 capture://ocr-ready 注入，本卡不接 OCR 实现，初始为空串。适配器失败时文本与截图原样保留。
+ * 卡 ce3feee2：去外框描边、✕ 图标关闭、手动/智能分段（默认手动）、截图先标注再进表单。
  */
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -29,10 +30,16 @@ import {
   type DraftAdapter,
 } from '../../lib/smartDraft';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
+import { CaptureAnnotator } from './CaptureAnnotator';
 
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
 const DATA_IMAGE = /^data:(image\/png|image\/jpeg|image\/webp);base64,(.+)$/i;
+// 卡 ce3feee2 C：分段切换样式，选中态跟随 NewIssueDialog 的 tab（bg-accent-soft text-accent）。
+const MODE_TAB_ACTIVE =
+  'rounded px-3 py-1 text-sm font-medium text-accent bg-accent-soft ab-transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
+const MODE_TAB_IDLE =
+  'rounded px-3 py-1 text-sm text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800 ab-transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
 interface UploadedScreenshot {
   attachmentIds: string[];
@@ -65,6 +72,11 @@ export function CaptureWindow() {
   const [screenshotMarkdown, setScreenshotMarkdown] = useState<string | null>(null);
   // e05c2e90：手动创建的任务标题，默认取识别文本首行。
   const [manualTitle, setManualTitle] = useState('');
+  // 卡 ce3feee2 C：创建方式分段，默认手动；requirement/manualTitle 跨模式共享，切换不丢文本。
+  const [createMode, setCreateMode] = useState<'manual' | 'smart'>('manual');
+  // 卡 ce3feee2 D：标注阶段开关与选区物理尺寸（null = 尺寸未知，不可标注）。
+  const [annotating, setAnnotating] = useState(false);
+  const [annotatorSize, setAnnotatorSize] = useState<{ width: number; height: number } | null>(null);
 
   const draftCards = useDraftCards({
     workspaceId,
@@ -102,6 +114,21 @@ export function CaptureWindow() {
         setImagePath(selection.pngDataUrl);
         setNotice('已载入本次截图，等待 OCR 识别结果');
         if (!ocrReceived.current) setOcrRunning(true);
+        // 卡 ce3feee2 D：优先用壳侧随截图带来的物理像素尺寸；旧壳不带时用 Image 解码兜底。
+        const applySize = (width: number, height: number): void => {
+          setAnnotatorSize({ width, height });
+          setAnnotating(true);
+        };
+        if (typeof selection.width === 'number' && typeof selection.height === 'number') {
+          applySize(selection.width, selection.height);
+          return;
+        }
+        const probe = new Image();
+        probe.onload = () => {
+          if (cancelled || probe.naturalWidth <= 0 || probe.naturalHeight <= 0) return;
+          applySize(probe.naturalWidth, probe.naturalHeight);
+        };
+        probe.src = selection.pngDataUrl;
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
@@ -145,8 +172,17 @@ export function CaptureWindow() {
     }
     setNotice(payload.notice ?? '未识别到文字，可手动输入');
   };
+  // 卡 ce3feee2 D：标注导出替换截图原图；取消则保留原图直接进表单。
+  const handleAnnotateExport = (pngDataUrl: string): void => {
+    setImagePath(pngDataUrl);
+    setAnnotating(false);
+    setNotice('已应用标注后的截图');
+  };
 
-
+  const handleAnnotateCancel = (): void => {
+    setAnnotating(false);
+    setNotice('已保留原始截图，未应用标注');
+  };
   const thumbnailSrc = captureImageSrc(imagePath);
   const canGenerate = workspaceId !== '' && requirement.trim() !== '' && !generating && !uploading && !ocrRunning;
   const canCreateDirect = workspaceId !== '' && manualTitle.trim() !== '' && !generating && !uploading && !ocrRunning;
@@ -284,17 +320,45 @@ export function CaptureWindow() {
 
   return (
     <main data-testid="capture-window" aria-label="截图捕获浮窗" className="h-full w-full overflow-auto bg-surface-page p-4 text-ink">
-      <div className="mx-auto flex min-h-full w-full max-w-[520px] flex-col gap-3 rounded-lg border border-hairline bg-surface-card p-5 shadow-xl">
-        {/* e05c2e90：decorations(false) 后的自绘标题栏，整条可拖动。 */}
+      {/* 卡 ce3feee2 A：去掉卡片外框描边，保留圆角/背景/阴影。 */}
+      <div data-testid="capture-card" className="mx-auto flex min-h-full w-full max-w-[520px] flex-col gap-3 rounded-lg bg-surface-card p-5 shadow-xl">
+        {/* 卡 ce3feee2 B：decorations(false) 自绘标题栏整条可拖动；去标题栏描边，关闭改 ✕ 图标按钮。 */}
         <div
           data-tauri-drag-region="deep"
-          className="-m-5 mb-3 flex h-8 shrink-0 items-center justify-between border-b border-hairline bg-surface-raised px-3 select-none"
+          className="-m-5 mb-3 flex h-8 shrink-0 items-center justify-between bg-surface-raised px-3 select-none"
         >
           <span data-tauri-drag-region="deep" className="text-xs font-semibold text-ink-3">AgentBoard 截图生成任务</span>
-          <button type="button" data-testid="capture-close" onClick={invokeCaptureClose} className={BUTTON_SECONDARY}>
-            关闭
+          <button
+            type="button"
+            data-testid="capture-close"
+            onClick={invokeCaptureClose}
+            aria-label="关闭"
+            title="关闭"
+            className="flex size-7 items-center justify-center rounded-full text-ink-3 ab-transition hover:bg-black/10 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:hover:bg-white/10 motion-reduce:transition-none"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
         </div>
+        {annotating && annotatorSize !== null && imagePath !== null ? (
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h1 className="text-sm font-semibold">标注本次截图</h1>
+              <p className="text-xs text-ink-3">支持圆环/矩形/文字/箭头；导出带入任务，跳过则直接用原图</p>
+            </div>
+            <div className="min-w-0 flex-1 overflow-auto">
+              <CaptureAnnotator
+                imageSrc={imagePath}
+                width={annotatorSize.width}
+                height={annotatorSize.height}
+                onExport={handleAnnotateExport}
+                onCancel={handleAnnotateCancel}
+              />
+            </div>
+          </div>
+        ) : (
+          <>
         <header className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-base font-semibold">从截图生成任务</h1>
@@ -317,41 +381,84 @@ export function CaptureWindow() {
           </select>
         </label>
 
-        <label className="flex min-h-0 flex-1 flex-col text-sm">
-          <span className="mb-1 block text-neutral-600 dark:text-neutral-300">识别文本（可编辑）</span>
-          <textarea
-            data-testid="capture-requirement"
-            rows={5}
-            value={requirement}
-            onChange={(event) => setRequirement(event.target.value)}
-            placeholder="截图识别结果会填在这里，可直接修改"
-            className={`${inputCls} min-h-[7.5rem] flex-1 resize-none`}
-          />
-        </label>
-
-        {/* e05c2e90：手动建卡入口，标题默认取识别文本首行。 */}
-        <div className="flex items-end gap-2">
-          <label className="min-w-0 flex-1 text-sm">
-            <span className="mb-1 block text-neutral-600 dark:text-neutral-300">任务标题（直接创建）</span>
-            <input
-              data-testid="capture-manual-title"
-              value={manualTitle}
-              onChange={(event) => setManualTitle(event.target.value)}
-              placeholder="默认取识别文本首行，可修改"
-              className={inputCls}
-            />
-          </label>
+        {/* 卡 ce3feee2 C：手动/智能分段切换，默认手动；requirement/manualTitle 是共享 state，切换不丢 OCR 已灌入文本。 */}
+        <div role="tablist" aria-label="创建方式" className="flex items-center gap-1">
           <button
             type="button"
-            data-testid="capture-create-direct"
-            onClick={() => void createDirect()}
-            disabled={!canCreateDirect}
-            title={ocrRunning ? 'OCR 识别中' : workspaceId === '' ? '请先选择工作区' : manualTitle.trim() === '' ? '请先填写任务标题' : undefined}
-            className={BUTTON_PRIMARY}
+            role="tab"
+            data-testid="capture-mode-manual"
+            aria-selected={createMode === 'manual'}
+            onClick={() => setCreateMode('manual')}
+            className={createMode === 'manual' ? MODE_TAB_ACTIVE : MODE_TAB_IDLE}
           >
-            {generating ? '创建中…' : '直接创建'}
+            手动创建
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-testid="capture-mode-smart"
+            aria-selected={createMode === 'smart'}
+            onClick={() => setCreateMode('smart')}
+            className={createMode === 'smart' ? MODE_TAB_ACTIVE : MODE_TAB_IDLE}
+          >
+            智能创建
           </button>
         </div>
+
+        {createMode === 'manual' ? (
+          <>
+            {/* e05c2e90：手动标题，默认取识别文本首行。 */}
+            <label className="block text-sm">
+              <span className="mb-1 block text-neutral-600 dark:text-neutral-300">任务标题</span>
+              <input
+                data-testid="capture-manual-title"
+                value={manualTitle}
+                onChange={(event) => setManualTitle(event.target.value)}
+                placeholder="默认取识别文本首行，可修改"
+                className={inputCls}
+              />
+            </label>
+            <label className="flex min-h-0 flex-1 flex-col text-sm">
+              <span className="mb-1 block text-neutral-600 dark:text-neutral-300">任务描述（可留空）</span>
+              <textarea
+                data-testid="capture-requirement"
+                rows={5}
+                value={requirement}
+                onChange={(event) => setRequirement(event.target.value)}
+                placeholder="手动输入任务描述；截图识别结果也会填在这里"
+                className={`${inputCls} min-h-[7.5rem] flex-1 resize-none`}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <label className="flex min-h-0 flex-1 flex-col text-sm">
+              <span className="mb-1 block text-neutral-600 dark:text-neutral-300">识别文本（可编辑）</span>
+              <textarea
+                data-testid="capture-requirement"
+                rows={5}
+                value={requirement}
+                onChange={(event) => setRequirement(event.target.value)}
+                placeholder="截图识别结果会填在这里，可直接修改"
+                className={`${inputCls} min-h-[7.5rem] flex-1 resize-none`}
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block text-neutral-600 dark:text-neutral-300">执行方式</span>
+              <select
+                data-testid="capture-adapter"
+                value={adapter}
+                onChange={(event) => setAdapter(event.target.value as DraftAdapter)}
+                className={inputCls}
+              >
+                {DRAFT_ADAPTERS.map((value) => (
+                  <option key={value} value={value}>{ADAPTER_LABEL[value]}</option>
+                ))}
+              </select>
+            </label>
+            <DraftCardsEditor controller={draftCards} />
+          </>
+        )}
 
         <div data-testid="capture-ocr-entry" aria-disabled={ocrAvailable === false} className="text-xs">
           {ocrAvailable === false ? (
@@ -372,7 +479,19 @@ export function CaptureWindow() {
 
         {thumbnailSrc !== null && (
           <div className="space-y-1">
-            <p className="text-sm text-neutral-600 dark:text-neutral-300">截图缩略图</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm text-neutral-600 dark:text-neutral-300">截图缩略图</p>
+              {annotatorSize !== null && (
+                <button
+                  type="button"
+                  data-testid="capture-annotate"
+                  onClick={() => setAnnotating(true)}
+                  className="text-xs text-accent ab-transition hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+                >
+                  编辑标注
+                </button>
+              )}
+            </div>
             <img
               data-testid="capture-thumbnail"
               src={thumbnailSrc}
@@ -381,22 +500,6 @@ export function CaptureWindow() {
             />
           </div>
         )}
-
-        <label className="block text-sm">
-          <span className="mb-1 block text-neutral-600 dark:text-neutral-300">执行方式</span>
-          <select
-            data-testid="capture-adapter"
-            value={adapter}
-            onChange={(event) => setAdapter(event.target.value as DraftAdapter)}
-            className={inputCls}
-          >
-            {DRAFT_ADAPTERS.map((value) => (
-              <option key={value} value={value}>{ADAPTER_LABEL[value]}</option>
-            ))}
-          </select>
-        </label>
-
-        <DraftCardsEditor controller={draftCards} />
 
         {notice !== null && <p data-testid="capture-status" role="status" className="text-xs text-accent">{notice}</p>}
         {error !== null && (
@@ -410,17 +513,32 @@ export function CaptureWindow() {
         )}
 
         <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3">
-          <button
-            type="button"
-            data-testid="capture-generate"
-            onClick={() => void generate()}
-            disabled={!canGenerate}
-            title={ocrRunning ? 'OCR 识别中，可先编辑文本' : workspaceId === '' ? '请先选择工作区' : requirement.trim() === '' ? '请先填写识别文本' : undefined}
-            className={BUTTON_PRIMARY}
-          >
-            {generating ? '生成中…' : '生成任务'}
-          </button>
+          {createMode === 'manual' ? (
+            <button
+              type="button"
+              data-testid="capture-create-direct"
+              onClick={() => void createDirect()}
+              disabled={!canCreateDirect}
+              title={ocrRunning ? 'OCR 识别中' : workspaceId === '' ? '请先选择工作区' : manualTitle.trim() === '' ? '请先填写任务标题' : undefined}
+              className={BUTTON_PRIMARY}
+            >
+              {generating ? '创建中…' : '创建任务'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="capture-generate"
+              onClick={() => void generate()}
+              disabled={!canGenerate}
+              title={ocrRunning ? 'OCR 识别中，可先编辑文本' : workspaceId === '' ? '请先选择工作区' : requirement.trim() === '' ? '请先填写识别文本' : undefined}
+              className={BUTTON_PRIMARY}
+            >
+              {generating ? '生成中…' : '生成任务'}
+            </button>
+          )}
         </div>
+          </>
+        )}
       </div>
     </main>
   );

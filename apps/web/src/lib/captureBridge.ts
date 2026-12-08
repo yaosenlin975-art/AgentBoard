@@ -1,6 +1,6 @@
 /**
  * capture 浮窗与桌面壳的契约桥（设计稿 §5，capture-2 返工后的原生覆盖层契约）：
- * - 浮窗挂载后拉取本次选区：invoke('capture_selection') → { pngDataUrl }
+ * - 浮窗挂载后拉取本次选区：invoke('capture_selection') → { pngDataUrl, width?, height? }
  * - 关闭浮窗：invoke('capture_close')
  * - 只读探活：invoke('ocr_available') → { available, maxImageDimension }
  * - 壳 → Web：capture://ocr-ready，payload { text } | { text: '', notice } | { error }
@@ -10,6 +10,10 @@
 export interface CaptureSelection {
   /** 选区 PNG，data:image/png;base64,...；壳侧从 CaptureState 位图裁切编码。 */
   pngDataUrl: string;
+  /** 选区物理像素宽，与 height 成对出现；旧壳/浏览器可能不带，Web 侧用 Image 解码兜底。 */
+  width?: number;
+  /** 选区物理像素高；任一非正或非有限数则整对忽略。 */
+  height?: number;
 }
 
 export interface CaptureOcrPayload {
@@ -40,7 +44,7 @@ function internals(): TauriInternals | undefined {
 
 const PNG_DATA_URL = /^data:image\/png;base64,/i;
 
-/** 读取壳侧本次选区截图；浏览器或没有选区时返回 null。 */
+/** 读取壳侧本次选区截图（可带物理像素尺寸）；浏览器或没有选区时返回 null。 */
 export async function readCaptureSelection(): Promise<CaptureSelection | null> {
   const tauri = internals();
   if (tauri === undefined) return null;
@@ -48,10 +52,14 @@ export async function readCaptureSelection(): Promise<CaptureSelection | null> {
   if (result === null || typeof result?.pngDataUrl !== 'string' || !PNG_DATA_URL.test(result.pngDataUrl)) {
     return null;
   }
-  return { pngDataUrl: result.pngDataUrl };
+  // 卡 ce3feee2 D：尺寸是成对契约，两个都是正有限数才透传，供标注画布免解码直接用。
+  const size = typeof result.width === 'number' && Number.isFinite(result.width) && result.width > 0
+    && typeof result.height === 'number' && Number.isFinite(result.height) && result.height > 0
+    ? { width: result.width, height: result.height }
+    : null;
+  return size === null ? { pngDataUrl: result.pngDataUrl } : { pngDataUrl: result.pngDataUrl, ...size };
 }
 
-/** 读取 OCR 引擎可用性；浏览器或命令不可用时返回 null（状态未知，不阻塞手动输入）。 */
 export async function readOcrAvailability(): Promise<OcrAvailability | null> {
   const tauri = internals();
   if (tauri === undefined) return null;

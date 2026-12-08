@@ -13,7 +13,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 let invokeMock: ReturnType<typeof vi.fn>;
 
 function installTauri(
-  selection: { pngDataUrl: string } | null = null,
+  selection: { pngDataUrl: string; width?: number; height?: number } | null = null,
   availability: { available: boolean; maxImageDimension: number } = { available: true, maxImageDimension: 4096 },
   replay: Record<string, unknown> | null = null,
 ): void {
@@ -39,7 +39,7 @@ function mockDraft(cards: Record<string, unknown>[], status = 200): void {
 }
 
 function renderWindow(
-  selection: { pngDataUrl: string } | null = null,
+  selection: { pngDataUrl: string; width?: number; height?: number } | null = null,
   availability: { available: boolean; maxImageDimension: number } = { available: true, maxImageDimension: 4096 },
   replay: Record<string, unknown> | null = null,
 ): void {
@@ -53,6 +53,20 @@ function renderWindow(
 }
 
 beforeEach(() => {
+  // 卡 ce3feee2 D：标注导出走 canvas；jsdom 无 2D 上下文，用记录型 Proxy 顶住，toDataURL 回读位图尺寸。
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+    const store: Record<PropertyKey, unknown> = {};
+    return new Proxy(store, {
+      get: (target, prop) => (prop in target ? target[prop] : () => undefined),
+      set: (target, prop, value) => {
+        target[prop] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function toDataUrlStub(this: HTMLCanvasElement) {
+    return `data:image/png;base64,${this.width}x${this.height}`;
+  });
   server.use(
     http.get('/api/workspaces', () => HttpResponse.json(WORKSPACES)),
     http.post('/api/workspaces/:workspaceId/attachments', () =>
@@ -71,17 +85,24 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  vi.restoreAllMocks();
 });
 
 describe('capture 浮窗', () => {
-  it('列出全部工作区；未选工作区时生成禁用，选后启用且不记忆上次选择', async () => {
+  it('列出全部工作区；默认手动创建，切到智能后生成按钮随文本与工作区启用', async () => {
     mockDraft([draftCard('c1', '标题')]);
     renderWindow();
 
-    const generate = screen.getByTestId('capture-generate');
-    expect(generate).toBeDisabled();
+    // 卡 ce3feee2 C：默认手动，只有直建按钮，无生成按钮
+    expect(screen.getByTestId('capture-mode-manual')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('capture-create-direct')).toBeInTheDocument();
+    expect(screen.queryByTestId('capture-generate')).not.toBeInTheDocument();
     expect(await screen.findByRole('option', { name: '任务看板' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '另一个项目' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
+    const generate = screen.getByTestId('capture-generate');
+    expect(generate).toBeDisabled();
 
     await userEvent.type(screen.getByTestId('capture-requirement'), '截图里的需求');
     expect(generate).toBeDisabled();
@@ -107,6 +128,7 @@ describe('capture 浮窗', () => {
       }),
     );
     renderWindow();
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
 
     await userEvent.type(screen.getByTestId('capture-requirement'), '1. 直接建卡');
     await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
@@ -128,6 +150,7 @@ describe('capture 浮窗', () => {
       return HttpResponse.json({ id: `new-${created.length}` });
     }));
     renderWindow();
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
 
     await userEvent.type(screen.getByTestId('capture-requirement'), '1. 第一张\n2. 第二张');
     await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
@@ -175,6 +198,7 @@ describe('capture 浮窗', () => {
       }),
     );
     renderWindow({ pngDataUrl: PNG });
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
 
     await act(async () => {
       window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '带截图的需求' } }));
@@ -198,6 +222,7 @@ describe('capture 浮窗', () => {
       return HttpResponse.json({ id: `new-${created.length}` });
     }));
     renderWindow({ pngDataUrl: PNG });
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
 
     await act(async () => {
       window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '拆两条的需求' } }));
@@ -223,6 +248,7 @@ describe('capture 浮窗', () => {
       HttpResponse.json({ error: { code: 'DRAFT_ADAPTER_FAILED', message: '适配器无响应' } }, { status: 502 }),
     ));
     renderWindow({ pngDataUrl: PNG });
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
 
     await act(async () => {
       window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '截图识别的需求' } }));
@@ -251,16 +277,27 @@ describe('capture 浮窗', () => {
     expect(screen.getByTestId('capture-thumbnail')).toHaveAttribute('src', PNG);
   });
 
-  it('关闭按钮调用 capture_close', async () => {
+  it('卡 ce3feee2 A/B：外框无描边，关闭为 ✕ 图标按钮且调用 capture_close', async () => {
     renderWindow();
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('capture_selection'));
 
-    await userEvent.click(screen.getByTestId('capture-close'));
+    const card = screen.getByTestId('capture-card');
+    expect(card.className).not.toContain('border');
+    expect((card.firstElementChild as HTMLElement).className).not.toContain('border');
+
+    const close = screen.getByTestId('capture-close');
+    expect(close).toHaveAttribute('aria-label', '关闭');
+    expect(close).toHaveAttribute('title', '关闭');
+    expect(close.textContent).not.toContain('关闭');
+    expect(close.querySelector('svg')).not.toBeNull();
+
+    await userEvent.click(close);
     expect(invokeMock).toHaveBeenCalledWith('capture_close');
   });
 
   it('没有选区时不出缩略图，仍可手填文本生成', async () => {
     renderWindow();
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('capture_selection'));
 
     expect(screen.queryByTestId('capture-thumbnail')).not.toBeInTheDocument();
@@ -303,6 +340,7 @@ describe('capture 浮窗', () => {
 
   it('零行识别用 notice 而非错误；识别中 textarea 可编辑但禁止生成', async () => {
     renderWindow({ pngDataUrl: PNG });
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
     await waitFor(() => expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 识别中'));
 
     await userEvent.type(screen.getByTestId('capture-requirement'), '手填内容');
@@ -389,5 +427,84 @@ describe('capture 浮窗', () => {
     expect(screen.getByTestId('capture-create-direct')).toBeEnabled();
     await userEvent.clear(screen.getByTestId('capture-manual-title'));
     expect(screen.getByTestId('capture-create-direct')).toBeDisabled();
+  });
+
+  it('卡 ce3feee2 C：默认手动模式；切换分段不丢共享文本', async () => {
+    renderWindow({ pngDataUrl: PNG });
+
+    expect(screen.getByTestId('capture-mode-manual')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('capture-create-direct')).toBeInTheDocument();
+    expect(screen.queryByTestId('capture-generate')).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByTestId('capture-manual-title'), '手动标题');
+    await userEvent.type(screen.getByTestId('capture-requirement'), '共享的需求描述');
+
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
+    expect(screen.getByTestId('capture-mode-smart')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('capture-mode-manual')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.queryByTestId('capture-create-direct')).not.toBeInTheDocument();
+    expect(screen.getByTestId('capture-generate')).toBeInTheDocument();
+    expect(screen.getByTestId('capture-adapter')).toBeInTheDocument();
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('共享的需求描述');
+
+    await userEvent.click(screen.getByTestId('capture-mode-manual'));
+    expect(screen.getByTestId('capture-manual-title')).toHaveValue('手动标题');
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('共享的需求描述');
+  });
+
+  it('卡 ce3feee2 D：带尺寸的选区先标注，导出替换缩略图并回到表单', async () => {
+    renderWindow({ pngDataUrl: PNG, width: 800, height: 400 });
+
+    expect(await screen.findByTestId('capture-annotator')).toBeInTheDocument();
+    expect(screen.queryByTestId('capture-mode-manual')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('capture-export'));
+    await waitFor(() =>
+      expect(screen.getByTestId('capture-thumbnail')).toHaveAttribute('src', 'data:image/png;base64,800x400'),
+    );
+    expect(screen.getByTestId('capture-status')).toHaveTextContent('已应用标注后的截图');
+    expect(screen.queryByTestId('capture-annotator')).not.toBeInTheDocument();
+    expect(screen.getByTestId('capture-mode-manual')).toBeInTheDocument();
+  });
+
+  it('卡 ce3feee2 D：标注取消保留原图进表单，可从缩略图重新进入标注', async () => {
+    renderWindow({ pngDataUrl: PNG, width: 320, height: 240 });
+
+    await screen.findByTestId('capture-annotator');
+    await userEvent.click(screen.getByTestId('capture-cancel'));
+
+    expect(screen.queryByTestId('capture-annotator')).not.toBeInTheDocument();
+    expect(screen.getByTestId('capture-thumbnail')).toHaveAttribute('src', PNG);
+    expect(screen.getByTestId('capture-status')).toHaveTextContent('已保留原始截图，未应用标注');
+
+    await userEvent.click(screen.getByTestId('capture-annotate'));
+    expect(await screen.findByTestId('capture-annotator')).toBeInTheDocument();
+  });
+
+  it('卡 ce3feee2 D：旧壳不带尺寸时用 Image 解码兜底进入标注', async () => {
+    class FakeImage {
+      static last: FakeImage | undefined;
+      onload: (() => void) | null = null;
+      src = '';
+      naturalWidth = 640;
+      naturalHeight = 360;
+      constructor() {
+        FakeImage.last = this;
+      }
+    }
+    vi.stubGlobal('Image', FakeImage as unknown as typeof Image);
+    try {
+      renderWindow({ pngDataUrl: PNG });
+
+      await waitFor(() => expect(screen.getByTestId('capture-thumbnail')).toBeInTheDocument());
+      expect(screen.queryByTestId('capture-annotator')).not.toBeInTheDocument();
+
+      await act(async () => {
+        FakeImage.last?.onload?.();
+      });
+      expect(await screen.findByTestId('capture-annotator')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
