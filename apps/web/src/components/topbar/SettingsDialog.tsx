@@ -19,6 +19,7 @@ import { VoiceSection } from '../settings/VoiceSection';
 import {
   ACTION_LABEL,
   DEFAULT_BINDINGS,
+  captureBinding,
   formatBinding,
   hasModifier,
   loadBindings,
@@ -145,13 +146,10 @@ function ShortcutsSection() {
     event.stopPropagation();
     const action = recording;
     if (action === null) return;
-    applyBinding(action, {
-      key: event.key,
-      ctrl: event.ctrlKey,
-      alt: event.altKey,
-      shift: event.shiftKey,
-      meta: event.metaKey,
-    });
+    // 纯修饰键按下不算主键：保持录制态等下一个键，否则单按 Alt 会存成 Alt+Alt（卡 911e51f8）。
+    const binding = captureBinding(event);
+    if (binding === null) return;
+    applyBinding(action, binding);
   };
   const restoreDefaults = (): void => {
     saveBindings(DEFAULT_BINDINGS);

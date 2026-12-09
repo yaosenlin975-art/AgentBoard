@@ -143,6 +143,17 @@ describe('全局快捷键（App 壳集成）', () => {
     expect(await screen.findByTestId('new-issue-form')).toBeInTheDocument();
   });
 
+  it('Alt+N 绑定生效：按 Alt+N 唤起新建任务弹窗（卡 911e51f8）', async () => {
+    saveBindings({ ...DEFAULT_BINDINGS, 'new-issue': { key: 'n', alt: true, ctrl: false, shift: false, meta: false } });
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
+    // 旧裸键不再触发
+    fireEvent.keyDown(window, { key: 'n' });
+    expect(screen.queryByTestId('new-issue-form')).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'n', altKey: true });
+    expect(await screen.findByTestId('new-issue-form')).toBeInTheDocument();
+  });
+
   // P3-16：命令面板（Ctrl+K）与快捷键表（?）
   it('Ctrl+K：打开命令面板，Esc 关闭', async () => {
     renderApp();
@@ -270,6 +281,21 @@ describe('设置页快捷键段（录制 / 冲突 / 恢复默认）', () => {
     fireEvent.keyDown(screen.getByTestId('shortcut-recording-view:board'), { key: 'Escape' });
     expect(screen.queryByTestId('shortcut-recording-view:board')).not.toBeInTheDocument();
     expect(loadBindings()['view:board']).toEqual(DEFAULT_BINDINGS['view:board']);
+  });
+
+  it('纯修饰键不落库：单按 Alt 保持录制态，再按 N 存成 Alt+N（卡 911e51f8）', () => {
+    renderSettings();
+    fireEvent.click(screen.getByTestId('shortcut-edit-new-issue'));
+    // 单独按下 Alt：event.key==='Alt' 且 altKey=true，旧实现会存成 Alt+Alt
+    fireEvent.keyDown(screen.getByTestId('shortcut-recording-new-issue'), { key: 'Alt', altKey: true });
+    expect(screen.getByTestId('shortcut-recording-new-issue')).toBeInTheDocument();
+    expect(screen.queryByTestId('settings-shortcut-error')).not.toBeInTheDocument();
+    expect(loadBindings()['new-issue']).toEqual(DEFAULT_BINDINGS['new-issue']);
+    // 修饰键不中断录制，按住 Alt 再按 N → 保存 Alt+N
+    fireEvent.keyDown(screen.getByTestId('shortcut-recording-new-issue'), { key: 'n', altKey: true });
+    expect(screen.queryByTestId('shortcut-recording-new-issue')).not.toBeInTheDocument();
+    expect(screen.getByTestId('shortcut-edit-new-issue')).toHaveTextContent('Alt+N');
+    expect(loadBindings()['new-issue']).toEqual({ key: 'n', alt: true, ctrl: false, shift: false, meta: false });
   });
 
   it('恢复默认：自定义绑定被清空回到默认表', () => {
