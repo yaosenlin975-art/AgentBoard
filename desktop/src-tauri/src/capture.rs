@@ -436,11 +436,21 @@ fn paint_frame(
 }
 
 /// 把会话位图对应本显示器的部分贴到覆盖层，叠加红白双层选框。
+/// 诊断计数器：仅首帧/失败/状态变化记录，避免每帧刷屏。
+static PAINT_DIAG_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static PAINT_DIAG_LAST_FAIL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn paint_overlay(hwnd: HWND) {
     unsafe {
         let mut ps = PAINTSTRUCT::default();
         let hdc = BeginPaint(hwnd, &mut ps);
+        let frame_no = PAINT_DIAG_COUNT.fetch_add(1, Ordering::SeqCst);
+        let first_frame = frame_no == 0;
         if hdc.is_invalid() {
+            diagnostics::error(format!(
+                "capture paint#{frame_no}: BeginPaint INVALID hwnd={hwnd:?} rcPaint={:?}",
+                ps.rcPaint
+            ));
             return;
         }
         let mut rect = RECT::default();
@@ -452,16 +462,23 @@ fn paint_overlay(hwnd: HWND) {
             Some((session.screen, session.bitmap, session.hdc))
         });
         if !ok {
+            if first_frame {
+                diagnostics::warn("capture paint#0: GetWindowRect failed");
+            }
             let _ = EndPaint(hwnd, &ps);
             return;
         }
-        let Some((screen, bitmap, session_hdc)) = session else {
+        let Some((screen, _bitmap, session_hdc)) = session else {
+            if first_frame {
+                diagnostics::warn("capture paint#0: session None (teardown race?)");
+            }
             let _ = EndPaint(hwnd, &ps);
             return;
         };
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        let mem = CreateCompatibleDC(Some(session_hdc));
-        let old = SelectObject(mem, bitmap.into());
+        // 铺底源直接用 session_hdc：grab_virtual_screen 已把冻结位图选入该 DC。
+        // 不能再建第二个 DC 重复 SelectObject 同一 HBITMAP —— GDI 拒绝（返回 NULL），
+        // 第二个 DC 只剩库存 1x1 位图，BitBlt 铺不出桌面（全屏黑 + 选框残影，卡 2ef36e54）。
         let selection = {
             let state = STATE.lock().unwrap();
             state
@@ -475,9 +492,24 @@ fn paint_overlay(hwnd: HWND) {
             w,
             h,
         };
-        let _ = paint_frame(hdc, mem, &screen, &monitor, selection);
-        SelectObject(mem, old);
-        let _ = DeleteDC(mem);
+        // 诊断：首帧记录完整上下文；后续仅失败时记录。
+        if first_frame {
+            diagnostics::info(format!(
+                "capture paint#0: hdc={hdc:?} rcPaint={:?} monitor={monitor:?} screen={screen:?} session_hdc={session_hdc:?} sel={selection:?}",
+                ps.rcPaint
+            ));
+        }
+        let frame_result = paint_frame(hdc, session_hdc, &screen, &monitor, selection);
+        let failed = frame_result.is_err();
+        let was_failing = PAINT_DIAG_LAST_FAIL.swap(failed, Ordering::SeqCst);
+        if failed || (was_failing && !failed) {
+            // 失败或从失败恢复时记录。
+            let err_msg = frame_result.as_ref().err().map(|e| format!("{e}")).unwrap_or_default();
+            let last_err = windows::Win32::Foundation::GetLastError();
+            diagnostics::error(format!(
+                "capture paint#{frame_no}: paint_frame failed={failed} err={err_msg} GetLastError={last_err:?} monitor={monitor:?} screen={screen:?} session_hdc={session_hdc:?} hdc={hdc:?}"
+            ));
+        }
         let _ = EndPaint(hwnd, &ps);
     }
 }
@@ -1178,5 +1210,249 @@ mod tests {
         // 3x3：边长恰等于描边总厚度，内框 0x0。
         let (_, inner) = marquee_rects(&rect(5, 5, 3, 3));
         assert_eq!((inner.w, inner.h), (0, 0));
+    }
+
+    /// 回归 a0192b43：真实 WS_EX_LAYERED + LWA_ALPHA 窗口上，BeginPaint HDC 的 BitBlt
+    /// 铺底是否生效。内存 HDC 测试通过不代表分层窗口合成路径通过；本测试建真实分层窗口、
+    /// 走 InvalidateRect+UpdateWindow 同步 WM_PAINT、用 GetDIBits 回读窗口位图像素。
+    /// 若铺底失效（黑屏根因），旧选框像素不会被冻结底图覆盖，断言失败。
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn layered_window_paint_frame_restores_frozen_pixels() {
+        use windows::Win32::Graphics::Gdi::{CreateDIBSection, PatBlt, WHITENESS};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWLP_USERDATA, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE,
+        };
+        const W: i32 = 64;
+        const H: i32 = 64;
+        struct TestPaintCtx {
+            frozen: HDC,
+            selection: Option<VirtualRect>,
+        }
+        // 测试专用窗口过程：WM_PAINT 里直接调 paint_frame，模拟 overlay_proc 的铺底+选框。
+        unsafe extern "system" fn test_proc(
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+        ) -> LRESULT {
+            if msg == WM_PAINT {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                if !hdc.is_invalid() {
+                    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TestPaintCtx;
+                    if !ptr.is_null() {
+                        let ctx = &*ptr;
+                        let monitor = rect(0, 0, W, H);
+                        let _ = paint_frame(hdc, ctx.frozen, &monitor, &monitor, ctx.selection);
+                    }
+                    let _ = EndPaint(hwnd, &ps);
+                }
+                return LRESULT(0);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        unsafe {
+            let hinstance = GetModuleHandleW(None).unwrap();
+            let class_name = w!("ABTestLayeredOverlay");
+            let wc = WNDCLASSW {
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(test_proc),
+                hInstance: hinstance.into(),
+                lpszClassName: PCWSTR(class_name.as_ptr()),
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+                class_name,
+                w!("AB Test Layered"),
+                WS_POPUP,
+                -2000,
+                -2000,
+                W,
+                H,
+                None,
+                None,
+                Some(hinstance.into()),
+                None,
+            )
+            .expect("CreateWindowExW layered");
+            SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA).unwrap();
+            let _ = ShowWindow(hwnd, SW_SHOWNA);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+
+            // 冻结底图：纯白 DIB section。
+            let desktop = GetDC(None);
+            let frozen = CreateCompatibleDC(Some(desktop));
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: W,
+                    biHeight: -H,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let frozen_bmp =
+                CreateDIBSection(Some(desktop), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                    .expect("CreateDIBSection frozen");
+            let old_frozen = SelectObject(frozen, frozen_bmp.into());
+            PatBlt(frozen, 0, 0, W, H, WHITENESS).unwrap();
+
+            // 回读用 compatible bitmap。
+            let readback = CreateCompatibleDC(Some(desktop));
+            let readback_bmp = CreateCompatibleBitmap(desktop, W, H);
+            let old_readback = SelectObject(readback, readback_bmp.into());
+
+            let mut ctx = TestPaintCtx {
+                frozen,
+                selection: Some(rect(8, 8, 48, 48)),
+            };
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, &mut ctx as *mut TestPaintCtx as isize);
+
+            // 第一帧：大选框。
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            let _ = UpdateWindow(hwnd);
+            pump_messages();
+            let win_dc = GetDC(Some(hwnd));
+            let _ = BitBlt(readback, 0, 0, W, H, Some(win_dc), 0, 0, SRCCOPY);
+            let _ = ReleaseDC(Some(hwnd), win_dc);
+            let first_frame = read_pixels(readback, readback_bmp, W, H);
+            let border_drawn = first_frame[8 * W as usize + 8] != 0x00ffffff;
+
+            // 第二帧：小选框（模拟拖动缩小）。旧大框区域应被冻结白底覆盖。
+            ctx.selection = Some(rect(24, 24, 16, 16));
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            let _ = UpdateWindow(hwnd);
+            pump_messages();
+            let win_dc2 = GetDC(Some(hwnd));
+            let _ = BitBlt(readback, 0, 0, W, H, Some(win_dc2), 0, 0, SRCCOPY);
+            let _ = ReleaseDC(Some(hwnd), win_dc2);
+            let second_frame = read_pixels(readback, readback_bmp, W, H);
+            let restored = second_frame[8 * W as usize + 8] == 0x00ffffff;
+            let new_border = second_frame[24 * W as usize + 24] != 0x00ffffff;
+
+            let _ = DestroyWindow(hwnd);
+            let _ = SelectObject(frozen, old_frozen);
+            let _ = DeleteObject(frozen_bmp.into());
+            let _ = DeleteDC(frozen);
+            let _ = SelectObject(readback, old_readback);
+            let _ = DeleteObject(readback_bmp.into());
+            let _ = DeleteDC(readback);
+            let _ = ReleaseDC(None, desktop);
+
+            assert!(border_drawn, "第一帧选框未画出：分层窗口 GDI 绘制完全失效");
+            assert!(
+                restored,
+                "第二帧旧选框未被冻结底图覆盖（黑屏/拖影根因）：pixel(8,8)=0x{:08x}，期望白色",
+                second_frame[8 * W as usize + 8]
+            );
+            assert!(new_border, "第二帧新选框未画出");
+        }
+    }
+
+    /// 回归 2ef36e54：生产铺底必须直接用「已选入冻结位图的会话 DC」。
+    /// 同一 HBITMAP 已被一个 DC 选中时，再 SelectObject 到第二个 DC 会失败（返回 NULL），
+    /// 第二个 DC 只剩库存 1x1 位图 → BitBlt 铺出黑色，即全屏黑 + 选框残影的根因。
+    /// 本测试固化两条：①重复选入必失败；②从会话 DC 铺底能还原冻结像素。
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn paint_source_must_be_the_session_dc() {
+        use windows::Win32::Graphics::Gdi::{PatBlt, WHITENESS};
+        unsafe {
+            let desktop = GetDC(None);
+            // 模拟 grab_virtual_screen：位图选入会话 DC 并涂白。
+            let session = CreateCompatibleDC(Some(desktop));
+            let session_bmp = CreateCompatibleBitmap(desktop, 32, 32);
+            let old_session = SelectObject(session, session_bmp.into());
+            PatBlt(session, 0, 0, 32, 32, WHITENESS).unwrap();
+
+            // ① 生产旧实现：另建 DC 再选同一 HBITMAP → GDI 拒绝。
+            let second = CreateCompatibleDC(Some(session));
+            let reselected = SelectObject(second, session_bmp.into());
+            assert!(
+                reselected.0.is_null(),
+                "同一 HBITMAP 重复选入第二个 DC 竟成功，本测试前提失效"
+            );
+
+            // ② 正确路径：目标 DC 从会话 DC 铺底，像素为冻结白色。
+            let target = CreateCompatibleDC(Some(desktop));
+            let target_bmp = CreateCompatibleBitmap(desktop, 32, 32);
+            let old_target = SelectObject(target, target_bmp.into());
+            let ok = BitBlt(target, 0, 0, 32, 32, Some(session), 0, 0, SRCCOPY);
+            let pixels = read_pixels(target, target_bmp, 32, 32);
+
+            let _ = SelectObject(second, reselected);
+            let _ = DeleteDC(second);
+            let _ = SelectObject(target, old_target);
+            let _ = DeleteObject(target_bmp.into());
+            let _ = DeleteDC(target);
+            let _ = SelectObject(session, old_session);
+            let _ = DeleteObject(session_bmp.into());
+            let _ = DeleteDC(session);
+            let _ = ReleaseDC(None, desktop);
+
+            assert!(ok.is_ok(), "从会话 DC 铺底 BitBlt 失败");
+            assert_eq!(
+                pixels[16 * 32 + 16], 0x00ffffff,
+                "会话 DC 铺底未还原冻结像素：pixel(16,16)=0x{:08x}",
+                pixels[16 * 32 + 16]
+            );
+        }
+    }
+
+    /// 泵消息队列直到空（让 UpdateWindow 触发的 WM_PAINT 真正派发）。
+    #[cfg(target_os = "windows")]
+    unsafe fn pump_messages() {
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    /// 从 compatible bitmap 回读 BGRA 像素，返回 0x00BBGGRR 数组（行优先）。
+    #[cfg(target_os = "windows")]
+    unsafe fn read_pixels(dc: HDC, bmp: HBITMAP, w: i32, h: i32) -> Vec<u32> {
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        let lines = GetDIBits(
+            dc,
+            bmp,
+            0,
+            h as u32,
+            Some(buf.as_mut_ptr() as *mut _),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        assert!(lines > 0, "GetDIBits 回读失败");
+        buf.chunks_exact(4)
+            .map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0]))
+            .collect()
     }
 }
