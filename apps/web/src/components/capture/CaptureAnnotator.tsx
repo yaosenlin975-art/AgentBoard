@@ -253,7 +253,7 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
           导出 PNG
         </button>
         <button type="button" data-testid="capture-cancel" onClick={onCancel} className={BUTTON_SECONDARY}>
-          取消
+          跳过
         </button>
       </div>
     </div>

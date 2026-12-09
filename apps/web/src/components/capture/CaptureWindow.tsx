@@ -111,7 +111,7 @@ export function CaptureWindow() {
     readCaptureSelection()
       .then((selection) => {
         if (cancelled || selection === null) return;
-        setImagePath(selection.pngDataUrl);
+        replaceScreenshot(selection.pngDataUrl);
         setNotice('已载入本次截图，等待 OCR 识别结果');
         if (!ocrReceived.current) setOcrRunning(true);
         // 卡 ce3feee2 D：优先用壳侧随截图带来的物理像素尺寸；旧壳不带时用 Image 解码兜底。
@@ -151,6 +151,13 @@ export function CaptureWindow() {
     return off;
   }, []);
 
+  // 所有换图入口统一清上传缓存，避免标注后仍引用旧附件。
+  const replaceScreenshot = (image: string): void => {
+    setImagePath(image);
+    setAttachmentIds([]);
+    setScreenshotMarkdown(null);
+  };
+
   const handleOcrPayload = (payload: CaptureOcrPayload): void => {
     ocrReceived.current = true;
     setOcrRunning(false);
@@ -160,13 +167,12 @@ export function CaptureWindow() {
       return;
     }
     if (typeof payload.text !== 'string') return;
-    if (typeof payload.imagePath === 'string' && payload.imagePath !== '') setImagePath(payload.imagePath);
+    if (typeof payload.imagePath === 'string' && payload.imagePath !== '') replaceScreenshot(payload.imagePath);
     setError(null);
     if (payload.text !== '') {
-      setRequirement(payload.text);
-      setManualTitle(payload.text.split('\n', 1)[0]?.trim().slice(0, 60) ?? '');
-      setAttachmentIds([]);
-      setScreenshotMarkdown(null);
+      const text = payload.text;
+      setRequirement((current) => current.trim() === '' ? text : current);
+      setManualTitle((current) => current.trim() === '' ? text.split('\n', 1)[0]?.trim().slice(0, 60) ?? '' : current);
       setNotice(payload.notice ?? '已载入截图识别文本，可编辑后生成任务');
       return;
     }
@@ -174,7 +180,7 @@ export function CaptureWindow() {
   };
   // 卡 ce3feee2 D：标注导出替换截图原图；取消则保留原图直接进表单。
   const handleAnnotateExport = (pngDataUrl: string): void => {
-    setImagePath(pngDataUrl);
+    replaceScreenshot(pngDataUrl);
     setAnnotating(false);
     setNotice('已应用标注后的截图');
   };
@@ -185,7 +191,7 @@ export function CaptureWindow() {
   };
   const thumbnailSrc = captureImageSrc(imagePath);
   const canGenerate = workspaceId !== '' && requirement.trim() !== '' && !generating && !uploading && !ocrRunning;
-  const canCreateDirect = workspaceId !== '' && manualTitle.trim() !== '' && !generating && !uploading && !ocrRunning;
+  const canCreateDirect = workspaceId !== '' && manualTitle.trim() !== '' && !generating && !uploading;
 
   // e05c2e90：跳过草稿智能生成，直接按手动标题建单卡。
   const createDirect = async (): Promise<void> => {
@@ -519,7 +525,7 @@ export function CaptureWindow() {
               data-testid="capture-create-direct"
               onClick={() => void createDirect()}
               disabled={!canCreateDirect}
-              title={ocrRunning ? 'OCR 识别中' : workspaceId === '' ? '请先选择工作区' : manualTitle.trim() === '' ? '请先填写任务标题' : undefined}
+              title={workspaceId === '' ? '请先选择工作区' : manualTitle.trim() === '' ? '请先填写任务标题' : undefined}
               className={BUTTON_PRIMARY}
             >
               {generating ? '创建中…' : '创建任务'}

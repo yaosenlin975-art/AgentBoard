@@ -306,7 +306,7 @@ describe('capture 浮窗', () => {
     expect(screen.getByTestId('capture-generate')).toBeEnabled();
   });
 
-  it('ocr-ready 成功事件填入可编辑 textarea，识别结束后解除 loading', async () => {
+  it('晚到 OCR 保留手填描述，只补空标题；切换模式不丢内容', async () => {
     renderWindow({ pngDataUrl: PNG });
     await waitFor(() => expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 识别中'));
 
@@ -315,7 +315,10 @@ describe('capture 浮窗', () => {
       window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '截图 后 的需求' } }));
     });
 
-    expect(screen.getByTestId('capture-requirement')).toHaveValue('截图 后 的需求');
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('可先编辑');
+    expect(screen.getByTestId('capture-manual-title')).toHaveValue('截图 后 的需求');
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('可先编辑');
     expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 已就绪');
     expect(screen.queryByTestId('capture-error')).not.toBeInTheDocument();
   });
@@ -411,6 +414,80 @@ describe('capture 浮窗', () => {
     // 创建成功后输入清空，不再可再次直建
     expect(screen.getByTestId('capture-manual-title')).toHaveValue('');
     expect(screen.getByTestId('capture-create-direct')).toBeDisabled();
+  });
+
+  it('手动不等 OCR，可提交手填内容；晚到 OCR 不覆盖标题与描述', async () => {
+    let created: Record<string, unknown> | undefined;
+    server.use(http.post('/api/issues', async ({ request }) => {
+      created = await request.json() as Record<string, unknown>;
+      return HttpResponse.json({ id: 'manual-now', ...created });
+    }));
+    renderWindow({ pngDataUrl: PNG });
+    await screen.findByTestId('capture-thumbnail');
+    await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
+    await userEvent.type(screen.getByTestId('capture-manual-title'), '手填标题');
+    await userEvent.type(screen.getByTestId('capture-requirement'), '手填描述');
+    expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 识别中');
+    expect(screen.getByTestId('capture-create-direct')).toBeEnabled();
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('capture://ocr-ready', { detail: { text: '晚到 OCR' } }));
+    });
+    expect(screen.getByTestId('capture-manual-title')).toHaveValue('手填标题');
+    expect(screen.getByTestId('capture-requirement')).toHaveValue('手填描述');
+    await userEvent.click(screen.getByTestId('capture-create-direct'));
+    await waitFor(() => expect(created?.title).toBe('手填标题'));
+    expect(created?.description).toContain('手填描述');
+  });
+
+  it('OCR 仍运行时手动创建真的发出请求', async () => {
+    let created: Record<string, unknown> | undefined;
+    server.use(http.post('/api/issues', async ({ request }) => {
+      created = await request.json() as Record<string, unknown>;
+      return HttpResponse.json({ id: 'before-ocr', ...created });
+    }));
+    renderWindow({ pngDataUrl: PNG });
+    await screen.findByTestId('capture-thumbnail');
+    await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
+    await userEvent.type(screen.getByTestId('capture-manual-title'), '不用等识别');
+    expect(screen.getByTestId('capture-ocr-status')).toHaveTextContent('OCR 识别中');
+    await userEvent.click(screen.getByTestId('capture-create-direct'));
+    await waitFor(() => expect(created?.title).toBe('不用等识别'));
+  });
+
+  it('标注导出后重传最新图片，不复用失败生成留下的附件', async () => {
+    const edited = 'data:image/png;base64,ZWRpdGVk';
+    vi.mocked(HTMLCanvasElement.prototype.toDataURL).mockReturnValue(edited);
+    let uploads = 0;
+    let drafts = 0;
+    let created: Record<string, unknown> | undefined;
+    server.use(
+      http.post('/api/workspaces/:workspaceId/attachments', () =>
+        HttpResponse.json({ id: `image-${++uploads}` })),
+      http.post('/api/issues/draft', () => {
+        if (++drafts === 1) return HttpResponse.json({ error: { code: 'DRAFT_ADAPTER_FAILED', message: '重试前标注' } }, { status: 502 });
+        return HttpResponse.json({ title: '新图片任务', description: '正文', labels: [], warnings: [], cards: [draftCard('latest', '新图片任务')] });
+      }),
+      http.post('/api/issues', async ({ request }) => {
+        created = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({ id: 'latest-image', ...created });
+      }),
+    );
+    renderWindow({ pngDataUrl: PNG, width: 320, height: 240 }, undefined, { text: '需求' });
+    await userEvent.click(await screen.findByTestId('capture-cancel'));
+    await userEvent.selectOptions(screen.getByTestId('capture-workspace'), 'ws-1');
+    await userEvent.click(screen.getByTestId('capture-mode-smart'));
+    await userEvent.click(screen.getByTestId('capture-generate'));
+    await screen.findByTestId('capture-error');
+    expect(uploads).toBe(1);
+    await userEvent.click(screen.getByTestId('capture-annotate'));
+    await userEvent.click(screen.getByTestId('capture-export'));
+    expect(screen.getByTestId('capture-thumbnail')).toHaveAttribute('src', edited);
+    await userEvent.click(screen.getByTestId('capture-generate'));
+    await waitFor(() => expect(created).toBeDefined());
+    expect(uploads).toBe(2);
+    expect(created?.attachment_ids).toEqual(['image-2']);
+    expect(created?.description).toContain('/attachments/image-2');
+    expect(created?.description).not.toContain('/attachments/image-1');
   });
 
   it('未选工作区或标题为空时禁用直接创建', async () => {

@@ -192,8 +192,14 @@ describe('CaptureAnnotator 画布', () => {
     expect(canvas).toHaveAttribute('height', '600');
     expect((canvas as HTMLCanvasElement).style.width).toBe('400px');
     expect((canvas as HTMLCanvasElement).style.height).toBe('300px');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 400, height: 300 } as DOMRect);
 
     drag('rect', [10, 10], [50, 40]);
+    drag('ellipse', [100, 50], [140, 80]);
+    fireEvent.click(screen.getByTestId('capture-tool-text'));
+    fireEvent.pointerDown(canvas, { clientX: 20, clientY: 25, pointerId: 1 });
+    fireEvent.change(screen.getByTestId('capture-text-input'), { target: { value: '注释' } });
+    fireEvent.blur(screen.getByTestId('capture-text-input'));
     fireEvent.click(screen.getByTestId('capture-export'));
 
     // 导出用的是新 canvas：位图尺寸回读必须等于选区物理像素，而不是 CSS 像素 400×300
@@ -202,7 +208,9 @@ describe('CaptureAnnotator 画布', () => {
     expect(png).toBe('data:image/png;base64,800x600');
 
     // 同一份标注在预览与导出各画一次，坐标完全相同
-    const expected = 'strokeRect 10,10,40,30 #ef4444 8';
+    const expected = 'strokeRect 20,20,80,60 #ef4444 8';
+    expect(lastContext().calls).toContain('ellipse 240,130,40,30 #ef4444 8');
+    expect(lastContext().calls).toContain('fillText 注释 40,50 #ef4444');
     const previewRects = recorded.slice(0, -1).flatMap((ctx) => ctx.calls).filter((call) => call.startsWith('strokeRect'));
     const exportRects = lastContext().calls.filter((call) => call.startsWith('strokeRect'));
     expect(previewRects.at(-1)).toBe(expected);
@@ -226,11 +234,12 @@ describe('CaptureAnnotator 画布', () => {
     expect(after).toBe('strokeRect 20,20,50,40 #3b82f6 12');
   });
 
-  it('取消走 onCancel，不导出', () => {
+  it('跳过走 onCancel，不导出', () => {
     const onCancel = vi.fn();
     const onExport = vi.fn();
     stubCanvas();
     render(<CaptureAnnotator imageSrc="data:image/png;base64,x" width={800} height={600} onExport={onExport} onCancel={onCancel} />);
+    expect(screen.getByTestId('capture-cancel')).toHaveTextContent('跳过');
     fireEvent.click(screen.getByTestId('capture-cancel'));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onExport).not.toHaveBeenCalled();
