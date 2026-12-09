@@ -102,13 +102,14 @@ export async function doctor(ctx: Ctx): Promise<number> {
           error: null,
         };
       }
-      // fd927877：AGENTBOARD_WORKSPACE_ID 绑定检查——缺失给 setx 修复命令与可用区列表（警告，不影响 ok）；
+      // fd927877：AGENTBOARD_WORKSPACE_ID 绑定检查——缺失只给 setx 修复命令（警告，不影响 ok）；
+      // de4da0af：不再罗列全部工作区（无关长列表），id 用 kb list-spaces 查询；
       // 已设但不命中任何登记区属真实配置错误（issue，doctor 退出 1）
       const envWorkspaceId = result.environment.workspace_id_env;
       if (envWorkspaceId === null) {
         result.warnings.push(
-          'AGENTBOARD_WORKSPACE_ID 未设置；MCP 写工具需它绑定工作区。'
-            + `修复：setx AGENTBOARD_WORKSPACE_ID <id>（当前可用：${spaces.map(space => `${space.id}=${space.name}`).join(' / ') || '（无登记工作区）'}）`,
+          'AGENTBOARD_WORKSPACE_ID 未设置；MCP 写工具需它绑定工作区（kb CLI 不受影响）。'
+            + '修复：kb list-spaces 查工作区 id 后 setx AGENTBOARD_WORKSPACE_ID <id>（新开终端生效）',
         );
       } else {
         const matched = spaces.find(space => space.id === envWorkspaceId);

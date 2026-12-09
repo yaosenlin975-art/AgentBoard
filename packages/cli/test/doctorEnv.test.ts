@@ -2,7 +2,7 @@
  * fd927877：kb doctor 的 AGENTBOARD_WORKSPACE_ID 绑定检查。
  *
  * 覆盖：
- * - 未设置 → 警告（不转 issue，doctor 仍退出 0），含 setx 修复命令与可用工作区列表；
+ * - 未设置 → 警告（不转 issue，doctor 仍退出 0），只给 setx 修复命令，不再罗列工作区长列表；
  * - 已设置且命中登记区 → ENV 行回显 matched_workspace，无警告；
  * - 已设置但不命中任何登记区 → issue，doctor 退出 1。
  */
@@ -84,16 +84,18 @@ const run = async (args: string[]) => {
 };
 
 describe('kb doctor AGENTBOARD_WORKSPACE_ID 检查', () => {
-  it('未设置 → 警告含 setx 修复命令与可用区列表，doctor 仍退出 0', async () => {
+  it('未设置 → 警告仅含 setx 修复命令（无工作区长列表），doctor 仍退出 0', async () => {
     handler = handler_;
     vi.stubEnv('KB_OUTPUT', 'legacy');
     const { code, out } = await run(['doctor']);
     expect(code).toBe(0);
     expect(out).toContain('ENV workspace_id_env=-');
     expect(out).toContain('AGENTBOARD_WORKSPACE_ID 未设置');
+    expect(out).toContain('kb CLI 不受影响');
     expect(out).toContain('setx AGENTBOARD_WORKSPACE_ID <id>');
-    expect(out).toContain('aaaa1111-0000-4000-8000-000000000001=甲区');
-    expect(out).toContain('bbbb2222-0000-4000-8000-000000000002=乙区');
+    expect(out).toContain('kb list-spaces');
+    expect(out).not.toContain('当前可用：');
+    expect(out).not.toContain('bbbb2222-0000-4000-8000-000000000002=乙区');
     expect(out).toContain('WARNING AGENTBOARD_WORKSPACE_ID 未设置');
     expect(out).not.toContain('ISSUE AGENTBOARD_WORKSPACE_ID');
   });

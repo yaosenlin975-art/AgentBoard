@@ -175,6 +175,12 @@ export interface AskOptions {
 }
 
 export async function ask(ctx: Ctx, id: string, opts: AskOptions): Promise<void> {
+  // STDIN-GUARD：stdin 只能被消费一次；--context-stdin 与 --checkpoint-stdin 同给时第二个读取者
+  // 挂在已结束的流上永不 resolve，进程静默退出（de4da0af 同型风险）。
+  // 在任何 stdin 读取与 resolveIssueByRef（首个网络调用）之前拒绝，沿 ask 客户端校验的退出码 3。
+  if (opts.contextStdin === true && opts.checkpointStdin === true) {
+    fail3(ctx, '--context-stdin 与 --checkpoint-stdin 互斥：stdin 只能被消费一次，背景走 --context-stdin 时 checkpoint 请用 --checkpoint-file', 'INVALID_ARGUMENT');
+  }
   const issue = await resolveIssueByRef(ctx, id);
   if (opts.question === undefined || opts.question.trim() === '') {
     fail3(ctx, '缺少 --question', 'INVALID_ARGUMENT');

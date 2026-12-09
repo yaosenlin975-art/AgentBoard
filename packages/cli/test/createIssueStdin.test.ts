@@ -67,15 +67,17 @@ function makeIo(stdin: string) {
   };
 }
 
-/** GET workspaces + POST issues + MOJI-GUARD 回读，回读按 POST 的 description 原样应答 */
+/** GET workspaces + POST issues + MOJI-GUARD 回读，回读按 POST 提交的 title/description 原样应答 */
+let lastTitle = '标题';
 function withCreate(expectedDescription: string): void {
   handler = (method, url, body) => {
     if (method === 'GET' && url.split('?')[0] === '/api/workspaces') return { status: 200, body: [WS] };
     if (method === 'POST' && url === '/api/issues') {
+      lastTitle = (body as { title?: string }).title ?? '标题';
       const description = (body as { description?: string }).description ?? '';
-      return { status: 200, body: issue(description) };
+      return { status: 200, body: { ...issue(description), title: lastTitle } };
     }
-    if (method === 'GET' && url.startsWith('/api/issues/iss1')) return { status: 200, body: issue(expectedDescription) };
+    if (method === 'GET' && url.startsWith('/api/issues/iss1')) return { status: 200, body: { ...issue(expectedDescription), title: lastTitle } };
     return undefined;
   };
 }
@@ -171,5 +173,35 @@ describe('CLI-5 create-issue --description-stdin', () => {
     expect(await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '标题', '--file', empty], t2.io)).toBe(1);
     expect(t2.err()).toContain('描述不能为空');
     expect(calls).toHaveLength(0);
+  });
+
+  // de4da0af：双 stdin 通道会静默 exit 0 丢卡（第二个读取者挂在已结束的流上）。
+  // 不变量：任何含 --title-stdin + --description-stdin 的组合 → 退出 1、零网络调用、stderr 明确互斥。
+  // 反例（不得发生）：exit 0 + 全空输出 + 0 请求。
+  it('双 stdin 通道互斥：--title-stdin + --description-stdin 任意附加参数组合 → 退出 1、零网络、明确报错', async () => {
+    for (const extra of [[], ['--allow-empty'], ['-p', '高'], ['-l', 'bug']]) {
+      const t = makeIo('标题A\n描述B\n');
+      const code = await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '--title-stdin', '--description-stdin', ...extra], t.io);
+      expect(code, `组合 ${JSON.stringify(extra)}`).toBe(1);
+      expect(t.out()).toBe('');
+      expect(t.err()).toContain('--title-stdin 与 --description-stdin 互斥：stdin 只能被消费一次');
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  // 对照不变量：恰好一个 stdin 通道的组合必须正常推进（不被新校验误伤）。
+  it('单 stdin 通道组合不受影响：--title-stdin + -d、位置标题 + --description-stdin 均建卡成功', async () => {
+    withCreate('描述B');
+    const t1 = makeIo('标题A\n');
+    const code1 = await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '--title-stdin', '-d', '描述B'], t1.io);
+    expect(t1.err()).toBe('');
+    expect(code1).toBe(0);
+    expect((postBody() as { title?: string }).title).toBe('标题A');
+
+    withCreate('stdin 描述');
+    const t2 = makeIo('stdin 描述\n');
+    expect(await main(['node', 'kb', '--server', base, 'create-issue', 'ws1', '标题B', '--description-stdin'], t2.io)).toBe(0);
+    const lastPost = [...calls].reverse().find(c => c.method === 'POST' && c.url === '/api/issues');
+    expect((lastPost?.body as { title?: string }).title).toBe('标题B');
   });
 });

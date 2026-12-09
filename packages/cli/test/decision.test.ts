@@ -6,6 +6,7 @@
  * - --grace 0：立即 LOCKED，退出 0，不轮询（实测 <2s 的语义用「不发 GET /decisions」表达）；
  * - --no-wait：PENDING，退出 0；
  * - 选项不足 / 非法 grace → 退出码 3（不发请求）；
+ * - 双 stdin 通道（--context-stdin + --checkpoint-stdin）→ 退出码 3 且零请求（de4da0af 同型防线）；
  * - answer 按 label/序号解析；重复 answer 409 → 退出码 2；
  * - kb decisions --issue 列待决策；kb stop-check 输出停止信号；kb show 显示锁标识。
  */
@@ -155,6 +156,26 @@ describe('kb ask', () => {
     expect(result.code).toBe(0);
     expect(result.out).toBe(`DECISION | ${DECISION_ID} | iss-a | outcome=pending | state=grace\n`);
     expect(calls.some((c) => c.url === `/api/decisions/${DECISION_ID}`)).toBe(false);
+  });
+
+  it('--context-stdin 与 --checkpoint-stdin 互斥 → 退出码 3、零网络请求（de4da0af 同型防线）', async () => {
+    handler = baseHandlers(() => undefined);
+    const result = await run(['ask', 'iss-a', '--question', 'Q？', '--option', 'A|a', '--option', 'B|b', '--context-stdin', '--checkpoint-stdin']);
+    expect(result.code).toBe(3);
+    expect(result.out).toBe('');
+    expect(result.err).toContain('--context-stdin 与 --checkpoint-stdin 互斥：stdin 只能被消费一次');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('--context-stdin 单通道不受新校验影响：背景取自 stdin 并正常 POST', async () => {
+    handler = baseHandlers(() => undefined);
+    const out: string[] = []; const err: string[] = [];
+    const io = { write: (s: string) => { out.push(s); }, writeErr: (s: string) => { err.push(s); }, readStdin: async () => '背景来自 stdin' };
+    const code = await main(['node', 'kb', '--server', base, 'ask', 'iss-a', '--question', 'Q？', '--option', 'A|a', '--option', 'B|b', '--no-wait', '--context-stdin'], io);
+    expect(code).toBe(0);
+    expect(out.join('')).toContain('outcome=pending');
+    const askCall = calls.find((c) => c.url === '/api/issues/iss-a/ask');
+    expect((askCall?.body as { context_md?: string }).context_md).toBe('背景来自 stdin');
   });
 
   it('选项不足 → 退出码 3 且不发请求', async () => {

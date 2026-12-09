@@ -141,6 +141,12 @@ export async function createIssue(ctx: Ctx, args: CreateIssueArgs): Promise<void
   if (args.descriptionStdin === true && args.description !== undefined) {
     throw new Error('--description-stdin 与 -d/--description 互斥，请二选一');
   }
+  // STDIN-GUARD：stdin 只能被消费一次。两个 --*-stdin 同给时第二个读取者挂在已结束的流上永不
+  // resolve，事件循环排空后进程静默 exit 0 且零输出（de4da0af 实测复现）。
+  // 必须在任何 stdin 读取与网络调用之前拒绝，给出非 0 用法错误。
+  if (args.titleStdin === true && args.descriptionStdin === true) {
+    throw new Error('--title-stdin 与 --description-stdin 互斥：stdin 只能被消费一次，标题走 --title-stdin 时描述请用 -d/--file（反之亦然）');
+  }
   if (args.descriptionFile !== undefined && (args.description !== undefined || args.descriptionStdin === true)) {
     throw new Error('--file 与 -d/--description、--description-stdin 互斥，请二选一');
   }
