@@ -108,6 +108,15 @@ pub fn clip_to(rect: &VirtualRect, screen: &VirtualRect) -> Option<VirtualRect> 
     })
 }
 
+/// 裁剪选框到覆盖层，并转换为客户区坐标（GDI HDC 原点为窗口左上角）。
+fn clip_to_client(rect: &VirtualRect, screen: &VirtualRect) -> Option<VirtualRect> {
+    clip_to(rect, screen).map(|clipped| VirtualRect {
+        x: clipped.x - screen.x,
+        y: clipped.y - screen.y,
+        ..clipped
+    })
+}
+
 /// 一次捕获会话：虚拟桌面位图 + 每显示器矩形。
 pub struct CaptureSession {
     pub screen: VirtualRect,
@@ -309,10 +318,7 @@ unsafe extern "system" fn overlay_proc(
                 state.cur = Some((pt.x, pt.y));
                 drop(state);
                 unsafe {
-                    // Invalidate 之后必须 UpdateWindow 同步上屏：分层窗口的反色中间帧
-                    // 不进 DWM 重绘追踪，只靠异步 WM_PAINT 攒帧会让旧帧残影叠在新帧上
-                    // （0.1.0+2612082141 实测拖影）。同步重绘保证每帧（位图铺底 + 选框
-                    // 描边）在下一条鼠标消息处理前完整覆盖上一帧，残影无从累积。
+                    // 同步请求本帧铺底与选框重绘；分层窗口实际拖动的合成效果仍需实机验收。
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     let _ = UpdateWindow(hwnd);
                 }
@@ -402,7 +408,34 @@ unsafe extern "system" fn overlay_proc(
     }
 }
 
-/// 把会话位图对应本显示器的部分贴到覆盖层；拖框中叠加反色虚线选框。
+/// 一帧始终先用冻结底图覆盖旧选框，再在客户区坐标画本次选框。
+fn paint_frame(
+    target: HDC,
+    frozen: HDC,
+    screen: &VirtualRect,
+    monitor: &VirtualRect,
+    selection: Option<VirtualRect>,
+) -> windows::core::Result<()> {
+    unsafe {
+        BitBlt(
+            target,
+            0,
+            0,
+            monitor.w,
+            monitor.h,
+            Some(frozen),
+            monitor.x - screen.x,
+            monitor.y - screen.y,
+            SRCCOPY,
+        )?;
+    }
+    if let Some(local) = selection.and_then(|rect| clip_to_client(&rect, monitor)) {
+        draw_marquee(target, &local);
+    }
+    Ok(())
+}
+
+/// 把会话位图对应本显示器的部分贴到覆盖层，叠加红白双层选框。
 fn paint_overlay(hwnd: HWND) {
     unsafe {
         let mut ps = PAINTSTRUCT::default();
@@ -429,38 +462,22 @@ fn paint_overlay(hwnd: HWND) {
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let mem = CreateCompatibleDC(Some(session_hdc));
         let old = SelectObject(mem, bitmap.into());
-        let _ = BitBlt(
-            hdc,
-            0,
-            0,
+        let selection = {
+            let state = STATE.lock().unwrap();
+            state
+                .origin
+                .zip(state.cur)
+                .and_then(|((x0, y0), (x1, y1))| normalized_selection(x0, y0, x1, y1))
+        };
+        let monitor = VirtualRect {
+            x: rect.left,
+            y: rect.top,
             w,
             h,
-            Some(mem),
-            rect.left - screen.x,
-            rect.top - screen.y,
-            SRCCOPY,
-        );
+        };
+        let _ = paint_frame(hdc, mem, &screen, &monitor, selection);
         SelectObject(mem, old);
         let _ = DeleteDC(mem);
-
-        // 拖框中的选框：虚拟桌面坐标归一后与本显示器求交，双层画笔描边（红 2px + 白 1px）。
-        let state = STATE.lock().unwrap();
-        if let (Some((x0, y0)), Some((x1, y1))) = (state.origin, state.cur) {
-            if let Some(sel) = normalized_selection(x0, y0, x1, y1) {
-                if let Some(local) = clip_to(
-                    &sel,
-                    &VirtualRect {
-                        x: rect.left,
-                        y: rect.top,
-                        w,
-                        h,
-                    },
-                ) {
-                    draw_marquee(hdc, &local);
-                }
-            }
-        }
-        drop(state);
         let _ = EndPaint(hwnd, &ps);
     }
 }
@@ -470,8 +487,8 @@ const MARQUEE_BORDER: i32 = 3;
 
 /// 选框双层描边几何（可测纯函数）：外框 = 选区本身；内框各边内缩 2px（外层描边厚度）。
 /// 选区边长小于描边总厚度时 clamp，保证内框宽高非负 —— GDI Rectangle 对负宽高会反向绘制。
-/// 调用方对两个矩形各画一笔普通画笔描边：普通 GDI 合成走 DWM 正常重绘追踪，彻底
-/// 替代 DSTINVERT 反色（反色的中间帧不被追踪，是拖拽残影的根因，0.1.0+2612082141 实测）。
+/// 调用方对两个矩形各画一笔普通画笔描边，替代旧 DSTINVERT；
+/// 历史反色/DWM 残影机制尚无真实拖动 A/B 证据，不在这里视为已证根因。
 fn marquee_rects(rect: &VirtualRect) -> (VirtualRect, VirtualRect) {
     const OUTER: i32 = 2;
     let inner = VirtualRect {
@@ -1047,6 +1064,95 @@ mod tests {
         assert_eq!(base64_encode(b"foobarbaz"), "Zm9vYmFyYmF6");
         let png: [u8; 4] = [0x89, b'P', b'N', b'G'];
         assert_eq!(base64_encode(&png), "iVBORw==");
+    }
+
+    /// 真实 GDI 内存 HDC 像素回读；不等同于分层窗口/DWM 或真实鼠标拖动验收。
+    #[test]
+    fn gdi_large_to_small_frame_restores_frozen_pixels() {
+        use windows::Win32::Graphics::Gdi::{GetPixel, PatBlt, WHITENESS};
+        unsafe {
+            let desktop = GetDC(None);
+            assert!(!desktop.is_invalid());
+            let frozen = CreateCompatibleDC(Some(desktop));
+            let target = CreateCompatibleDC(Some(desktop));
+            let frozen_bitmap = CreateCompatibleBitmap(desktop, 64, 64);
+            let target_bitmap = CreateCompatibleBitmap(desktop, 64, 64);
+            assert!(!frozen.is_invalid() && !target.is_invalid());
+            assert!(!frozen_bitmap.is_invalid() && !target_bitmap.is_invalid());
+            let old_frozen = SelectObject(frozen, frozen_bitmap.into());
+            let old_target = SelectObject(target, target_bitmap.into());
+            PatBlt(frozen, 0, 0, 64, 64, WHITENESS).unwrap();
+            assert_eq!(GetPixel(frozen, 8, 8), COLORREF(0x00ffffff));
+            let mut old_border_was_drawn = true;
+            let mut restored = true;
+            for (x, y) in [(1920, 0), (-2560, -100)] {
+                let monitor = rect(x, y, 64, 64);
+                paint_frame(
+                    target,
+                    frozen,
+                    &monitor,
+                    &monitor,
+                    Some(rect(x + 8, y + 8, 48, 48)),
+                )
+                .unwrap();
+                old_border_was_drawn &= GetPixel(target, 8, 8) != GetPixel(frozen, 8, 8);
+                paint_frame(
+                    target,
+                    frozen,
+                    &monitor,
+                    &monitor,
+                    Some(rect(x + 24, y + 24, 16, 16)),
+                )
+                .unwrap();
+                for py in 0..64 {
+                    for px in 0..64 {
+                        // 新框之外的像素必须全部恢复底图，包括旧大框独占的四条边。
+                        if !(22..42).contains(&px) || !(22..42).contains(&py) {
+                            restored &= GetPixel(target, px, py) == GetPixel(frozen, px, py);
+                        }
+                    }
+                }
+            }
+            SelectObject(frozen, old_frozen);
+            SelectObject(target, old_target);
+            let _ = DeleteObject(frozen_bitmap.into());
+            let _ = DeleteObject(target_bitmap.into());
+            let _ = DeleteDC(frozen);
+            let _ = DeleteDC(target);
+            ReleaseDC(None, desktop);
+            assert!(
+                old_border_was_drawn,
+                "GDI must draw the old frame before testing restoration"
+            );
+            assert!(
+                restored,
+                "old frame pixels must match the frozen background after shrinking"
+            );
+        }
+    }
+
+    #[test]
+    fn client_selection_handles_nonzero_and_negative_monitor_origins() {
+        assert_eq!(
+            clip_to_client(&rect(2020, 100, 300, 200), &rect(1920, 0, 2560, 1440)),
+            Some(rect(100, 100, 300, 200))
+        );
+        assert_eq!(
+            clip_to_client(&rect(-2460, -50, 300, 200), &rect(-2560, -100, 2560, 1440)),
+            Some(rect(100, 50, 300, 200))
+        );
+    }
+
+    #[test]
+    fn client_selection_clips_cross_screen_and_tiny_intersections() {
+        let cross = rect(1919, 100, 11, 10);
+        let left = clip_to_client(&cross, &rect(0, 0, 1920, 1080)).unwrap();
+        let right = clip_to_client(&cross, &rect(1920, 0, 2560, 1440)).unwrap();
+        assert_eq!(left, rect(1919, 100, 1, 10));
+        assert_eq!(right, rect(0, 100, 10, 10));
+        let (_, inner) = marquee_rects(&left);
+        assert_eq!((inner.w, inner.h), (0, 7));
+        assert!(clip_to_client(&rect(-10, 0, 10, 10), &rect(0, 0, 1920, 1080)).is_none());
     }
 
     /// 拖影修复锚点：选框几何 = 外框（选区本身）+ 内框（各边内缩 2px 描边厚度）。
