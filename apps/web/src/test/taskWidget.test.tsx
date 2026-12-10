@@ -265,4 +265,26 @@ describe('TaskWidgetWindow', () => {
 
     expect(widget).toHaveAttribute('data-expanded', 'true');
   });
+
+  it('disables text selection across the whole widget surface', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    // 根容器禁用选择，内部文本节点靠继承生效。
+    expect(widget).toHaveClass('select-none');
+    expect(widget.className).not.toMatch(/select-text|select-all/);
+
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    // 分组标题与任务标题都位于禁选的根容器内，且没有子节点反向放开选择。
+    // 浮窗按工作区渲染多个分组（本用例 mock 恰好 ws-1/ws-2 两组），断言需覆盖全部分组。
+    const groups = await screen.findAllByTestId('task-widget-group');
+    const title = screen.getByText('已领取任务');
+    for (const group of groups) {
+      expect(widget).toContainElement(group);
+      expect(group.querySelector('.select-text, .select-all')).toBeNull();
+    }
+    expect(widget).toContainElement(title);
+    expect(title.closest('.select-text, .select-all')).toBeNull();
+  });
 });

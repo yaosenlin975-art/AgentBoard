@@ -140,7 +140,7 @@ export function TaskWidgetWindow() {
       aria-label="AgentBoard 任务浮窗"
       data-testid="task-widget"
       data-expanded={expanded}
-      className="task-widget relative h-full w-full overflow-hidden text-ink"
+      className="task-widget relative h-full w-full overflow-hidden text-ink select-none"
       onPointerEnter={() => setInside(true)}
       onPointerLeave={() => setInside(false)}
       onKeyDown={(event) => {
