@@ -16,6 +16,13 @@ export interface CaptureSelection {
   height?: number;
 }
 
+export interface CaptureSelectionRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface CaptureOcrPayload {
   /** 有字时为识别文本；0 行时为空串并带 notice；失败时不带此字段。 */
   text?: string;
@@ -48,7 +55,7 @@ const PNG_DATA_URL = /^data:image\/png;base64,/i;
 export async function readCaptureSelection(): Promise<CaptureSelection | null> {
   const tauri = internals();
   if (tauri === undefined) return null;
-  const result = await tauri.invoke<Partial<CaptureSelection> | null>('capture_selection');
+  const result = await tauri.invoke<Partial<CaptureSelection> & { selection?: CaptureSelectionRect } | null>('capture_selection');
   if (result === null || typeof result?.pngDataUrl !== 'string' || !PNG_DATA_URL.test(result.pngDataUrl)) {
     return null;
   }
@@ -58,6 +65,38 @@ export async function readCaptureSelection(): Promise<CaptureSelection | null> {
     ? { width: result.width, height: result.height }
     : null;
   return size === null ? { pngDataUrl: result.pngDataUrl } : { pngDataUrl: result.pngDataUrl, ...size };
+}
+
+/** 微信式编辑：读取整屏快照、初始选区和虚拟桌面物理尺寸。 */
+export async function readCaptureEditor(): Promise<{ pngDataUrl: string; screen: { width: number; height: number }; selection: CaptureSelectionRect } | null> {
+  const tauri = internals();
+  if (tauri === undefined) return null;
+  const result = await tauri.invoke<{ pngDataUrl?: string; width?: number; height?: number; selection?: CaptureSelectionRect } | null>('capture_selection');
+  if (result === null || typeof result.pngDataUrl !== 'string' || !PNG_DATA_URL.test(result.pngDataUrl)) return null;
+  if (typeof result.width !== 'number' || typeof result.height !== 'number') return null;
+  const selection = result.selection ?? { x: 0, y: 0, width: result.width, height: result.height };
+  return { pngDataUrl: result.pngDataUrl, screen: { width: result.width, height: result.height }, selection };
+}
+
+/** 微信式确认：按最终选区从原始整屏快照裁图。 */
+export async function readCaptureRegion(): Promise<string | null> {
+  const tauri = internals();
+  if (tauri === undefined) return null;
+  const result = await tauri.invoke<{ pngDataUrl?: string } | null>('capture_region');
+  const url = result?.pngDataUrl;
+  return typeof url === 'string' && PNG_DATA_URL.test(url) ? url : null;
+}
+
+/** 微信式确认前调整选区。 */
+export async function setCaptureRegion(selection: { x: number; y: number; width: number; height: number }): Promise<void> {
+  const tauri = internals();
+  if (tauri === undefined) return;
+  await tauri.invoke('capture_set_region', {
+    x: Math.round(selection.x),
+    y: Math.round(selection.y),
+    width: Math.round(selection.width),
+    height: Math.round(selection.height),
+  });
 }
 
 export async function readOcrAvailability(): Promise<OcrAvailability | null> {
