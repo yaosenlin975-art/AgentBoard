@@ -26,7 +26,7 @@ Get-Content -Raw notes.md |
   - `committed` / `nothing` / `skipped`：完成；
   - `not-committed`：done 已生效，按 stderr 补救，不重跑 done；
   - `unavailable`：警告，退出 0。
-- 若命令退出 1 且原因属于 `NO_BASELINE / COMMIT_FAILED / ZERO_HIT / NO_SCOPE / PARALLEL_UNDECLARED`，只做补救与复核。
+- 若命令退出 5 且原因属于 `NO_BASELINE / COMMIT_FAILED / ZERO_HIT / NO_SCOPE / PARALLEL_UNDECLARED`，done 已生效，只做补救与复核，不重跑 done。
 
 ## 失败
 

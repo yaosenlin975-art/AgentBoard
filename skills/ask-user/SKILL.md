@@ -39,17 +39,18 @@ description: 在 AgentBoard 任务执行中遇到只有用户能拍板的取舍�
 
 ## 流程
 
-🔴 CHECKPOINT · 🛑 STOP：没有可复现断点（stash SHA + `next_step` + 未完成步骤）就不提问；断点落库前不得改文件、不得提交。
+🔴 CHECKPOINT · 🛑 STOP：按本技能提问必须有可复现断点（改动保存依据 + `next_step` + 未完成步骤）；断点落库前不得继续改文件、不得提交。无代码改动也要记录最小断点，不强制造 stash 或执行 Git 写操作。
 
 1. **先写断点**，再提问。断点至少包含：
-   - `stash` 创建结果的 SHA（`git stash create` 的返回值；**不自动提交**、不清理工作树）；
-   - `git status` / `git diff --stat` 摘要；
+   - `stash`：已有且获授权创建的 stash SHA；无本任务代码改动时写 `null`，在 `change_summary` 说明。已有未保存改动且无 SHA 时，写明改动路径、保存位置与复现依据，不假造 SHA、不清理工作树；
+   - `git status` / `git diff --stat` 摘要，区分本任务改动与已有脏改；
    - 已完成步骤、未完成步骤、`next_step`；
-   - 仍在跑的后台进程 PID（没有就写空）。
-   通过 `kb ask --checkpoint-file <path>` 或 `kb ask --checkpoint-stdin` 随提问一起落库。**该字段可选**（服务端不要求、不校验结构），没有断点就省略；有则最小形状：
+   - 仍在跑的后台进程 PID（没有就写空数组）。
+   通过 `kb ask --checkpoint-file <path>` 或 `kb ask --checkpoint-stdin` 随提问一起落库。**API 的 checkpoint 字段可选，本技能的恢复断点必填**：服务端允许省略且不要求这些业务键，但会校验传入值能否保存为 JSON；API 可选不表示本流程可省略。无代码改动时的最小合法断点示例：
    ```json
-   {"tool": "kb ask", "workspace": "<工作区 id>", "issue": "<卡 id>", "completed": ["…"], "pending": ["…"], "next_step": "…"}
+   {"tool": "kb ask", "workspace": "<工作区 id>", "issue": "<卡 id>", "stash": null, "change_summary": "本任务尚无代码改动", "git_status": "工作树干净", "diff_stat": "无差异", "completed": ["已核对相关文档"], "pending": ["等待用户取舍后执行"], "next_step": "读取答案后按所选方案执行", "pids": []}
    ```
+   示例中的状态与摘要必须替换为实测事实；已有脏改不得写成「工作树干净」。
    
 2. 提问（默认同步等待一轮宽限，默认 180 秒）：
 
