@@ -18,6 +18,7 @@ mod autostart;
 mod capture;
 mod capture_geom;
 mod capture_shortcut;
+mod new_issue_shortcut;
 mod screen_access;
 mod diagnostics;
 mod ocr;
@@ -57,6 +58,8 @@ const PENDING_DECISION_TARGET: &str = "__AGENTBOARD_PENDING_DECISION__";
 const ISSUE_TARGET_EXTRA: &str = "agentboardIssueTarget";
 const ISSUE_TARGET_EVENT: &str = "agentboard:open-issue";
 const PENDING_ISSUE_TARGET: &str = "__AGENTBOARD_PENDING_ISSUE__";
+const NEW_ISSUE_EVENT: &str = "agentboard:shortcut";
+const PENDING_NEW_ISSUE: &str = "__AGENTBOARD_PENDING_NEW_ISSUE__";
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -191,6 +194,7 @@ struct ShellState {
     pending_decision_target: Mutex<Option<DecisionTarget>>,
     /// G3：待验收通知的卡跳转目标，暂存机制与 pending_decision_target 对称。
     pending_issue_target: Mutex<Option<IssueTarget>>,
+    pending_new_issue: AtomicBool,
     /// 用户点了「退出」后置位：此时正在启动线程若刚拉起 server，必须立刻停掉，不能留下孤儿进程。
     quitting: AtomicBool,
     /// CR-6：启动时解析一次的服务端口（config.json 的 port，非法/缺失退回 8787）；探活与导航都用它。
@@ -530,6 +534,33 @@ fn is_dashboard_url(url: &str, port: u16) -> bool {
         || url.strip_prefix(&base).is_some_and(|suffix| {
             suffix.starts_with('/') || suffix.starts_with('?') || suffix.starts_with('#')
         })
+}
+
+/// 全局新建任务热键（默认 Alt+N）：页面就绪直接派发；未就绪先缓存，页面加载完成后补发。
+fn dispatch_new_issue(app: &AppHandle) {
+    let state = app.state::<ShellState>();
+    wake_main_window(app);
+    if !state.dashboard_page_ready.load(Ordering::SeqCst) {
+        state.pending_new_issue.store(true, Ordering::SeqCst);
+        diagnostics::info("new-issue 热键暂存：页面未就绪");
+        return;
+    }
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        state.pending_new_issue.store(true, Ordering::SeqCst);
+        return;
+    };
+    if let Err(error) = window.eval("window.dispatchEvent(new CustomEvent('agentboard:shortcut',{detail:{action:'new-issue'}}));") {
+        diagnostics::error(format!("new-issue 热键派发失败：{error}"));
+    } else {
+        diagnostics::info("new-issue 热键已派发");
+    }
+}
+
+fn dispatch_pending_new_issue(app: &AppHandle) {
+    let state = app.state::<ShellState>();
+    if state.pending_new_issue.swap(false, Ordering::SeqCst) {
+        dispatch_new_issue(app);
+    }
 }
 
 /// 主窗口页面可接收前端事件后，交付尚未消费的最近一个通知目标。
@@ -1356,6 +1387,7 @@ fn build_main_window(
                     if dashboard_ready {
                         dispatch_pending_decision_target(&handle);
                         dispatch_pending_issue_target(&handle);
+                        dispatch_pending_new_issue(&handle);
                     }
                 }
             }
@@ -1774,9 +1806,13 @@ fn main() {
             set_widget_compact,
             capture::capture_start,
             capture::capture_selection,
+            capture::capture_region,
+            capture::capture_set_region,
             capture::capture_close,
             capture_shortcut::capture_get_shortcut,
             capture_shortcut::capture_set_shortcut,
+            new_issue_shortcut::new_issue_get_shortcut,
+            new_issue_shortcut::new_issue_set_shortcut,
             // capture-5：浮窗探活 OCR 引擎，available=false 时禁用识别入口。
             ocr::ocr_available,
             // e05c2e90：浮窗挂载后取走建窗竞态期间缓存的 OCR 结果。
@@ -1823,6 +1859,7 @@ fn main() {
                 dashboard_page_ready: AtomicBool::new(false),
                 pending_decision_target: Mutex::new(None),
                 pending_issue_target: Mutex::new(None),
+                pending_new_issue: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
                 // CR-6：启动时解析一次端口；探活/导航/重建窗口统一取这里，不再硬编码 8787。
                 port: server_process::resolve_port(),
@@ -1916,6 +1953,13 @@ fn main() {
                 let shortcut = capture_shortcut::load();
                 if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
                     diagnostics::warn(format!("capture 注册快捷键 {shortcut} 失败：{error}"));
+                }
+            }
+            {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                let shortcut = new_issue_shortcut::load();
+                if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
+                    diagnostics::warn(format!("new-issue 注册快捷键 {shortcut} 失败：{error}"));
                 }
             }
 
