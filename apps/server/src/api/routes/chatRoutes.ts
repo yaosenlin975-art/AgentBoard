@@ -1,5 +1,6 @@
 /**
  * chat 私聊域路由（卡 3699c9e5）：挂 `/chat`。与 issue 绑定会话域（sessionRoutes 等）完全隔离。
+ * 卡 30827ee1/f57aac5a：PATCH /sessions/:id（title/archived/pinned/model 局部更新）；GET 列表响应补 meta（archived/pinned → boolean）。
  *
  * - `chat_session` 每用户 × 每 CLI 一个（UNIQUE 收敛），upsert 幂等；
  * - POST /:id/messages：reclaim 重启遗留 → DB 串行守卫（queued/running 计数）→ runner.start；
@@ -43,11 +44,28 @@ function requireWorkspaceId(req: Request): string {
   return value;
 }
 
+/** chat_session 行（含列表 meta；archived/pinned 为 SQLite INTEGER 0/1） */
+interface ChatSessionDbRow {
+  id: string;
+  workspace_id: string;
+  agent_cli: string;
+  model: string | null;
+  title: string | null;
+  archived: number;
+  pinned: number;
+  created_at: number;
+}
+
+/** GET/PATCH 响应行：meta 转前端语义（archived/pinned → boolean；卡 30827ee1/f57aac5a） */
+function toChatSessionJson(row: ChatSessionDbRow): Omit<ChatSessionDbRow, 'archived' | 'pinned'> & { archived: boolean; pinned: boolean } {
+  return { ...row, archived: row.archived === 1, pinned: row.pinned === 1 };
+}
+
 /** 会话存在性 + 工作区一致性：chat_session.workspace_id 必须与请求工作区一致（防跨库读） */
-function requireChatSession(rdb: Db, chatSessionId: string, workspaceId: string): { id: string; workspace_id: string; session_id: string | null; agent_cli: string; model: string | null; created_at: number } {
+function requireChatSession(rdb: Db, chatSessionId: string, workspaceId: string): ChatSessionDbRow {
   const row = rdb.prepare(
-    `SELECT id, workspace_id, session_id, agent_cli, model, created_at FROM chat_session WHERE id = ?`,
-  ).get(chatSessionId) as { id: string; workspace_id: string; session_id: string | null; agent_cli: string; model: string | null; created_at: number } | undefined;
+    `SELECT id, workspace_id, session_id, agent_cli, model, title, archived, pinned, created_at FROM chat_session WHERE id = ?`,
+  ).get(chatSessionId) as ChatSessionDbRow | undefined;
   if (!row || row.workspace_id !== workspaceId) throw new NotFoundError('会话不存在');
   return row;
 }
@@ -75,6 +93,14 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     model: z.string().min(1).optional(),
   });
   const stopSchema = z.object({ workspace_id: z.string().min(1) });
+  /** 卡 30827ee1/f57aac5a：会话 meta 局部更新（重命名/归档/置顶/换模型）；部分更新语义，全空 400 */
+  const patchSchema = z.object({
+    workspace_id: z.string().min(1),
+    title: z.string().trim().min(1).max(200).optional(),
+    archived: z.boolean().optional(),
+    pinned: z.boolean().optional(),
+    model: z.string().trim().min(1).max(200).optional(),
+  });
 
   router.post('/sessions', (req, res, next) => {
     void (async () => {
@@ -94,7 +120,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         ).run(id, workspaceId, body.agent_cli, body.model ?? null, Date.now());
         return id;
       }).immediate();
-      res.status(201).json(requireChatSession(rdb, id, workspaceId));
+      res.status(201).json(toChatSessionJson(requireChatSession(rdb, id, workspaceId)));
     })().catch(next);
   });
 
@@ -103,26 +129,45 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     if (typeof workspaceId !== 'string' || workspaceId === '') throw new ValidationError('缺少 workspace_id 查询参数');
     const rdb = deps.dbForWorkspace(workspaceId);
     const rows = rdb.prepare(
-      `SELECT id, workspace_id, agent_cli, model, session_id, created_at FROM chat_session WHERE workspace_id = ? AND user_id = 'user' ORDER BY created_at DESC, id`,
-    ).all(workspaceId);
-    res.json({ sessions: rows });
+      `SELECT id, workspace_id, agent_cli, model, title, archived, pinned, created_at FROM chat_session WHERE workspace_id = ? AND user_id = 'user' ORDER BY created_at DESC, id`,
+    ).all(workspaceId) as ChatSessionDbRow[];
+    res.json({ sessions: rows.map(toChatSessionJson) });
   });
   /** 卡 77d1a6b5：左栏会话抽屉跨工作区清单——遍历全部未归档工作区查 chat_session（每库一小查询）。
    * 中心库模式/禁用回退下多个工作区解析到同一个库，按库实例去重只查一次，否则会话按工作区数重复计数。 */
   router.get('/sessions/all', (req, res) => {
-    const sessions: Array<{ id: string; workspace_id: string; agent_cli: string; model: string | null; created_at: number }> = [];
+    const sessions: ChatSessionDbRow[] = [];
     const seenDbs = new Set<Db>();
     for (const ws of listWorkspaces(deps.db)) {
       const wdb = deps.dbForWorkspace(ws.id);
       if (seenDbs.has(wdb)) continue;
       seenDbs.add(wdb);
       const rows = wdb.prepare(
-        `SELECT id, workspace_id, agent_cli, model, created_at FROM chat_session WHERE user_id = 'user'`,
-      ).all() as Array<{ id: string; workspace_id: string; agent_cli: string; model: string | null; created_at: number }>;
+        `SELECT id, workspace_id, agent_cli, model, title, archived, pinned, created_at FROM chat_session WHERE user_id = 'user'`,
+      ).all() as ChatSessionDbRow[];
       sessions.push(...rows);
     }
     sessions.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1));
-    res.json({ sessions });
+    res.json({ sessions: sessions.map(toChatSessionJson) });
+  });
+
+  /** 卡 30827ee1/f57aac5a：会话 meta 局部更新——重命名/归档/置顶/换模型（item③ 模型切换持久化）。 */
+  router.patch('/sessions/:id', (req, res) => {
+    const body = parseBody(patchSchema, req.body);
+    const workspaceId = body.workspace_id;
+    deps.requireWorkspaceRow(workspaceId);
+    const rdb = deps.dbForWorkspace(workspaceId);
+    requireChatSession(rdb, String(req.params.id), workspaceId);
+    const sets: string[] = [];
+    const args: Array<string | number> = [];
+    if (body.title !== undefined) { sets.push('title = ?'); args.push(body.title); }
+    if (body.archived !== undefined) { sets.push('archived = ?'); args.push(body.archived ? 1 : 0); }
+    if (body.pinned !== undefined) { sets.push('pinned = ?'); args.push(body.pinned ? 1 : 0); }
+    if (body.model !== undefined) { sets.push('model = ?'); args.push(body.model); }
+    if (sets.length === 0) throw new ValidationError('PATCH 需要至少一个字段：title / archived / pinned / model');
+    args.push(String(req.params.id));
+    rdb.prepare(`UPDATE chat_session SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    res.json(toChatSessionJson(requireChatSession(rdb, String(req.params.id), workspaceId)));
   });
 
   router.get('/sessions/:id/messages', (req, res) => {

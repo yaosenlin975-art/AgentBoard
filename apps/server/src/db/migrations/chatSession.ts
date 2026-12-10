@@ -7,6 +7,7 @@
  *
  * 幂等：`CREATE TABLE/INDEX IF NOT EXISTS` + ensureColumn（先查 PRAGMA 再 ALTER）。
  * 不建 FK（工作区库约定：关系在应用层维护，chat_session.session_id 失效即懒建新 session）。
+ * 卡 30827ee1 / f57aac5a：会话列表元数据列 title/archived/pinned（旧库 ensureColumn 增量补列）。
  */
 import { ensureColumn } from './column.js';
 import type { Db } from '../connection.js';
@@ -20,6 +21,9 @@ export function migrateChatSession(db: Db): void {
       agent_cli TEXT NOT NULL,
       session_id TEXT,
       model TEXT,
+      title TEXT,
+      archived INTEGER NOT NULL DEFAULT 0,
+      pinned INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       UNIQUE (workspace_id, user_id, agent_cli));
     CREATE TABLE IF NOT EXISTS chat_run (
@@ -34,4 +38,8 @@ export function migrateChatSession(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_chat_run_session ON chat_run(chat_session_id, created_at);
   `);
   ensureColumn(db, 'message', 'run_id', 'run_id TEXT');
+  // 卡 30827ee1 / f57aac5a：旧库增量补列（fresh 建表已含；ensureColumn 先查 PRAGMA 幂等）
+  ensureColumn(db, 'chat_session', 'title', 'title TEXT');
+  ensureColumn(db, 'chat_session', 'archived', 'archived INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'chat_session', 'pinned', 'pinned INTEGER NOT NULL DEFAULT 0');
 }

@@ -15,6 +15,7 @@ import { createTestDb, type TestDb } from './helpers.js';
 import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createRouter, errorHandler } from '../src/api/routes.js';
 import { closeWorkspaceDbs, resetResolverState } from '../src/db/resolver.js';
+import { AttachmentStore } from '../src/services/attachments.js';
 import { FakeAdapter, settle } from './fakeAdapter.js';
 import type { ServerWsEvent } from '@agentboard/shared';
 
@@ -33,7 +34,7 @@ beforeEach(() => {
   events = [];
   app = express();
   app.use(express.json());
-  app.use('/api', createRouter({ db: t.db, getAdapter: () => adapter, broadcast: (e) => events.push(e) }));
+  app.use('/api', createRouter({ db: t.db, getAdapter: () => adapter, broadcast: (e) => events.push(e), attachments: new AttachmentStore(t.db, join(spaceDir, 'attachments'), { attachmentQuotaBytes: 64 * 1024 * 1024, attachmentStagedTtlMs: 24 * 60 * 60 * 1000, attachmentCleanupIntervalMs: 60 * 60 * 1000 }) }));
   app.use(errorHandler);
 });
 
@@ -44,7 +45,7 @@ afterEach(() => {
   t.cleanup();
 });
 
-function createSession(): Promise<{ status: number; body: { id: string } }> {
+function createSession(): Promise<{ status: number; body: { id: string; agent_cli: string } }> {
   return request(app).post('/api/chat/sessions').send({ workspace_id: ws, agent_cli: 'codebuddy' });
 }
 
@@ -160,7 +161,7 @@ describe('卡 77d1a6b5：sessions/all 跨工作区清单 + 带 model 创建', ()
     expect(res.body.sessions).toHaveLength(2);
     expect(res.body.sessions.map((s: { workspace_id: string }) => s.workspace_id)).toEqual([ws2, ws]); // created_at 倒序：后建的 ws2 会话在前
     for (const s of res.body.sessions as Array<Record<string, unknown>>) {
-      expect(Object.keys(s).sort()).toEqual(['agent_cli', 'created_at', 'id', 'model', 'workspace_id']);
+      expect(Object.keys(s).sort()).toEqual(['agent_cli', 'archived', 'created_at', 'id', 'model', 'pinned', 'title', 'workspace_id']); // 卡 30827ee1/f57aac5a：meta 字段进响应
     }
   });
 

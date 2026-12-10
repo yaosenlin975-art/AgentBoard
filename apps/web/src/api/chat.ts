@@ -10,6 +10,10 @@ export interface ChatSessionRow {
   agent_cli: string;
   model: string | null;
   created_at: number;
+  /** 卡 30827ee1/f57aac5a：列表 meta；旧响应/测试夹具可能缺省 → sessionMeta.normalizeSession 兜底 */
+  title?: string | null;
+  archived?: boolean;
+  pinned?: boolean;
 }
 
 export interface ChatMessageRow {
@@ -48,4 +52,9 @@ export function postChatMessage(workspaceId: string, sessionId: string, content:
 /** 停止进行中的 run；未产出回复时 refunded=true 且 content 回填本轮输入 */
 export function stopChatRun(workspaceId: string, runId: string): Promise<{ refunded: boolean; content?: string }> {
   return api.post<{ refunded: boolean; content?: string }>(`/api/chat/runs/${runId}/stop`, { workspace_id: workspaceId });
+}
+
+/** 卡 30827ee1/f57aac5a：会话 meta 局部更新（重命名/归档/置顶/换模型）；PATCH /api/chat/sessions/:id */
+export function patchChatSession(workspaceId: string, sessionId: string, patch: { title?: string; archived?: boolean; pinned?: boolean; model?: string }): Promise<ChatSessionRow> {
+  return api.patch<ChatSessionRow>(`/api/chat/sessions/${sessionId}`, { workspace_id: workspaceId, ...patch });
 }
