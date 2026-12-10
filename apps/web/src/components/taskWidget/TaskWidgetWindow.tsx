@@ -1,3 +1,12 @@
+/**
+ * 任务浮窗（浮动任务列表）。
+ *
+ * 展开触发：只有「单击浮标」或「键盘激活浮标（Tab 聚焦 + Enter/Space）」才展开，
+ * 指针掠过（pointerenter）只记录 inside 状态、不再展开，避免鼠标扫过时误弹面板。
+ *
+ * 收起路径（全部保留）：Esc、点击某个任务、原生侧 agentboard:task-widget-hidden 事件、
+ * 以及鼠标单击展开后离开浮窗 1500ms 的空闲收起。
+ */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { Issue, Workspace, WorkspaceStatus } from '@agentboard/shared';
@@ -132,10 +141,7 @@ export function TaskWidgetWindow() {
       data-testid="task-widget"
       data-expanded={expanded}
       className="task-widget relative h-full w-full overflow-hidden text-ink"
-      onPointerEnter={() => {
-        setInside(true);
-        setExpanded(true);
-      }}
+      onPointerEnter={() => setInside(true)}
       onPointerLeave={() => setInside(false)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !expanded) return;
@@ -146,14 +152,25 @@ export function TaskWidgetWindow() {
       }}
     >
       <div className="task-widget-frame" aria-hidden="true" />
+      <span id="task-widget-summary" data-testid="task-widget-summary" className="sr-only">
+        {`${count} 项已领取的进行中任务`}
+      </span>
       <button
         ref={ring}
         type="button"
         data-testid="task-widget-expand"
         inert={expanded}
-        aria-label={`${count} 项已领取的进行中任务，展开浮窗`}
+        aria-label="单击展开任务浮窗"
+        aria-describedby="task-widget-summary"
+        title="单击展开任务浮窗"
         className="task-widget-ring text-xs font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
-        onClick={() => {
+        onClick={(event) => {
+          // 鼠标单击（detail > 0）只展开；键盘 Enter/Space 合成的 click（detail === 0）才进入键盘态。
+          if (event.detail > 0) {
+            setKeyboard(false);
+            setExpanded(true);
+            return;
+          }
           focusPanel.current = true;
           setKeyboard(true);
           setExpanded(true);

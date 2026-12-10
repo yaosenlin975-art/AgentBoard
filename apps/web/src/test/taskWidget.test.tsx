@@ -109,7 +109,7 @@ describe('TaskWidgetWindow', () => {
   it('shows only started, claimed issues grouped by workspace and opens original target', async () => {
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
-    fireEvent.pointerEnter(screen.getByTestId('task-widget'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
 
     expect(await screen.findByText('已领取任务')).toBeInTheDocument();
     expect(screen.getByText('另一个工作区任务')).toBeInTheDocument();
@@ -141,13 +141,15 @@ describe('TaskWidgetWindow', () => {
     renderWidget();
 
     const expand = await screen.findByTestId('task-widget-expand');
-    expect(expand).toHaveAttribute('aria-label', '0 项已领取的进行中任务，展开浮窗');
+    expect(expand).toHaveAttribute('aria-label', '单击展开任务浮窗');
+    expect(screen.getByTestId('task-widget-summary')).toHaveTextContent('0 项已领取的进行中任务');
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('0');
     expand.focus();
     await user.keyboard('{Enter}');
 
     const panel = screen.getByRole('region', { name: '0 项已领取的进行中任务' });
     expect(panel).toHaveFocus();
+    expect(screen.getByTestId('task-widget')).toHaveAttribute('data-expanded', 'true');
     expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: false, height: 1 });
   });
 
@@ -158,19 +160,20 @@ describe('TaskWidgetWindow', () => {
     const widget = screen.getByTestId('task-widget');
     const content = screen.getByTestId('task-widget-content');
     const bounds = vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 400));
-    fireEvent.pointerEnter(widget);
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    fireEvent.pointerOver(widget);
     expect(widget).toHaveAttribute('data-expanded', 'true');
     expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 400 });
     bounds.mockReturnValue(new DOMRect(0, 0, 400, 800));
     act(() => resizeContent());
     expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 700 });
-    fireEvent.pointerLeave(widget);
+    fireEvent.pointerOut(widget);
     act(() => vi.advanceTimersByTime(1000));
-    fireEvent.pointerEnter(widget);
+    fireEvent.pointerOver(widget);
     act(() => vi.advanceTimersByTime(1000));
     expect(widget).toHaveAttribute('data-expanded', 'true');
 
-    fireEvent.pointerLeave(widget);
+    fireEvent.pointerOut(widget);
     act(() => vi.advanceTimersByTime(1500));
     expect(widget).toHaveAttribute('data-expanded', 'false');
     expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 700 });
@@ -181,10 +184,85 @@ describe('TaskWidgetWindow', () => {
   it('resets to the ring when the native widget is hidden', () => {
     renderWidget();
     const widget = screen.getByTestId('task-widget');
-    fireEvent.pointerEnter(widget);
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
     expect(widget).toHaveAttribute('data-expanded', 'true');
     act(() => window.dispatchEvent(new Event('agentboard:task-widget-hidden')));
     expect(widget).toHaveAttribute('data-expanded', 'false');
     expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: true });
+  });
+
+  it('does not expand on pointer hover alone', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    // 面板内容始终挂载（vitest css:false，且 inert 不参与 testing-library 的可访问性查询），
+    // 所以展开态只能靠 data-expanded 判定，不能用「文字是否出现」判定。
+    // React 19 把 onPointerEnter/onPointerLeave 挂到 pointerover/pointerout 上（原生 pointerenter
+    // 不在委托事件表里），因此这里用 pointerOver 模拟「指针掠过」。
+    fireEvent.pointerOver(widget);
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+    // 悬停也不能触发原生窗口展开（否则面板虽然没渲染，桌面壳窗口已被撑大）。
+    expect(invoke).not.toHaveBeenCalledWith('set_widget_compact', { compact: false, height: expect.any(Number) });
+
+    // 反证 hover 确实被组件收到了：pointerOver 之后指针仍在浮窗内（inside=true），
+    // 此时单击展开，即使推进 3 秒也不会被 1500ms 空闲收起接管。
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+    act(() => vi.advanceTimersByTime(3000));
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+
+    // 指针离开后，单击展开的面板才会在 1500ms 后自动收起。
+    fireEvent.pointerOut(widget);
+    act(() => vi.advanceTimersByTime(1500));
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+  });
+
+  it('expands on mouse click and hints the click affordance', async () => {
+    const user = userEvent.setup();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    const ring = screen.getByRole('button', { name: '单击展开任务浮窗' });
+    expect(ring).toHaveAttribute('title', '单击展开任务浮窗');
+    expect(ring).toHaveAccessibleDescription('2 项已领取的进行中任务');
+
+    await user.click(ring);
+
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByRole('region', { name: '2 项已领取的进行中任务' })).toBeInTheDocument();
+    expect(screen.getByText('已领取任务')).toBeInTheDocument();
+  });
+
+  it('auto-collapses 1.5s after the pointer leaves a click-expanded panel', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+
+    fireEvent.pointerOut(widget);
+    act(() => vi.advanceTimersByTime(1500));
+
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+  });
+
+  it('keeps a keyboard-activated panel open past the idle timeout', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    vi.useFakeTimers();
+    // 键盘 Enter/Space 触发的 click 的 detail 为 0（真实键盘路径由上面的 user-event 用例覆盖），
+    // 这里直接构造同样的合成 click，走键盘分支（setKeyboard(true) + 聚焦面板）。
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 0 });
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByRole('region', { name: '2 项已领取的进行中任务' })).toHaveFocus();
+
+    // 键盘态下指针离开也不该被 1500ms 空闲收起接管。
+    fireEvent.pointerOut(widget);
+    act(() => vi.advanceTimersByTime(3000));
+
+    expect(widget).toHaveAttribute('data-expanded', 'true');
   });
 });
