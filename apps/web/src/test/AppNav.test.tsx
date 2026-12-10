@@ -73,6 +73,7 @@ describe('S2a 左栏导航（navStore 驱动）', () => {
     });
   });
 
+  // 六视图逐个完整挂载（knowledge 内部 waitFor 上限 5000ms），负载下总耗时可超默认 5000ms，单独放宽
   it('逐个点入口：navStore.view 跟着变，main 渲染对应视图', async () => {
     renderApp();
 
@@ -100,7 +101,7 @@ describe('S2a 左栏导航（navStore 驱动）', () => {
     fireEvent.click(screen.getByTestId('sidebar-entry-board'));
     expect(useNavStore.getState().view).toBe('board');
     expect(screen.getByTestId('board-columns')).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('再点已激活入口保持该视图（导航语义是「选一个」，不是 toggle）', () => {
     useNavStore.setState({ view: 'knowledge' });

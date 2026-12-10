@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Workspace, WorkspaceSystemProgress, WorkspaceSystemSummary } from '@agentboard/shared';
+import type { Workspace, WorkspaceSystemSummary } from '@agentboard/shared';
 import { api } from '../../api/client';
 import { useAppStore } from '../../state/appStore';
 import { useNavStore } from '../../state/navStore';
@@ -58,23 +58,16 @@ function ringSegments(summary: WorkspaceSystemSummary): RingSegment[] {
   });
 }
 
-function systemRows(summary: WorkspaceSystemSummary): WorkspaceSystemProgress[] {
-  const rows = [...summary.systems].sort((a, b) => a.sort_order - b.sort_order);
-  if (summary.unassigned.total > 0 || summary.unassigned.deprecated > 0) rows.push(summary.unassigned);
-  return rows;
-}
 
 interface CardProps {
   workspace: Workspace;
   summary: WorkspaceSystemSummary | undefined;
   active: boolean;
-  expanded: boolean;
   onActivate: () => void;
-  onToggleSystems: () => void;
   onOpenStatus: (status: string) => void;
 }
 
-function WorkspaceCard({ workspace, summary, active, expanded, onActivate, onToggleSystems, onOpenStatus }: CardProps) {
+function WorkspaceCard({ workspace, summary, active, onActivate, onOpenStatus }: CardProps) {
   const segments = summary === undefined ? [] : ringSegments(summary);
   const currentName = summary?.current_system_id == null
     ? '未设置当前系统'
@@ -172,38 +165,6 @@ function WorkspaceCard({ workspace, summary, active, expanded, onActivate, onTog
           </ul>
         </div>
       )}
-      <button
-        type="button"
-        data-testid={`home-systems-toggle-${workspace.id}`}
-        aria-expanded={expanded}
-        onClick={onToggleSystems}
-        className="mt-3 text-xs text-ink-2 hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        {expanded ? '收起系统' : '展开系统'}
-      </button>
-      {expanded && summary !== undefined && (
-        <ul data-testid={`home-systems-${workspace.id}`} className="mt-2 space-y-1 border-t border-hairline pt-2 text-xs">
-          {systemRows(summary).map((item) => {
-            const key = item.system_id ?? 'unassigned';
-            return (
-              <li
-                key={key}
-                data-testid={`home-system-${workspace.id}-${key}`}
-                data-total={item.total}
-                data-closed={item.closed}
-                data-deprecated={item.deprecated}
-                className="flex items-center justify-between gap-2 text-ink-2"
-              >
-                <span className="truncate">{item.name}</span>
-                <span className="shrink-0">
-                  {item.closed} / {item.total}
-                  {item.deprecated > 0 ? ` · 废弃 ${item.deprecated}` : ''}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
       {active && summary !== undefined && (
         <HomeSystemPanel
           workspaceId={workspace.id}
@@ -217,7 +178,6 @@ function WorkspaceCard({ workspace, summary, active, expanded, onActivate, onTog
 
 export function HomeView() {
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set<string>());
 
   const workspacesQuery = useQuery({
     queryKey: ['home', 'workspaces'],
@@ -281,14 +241,6 @@ export function HomeView() {
     writeStatusFilter(status);
     useNavStore.getState().setView('board');
   };
-  const toggleSystems = (workspaceId: string): void => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(workspaceId)) next.delete(workspaceId);
-      else next.add(workspaceId);
-      return next;
-    });
-  };
 
   return (
     <section data-testid="home-view" className="mx-auto max-w-6xl p-4">
@@ -307,9 +259,7 @@ export function HomeView() {
               workspace={workspace}
               summary={summaries.get(workspace.id)}
               active={workspace.id === activeId}
-              expanded={expandedIds.has(workspace.id)}
               onActivate={() => setActiveId(workspace.id)}
-              onToggleSystems={() => toggleSystems(workspace.id)}
               onOpenStatus={(status) => openStatus(workspace.id, status)}
             />
           ))}

@@ -181,18 +181,13 @@ describe('HOME-01 首页总览', () => {
     expect(useNavStore.getState().view).toBe('board');
   });
 
-  it('④ 展开某区显示 systems 与未分系统，数字与接口一致', async () => {
+  it('④ 首页不再渲染「展开系统」切换按钮与系统列表（按用户要求移除）', async () => {
     useFixtures();
     renderWithQuery(<HomeView />);
 
     await screen.findByTestId('home-ring-ws-a');
-    fireEvent.click(screen.getByTestId('home-systems-toggle-ws-a'));
-    const rows = await screen.findByTestId('home-systems-ws-a');
-    expect(rows.querySelector('[data-testid="home-system-ws-a-sys-a"]')).toMatchObject({
-      dataset: expect.objectContaining({ total: '6', closed: '2', deprecated: '0' }),
-    });
-    expect(rows.querySelector('[data-testid="home-system-ws-a-sys-b"]')).toHaveAttribute('data-total', '3');
-    expect(rows.querySelector('[data-testid="home-system-ws-a-unassigned"]')).toHaveAttribute('data-total', '1');
+    expect(screen.queryByTestId('home-systems-toggle-ws-a')).toBeNull();
+    expect(screen.queryByTestId('home-systems-ws-a')).toBeNull();
   });
 
   it('⑥ 空工作区与仅废弃工作区各有独立文案', async () => {

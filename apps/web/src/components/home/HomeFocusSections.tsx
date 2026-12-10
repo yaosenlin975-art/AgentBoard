@@ -85,7 +85,11 @@ export function HomeFocusSections({ activeWorkspaceId, summary }: SectionProps) 
   const candidates = candidatesQuery.data?.items ?? [];
   const focused = new Set(focus.map((item) => item.issue_id));
   const selectable = candidates.filter((item) => !focused.has(item.issue_id));
-  const sortedDecisions = [...decisions.active].sort(decisionSorter(summary?.current_system_id ?? null));
+  // 卡 8b1994a4：active 查询不带 state 参数，会混入 answered/withdrawn（侧栏徽标走 groupDecisions 分组所以
+  // 数字正确，主页直接渲染原始列表导致「实际没有待决策仍显示」）。只保留真正在途的 grace/open。
+  const sortedDecisions = decisions.active
+    .filter((decision) => decision.state === 'grace' || decision.state === 'open')
+    .sort(decisionSorter(summary?.current_system_id ?? null));
   const currentSystemName = summary?.systems.find((item) => item.system_id === summary.current_system_id)?.name;
 
   const move = (issueId: string, offset: -1 | 1): void => {

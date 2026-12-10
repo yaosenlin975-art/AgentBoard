@@ -1,9 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { afterAll, afterEach, beforeAll } from 'vitest';
+import { configure } from '@testing-library/dom';
 import { cleanup } from '@testing-library/react';
 import { server } from './server';
+import { ONBOARDING_DONE, ONBOARDING_STORAGE_KEY } from '../state/onboardingStore';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+// RTL findBy*/waitFor 默认 1000ms：合跑负载下 solo 3 秒级的用例（AppNav 逐入口、互斥等）会边缘超时。
+// 放宽到 4000ms，只影响超时上限，不改变断言语义；solo/合跑结果因此一致。
+configure({ asyncUtilTimeout: 4000 });
 afterEach(() => {
   // vitest globals 未开启，RTL 自动 cleanup 不生效，手动调用
   cleanup();
@@ -72,3 +77,8 @@ if (typeof Element !== 'undefined' && typeof Element.prototype.scrollIntoView !=
     value: () => {},
   });
 }
+
+// 新手引导默认置为已完成：App 全树测试（App/AppNav/appNewIssueShortcut/shortcuts 等）挂载后
+// 引导气泡延时 800ms 自动弹出并 focus 自身，合跑负载下弹出时机漂移，挤掉 toHaveFocus()/视图断言
+// （solo 快速通过是假绿）。onboarding.test.tsx 自身 beforeEach 会 clear + reset，不受此种子影响。
+localStorage.setItem(ONBOARDING_STORAGE_KEY, ONBOARDING_DONE);
