@@ -274,6 +274,8 @@ static OVERLAYS: Overlays = Overlays(Mutex::new(Vec::new()));
 
 static APP_HANDLE: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
 static LAST_RECT: Mutex<Option<VirtualRect>> = Mutex::new(None);
+static FULL_SELECTION: Mutex<Option<String>> = Mutex::new(None);
+static TOOLBAR_VISIBLE: AtomicBool = AtomicBool::new(false);
 /// 会话是否已被 finish/cancel 结束。消息循环退出后再补一次 teardown，防止探针或
 /// 关闭路径跳过一次清理后，下一轮启动时覆盖层又弹出来。
 static SESSION_ENDED: AtomicBool = AtomicBool::new(true);
@@ -573,13 +575,15 @@ fn finish(rect: VirtualRect) {
         capturing: false,
     };
     // 必须在 teardown 之前裁切：teardown 会释放会话位图和 DC。
-    match crop_selection_png(rect) {
+    // 微信式交互：整屏快照给 Web 调选区/标注，确认时再用 LAST_RECT 裁最终图。
+    match crop_selection_png(VirtualRect { x: 0, y: 0, w: i32::MAX, h: i32::MAX }) {
         Ok(url) => {
             diagnostics::info(format!(
                 "capture 选区 PNG 就绪：{} 字节（rect {rect:?}）",
                 url.len()
             ));
             *LAST_SELECTION.lock().unwrap() = Some(url.clone());
+            *FULL_SELECTION.lock().unwrap() = Some(url.clone());
             // capture-5：选区 PNG 就绪即异步识别，结果经 capture://ocr-ready 推给浮窗。
             if let Some(app) = APP_HANDLE.lock().unwrap().clone() {
                 crate::ocr::spawn_recognition(app, url);
@@ -593,6 +597,7 @@ fn finish(rect: VirtualRect) {
         }
     }
     teardown();
+    TOOLBAR_VISIBLE.store(true, Ordering::SeqCst);
     open_capture_window();
     unsafe {
         windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
@@ -769,15 +774,6 @@ pub fn start(app: &tauri::AppHandle) {
                 OVERLAYS.0.lock().unwrap().push(hwnd);
             }
         }
-        // 建好再亮浮窗：此刻覆盖层已盖满屏幕，新截屏不会把浮窗本身收进去。
-        let found = app.get_webview_window(CAPTURE_WINDOW).is_some();
-        diagnostics::info(format!("capture 浮窗查找：exists={found}"));
-        if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-            match window.show() {
-                Ok(()) => diagnostics::info("capture 浮窗显示（覆盖层已就位，未抢焦点）"),
-                Err(error) => diagnostics::error(format!("capture 浮窗显示失败：{error}")),
-            }
-        }
         let t_build = t_window.elapsed();
         diagnostics::info(format!(
             "capture 覆盖层就绪：{} 屏，抓屏 {:?}，建窗 {:?}，端到端 {:?}",
@@ -915,14 +911,41 @@ pub fn capture_start(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 浮窗挂载后拉取本次选区；无选区返回 null（Web 侧 readCaptureSelection 按此判定）。
+/// 浮窗挂载后拉取本次整屏快照与初始选区；旧客户端只读 pngDataUrl 仍兼容。
 #[tauri::command]
 pub fn capture_selection() -> Option<serde_json::Value> {
-    LAST_SELECTION
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|url| serde_json::json!({ "pngDataUrl": url }))
+    let full = FULL_SELECTION.lock().unwrap().clone();
+    let rect = *LAST_RECT.lock().unwrap();
+    Some(match (full, rect) {
+        (Some(url), Some(selection)) if url.starts_with("data:image/png;base64,") => serde_json::json!({
+            "pngDataUrl": url,
+            "width": selection.w,
+            "height": selection.h,
+            "selection": { "x": selection.x, "y": selection.y, "width": selection.w, "height": selection.h },
+        }),
+        (Some(url), _) if url.starts_with("data:image/png;base64,") => serde_json::json!({ "pngDataUrl": url }),
+        _ => serde_json::Value::Null,
+    })
+    .filter(|value| !value.is_null())
+}
+
+/// 微信式编辑确认：按最终选区裁原始整屏快照，返回可上传的 PNG。
+#[tauri::command]
+pub fn capture_region() -> Option<serde_json::Value> {
+    let rect = LAST_RECT.lock().unwrap().as_ref().copied()?;
+    crop_selection_png(rect).ok().map(|url| serde_json::json!({ "pngDataUrl": url }))
+}
+
+/// 微信式确认前调整选区。
+#[tauri::command]
+pub fn capture_set_region(x: i32, y: i32, width: i32, height: i32) -> Result<(), String> {
+    match normalized_selection(x, y, x + width, y + height) {
+        Some(rect) => {
+            *LAST_RECT.lock().unwrap() = Some(rect);
+            Ok(())
+        }
+        None => Err("选区太小".into()),
+    }
 }
 
 /// 关闭 capture 浮窗并清掉本次选区状态。
@@ -970,7 +993,7 @@ fn open_capture_window() {
 }
 
 fn build_capture_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
-    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    use tauri::{PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
     let state = app.state::<crate::ShellState>();
     let url = format!("{}/capture", crate::server_process::base_url(state.port));
     let window = WebviewWindowBuilder::new(
@@ -981,14 +1004,15 @@ fn build_capture_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, 
         ),
     )
     .title("AgentBoard 截图生成任务")
-    // 高度按 CaptureWindow 实测内容定：640 会裁掉底部「生成任务」按钮，720 完整露出。
-    .inner_size(520.0, 720.0)
+    .inner_size(1280.0, 720.0)
     // 无系统边框：浮窗自绘标题栏（CaptureWindow.tsx），与主窗口观感一致。
+    .transparent(true)
     .decorations(false)
-    .resizable(true)
+    .resizable(false)
     .maximizable(false)
-    .minimizable(true)
+    .minimizable(false)
     .skip_taskbar(true)
+    .shadow(false)
     // 不抢当前应用焦点：建窗时 focused(false)，显示时先关 focusable 再 restore。
     .focused(false)
     .always_on_top(true)
@@ -996,6 +1020,15 @@ fn build_capture_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, 
     .visible(false)
     .build()
     .map_err(|error| format!("创建 capture 浮窗失败：{error}"))?;
+    // 微信式全屏编辑层必须覆盖整个虚拟桌面；物理坐标绕开逐屏 DPI 换算。
+    unsafe {
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        let height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+        let _ = window.set_size(PhysicalSize::new(width.max(1) as u32, height.max(1) as u32));
+    }
     let _ = window.set_focusable(false);
     let _ = window.show();
     let _ = window.set_focusable(true);
