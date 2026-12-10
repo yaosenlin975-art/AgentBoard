@@ -18,6 +18,7 @@ import { loadBindings, useShortcuts } from './lib/shortcuts';
 import { CommandPalette } from './components/shell/CommandPalette';
 import { ShortcutsHelpDialog } from './components/shell/ShortcutsHelpDialog';
 import { SmartCreatePanel } from './components/topbar/SmartCreatePanel';
+import { ToastProvider } from './lib/toast';
 
 // e20aeaf9：新建任务弹窗升到 App 层，任意视图按 n 都能唤起（Board 只在 view==='board' 消费自己那份）
 const NewIssueDialog = lazy(() =>
@@ -100,6 +101,7 @@ export default function App() {
   const closeAppNewIssue = useCallback(() => setAppNewIssueOpen(false), []);
 
   return (
+    <ToastProvider>
     <div className="flex h-screen flex-col overflow-hidden bg-surface-page text-ink">
       {/* WINTITLE-01：桌面壳无边框窗口的自绘标题栏；浏览器里返回 null，不占布局 */}
       <WindowTitleBar />
@@ -213,5 +215,6 @@ export default function App() {
         <FloatingChat workspaceId={workspaceId} />
       </Suspense>
     </div>
+    </ToastProvider>
   );
 }

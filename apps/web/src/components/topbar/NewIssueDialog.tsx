@@ -12,6 +12,7 @@ import type { Priority, Workspace } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
 import { createIssue } from '../../api/endpoints';
 import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
+import { useToast } from '../../lib/toast';
 import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, type ImageMimeType } from '../../lib/imageDraft';
 import {
   ADAPTER_LABEL,
@@ -32,6 +33,11 @@ import type { Issue } from '@agentboard/shared';
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
 
+// 卡 f85793f0：toast 文案里的标题超 24 字符截断加省略号（与需求示例一致）。
+function truncateTitle(title: string): string {
+  const trimmed = title.trim();
+  return trimmed.length > 24 ? `${trimmed.slice(0, 24)}…` : trimmed;
+}
 /** EMPTY-DESC：与服务端同口径的空描述判定（留空时带 allow_empty=true 提交）。 */
 function isBlankDescription(text: string): boolean {
   const stripped = text
@@ -79,6 +85,7 @@ export function NewIssueDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   /** 06cfe2c9：目标工作区（默认打开时的工作区；子任务模式锁定为父任务所在工作区） */
   const workspaceLocked = parentIssueId !== null;
   const [targetWorkspaceId, setTargetWorkspaceId] = useState(workspaceId);
@@ -252,8 +259,10 @@ export function NewIssueDialog({
       parent_issue_id?: string;
       allow_empty?: boolean;
     }) => createIssue(body, { idempotencyKey: draftKeyRef.current }),
-    onSuccess: async () => {
+    onSuccess: async (_issue, variables) => {
       await queryClient.invalidateQueries({ queryKey: ['issues', targetWorkspace] });
+      // 卡 f85793f0：手动建单成功 toast；variables.title 是重置前的用户输入。
+      toast.success(`「${truncateTitle(variables.title)}」任务创建完成`);
       await queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
       setTitle('');
       setDescription('');
