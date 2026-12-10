@@ -2,7 +2,9 @@
  * capture 浮窗（卡 9ae978b8）：工作区必选 + OCR 文本可编辑 + 截图缩略图 + 生成任务。
  * 复用 POST /api/issues/draft 与 NewIssueDialog 的多卡编辑器；选区截图由 capture_selection 拉取，
  * OCR 文本由 capture://ocr-ready 注入，本卡不接 OCR 实现，初始为空串。适配器失败时文本与截图原样保留。
- * 卡 ce3feee2：去外框描边、✕ 图标关闭、手动/智能分段（默认手动）、截图先标注再进表单。
+ * 卡 ce3feee2：去外框描边、✕ 图标关闭、默认手动、截图先标注再进表单。
+ * 卡 8b725e09：恢复完整表单；编辑器走 readCaptureEditor() 新契约（pngDataUrl/image/selection），
+ * 选区 payload 自动进 CaptureEditor（不再用选区尺寸当整屏尺寸）；确认=标注导出替换截图，取消=保留原图。
  */
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -12,10 +14,12 @@ import { createIssue } from '../../api/endpoints';
 import {
   captureImageSrc,
   invokeCaptureClose,
+  readCaptureEditor,
   readOcrAvailability,
-  readCaptureSelection,
   replayCachedOcr,
   subscribeCaptureOcr,
+  type CaptureEditorData,
+  type CaptureImageSize,
   type CaptureOcrPayload,
 } from '../../lib/captureBridge';
 import { DraftCardsEditor, useDraftCards } from '../../lib/draftCards';
@@ -31,6 +35,7 @@ import {
 } from '../../lib/smartDraft';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
 import { CaptureAnnotator } from './CaptureAnnotator';
+import { CaptureEditor } from './CaptureEditor';
 
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
@@ -76,7 +81,9 @@ export function CaptureWindow() {
   const [createMode, setCreateMode] = useState<'manual' | 'smart'>('manual');
   // 卡 ce3feee2 D：标注阶段开关与选区物理尺寸（null = 尺寸未知，不可标注）。
   const [annotating, setAnnotating] = useState(false);
-  const [annotatorSize, setAnnotatorSize] = useState<{ width: number; height: number } | null>(null);
+  const [annotatorSize, setAnnotatorSize] = useState<CaptureImageSize | null>(null);
+  // 卡 8b725e09：capture_selection 的一次性 payload（整屏图 + 图片坐标系初始选区），非 null 时优先进编辑器。
+  const [editor, setEditor] = useState<CaptureEditorData | null>(null);
 
   const draftCards = useDraftCards({
     workspaceId,
@@ -106,33 +113,16 @@ export function CaptureWindow() {
     };
   }, []);
 
+  // 卡 8b725e09：payload 直接进编辑器；图片尺寸由 bridge 按 naturalWidth/Height 解析，解码失败回退 payload 兜底值。
   useEffect(() => {
     let cancelled = false;
-    readCaptureSelection()
-      .then((selection) => {
-        if (cancelled || selection === null) return;
-        replaceScreenshot(selection.pngDataUrl);
-        setNotice('已载入本次截图，等待 OCR 识别结果');
-        if (!ocrReceived.current) setOcrRunning(true);
-        // 卡 ce3feee2 D：优先用壳侧随截图带来的物理像素尺寸；旧壳不带时用 Image 解码兜底。
-        const applySize = (width: number, height: number): void => {
-          setAnnotatorSize({ width, height });
-          setAnnotating(true);
-        };
-        if (typeof selection.width === 'number' && typeof selection.height === 'number') {
-          applySize(selection.width, selection.height);
-          return;
-        }
-        const probe = new Image();
-        probe.onload = () => {
-          if (cancelled || probe.naturalWidth <= 0 || probe.naturalHeight <= 0) return;
-          applySize(probe.naturalWidth, probe.naturalHeight);
-        };
-        probe.src = selection.pngDataUrl;
+    readCaptureEditor()
+      .then((data) => {
+        if (cancelled || data === null) return;
+        setEditor(data);
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
-        setOcrRunning(false);
         setError(`读取截图失败：${cause instanceof Error ? cause.message : String(cause)}`);
       });
     return () => {
@@ -324,6 +314,24 @@ export function CaptureWindow() {
     }
   };
 
+  // 卡 8b725e09：编辑器确认 = 标注后的选区图替换截图原图，随后按原图流程可继续标注/创建。
+  const handleEditorConfirm = (pngDataUrl: string, size: CaptureImageSize): void => {
+    replaceScreenshot(pngDataUrl);
+    setAnnotatorSize(size);
+    setEditor(null);
+    setNotice('已载入圈选后的截图');
+  };
+
+  // 卡 8b725e09：编辑器取消 = 放弃圈选，整屏原图直接进表单（不额外调壳命令）。
+  const handleEditorCancel = (): void => {
+    if (editor !== null) {
+      replaceScreenshot(editor.pngDataUrl);
+      setAnnotatorSize(editor.image);
+    }
+    setEditor(null);
+    setNotice('已保留原始截图');
+  };
+
   return (
     <main data-testid="capture-window" aria-label="截图捕获浮窗" className="h-full w-full overflow-auto bg-surface-page p-4 text-ink">
       {/* 卡 ce3feee2 A：去掉卡片外框描边，保留圆角/背景/阴影。 */}
@@ -347,7 +355,16 @@ export function CaptureWindow() {
             </svg>
           </button>
         </div>
-        {annotating && annotatorSize !== null && imagePath !== null ? (
+        {/* 卡 8b725e09：capture_selection payload 到达后优先进圈选编辑器，确认/取消后才回落到表单。 */}
+        {editor !== null ? (
+          <CaptureEditor
+            imageSrc={editor.pngDataUrl}
+            image={editor.image}
+            selection={editor.selection}
+            onConfirm={handleEditorConfirm}
+            onCancel={handleEditorCancel}
+          />
+        ) : annotating && annotatorSize !== null && imagePath !== null ? (
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="flex items-baseline justify-between gap-2">
               <h1 className="text-sm font-semibold">标注本次截图</h1>

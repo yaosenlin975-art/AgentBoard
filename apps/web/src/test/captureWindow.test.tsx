@@ -67,6 +67,16 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function toDataUrlStub(this: HTMLCanvasElement) {
     return `data:image/png;base64,${this.width}x${this.height}`;
   });
+  // 卡 8b725e09：jsdom 不加载图片资源，readCaptureEditor 依赖 naturalWidth/Height；stub 立即 onload 的 Image。
+  vi.stubGlobal('Image', class {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    naturalWidth = 1280;
+    naturalHeight = 800;
+    set src(value: string) {
+      queueMicrotask(() => { if (value === PNG) this.onload?.(); else this.onerror?.(); });
+    }
+  });
   server.use(
     http.get('/api/workspaces', () => HttpResponse.json(WORKSPACES)),
     http.post('/api/workspaces/:workspaceId/attachments', () =>
@@ -86,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('capture 工具栏', () => {
