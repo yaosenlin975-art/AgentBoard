@@ -17,7 +17,7 @@ import { getWorkspace } from '../db/repos/workspace.js';
 import type { TaskQueue } from './taskQueue.js';
 
 /** 可派发 run 的执行器 id（与 dispatchSchema.cli 枚举同源；新增 cli 时两处同步） */
-const RUNNABLE_CLIS: ReadonlySet<string> = new Set(['dsh', 'codex', 'opencode', 'codebuddy']);
+const RUNNABLE_CLIS: ReadonlySet<string> = new Set(['dsh', 'codex', 'opencode', 'codebuddy', 'pi']);
 
 /** multica isNoteComment（comment.go:2020）：首 token 等于 /note（大小写不敏感）→ 纯记录不触发 */
 export function isNoteComment(content: string): boolean {

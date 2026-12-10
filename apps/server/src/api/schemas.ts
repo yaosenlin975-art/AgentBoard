@@ -353,7 +353,7 @@ export const claimSchema = z.object({
 /** RUN-QUEUE（卡 08c3cc81）：派发 run 入队。cli 选执行器，model 可选，prompt 必填。
  *  fresh（P0-2）：true 时不续接该 (issue, cli) 上次 adapter 会话，开新会话；缺省续接 */
 export const dispatchSchema = z.object({
-  cli: z.enum(['dsh', 'codex', 'opencode', 'codebuddy']),
+  cli: z.enum(['dsh', 'codex', 'opencode', 'codebuddy', 'pi']),
   model: z.string().trim().min(1).optional(),
   prompt: z.string().trim().min(1, 'prompt 不能为空').max(100_000),
   workspace_id: z.string().min(1).optional(),

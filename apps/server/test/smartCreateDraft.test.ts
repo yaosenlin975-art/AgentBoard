@@ -258,7 +258,7 @@ describe('draft adapter allowlist (SMART-CREATE-CB)', () => {
   it('DRAFT_ADAPTERS 是唯一来源：zod 枚举与它完全一致，且包含 codebuddy', async () => {
     const { DRAFT_ADAPTERS } = await import('../src/services/smartCreateDraft.js');
     const { draftRequestSchema } = await import('../src/api/schemas.js');
-    expect([...DRAFT_ADAPTERS]).toEqual(['dsh', 'codex', 'opencode', 'codebuddy']);
+    expect([...DRAFT_ADAPTERS]).toEqual(['dsh', 'codex', 'opencode', 'codebuddy', 'pi']);
     // 逐个 id 都能过校验（含 codebuddy）
     for (const id of DRAFT_ADAPTERS) {
       expect(draftRequestSchema.safeParse({ workspace_id: 'w', requirement: 'r', adapter: id }).success).toBe(true);

@@ -10,7 +10,7 @@
 import type { Priority } from '@agentboard/shared';
 import { ISSUE_DRAFT_PATH } from '../api/endpoints';
 
-export const DRAFT_ADAPTERS = ['dsh', 'codex', 'opencode', 'codebuddy'] as const;
+export const DRAFT_ADAPTERS = ['dsh', 'codex', 'opencode', 'codebuddy', 'pi'] as const;
 export type DraftAdapter = (typeof DRAFT_ADAPTERS)[number];
 
 export const ADAPTER_LABEL: Record<DraftAdapter, string> = {
@@ -18,6 +18,7 @@ export const ADAPTER_LABEL: Record<DraftAdapter, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   codebuddy: 'CodeBuddy',
+  pi: 'Pi',
 };
 
 /** MULTI-DRAFT：一张草稿卡（1 条需求 1 张） */

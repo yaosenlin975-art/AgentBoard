@@ -88,7 +88,7 @@ export interface TurnHandle {
   result: Promise<TurnResult>;
 }
 export interface AgentAdapter {
-  id: 'codebuddy' | 'codex' | 'opencode' | 'dsh';
+  id: 'codebuddy' | 'codex' | 'opencode' | 'dsh' | 'pi';
   displayName: string;
   /** false=模型只读（无 CLI flag，由 CLI profile 配置决定，如 dsh）；runTurn 忽略 opts.model */
   supportsModelSelection: boolean;

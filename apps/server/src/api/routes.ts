@@ -16,6 +16,7 @@ import { createIssueRouter } from './routes/issueRoutes.js';
 import { createWorkspaceRouter } from './routes/workspaceRoutes.js';
 import { createSettingsRouter } from './routes/settingsRoutes.js';
 import { createSystemMiscRouter } from './routes/systemMiscRoutes.js';
+import { createMcpSetupRouter, type McpSetupRouterDeps } from './routes/mcpSetupRoutes.js';
 import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
 import { createDecisionRouter } from './decisionRoutes.js';
 import { createHomeFocusRouter } from './homeFocusRoutes.js';
@@ -74,6 +75,8 @@ export interface RouterDeps {
   skillsSync?: SkillsSyncOptions;
   /** RUN-QUEUE：常驻执行器（缺省自动装配：getAdapter + broadcast）；测试可注入共享实例 */
   taskQueue?: TaskQueue;
+  /** MCP-HARNESS：Harness MCP 快速配置依赖（home/entry/port 仅测试注入；生产 os.homedir + 仓库布局解析） */
+  mcpSetup?: McpSetupRouterDeps;
 }
 
 export function createRouter(deps: RouterDeps): Router {
@@ -235,6 +238,10 @@ export function createRouter(deps: RouterDeps): Router {
     ...(deps.instance === undefined ? {} : { instance: deps.instance }),
     ...(deps.skillsRoot === undefined ? {} : { skillsRoot: deps.skillsRoot }),
   }));
+
+  // MCP-HARNESS：Harness MCP 快速配置（/system/mcp-targets 读状态，install/uninstall 写 4 个 Harness 配置）
+  // 路径一律 os.homedir() 动态解析；备份 <file>.bak-agentboard；已配置则覆盖 agentboard 条目并保留其余内容。
+  router.use(createMcpSetupRouter(deps.mcpSetup ?? {}));
 
   // P2-01（方向 B）：知识路由换文件仓储——不再注入 getWorkspaceDb/listWorkspaceDbs（知识数据不走 SQLite）。
   // 保留的注入：工作区注册表（M13 中心库只存注册表）、legacy 图片兼容存储（P2-03 接管前）、
