@@ -373,18 +373,19 @@ async function readKnowledge(
 
 export function registerKnowledgeTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
   // CR2-8：注册样板收敛到 registerBoardTool；这里只剩知识域的 40k 体积闸
-  const register = (name: string, description: string, inputSchema: z.ZodObject<any>, run: (input: any) => Promise<unknown>, readOnly = true) =>
+  const register = (name: string, description: string, inputSchema: z.ZodObject<any>, run: (input: any) => Promise<unknown>, readOnly = true, options: { agentHidden?: boolean } = {}) =>
     registerBoardTool(server, {
       name,
       description,
       inputSchema,
       readOnly,
+      ...options,
       onResult: (data, summary) => {
         const response = mcpToolSuccess(data, summary);
         if (!mcpToolResultFits(response)) throw new McpError('KNOWLEDGE_RESULT_TOO_LARGE', 'The knowledge response exceeds the 40,000-character limit. Reduce the requested page sizes and continue from the returned offsets.');
         return response;
       },
-    }, run);
+    }, run, config.agentId);
 
   register('search_knowledge', 'Search knowledge in common, one workspace, or both.', z.object({
     ...scopeFields,
@@ -458,7 +459,7 @@ export function registerKnowledgeTools(server: McpServer, config: McpConfig, api
       items,
       truncated: found.items.length > items.length,
     };
-  });
+  }, true, { agentHidden: true });
 
   register('read_knowledge', 'Read one page with codepoint windows and paged sources/evidence/history.', z.object(readFields).strict(), async (input) => {
     return readKnowledge(input as KnowledgeReadInput, config, api);

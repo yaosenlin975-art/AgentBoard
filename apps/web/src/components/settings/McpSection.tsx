@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { useAppStore } from '../../state/appStore';
 import { BUTTON_SECONDARY } from '../ui/buttonStyles';
+import { HarnessMcpCards } from './HarnessMcpCards';
 
 interface McpToolsInfo {
   protocol_version: string;
@@ -144,6 +145,8 @@ export function McpSection() {
           </details>
         </div>
       )}
+      {/* MCP-HARNESS（卡 77d25bd6）：4 个 Harness 客户端配置一键写入/移除 */}
+      <HarnessMcpCards />
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { KnowledgePage } from '@agentboard/shared';
 import { api } from '../../api/client';
 import {
@@ -142,6 +142,19 @@ export function KnowledgePanel({
     queryFn: async () => {
       const detailParams = new URLSearchParams({ workspace_id: workspaceId!, id: docsSelected! });
       return api.get<{ source: DocSource; body_md: string }>(`/api/knowledge/sources/detail?${detailParams}`);
+    },
+  });
+
+  // DOC-SOURCES-W：源文件编辑保存（mtime CAS）；保存后刷新详情与列表
+  const [docsBodyDraft, setDocsBodyDraft] = useState<string | null>(null);
+  const docsSave = useMutation({
+    mutationFn: (input: { id: string; body_md: string; expected_mtime_ms: number }) => {
+      return api.put<DocSource>('/api/knowledge/sources/detail', { workspace_id: workspaceId!, ...input });
+    },
+    onSuccess: () => {
+      setDocsBodyDraft(null);
+      void docsDetail.refetch();
+      void docsList.refetch();
     },
   });
 
@@ -390,6 +403,22 @@ export function KnowledgePanel({
                   <OpenPathButton workspaceId={workspaceId!} target={{ path: docWorkspaceRelPath(docsDetail.data.source), line: null }} copyPath={docWorkspaceRelPath(docsDetail.data.source)} />
                 </div>
                 <div className="mt-3"><MarkdownView>{docsDetail.data.body_md}</MarkdownView></div>
+                {docsBodyDraft === null
+                  ? <button type="button" data-testid="knowledge-docs-edit" className={`${BUTTON_SECONDARY} mt-3`} onClick={() => setDocsBodyDraft(docsDetail.data!.body_md)}>编辑文档</button>
+                  : <div className="mt-3 space-y-2">
+                      <textarea
+                        data-testid="knowledge-docs-editor"
+                        aria-label="文档编辑"
+                        value={docsBodyDraft}
+                        onChange={(event) => setDocsBodyDraft(event.target.value)}
+                        className="h-64 w-full resize-y rounded-md border border-hairline bg-surface-page px-2 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button type="button" data-testid="knowledge-docs-save" className={BUTTON_PRIMARY} disabled={docsSave.isPending} onClick={() => docsSave.mutate({ id: docsDetail.data!.source.id, body_md: docsBodyDraft, expected_mtime_ms: docsDetail.data!.source.mtime_ms })}>保存</button>
+                        <button type="button" data-testid="knowledge-docs-cancel" className={BUTTON_SECONDARY} onClick={() => setDocsBodyDraft(null)}>取消</button>
+                        {docsSave.isError && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{docsSave.error.message}</span>}
+                      </div>
+                    </div>}
               </>}
             </div>}
       </>

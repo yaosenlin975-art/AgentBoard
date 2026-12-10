@@ -981,9 +981,9 @@ app.use(express.json());
 | 401 | `UNAUTHENTICATED` | 身份头非法（空 / 超长 / 控制字符） |
 | 403 | `WORKSPACE_FORBIDDEN` | 身份有效，但不是目标工作区成员 |
 | 403 | `ROLE_FORBIDDEN` | 是成员，但角色不够 |
-| 403 | `DECISION_HUMAN_ONLY` | **回答口径：仅人类可答**。`POST /api/decisions/:id/answer` 的 body `answered_by` 不等于 `user`（agent 自答）时拒绝；CLI `kb answer` 默认发 `answered_by=<KB_AGENT 或 kb-cli>`、MCP `answer_decision` 配了 `AGENTBOARD_AGENT_ID` 时同样发 agent 身份，因此两端都会被拒 |
+| 403 | `DECISION_HUMAN_ONLY` | **回答口径：仅人类可答**。`POST /api/decisions/:id/answer` 的 body `answered_by` 不等于 `user`（agent 自答）时拒绝；CLI `kb answer` 默认发 `answered_by=<KB_AGENT 或 kb-cli>`、MCP 在配了 `AGENTBOARD_AGENT_ID` 时干脆不注册 `answer_decision`（见 §21 工具面裁剪），调用直接返回 `Tool not found`；未配身份（人类/CLI 场景）时同样发 agent 身份也会被拒 |
 
-**仅人类可答（DEC-HUMAN-ONLY）**：唯一放行条件是 `answered_by=user`。agent 的合法出口只有「等人回答」与 `kb decision withdraw <id> --reason …`；两端错误文案同义（**都是中文**，MCP 侧另带 `DECISION_HUMAN_ONLY` 码），都指向「由人在看板『待决策』回答，或 withdraw 后重新 claim」。MCP 在带 `AGENTBOARD_AGENT_ID` 时把 `list/get` 的 `capabilities.can_answer` 覆写为 `false`，避免模型以为能自答。
+**仅人类可答（DEC-HUMAN-ONLY）**：唯一放行条件是 `answered_by=user`。agent 的合法出口只有「等人回答」与 `kb decision withdraw <id> --reason …`；两端错误文案同义（**都是中文**，MCP 侧另带 `DECISION_HUMAN_ONLY` 码），都指向「由人在看板『待决策』回答，或 withdraw 后重新 claim」。MCP 在带 `AGENTBOARD_AGENT_ID` 时把 `list/get` 的 `capabilities.can_answer` 覆写为 `false`，并在注册层不注册 `answer_decision` / `extend_decision_grace`（TOOL-SURFACE），双保险让模型看不到也调不到。
 
 **决策锁（`DECISION_LOCKED`）**：卡上有 open 决策（宽限超时已落锁）时，`kb claim` / `kb dep add` 等写操作返回 **409 `DECISION_LOCKED`**（CLI 退出码 2，文案说明「占用已释放、卡已回待规划、fence +1」与解锁路径）。它与 `ISSUE_CLAIMED` 不同：不是别人占着，而是必须等人类回答或撤回。
 
@@ -1031,6 +1031,8 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 
 口径：`有` = 有等价 MCP 工具（可能一个 CLI 命令对应多个工具）；`无` = 当前没有 MCP 版，但语义上不排斥；`永不提供` = MCP 是**远程语义**，该命令只操作本机文件 / 本机库 / 本机凭据 / 本机操作系统，远程调用没有意义或越权。
 
+**工具面裁剪（TOOL-SURFACE）**：`apps/mcp/src/tools/register.ts` 的 `BoardToolSpec.agentHidden` 标记「只给人类/CLI 用」的工具；配了 `AGENTBOARD_AGENT_ID`（代理身份）时这些工具**不注册**，`tools/list` 里没有、`tools/call` 直接 `-32602 Tool not found`，不留「不可见但可调用」缺口。当前隐藏 4 个：`answer_decision`（服务端本就 `DECISION_HUMAN_ONLY`）、`extend_decision_grace`、`find_knowledge_sources`、`get_changelog`；未配身份时工具面不变（46 个）。过滤按身份而非调用频次，不新增环境变量。
+
 新增或删除 `kb` 顶层命令时**必须同步本表**：`apps/mcp/test/cliMcpParity.test.ts` 会解析 `packages/cli/src/index.ts`（含 `register*Commands` 模块）与本表并断言命令集合一致，缺行 / 未登记 / 「MCP 版」列取值非法都会失败。演练记录见该用例所在卡 ARCH-01 的完成备注。
 
 | CLI 顶层命令 | MCP 版 | MCP 工具 | 说明 / 不提供原因 |
@@ -1060,8 +1062,8 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 | `kb delete-space` | 无 | — | 同上：工作区管理属本地/管理面操作 |
 | `kb create-issue` | 有 | `create_task` | 建卡（含父卡、标签、优先级） |
 | `kb move-issue` | 有 | `update_task` | 通过 `parent_issue_id` 改父卡（传 null 恢复根卡） |
-| `kb knowledge` | 有 | `list_knowledge` / `read_knowledge` / `search_knowledge` / `find_knowledge_sources` / `create_knowledge` / `revise_knowledge` / `archive_knowledge` / `restore_knowledge` | 知识页读、检索、写与归档全链路 |
-| `kb changelog` | 有 | `list_changelog` / `get_changelog` / `create_changelog` | MCP 只提供列表/详情/新建；更新与删除仍走 CLI。`create_changelog` 传 `issue_id` 归属本卡后，`complete_task` 无需 skip 即可过门禁（CLI 对应 `kb changelog create --issue <卡 id>`） |
+| `kb knowledge` | 有 | `list_knowledge` / `read_knowledge` / `search_knowledge` / `find_knowledge_sources` / `create_knowledge` / `revise_knowledge` / `archive_knowledge` / `restore_knowledge` | 知识页读、检索、写与归档全链路；`find_knowledge_sources` 对代理身份不注册（见工具面裁剪） |
+| `kb changelog` | 有 | `list_changelog` / `get_changelog` / `create_changelog` | MCP 只提供列表/详情/新建；更新与删除仍走 CLI；`get_changelog` 对代理身份不注册（列表已含 300 字摘要，见工具面裁剪）。`create_changelog` 传 `issue_id` 归属本卡后，`complete_task` 无需 skip 即可过门禁（CLI 对应 `kb changelog create --issue <卡 id>`） |
 | ~~`kb accounts`~~ | 已移除（53f0fe3c/ee9f1bd8） | — | 命令与账号服务一并下线，MCP 从未提供 |
 | `kb dep` | 有 | `list_dependencies` / `add_dependency` / `remove_dependency` | 依赖边读写 |
 | `kb status` | 有 | `list_statuses` / `add_status` / `remove_status` | 工作区状态字典 |
@@ -1071,8 +1073,8 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 | `kb ask` | 有 | `ask_decision` | 提问并等待宽限 |
 | `kb decisions` | 有 | `list_decisions` | 列待决策 |
 | `kb decision` | 有 | `get_decision` / `withdraw_decision` | 决策详情与撤回（show / withdraw 子命令） |
-| `kb answer` | 有 | `answer_decision` | 回答或修订决策答案 |
-| `kb ask-extend` | 有 | `extend_decision_grace` | 延长宽限窗口 |
+| `kb answer` | 有 | `answer_decision` | 回答或修订决策答案；仅人类身份可用——代理身份下该工具不注册 |
+| `kb ask-extend` | 有 | `extend_decision_grace` | 延长宽限窗口；仅人类身份可用——代理身份下该工具不注册 |
 | `kb stop-check` | 有 | `stop_check` | 协作式停止检查 |
 
 ## 22. 专家团 teams —— 已下线（f339eb31）

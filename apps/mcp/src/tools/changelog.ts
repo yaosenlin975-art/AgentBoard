@@ -98,6 +98,7 @@ export function registerChangelogTools(server: McpServer, config: McpConfig, api
       body_max_chars: z.number().int().min(1).max(20000).default(12000)
         .describe('Max body chars.'),
     }).strict(),
+    agentHidden: true,
   }, async ({ workspace_id, changelog_id, body_offset, body_max_chars }) => {
     const workspaceId = resolveWorkspaceId(config, workspace_id, 'task');
     const resolvedId = await resolveChangelogId(api, workspaceId, changelog_id);
@@ -115,7 +116,7 @@ export function registerChangelogTools(server: McpServer, config: McpConfig, api
         next_offset_chars: window.next_offset_chars,
       },
     };
-  });
+  }, config.agentId);
 
   registerBoardTool(server, {
     name: 'create_changelog',

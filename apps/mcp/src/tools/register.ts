@@ -16,11 +16,13 @@ export interface BoardToolSpec<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
   mutation?: boolean;
   /** 缺省 `mcpToolSuccess(data, summary)`；域内需再加工（体积闸）时覆写 */
   onResult?: (data: unknown, summary: string) => McpToolResponse;
+  /** 代理身份不注册；人类/CLI（无 agentId）保留。 */
+  agentHidden?: boolean;
 }
 
 function boundedMutationData(data: unknown): unknown {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
-  const result = { ...data as Record<string, unknown> };
+  const result = { ...(data as Record<string, unknown>) };
   if (typeof result.description === 'string') {
     const window = textWindow(result.description);
     result.description = window.content;
@@ -28,7 +30,7 @@ function boundedMutationData(data: unknown): unknown {
     result.next_description_offset_chars = window.next_offset_chars;
   }
   if (result.comment && typeof result.comment === 'object' && !Array.isArray(result.comment)) {
-    const comment = { ...result.comment as Record<string, unknown> };
+    const comment = { ...(result.comment as Record<string, unknown>) };
     if (typeof comment.content === 'string') {
       const window = textWindow(comment.content);
       comment.content = window.content;
@@ -42,16 +44,31 @@ function boundedMutationData(data: unknown): unknown {
 
 /** Write receipts expose only state needed for the next decision. */
 function compactMutationReceipt(data: unknown): Record<string, unknown> {
-  const source = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+  const source = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
   // Non-task mutations (delete/accept/workspace lifecycle) keep their own compact result shape.
-  if (source.id === undefined || source.archived_at !== undefined || source.archived_reason !== undefined) return source;
+  if (source.id === undefined || source.archived_at !== undefined || source.archived_reason !== undefined)
+    return source;
   const keys = [
-    'id', 'workspace_id', 'title', 'status', 'priority', 'parent_issue_id',
-    'claimed_by', 'claimed_at', 'claim_fence', 'updated_at',
-    'due_date', 'due_time',
-    'git_commit', 'knowledge_hint', 'comment', 'claim', 'changelog', 'skipped',
+    'id',
+    'workspace_id',
+    'title',
+    'status',
+    'priority',
+    'parent_issue_id',
+    'claimed_by',
+    'claimed_at',
+    'claim_fence',
+    'updated_at',
+    'due_date',
+    'due_time',
+    'git_commit',
+    'knowledge_hint',
+    'comment',
+    'claim',
+    'changelog',
+    'skipped',
   ];
-  const result = Object.fromEntries(keys.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
+  const result = Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
   if (result.comment && typeof result.comment === 'object' && !Array.isArray(result.comment)) {
     const comment = result.comment as Record<string, unknown>;
     const window = textWindow(typeof comment.content === 'string' ? comment.content : '', 0, 12000);
@@ -76,7 +93,9 @@ export function registerBoardTool<Schema extends z.ZodTypeAny>(
   server: McpServer,
   spec: BoardToolSpec<Schema>,
   run: (input: z.infer<Schema>) => Promise<unknown>,
+  agentId?: string,
 ): void {
+  if (spec.agentHidden === true && agentId !== undefined) return;
   const { name, description, inputSchema, readOnly = true, mutation = false, onResult } = spec;
   const handler = async (input: unknown) => {
     try {

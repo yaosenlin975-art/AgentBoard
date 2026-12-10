@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHarness } from './helpers.js';
 
 const config = { baseUrl: 'http://127.0.0.1:8787', workspaceId: 'workspace-a', agentId: 'codex' };
+// TOOL-SURFACE：find_knowledge_sources 对代理身份不注册，只有人类/CLI 入口能用。
+const humanConfig = { baseUrl: 'http://127.0.0.1:8787', workspaceId: 'workspace-a' };
 const requestId = '00000000-0000-4000-8000-000000000031';
 const source = {
   source_id: 'source-1', source_type: 'agent', locator: 'task:QA-01', captured_at: 1,
@@ -427,7 +429,7 @@ describe('AgentBoard knowledge MCP tools', () => {
       expect(url.searchParams.get('workspace_id')).toBe('workspace-a');
       return Response.json({ path: 'apps/mcp/src/index.ts', items: Array.from({ length: 120 }, () => hit) });
     });
-    const harness = createHarness(config, fetcher as typeof fetch);
+    const harness = createHarness(humanConfig, fetcher as typeof fetch);
     harnesses.push(harness);
     await harness.start();
     const response = await harness.request('tools/call', {
@@ -450,7 +452,10 @@ describe('AgentBoard knowledge MCP tools', () => {
       name: 'list_knowledge', arguments: { scope: 'common', workspace_id: 'workspace-a' },
     });
     expect(commonWithWorkspace.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    const wrongWorkspace = await harness.request('tools/call', {
+    const humanHarness = createHarness(humanConfig, fetcher as typeof fetch);
+    harnesses.push(humanHarness);
+    await humanHarness.start();
+    const wrongWorkspace = await humanHarness.request('tools/call', {
       name: 'find_knowledge_sources', arguments: { path: 'apps/mcp/src/index.ts', scope: 'workspace', workspace_id: 'workspace-b' },
     });
     expect(wrongWorkspace.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'WORKSPACE_BOUND' } });

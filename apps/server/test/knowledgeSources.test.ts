@@ -65,6 +65,25 @@ describe('knowledge sources REST (KB-DOC-SOURCES-S)', () => {
     expect(snapshot()).toEqual(before);
   });
 
+  it('updates the source Markdown with mtime CAS and rejects stale writes', async () => {
+    const list = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a });
+    const guide = list.body.items.find((item: { rel_path: string }) => item.rel_path === 'guide.md');
+    const mtime = guide.mtime_ms;
+    const conflict = await request(f.app).put('/api/knowledge/sources/detail')
+      .send({ workspace_id: a, id: guide.id, body_md: '# stale\n', expected_mtime_ms: mtime - 1 });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error.code).toBe('KNOWLEDGE_SOURCE_CONFLICT');
+
+    const saved = await request(f.app).put('/api/knowledge/sources/detail')
+      .send({ workspace_id: a, id: guide.id, body_md: '# 新标题\n\n更新内容\n', expected_mtime_ms: mtime });
+    expect(saved.status).toBe(200);
+    expect(saved.body.title).toBe('新标题');
+    expect(saved.body.content_hash).not.toBe(guide.content_hash);
+    const detail = await request(f.app).get('/api/knowledge/sources/detail').query({ workspace_id: a, id: guide.id });
+    expect(detail.body.body_md).toContain('更新内容');
+    expect(JSON.stringify(detail.body)).not.toContain(docs);
+  });
+
   it('searches by title and body with shared bm25 ranking', async () => {
     const byTitle = await request(f.app).get('/api/knowledge/sources').query({ workspace_id: a, q: '部署指南' });
     expect(byTitle.status).toBe(200);

@@ -33,11 +33,23 @@ function loopbackBaseUrl(raw: string | undefined): string {
     throw new McpError('INVALID_CONFIG', 'AGENTBOARD_BASE_URL must be a loopback HTTP URL.');
   }
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const loopback = hostname === 'localhost'
-    || (isIP(hostname) === 4 && hostname.startsWith('127.'))
-    || (isIP(hostname) === 6 && hostname === '::1');
-  if (url.protocol !== 'http:' || !loopback || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new McpError('INVALID_CONFIG', 'AGENTBOARD_BASE_URL must be a loopback HTTP origin without credentials or path.');
+  const loopback =
+    hostname === 'localhost' ||
+    (isIP(hostname) === 4 && hostname.startsWith('127.')) ||
+    (isIP(hostname) === 6 && hostname === '::1');
+  if (
+    url.protocol !== 'http:' ||
+    !loopback ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  ) {
+    throw new McpError(
+      'INVALID_CONFIG',
+      'AGENTBOARD_BASE_URL must be a loopback HTTP origin without credentials or path.',
+    );
   }
   return url.origin;
 }
@@ -60,21 +72,18 @@ export function formatWorkspaceCandidate(workspace: { id: string; name?: string 
  * 按名字绑定工作区：精确匹配 name，找不到就抛错（附候选列表）。
  * 仅在 workspaceId 未显式给出时生效。
  */
-export async function bindWorkspaceByName(
-  config: McpConfig,
-  fetcher: typeof fetch = fetch,
-): Promise<McpConfig> {
+export async function bindWorkspaceByName(config: McpConfig, fetcher: typeof fetch = fetch): Promise<McpConfig> {
   if (!config.workspaceName || config.workspaceId) return config;
   // ponytail: /workspaces 上限 100，不做翻页；>100 工作区时按名字绑定退回候选列表提示
   const res = await fetcher(new URL('/api/workspaces?limit=100', `${config.baseUrl}/`));
-  const page = await res.json() as { items?: Array<{ id: string; name: string }> };
-  const match = page.items?.find(item => item.name === config.workspaceName);
+  const page = (await res.json()) as { items?: Array<{ id: string; name: string }> };
+  const match = page.items?.find((item) => item.name === config.workspaceName);
   if (!match) {
-    const candidates = page.items?.map(item => formatWorkspaceCandidate(item)) ?? [];
+    const candidates = page.items?.map((item) => formatWorkspaceCandidate(item)) ?? [];
     throw new McpError(
       'INVALID_CONFIG',
-      `AGENTBOARD_WORKSPACE_NAME '${config.workspaceName}' matched no workspace. `
-        + `Available: ${candidates.length ? candidates.join(', ') : '(workspaces could not be listed)'}`,
+      `AGENTBOARD_WORKSPACE_NAME '${config.workspaceName}' matched no workspace. ` +
+        `Available: ${candidates.length ? candidates.join(', ') : '(workspaces could not be listed)'}`,
       false,
       undefined,
       { candidates },
@@ -92,8 +101,8 @@ export async function prepareMcpConfig(config: McpConfig, fetcher: typeof fetch 
   if (config.workspaceName) return bindWorkspaceByName(config, fetcher);
   try {
     const res = await fetcher(new URL('/api/workspaces?limit=100', `${config.baseUrl}/`));
-    const page = await res.json() as { items?: Array<{ id: string; name?: string }> };
-    return { ...config, workspaceCandidates: page.items?.map(item => formatWorkspaceCandidate(item)) };
+    const page = (await res.json()) as { items?: Array<{ id: string; name?: string }> };
+    return { ...config, workspaceCandidates: page.items?.map((item) => formatWorkspaceCandidate(item)) };
   } catch {
     return config; // 预取失败静默降级：错误信息退回无列表版本
   }
@@ -113,7 +122,11 @@ const FAMILY_LABEL: Record<WorkspaceFamily, string> = {
   collab: 'a collaboration operation (next_tasks / stop_check)',
 };
 
-export function resolveWorkspaceId(config: McpConfig, inputWorkspaceId?: string, family: WorkspaceFamily = 'task'): string {
+export function resolveWorkspaceId(
+  config: McpConfig,
+  inputWorkspaceId?: string,
+  family: WorkspaceFamily = 'task',
+): string {
   const explicit = inputWorkspaceId?.trim();
   if (config.workspaceId) {
     if (explicit && explicit !== config.workspaceId) {
@@ -124,12 +137,10 @@ export function resolveWorkspaceId(config: McpConfig, inputWorkspaceId?: string,
   if (!explicit) {
     throw new McpError(
       'WORKSPACE_REQUIRED',
-      `Specify workspace_id for ${FAMILY_LABEL[family]}. `
-      + 'Pass workspace_id explicitly, or set AGENTBOARD_WORKSPACE_ID when launching this MCP server. '
-      + 'Until a workspace is bound, task/page ids cannot be validated (a malformed or unknown id also reports this error).'
-      + (config.workspaceCandidates?.length
-        ? ` Available workspaces: ${config.workspaceCandidates.join(', ')}.`
-        : ''),
+      `Specify workspace_id for ${FAMILY_LABEL[family]}. ` +
+        'Pass workspace_id explicitly, or set AGENTBOARD_WORKSPACE_ID when launching this MCP server. ' +
+        'Until a workspace is bound, task/page ids cannot be validated (a malformed or unknown id also reports this error).' +
+        (config.workspaceCandidates?.length ? ` Available workspaces: ${config.workspaceCandidates.join(', ')}.` : ''),
       false,
       undefined,
       config.workspaceCandidates?.length ? { candidates: config.workspaceCandidates } : undefined,

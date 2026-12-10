@@ -245,6 +245,7 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
           .describe('Overwrite answer.'),
       }).strict(),
       readOnly: false,
+      agentHidden: true,
     },
     async ({ decision_id, request_id, option, text, expected_revision, revise }) => {
       const decisionId = await resolveDecisionId(api, config.workspaceId ?? null, decision_id);
@@ -291,6 +292,7 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
         answer: latest,
       };
     },
+    config.agentId,
   );
 
   registerBoardTool(
@@ -309,6 +311,7 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
         ...workspaceField,
       }).strict(),
       readOnly: false,
+      agentHidden: true,
     },
     async ({ decision_id, request_id, seconds, by, fence, workspace_id }) => {
       const workspaceId = config.workspaceId ? resolveWorkspaceId(config, workspace_id) : workspace_id?.trim();
@@ -329,6 +332,7 @@ export function registerDecisionTools(server: McpServer, config: McpConfig, api:
       );
       return { extension: response };
     },
+    config.agentId,
   );
 
   registerBoardTool(

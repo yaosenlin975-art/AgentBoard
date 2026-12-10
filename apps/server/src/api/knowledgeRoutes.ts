@@ -238,6 +238,26 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     res.json({ source, body_md: await sourceIndexFor(workspace).readBody(source) });
   });
 
+  // ---- 普通项目文档源文件编辑（来源索引仍是只读检索；body_md 写回原始 .md 文件）----
+  router.put('/sources/detail', async (req, res) => {
+    const body = parse(z.object({
+      workspace_id: z.string().min(1),
+      id: z.string().min(1),
+      body_md: z.string().min(1),
+      expected_mtime_ms: z.number().nonnegative(),
+    }), req.body);
+    const workspace = requireWorkspaceRow(body.workspace_id);
+    const index = sourceIndexFor(workspace);
+    const source = await index.get(body.id);
+    if (source === undefined) throw new ApiError(404, 'KNOWLEDGE_SOURCE_NOT_FOUND', '知识来源不存在');
+    if (source.mtime_ms !== body.expected_mtime_ms) {
+      throw new ApiError(409, 'KNOWLEDGE_SOURCE_CONFLICT', '文档已更新，请重新读取');
+    }
+    const saved = await index.writeBody(source, body.body_md);
+    options.broadcast?.({ type: 'knowledge.changed' });
+    res.json(saved);
+  });
+
   // ---- 图聚合（rows 从索引；links/embeds 由正文引用解析，tag/attachment/unresolved 合成节点，P2-03）----
   router.get('/graph', (req, res) => {
     const input = parse(z.object({

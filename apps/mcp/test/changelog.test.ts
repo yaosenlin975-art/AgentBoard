@@ -25,7 +25,7 @@ function entry(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function harnessWith(calls: Call[], overrides: { status?: number; body?: unknown } = {}) {
+function harnessWith(calls: Call[], overrides: { status?: number; body?: unknown } = {}, agentId: string | null = 'codex') {
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     calls.push({
@@ -46,9 +46,14 @@ function harnessWith(calls: Call[], overrides: { status?: number; body?: unknown
     }
     return Response.json({ items: [entry()], next_offset: null });
   }) as unknown as typeof fetch;
-  const harness = createHarness({ baseUrl: 'http://127.0.0.1:8787', workspaceId: WORKSPACE_ID, agentId: 'codex' }, fetcher);
+  const harness = createHarness({ baseUrl: 'http://127.0.0.1:8787', workspaceId: WORKSPACE_ID, agentId: agentId ?? undefined }, fetcher);
   const call = (name: string, args: Record<string, unknown>) => harness.request('tools/call', { name, arguments: args });
   return { harness, call };
+}
+
+// TOOL-SURFACE：get_changelog 对代理身份不注册（列表够用），只保留人类/CLI 入口。
+function humanHarnessWith(calls: Call[], overrides: { status?: number; body?: unknown } = {}) {
+  return harnessWith(calls, overrides, null);
 }
 
 describe('MCP 变更日志工具', () => {
@@ -75,7 +80,7 @@ describe('MCP 变更日志工具', () => {
 
   it('get_changelog 按 offset 窗口读正文并回续读偏移', async () => {
     const calls: Call[] = [];
-    const { harness, call } = harnessWith(calls);
+    const { harness, call } = humanHarnessWith(calls);
     harnesses.push(harness);
     await harness.start();
     const result = (await call('get_changelog', { changelog_id: ENTRY_ID, body_offset: 100, body_max_chars: 50 })).result as ToolResult;
@@ -146,7 +151,7 @@ describe('MCP 变更日志工具', () => {
       { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: 'change_type: 取值非法' } }, expected: 'VALIDATION_ERROR' },
     ]) {
       const calls: Call[] = [];
-      const { harness, call } = harnessWith(calls, item);
+      const { harness, call } = humanHarnessWith(calls, item);
       harnesses.push(harness);
       await harness.start();
       const result = (await call('get_changelog', { changelog_id: ENTRY_ID })).result as ToolResult;

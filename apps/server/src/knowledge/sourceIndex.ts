@@ -6,12 +6,12 @@
  *   跳过隐藏项、symlink 与非普通文件。
  * - 根扫描按目录名排除依赖/构建/虚拟环境目录（ROOT_EXCLUDED_DIRS），并跳过 Docs 目录本身
  *   （Docs 交给 docs 根扫，避免重复入索引）。
- * - 只读：不写任何文件；首次全量扫描后按 mtime_ms+size 差量刷新。
+ * - 索引与检索只读；PUT 详情写回原始 .md，先按 mtime CAS 再写。
  * - 来源 id = sha256(origin + '\n' + rel_path) 前 16 位：同名的 root/Docs 文件是不同条目；
  *   内容变化不换 id。正文仅在内存缓存供检索，详情读路径直接读文件。
  */
 import { createHash } from 'node:crypto';
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ApiError } from '../errors.js';
 import { bm25Rank, trigramsOf, type RankedDoc } from './search.js';
@@ -171,6 +171,45 @@ export class DocSourceIndex {
       }
       return await readFile(target, 'utf8');
     } catch {
+      throw new ApiError(404, 'KNOWLEDGE_SOURCE_NOT_FOUND', '知识来源不存在');
+    }
+  }
+
+  /** 校验路径仍在本根内后写回原始 Markdown；保存前核对 mtime，返回新索引条目。 */
+  async writeBody(source: DocSource, body: string): Promise<DocSource> {
+    const baseDir = this.roots.find(root => root.origin === source.origin)?.dir ?? this.roots[0]!.dir;
+    try {
+      const root = await realpath(baseDir);
+      const candidate = resolve(root, source.rel_path);
+      const candidateRelative = relative(root, candidate);
+      if (candidateRelative === '' || candidateRelative === '..' || candidateRelative.startsWith(`..${sep}`) || isAbsolute(candidateRelative) || extname(candidate).toLowerCase() !== '.md') {
+        throw new Error();
+      }
+      const target = await realpath(candidate);
+      const targetRelative = relative(root, target);
+      if (targetRelative === '' || targetRelative === '..' || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative) || extname(target).toLowerCase() !== '.md' || !(await stat(target)).isFile()) {
+        throw new Error();
+      }
+      const stats = await stat(target);
+      if (stats.mtimeMs !== source.mtime_ms) throw new ApiError(409, 'KNOWLEDGE_SOURCE_CONFLICT', '文档已更新，请重新读取');
+      await writeFile(target, body, 'utf8');
+      const next = await stat(target);
+      const contentHash = createHash('sha256').update(body).digest('hex');
+      const entry = this.entries.get(`${source.origin}\n${source.rel_path}`);
+      const nextSource: DocSource = {
+        ...source,
+        bytes: body.length,
+        mtime_ms: next.mtimeMs,
+        content_hash: contentHash,
+        title: titleOf(body, target.split(sep).at(-1) ?? source.rel_path),
+      };
+      if (entry !== undefined) {
+        entry.source = nextSource;
+        entry.body = body;
+      }
+      return nextSource;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(404, 'KNOWLEDGE_SOURCE_NOT_FOUND', '知识来源不存在');
     }
   }

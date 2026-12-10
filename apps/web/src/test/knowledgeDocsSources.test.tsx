@@ -113,6 +113,23 @@ describe('knowledge docs sources view', () => {
     expect(screen.queryByRole('button', { name: '添加来源' })).not.toBeInTheDocument();
   });
 
+  it('edits source Markdown and saves with mtime CAS', async () => {
+    let savedBody: Record<string, unknown> | undefined;
+    const spy = mockSources();
+    server.use(http.put('/api/knowledge/sources/detail', async ({ request }) => {
+      savedBody = await request.json() as Record<string, unknown>;
+      return HttpResponse.json({ ...doc, title: '新标题', bytes: 24, mtime_ms: doc.mtime_ms + 1, content_hash: 'b'.repeat(64) });
+    }));
+    mount();
+    await openDocsView();
+    fireEvent.click((await screen.findByTestId(`knowledge-docs-item-${doc.id}`)).querySelector('button')!);
+    fireEvent.click(await screen.findByTestId('knowledge-docs-edit'));
+    fireEvent.change(screen.getByTestId('knowledge-docs-editor'), { target: { value: '# 新标题\n新正文' } });
+    fireEvent.click(screen.getByTestId('knowledge-docs-save'));
+    await waitFor(() => expect(savedBody).toMatchObject({ workspace_id: 'A', id: doc.id, body_md: '# 新标题\n新正文', expected_mtime_ms: doc.mtime_ms }));
+    expect(spy.detailParams).toBeInstanceOf(URLSearchParams);
+  });
+
   it('shows error alert when list fails and drops the list', async () => {
     server.use(http.get('/api/knowledge/sources', () => HttpResponse.json({ error: { code: 'WORKSPACE_NOT_FOUND', message: '工作空间不存在' } }, { status: 404 })));
     mount();
