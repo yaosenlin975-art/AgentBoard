@@ -176,6 +176,7 @@ async function completeForFinish(
     agent_id: agentId,
     notes: input.notes,
     scope_paths: scopePaths,
+    ...(input.board_only === true ? { board_only: true } : {}),
     client: 'mcp',
     changelog_ack: input.skip_changelog === true,
     ...(input.changelog_id === undefined ? {} : { changelog_id: input.changelog_id }),

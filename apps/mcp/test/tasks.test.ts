@@ -715,6 +715,7 @@ describe('AgentBoard task MCP server', () => {
       path: `/api/issues/${FULL_TASK_ID}/done`,
       body: {
         changelog_ack: true,
+        board_only: true,
         scope_paths: ['.agentboard/snapshot', '.agentboard/.gitignore', '.agentboard/README.md'],
       },
     });
@@ -1081,9 +1082,9 @@ describe('AgentBoard task MCP server', () => {
     expect(body).toMatchObject({
       client: 'mcp',
       changelog_ack: true,
+      board_only: true,
       scope_paths: ['.agentboard/snapshot', '.agentboard/.gitignore', '.agentboard/README.md'],
     });
-    expect(body).not.toHaveProperty('board_only');
   });
 
   it('complete_task rejects board_only combined with scope (N4-04)', async () => {
