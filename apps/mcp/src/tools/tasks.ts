@@ -10,6 +10,8 @@ import { registerBoardTool } from './register.js';
 import { resolveTaskContext, resolveWorkspaceContext } from './context.js';
 import {
   compactTask,
+  dueDateField,
+  dueTimeField,
   fenceField,
   pageFields,
   priorityField,
@@ -335,14 +337,18 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       .describe('≤4 labels.'),
     parent_issue_id: z.string().trim().min(1).nullable().optional()
       .describe('Parent task.'),
+    due_date: dueDateField,
+    due_time: dueTimeField,
     ...requestIdField,
-  }).strict(), async ({ workspace_id, title, description, allow_empty, priority, labels, parent_issue_id, request_id }) => {
+  }).strict(), async ({ workspace_id, title, description, allow_empty, priority, labels, parent_issue_id, due_date, due_time, request_id }) => {
     const { workspaceId, agentId } = resolveWorkspaceContext(config, workspace_id);
     if (allow_empty !== true && isBlankDescription(description)) {
       throw new Error('描述不能为空：请写清正文与验收标准（最小模板：目标 / 范围 / 验收 / 边界）；批量建卡或纯父卡可传 allow_empty=true 跳过空面校验');
     }
     const issue = await api.mutate<Issue>('POST', '/issues', {
       workspace_id: workspaceId, agent_id: agentId, title, description, priority, labels, parent_issue_id,
+      ...(due_date !== undefined ? { due_date } : {}),
+      ...(due_time !== undefined ? { due_time } : {}),
       ...(allow_empty === true ? { allow_empty: true } : {}),
     }, request_id);
     return issue;
@@ -363,8 +369,10 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     sort_order: z.number().int().optional().describe('Order key.'),
     parent_issue_id: z.string().trim().min(1).nullable().optional()
       .describe('Move under parent.'),
+    due_date: dueDateField,
+    due_time: dueTimeField,
     ...requestIdField,
-  }).strict().refine((input) => ['title', 'description', 'priority', 'labels', 'sort_order', 'parent_issue_id'].some((key) => input[key as keyof typeof input] !== undefined), {
+  }).strict().refine((input) => ['title', 'description', 'priority', 'labels', 'sort_order', 'parent_issue_id', 'due_date', 'due_time'].some((key) => input[key as keyof typeof input] !== undefined), {
     message: 'At least one task field must be provided.',
   }), async ({ workspace_id, task_id, expected_updated_at, request_id, fence, ...patch }) => {
     const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);

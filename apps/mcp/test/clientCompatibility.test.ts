@@ -191,7 +191,7 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
       })).result!;
       expect(missing.isError).toBe(true);
       expect(missing.structuredContent).toMatchObject({ ok: false, error: { code: 'TASK_NOT_FOUND' } });
-      expect(missing.content?.[0]?.text).toBe('The task does not exist in this workspace.');
+      expect(missing.content?.[0]?.text).toBe('TASK_NOT_FOUND: The task does not exist in this workspace.');
     } finally {
       await harness.close();
     }
@@ -246,12 +246,21 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
   });
 
   it('initialize 下发非空 instructions（空白 agent 靠它拿到调用顺序与硬约束）', async () => {
-    const { harness, init } = await handshake(CLIENT_PROFILES[0]);
+    const { harness, init, list } = await handshake(CLIENT_PROFILES[0]);
     try {
       const instructions = init.result?.instructions as string | undefined;
       expect(typeof instructions).toBe('string');
       expect(instructions!.length).toBeGreaterThan(80);
       expect(instructions).toContain('request_id');
+      // INSTRUCTIONS-PARITY：接线说明不得与 tools/list 真实 required 口径冲突。
+      // 旧文案「scope+domain+category」把可选的 category 说成必填，会让 agent 多传并误解契约。
+      expect(instructions).toContain('category 可选');
+      expect(instructions).not.toContain('scope+domain+category');
+      const createKnowledge = ((list.result?.tools ?? []) as ListedTool[]).find(tool => tool.name === 'create_knowledge')!;
+      const schema = createKnowledge.inputSchema as { required?: string[]; properties?: Record<string, unknown> };
+      expect(schema.required).toContain('domain');
+      expect(schema.required).not.toContain('category');
+      expect(schema.properties?.category).toBeTruthy();
     } finally {
       await harness.close();
     }

@@ -434,6 +434,14 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 
 **MCP（MCP-K1，`apps/mcp/src/tools/knowledge.ts`）**：`list_knowledge`（`scope` workspace/common/both、`workspace_id?`、`status` active/archived/deleted/all、`include_expired`、`offset`、`limit` 1–100 默认 20）→ `GET /api/knowledge/pages`，只回元数据摘要（无正文、无 `link_info`）；`find_knowledge_sources`（`path`、`scope` 默认 both）→ `GET /api/knowledge/find-source`，结果最多回 100 条并带 `total` / `truncated`。两工具只读，scope 越界沿用 `INVALID_ARGUMENT`（common 带 workspace_id）/ `WORKSPACE_REQUIRED`（workspace 缺绑定）。
 
+**MCP 知识分类字段（TRIAL-FIX-MCP，`apps/mcp/src/tools/knowledge.ts`）**：`create_knowledge` 增 `domain`（**必填**，服务端词表 `accounts / knowledge / board / chat / ui / infra`，非法 → 400 `VALIDATION_ERROR`）、`category`（`design|solved|pinned|open|legacy`，缺省由服务端归一 `open`）、`landed`（`landed|partial|proposed|null`，`null` 交给服务端按分类归一，如 `design+null` → `proposed`）；`revise_knowledge` 三者均可选——`domain` 省略=不改、`null`/`''`=显式清空，`landed` 不限定分类。MCP **不复制词表**，判定与归一一律由服务端 `requireKnowledgeDomain` / `normalizePageCategory` 承担；写回执 `mutationSummary` 回显 `category` / `landed` / `domain`，不额外 GET。
+
+**MCP 任务截止字段（DUE-PARITY，`apps/mcp/src/tools/tasks.ts`）**：`create_task` / `update_task` 接受 `due_date`（`YYYY-MM-DD`）与 `due_time`（`HH:mm` 24 小时制），与 REST `POST/PATCH /api/issues` 同名字段同语义：省略=不改、`null`=清除；只校验**形状**，不校验日历合法性、不做日期时间耦合；`update_task` 的「至少一字段」白名单含这两项（只改截止时间也合法）；`list_tasks` / `next_tasks` 的紧凑行（`TASK_PREVIEW_FIELDS`）与写工具回执白名单均带出这两字段，保持可观测。
+
+**MCP 错误文本（ERR-TEXT-CODE，两类边界不混称）**：
+- **HTTP/API 业务错误**（服务端返回码经 `apiClient` 映射，如 `VALIDATION_ERROR` / `TASK_NOT_FOUND` / `KNOWLEDGE_REVISION_CONFLICT` / `STALE_FENCE`，以及本地生成的 `OPERATION_UNKNOWN` 等）：结果 `isError=true`，`content[0].text` 为 `<CODE>: <安全文案>`（部分宿主只把 text 喂给模型，需能直接判定 code）；`structuredContent.error` 原形不变（`code` / `message` / `retryable`，按需附 `operation_state`、`current_revision` 等），不回传堆栈或服务端原始 payload。
+- **SDK 参数校验失败**（入参不合工具 schema，由 MCP SDK 在进入工具处理函数之前拦截）：沿用 SDK 原生返回，`isError=true` 且 `content[0].text` 形如 `Input validation error: …`，**不带 `<CODE>:` 前缀、也不新增 `structuredContent`**——本轮不为此加 SDK 错误包装。
+
 ### 状态字典（STATUS-1/2，`workspace_status` + `services/workspaceStatus.ts`）
 
 `issue.status` 落库是名字字符串，合法值 = 该卡所属工作区的 `workspace_status.name`；写入不在字典里的值 → 400 `VALIDATION_ERROR` 且文案列出可用状态（DDL 已无 CHECK 枚举，STATUS-1 迁移把校验挪到服务层）。

@@ -55,6 +55,16 @@ const contentFields = {
   expires_at: z.number().int().nonnegative().nullable().optional()
     .describe('Expiry ms.'),
 };
+/**
+ * KB-PARITY：与 REST `apps/server/src/api/schemas.ts:30-34` 同口径。
+ * - category：enum，缺省由服务端归一 `open`；
+ * - landed：enum + null（null 不清值、由服务端按 category 归一，如 design+null → proposed），不限定 category；
+ * - domain：**不在此复制词表**——服务层 `requireKnowledgeDomain` 判词，创建缺失即 400、修订 null/'' 显式清空。
+ * describe 必须最后调用（zod 修饰器会丢弃先前描述）。
+ */
+const categoryBase = z.enum(['design', 'solved', 'pinned', 'open', 'legacy']);
+const landedBase = z.enum(['landed', 'partial', 'proposed']);
+const domainBase = z.string();
 const offsetField = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).describe('Item offset.');
 const limitField = z.number().int().min(1).max(100).describe('Page size.');
 const readFields = {
@@ -220,6 +230,9 @@ function mutationSummary(page: KnowledgePage): Record<string, unknown> {
       title: page.title,
       status: page.status,
       revision: page.revision,
+      category: page.category ?? null,
+      landed: page.landed ?? null,
+      domain: page.domain ?? null,
       expires_at: page.expires_at,
       body_md: window.content,
       body_truncated: window.truncated,
@@ -456,15 +469,20 @@ export function registerKnowledgeTools(server: McpServer, config: McpConfig, api
     ...contentFields,
     slug: z.string().trim().min(1).max(200)
       .describe('Unique slug.'),
+    domain: domainBase.describe('Server vocabulary; required.'),
+    category: categoryBase.optional().describe('Defaults to open.'),
+    landed: landedBase.nullable().optional().describe('null lets server normalize.'),
     change_note: z.string().max(2000).optional()
       .describe('Revision note.'),
     ...requestIdField,
-  }).strict(), async ({ scope: rawScope, workspace_id, title, body_md, sources, evidence, expires_at, slug, change_note, request_id }) => {
+  }).strict(), async ({ scope: rawScope, workspace_id, title, body_md, sources, evidence, expires_at, slug, domain, category, landed, change_note, request_id }) => {
     const scope = knowledgeScope(config, rawScope, workspace_id);
     const actor = requireAgentId(config);
     const page = await api.mutate<KnowledgePage>('POST', '/knowledge/pages', {
-      ...scope, title, body_md, sources, evidence, slug, actor,
+      ...scope, title, body_md, sources, evidence, slug, domain, actor,
       ...(expires_at !== undefined ? { expires_at } : {}),
+      ...(category !== undefined ? { category } : {}),
+      ...(landed !== undefined ? { landed } : {}),
       ...(change_note !== undefined ? { change_note } : {}),
     }, request_id, undefined, 'KNOWLEDGE_UNAVAILABLE');
     return mutationSummary(page);
@@ -474,12 +492,15 @@ export function registerKnowledgeTools(server: McpServer, config: McpConfig, api
     ...scopeFields,
     ...pageIdField,
     ...z.object(contentFields).partial().shape,
+    domain: domainBase.nullable().optional().describe('null/empty clears; omit keeps.'),
+    category: categoryBase.optional().describe('Omit keeps.'),
+    landed: landedBase.nullable().optional().describe('Omit keeps; null normalizes.'),
     change_note: z.string().max(2000).optional()
       .describe('Revision note.'),
     expected_revision: z.number().int().positive()
       .describe('CAS revision.'),
     ...requestIdField,
-  }).strict().refine((input) => ['title', 'body_md', 'sources', 'evidence', 'expires_at'].some((key) => input[key as keyof typeof input] !== undefined), {
+  }).strict().refine((input) => ['title', 'body_md', 'sources', 'evidence', 'expires_at', 'domain', 'category', 'landed'].some((key) => input[key as keyof typeof input] !== undefined), {
     message: 'At least one knowledge field must be provided.',
   }), async ({ scope: rawScope, workspace_id, page_id, expected_revision, change_note, request_id, ...patch }) => {
     const scope = knowledgeScope(config, rawScope, workspace_id);

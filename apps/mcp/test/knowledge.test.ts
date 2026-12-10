@@ -86,15 +86,15 @@ describe('AgentBoard knowledge MCP tools', () => {
     await harness.start();
 
     const invalid = await harness.request('tools/call', {
-      name: 'create_knowledge', arguments: { title: 'Guide', slug: 'guide', body_md: 'Body', sources: [source], evidence: [evidence], request_id: requestId },
+      name: 'create_knowledge', arguments: { scope: 'workspace', title: 'Guide', slug: 'guide', body_md: 'Body', sources: [source], evidence: [evidence], request_id: requestId },
     });
     expect(invalid).toMatchObject({ jsonrpc: '2.0', result: { isError: true, content: [{ text: expect.stringContaining('Input validation error') }] } });
 
     const created = await harness.request('tools/call', {
-      name: 'create_knowledge', arguments: { scope: 'common', title: 'Guide', slug: 'guide', body_md: 'Body', sources: [source], evidence: [evidence], request_id: requestId },
+      name: 'create_knowledge', arguments: { scope: 'common', title: 'Guide', slug: 'guide', body_md: 'Body', domain: 'board', sources: [source], evidence: [evidence], request_id: requestId },
     });
     const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit])[1].body));
-    expect(body).toMatchObject({ scope: 'common', actor: 'codex', title: 'Guide', slug: 'guide' });
+    expect(body).toMatchObject({ scope: 'common', actor: 'codex', title: 'Guide', slug: 'guide', domain: 'board' });
     expect(body).not.toHaveProperty('workspace_id');
     expect(created.result?.structuredContent?.data).toMatchObject({ scope: 'common', workspace_id: null });
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -116,6 +116,106 @@ describe('AgentBoard knowledge MCP tools', () => {
     expect(init.method).toBe('PUT');
     expect(JSON.parse(String(init.body))).toMatchObject({ scope: 'workspace', workspace_id: 'workspace-a', actor: 'codex', expected_revision: 1, body_md: 'Stale body' });
     expect(new Headers(init.headers).get('Idempotency-Key')).toBe(requestId);
+  });
+
+  it('requires domain on create and passes category/landed/domain through with receipt echo', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return Response.json({ ...page, ...body });
+    });
+    const harness = createHarness(config, fetcher as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+
+    // KB-CR-1：domain 创建必填（服务端 requireKnowledgeDomain），缺省在协议层即被拒、零请求
+    const missingDomain = await harness.request('tools/call', {
+      name: 'create_knowledge',
+      arguments: { scope: 'workspace', title: 'Guide', slug: 'guide', body_md: 'Body', sources: [source], evidence: [evidence], request_id: requestId },
+    });
+    expect(missingDomain.result?.isError).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    const created = await harness.request('tools/call', {
+      name: 'create_knowledge',
+      arguments: {
+        scope: 'workspace', title: 'Guide', slug: 'guide', body_md: 'Body', domain: 'board',
+        category: 'design', landed: null, sources: [source], evidence: [evidence], request_id: requestId,
+      },
+    });
+    expect(created.result?.isError).toBeFalsy();
+    const [input, init] = fetcher.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit];
+    expect(new URL(String(input)).pathname).toBe('/api/knowledge/pages');
+    // null 是显式值（透传），不是「省略」：landed:null 必须出现在 body 里
+    expect(JSON.parse(String(init.body))).toMatchObject({ domain: 'board', category: 'design', landed: null });
+    // mutationSummary 回显分类，不额外 GET
+    expect(created.result?.structuredContent?.data).toMatchObject({ domain: 'board', category: 'design', landed: null });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('revise clears classification with null domain and omits untouched fields', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      return Response.json({ ...page, ...body, revision: 3 });
+    });
+    const harness = createHarness(config, fetcher as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+
+    const cleared = await harness.request('tools/call', {
+      name: 'revise_knowledge',
+      arguments: { page_id: 'page-1', scope: 'workspace', expected_revision: 2, domain: null, request_id: requestId },
+    });
+    expect(cleared.result?.isError).toBeFalsy();
+    expect(bodies[0]).toMatchObject({ domain: null });
+    expect(bodies[0]).not.toHaveProperty('category');
+    expect(bodies[0]).not.toHaveProperty('landed');
+    expect(cleared.result?.structuredContent?.data).toMatchObject({ domain: null });
+
+    // 仅分类字段也满足「至少一字段」，且不夹带 domain
+    const recategorized = await harness.request('tools/call', {
+      name: 'revise_knowledge',
+      arguments: { page_id: 'page-1', scope: 'workspace', expected_revision: 3, category: 'pinned', landed: 'partial', request_id: requestId },
+    });
+    expect(recategorized.result?.isError).toBeFalsy();
+    expect(bodies[1]).toMatchObject({ category: 'pinned', landed: 'partial' });
+    expect(bodies[1]).not.toHaveProperty('domain');
+  });
+
+  it('rejects unknown category/landed values before any request', async () => {
+    const fetcher = vi.fn() as unknown as typeof fetch;
+    const harness = createHarness(config, fetcher);
+    harnesses.push(harness);
+    await harness.start();
+
+    const badCategory = await harness.request('tools/call', {
+      name: 'create_knowledge',
+      arguments: { scope: 'workspace', title: 'Guide', slug: 'guide', body_md: 'Body', domain: 'board', category: 'bogus', sources: [source], evidence: [evidence], request_id: requestId },
+    });
+    expect(badCategory.result?.isError).toBe(true);
+
+    const badLanded = await harness.request('tools/call', {
+      name: 'revise_knowledge',
+      arguments: { page_id: 'page-1', scope: 'workspace', expected_revision: 1, landed: 'done', request_id: requestId },
+    });
+    expect(badLanded.result?.isError).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('surfaces the server validation code in both error text and structuredContent', async () => {
+    const fetcher = vi.fn(async () => Response.json({ error: { code: 'VALIDATION_ERROR', message: 'domain 只能是 accounts / knowledge / board / chat / ui / infra（当前：nope）' } }, { status: 400 }));
+    const harness = createHarness(config, fetcher as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+    const response = await harness.request('tools/call', {
+      name: 'create_knowledge',
+      arguments: { scope: 'workspace', title: 'Guide', slug: 'guide', body_md: 'Body', domain: 'nope', sources: [source], evidence: [evidence], request_id: requestId },
+    });
+    // 服务端 400：错误 text 携 code（只喂 text 的宿主也可判定），structuredContent 保持原形
+    expect(response.result?.isError).toBe(true);
+    expect(response.result?.content?.[0]?.text).toBe('VALIDATION_ERROR: AgentBoard rejected the request input.');
+    expect(response.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
   });
 
   it('routes archive and restore to the shared action endpoint with CAS and idempotency', async () => {

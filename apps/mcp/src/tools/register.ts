@@ -48,6 +48,7 @@ function compactMutationReceipt(data: unknown): Record<string, unknown> {
   const keys = [
     'id', 'workspace_id', 'title', 'status', 'priority', 'parent_issue_id',
     'claimed_by', 'claimed_at', 'claim_fence', 'updated_at',
+    'due_date', 'due_time',
     'git_commit', 'knowledge_hint', 'comment', 'claim', 'changelog', 'skipped',
   ];
   const result = Object.fromEntries(keys.filter(key => source[key] !== undefined).map(key => [key, source[key]]));

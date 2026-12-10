@@ -34,7 +34,10 @@ export function mcpToolFailure(error: unknown): McpToolResponse {
     : new McpError('UPSTREAM_ERROR', error instanceof Error && error.message !== '' ? error.message : 'The local AgentBoard API request failed.');
   return {
     isError: true,
-    content: [{ type: 'text', text: safe.message }],
+    // ERR-TEXT-CODE：只喂 content[].text 的宿主也能读到机器可判的 code（最小前缀，不含堆栈/payload）；
+    // structuredContent 保持原形（code/message/retryable/operation_state/details）不变。
+    // 边界：只覆盖 HTTP/API 业务错误与本地生成错误；SDK 参数校验失败（Input validation error）在进入工具前返回，不经过此处。
+    content: [{ type: 'text', text: `${safe.code}: ${safe.message}` }],
     structuredContent: {
       ok: false,
       error: {

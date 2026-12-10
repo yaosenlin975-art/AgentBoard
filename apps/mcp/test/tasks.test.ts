@@ -891,6 +891,100 @@ describe('AgentBoard task MCP server', () => {
     expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toMatchObject({ parent_issue_id: null });
   });
 
+  // DUE-PARITY：due_date/due_time 与 REST 同名同语义透传（null=清除、省略=不改），回执可观测
+  it('passes due_date/due_time through MCP task create and update mutations', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(body);
+      return Response.json({ id: 'task-1', workspace_id: 'workspace-a', status: '待规划', ...body });
+    });
+    const harness = createHarness(baseConfig, fetcher as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+
+    const created = await harness.request('tools/call', {
+      name: 'create_task',
+      arguments: {
+        title: 'Due task', description: '正文与验收', due_date: '2026-12-31', due_time: '09:30',
+        request_id: '00000000-0000-4000-8000-000000000301',
+      },
+    });
+    expect(bodies[0]).toMatchObject({ due_date: '2026-12-31', due_time: '09:30' });
+    expect(created.result?.structuredContent?.data).toMatchObject({ due_date: '2026-12-31', due_time: '09:30' });
+
+    // 只改 due 也满足「至少一字段」；null 显式透传为清除
+    const updated = await harness.request('tools/call', {
+      name: 'update_task',
+      arguments: {
+        task_id: 'task-1', expected_updated_at: 1, due_date: null, due_time: '23:59',
+        request_id: '00000000-0000-4000-8000-000000000302',
+      },
+    });
+    expect(updated.result?.isError).toBeFalsy();
+    expect(bodies[1]).toMatchObject({ due_date: null, due_time: '23:59' });
+    expect(updated.result?.structuredContent?.data).toMatchObject({ due_date: null, due_time: '23:59' });
+
+    // 省略即不透传，服务端保持原值
+    await harness.request('tools/call', {
+      name: 'update_task',
+      arguments: { task_id: 'task-1', expected_updated_at: 1, title: 'Renamed', request_id: '00000000-0000-4000-8000-000000000303' },
+    });
+    expect(bodies[2]).not.toHaveProperty('due_date');
+    expect(bodies[2]).not.toHaveProperty('due_time');
+  });
+
+  it('rejects malformed due_date/due_time shapes before any request', async () => {
+    const fetcher = vi.fn() as unknown as typeof fetch;
+    const harness = createHarness(baseConfig, fetcher);
+    harnesses.push(harness);
+    await harness.start();
+
+    const badDate = await harness.request('tools/call', {
+      name: 'create_task',
+      arguments: { title: 'T', description: 'D', due_date: '31/12/2026', request_id: '00000000-0000-4000-8000-000000000311' },
+    });
+    expect(badDate.result?.isError).toBe(true);
+
+    const badTime = await harness.request('tools/call', {
+      name: 'update_task',
+      arguments: { task_id: 'task-1', expected_updated_at: 1, due_time: '24:00', request_id: '00000000-0000-4000-8000-000000000312' },
+    });
+    expect(badTime.result?.isError).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('exposes due fields on task schemas and keeps them in compact task rows', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/issues')) {
+        return Response.json({ items: [{ id: 'task-1', title: 'T', due_date: '2026-12-31', due_time: '09:30' }], next_offset: null });
+      }
+      return Response.json({});
+    });
+    const harness = createHarness(baseConfig, fetcher as typeof fetch);
+    harnesses.push(harness);
+    await harness.start();
+
+    const tools = ((await harness.request('tools/list', {})).result?.tools ?? []) as Array<{ name: string; inputSchema?: Record<string, any> }>;
+    const schemaOf = (name: string) => tools.find(tool => tool.name === name)?.inputSchema ?? {};
+    for (const name of ['create_task', 'update_task']) {
+      const schema = schemaOf(name);
+      expect(schema.properties?.due_date).toBeTruthy();
+      expect(schema.properties?.due_time).toBeTruthy();
+    }
+    const createKnowledge = schemaOf('create_knowledge');
+    expect(createKnowledge.required).toContain('domain');
+    expect(JSON.stringify(createKnowledge.properties?.category ?? {})).toContain('design');
+    expect(JSON.stringify(createKnowledge.properties?.landed ?? {})).toContain('proposed');
+    const reviseKnowledge = schemaOf('revise_knowledge');
+    expect(reviseKnowledge.properties?.domain).toBeTruthy();
+    expect(reviseKnowledge.required ?? []).not.toContain('domain');
+
+    const listed = (await harness.request('tools/call', { name: 'list_tasks', arguments: {} })).result?.structuredContent?.data;
+    expect(listed.items[0]).toMatchObject({ due_date: '2026-12-31', due_time: '09:30' });
+  });
+
   // BORROW-0.3：收尾工具的 fence 走 x-claim-fence 头透传；旧 fence 错误映射 STALE_FENCE 安全文案
   it('passes the occupancy fence as the x-claim-fence header and maps STALE_FENCE', async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => Response.json({ id: 'task-1', status: '待验收' }));
