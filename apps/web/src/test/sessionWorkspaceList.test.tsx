@@ -97,6 +97,34 @@ describe('会话页左栏按工作区 dropdown 分组（卡 773197df）', () => 
     expect(screen.getAllByTestId('chat-session-ws-group').some((el) => el.dataset.wsId === WS_EMPTY)).toBe(false);
   });
 
+  it('三级元素带 data-level 且逐级嵌套：工作区 1 > 时间分组 2 > 会话 3', async () => {
+    renderList(WS_A);
+    await waitFor(() => expect(screen.getAllByTestId('chat-session-ws-group')).toHaveLength(2));
+
+    const wsSection = wsGroupOf(WS_A);
+    const wsHead = within(wsSection).getByTestId('chat-session-ws-head');
+    const groupHead = within(wsSection).getByTestId('chat-session-group-head');
+    const item = within(wsSection).getByTestId('chat-session-item-wrap');
+
+    expect(wsHead).toHaveAttribute('data-level', '1');
+    expect(groupHead).toHaveAttribute('data-level', '2');
+    expect(item).toHaveAttribute('data-level', '3');
+
+    expect(item.closest('[data-testid="chat-session-group"]')).toContainElement(groupHead);
+    expect(item.closest('[data-testid="chat-session-ws-group"]')).toBe(wsSection);
+  });
+
+  it('会话条目挂在缩进引导线容器内（2/3 级各一层左边线）', async () => {
+    renderList(WS_A);
+    await waitFor(() => expect(screen.getAllByTestId('chat-session-ws-group')).toHaveLength(2));
+
+    const item = within(wsGroupOf(WS_A)).getByTestId('chat-session-item-wrap');
+    const guides: Element[] = [];
+    for (let el = item.parentElement; el !== null; el = el.parentElement) {
+      if (el.className.includes('border-l')) guides.push(el);
+    }
+    expect(guides).toHaveLength(2);
+  });
   it('切到新的当前工作区时自动展开它，并保留用户对其它组的折叠选择', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = (currentWorkspaceId: string) => (

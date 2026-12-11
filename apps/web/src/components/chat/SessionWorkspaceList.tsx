@@ -45,7 +45,7 @@ function SessionItem({ chat, active, onSelect }: { chat: SessionMetaRow; active:
   const metaText = `${chat.model ?? '默认模型'} · ${formatSessionTime(chat.created_at)}`;
 
   return (
-    <div className="relative" data-testid="chat-session-item-wrap">
+    <div className="relative" data-testid="chat-session-item-wrap" data-level="3">
       {menuOpen && (
         /* 点击菜单外任意处关闭（透明遮罩在菜单层之下） */
         <button
@@ -156,18 +156,22 @@ function SessionGroupSection({ group, activeId, onSelect }: {
       <button
         type="button"
         data-testid="chat-session-group-head"
+        data-level="2"
         aria-expanded={collapsed ? 'false' : 'true'}
         onClick={() => setOverride(!collapsed)}
-        className="mt-1 flex w-full items-center gap-1 rounded px-2 py-0.5 text-caption12 text-ink-3 transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        className="mt-1 flex w-full items-center gap-1 rounded py-0.5 pl-1 pr-2 text-caption12 text-ink-3 transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       >
         <span aria-hidden="true" className="inline-block w-2">{collapsed ? '▸' : '▾'}</span>
         {group.label}
         <span className="text-ink-3/70">{group.sessions.length}</span>
       </button>
-      {!collapsed &&
-        group.sessions.map((chat) => (
-          <SessionItem key={chat.id} chat={chat} active={chat.id === activeId} onSelect={() => onSelect(chat.id)} />
-        ))}
+      {!collapsed && (
+        <div className="ml-2 border-l border-hairline pl-1">
+          {group.sessions.map((chat) => (
+            <SessionItem key={chat.id} chat={chat} active={chat.id === activeId} onSelect={() => onSelect(chat.id)} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -282,9 +286,10 @@ export function SessionWorkspaceList({ currentWorkspaceId, activeId, onSelect }:
                 <button
                   type="button"
                   data-testid="chat-session-ws-head"
+                  data-level="1"
                   aria-expanded={open ? 'true' : 'false'}
                   onClick={() => toggle(wsId)}
-                  className="flex w-full items-center gap-1 rounded px-2 py-1 text-label13 text-ink-2 transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                  className="flex w-full items-center gap-1 rounded py-1 pl-1 pr-2 text-label13 text-ink-2 transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
                   <span aria-hidden="true" className="inline-block w-2 text-caption12 text-ink-3">{open ? '▾' : '▸'}</span>
                   <span className="min-w-0 flex-1 truncate text-left">
@@ -293,7 +298,7 @@ export function SessionWorkspaceList({ currentWorkspaceId, activeId, onSelect }:
                   <span data-testid="chat-session-ws-count" className="text-caption12 text-ink-3">{count}</span>
                 </button>
                 {open && (
-                  <div className="mt-0.5">
+                  <div className="mt-0.5 ml-2.5 border-l border-hairline pl-1.5">
                     {groups.map((group) => (
                       <SessionGroupSection
                         key={group.key}
