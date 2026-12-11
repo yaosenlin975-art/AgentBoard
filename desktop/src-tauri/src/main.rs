@@ -40,6 +40,7 @@ use tauri::{
 };
 
 use server_process::ServerHandle;
+use tauri_plugin_global_shortcut::Shortcut;
 
 /// 主窗口 label：托盘 / 菜单 / 单例 / 重建都按这一个 key 找窗口。
 const MAIN_WINDOW: &str = "main";
@@ -534,6 +535,15 @@ fn is_dashboard_url(url: &str, port: u16) -> bool {
         || url.strip_prefix(&base).is_some_and(|suffix| {
             suffix.starts_with('/') || suffix.starts_with('?') || suffix.starts_with('#')
         })
+}
+
+/// 热键归一化比较：插件回调给的是解析后的 `Shortcut`，Display 形式为 `alt+KeyN`，
+/// 而用户保存的是 `alt+n`，直接比字符串会漏判；统一解析后只比 mods/key（id 由插件分配，不参与比较）。
+fn same_shortcut(pressed: &Shortcut, saved: &str) -> bool {
+    saved
+        .trim()
+        .parse::<Shortcut>()
+        .is_ok_and(|parsed| parsed.mods == pressed.mods && parsed.key == pressed.key)
 }
 
 /// 全局新建任务热键（默认 Alt+N）：页面就绪直接派发；未就绪先缓存，页面加载完成后补发。
@@ -1782,14 +1792,19 @@ fn main() {
         // DEC-7：系统通知插件。Tauri v2 的插件必须在 builder 上注册，仅给 capabilities 权限不够；
         // 权限范围见 capabilities/decision-notifications.json（只覆盖 main 窗口与 127.0.0.1:8787）。
         .plugin(tauri_plugin_notification::init())
-        // capture-1/2 / 57b5f320：全局热键插件。用户配置的截图热键（默认 alt+t）在 setup 里注册；
-        // 回调触发截屏覆盖层（capture-2，GDI+原生 Win32）。
+        // capture-1/2 / 57b5f320 / d14ac627：全局热键插件。截图热键（默认 alt+t）与新建任务热键
+        // （默认 alt+n）都在 setup 里注册，回调按归一化比较分流：新建任务派发页面事件，其余走截屏覆盖层。
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        diagnostics::info(format!("capture 热键触发：{shortcut}"));
-                        capture::start(app);
+                        if same_shortcut(shortcut, &new_issue_shortcut::load()) {
+                            diagnostics::info(format!("new-issue 热键触发：{shortcut}"));
+                            dispatch_new_issue(app);
+                        } else {
+                            diagnostics::info(format!("capture 热键触发：{shortcut}"));
+                            capture::start(app);
+                        }
                     }
                 })
                 .build(),
@@ -2086,10 +2101,25 @@ fn main() {
 mod tests {
     use super::{
         fit_task_widget_geometry, open_decision_count, platform_id, platform_init_script,
-        poll_until, review_issue_count, service_menu_label, shell_init_script,
+        poll_until, review_issue_count, same_shortcut, service_menu_label, shell_init_script,
         task_widget_fit_area, wake_steps, window_chrome, TaskWidgetGeometry, TaskWidgetWorkArea,
         WakeStep, WindowPhase, BOARD_VIEW_JS,
     };
+
+    #[test]
+    fn same_shortcut_matches_saved_and_display_forms() {
+        let alt_n: super::Shortcut = "alt+n".parse().unwrap();
+        assert!(same_shortcut(&alt_n, "alt+n"));
+        assert!(same_shortcut(&alt_n, " Alt + N "));
+        assert!(same_shortcut(&alt_n, "alt+KeyN"));
+        assert!(!same_shortcut(&alt_n, "alt+t"));
+        assert!(!same_shortcut(&alt_n, "alt+shift+n"));
+        assert!(!same_shortcut(&alt_n, "not-a-hotkey"));
+
+        let ctrl_shift_k: super::Shortcut = "control+shift+k".parse().unwrap();
+        assert!(same_shortcut(&ctrl_shift_k, "Ctrl + Shift + K"));
+        assert!(!same_shortcut(&ctrl_shift_k, "shift+k"));
+    }
 
     #[test]
     fn stop_service_item_is_enabled_only_for_self_launched_server() {
