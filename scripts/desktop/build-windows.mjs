@@ -7,7 +7,7 @@
  *     D:\tools\rust\cargo\bin\cargo.exe 也会因为 rustup 推断家目录到 %USERPROFILE%\.rustup
  *     而报「could not choose a version of cargo to run」。两个家目录必须显式给，本脚本负责，
  *     不写任何用户级环境变量，别人 clone 后只要有 rustup 就能跑。
- *  2) 打安装包时的运行时树（node.exe + server 部署树 + web dist）必须由脚本预置，
+ *  2) 打安装包时的运行时树（node.exe + server 部署树 + web dist + mcp 单文件包）必须由脚本预置，
  *     手工拷贝下次构建就断。见 prepareRuntime()。
  *
  * 用法：
@@ -28,9 +28,9 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bundleCli } from '../assemble-payload.mjs';
+import { bundleCli, bundleMcp } from '../assemble-payload.mjs';
 import { spawnFailure } from './spawn-failure.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -51,6 +51,8 @@ const STAGE_APPS = join(STAGE_DIR, 'apps');
 const STAGE_RUNTIME = join(STAGE_DIR, 'runtime');
 const STAGE_SERVER = join(STAGE_APPS, 'server');
 const STAGE_WEB = join(STAGE_APPS, 'web', 'dist');
+/** MCP server 单文件包：安装树里必须落在 apps/mcp（server 的 resolveMcpEntry 按 apps/server/dist 的兄弟目录找） */
+const STAGE_MCP = join(STAGE_APPS, 'mcp');
 const STAGE_NODE = join(STAGE_RUNTIME, 'node.exe');
 const STAGE_CLI = join(STAGE_DIR, 'cli');
 const STAGE_CLI_PACKAGE = join(STAGE_DIR, 'package.json');
@@ -167,13 +169,16 @@ function preflight(needsRuntime) {
   if (!tauriOk) problems.push('缺 Tauri CLI：先 corepack pnpm --dir desktop install');
 
   if (needsRuntime) {
-    for (const [label, file] of [
-      ['server 构建产物', join(ROOT, 'apps', 'server', 'dist', 'index.js')],
-      ['web 构建产物', join(ROOT, 'apps', 'web', 'dist', 'index.html')],
+    // mcp 的两条是「打包期输入」而非既有产物：bundle 由 prepareMcp() 现打（产物在暂存树里）
+    for (const [label, file, hint] of [
+      ['server 构建产物', join(ROOT, 'apps', 'server', 'dist', 'index.js'), '先在仓库根执行 corepack pnpm -r build'],
+      ['web 构建产物', join(ROOT, 'apps', 'web', 'dist', 'index.html'), '先在仓库根执行 corepack pnpm -r build'],
+      ['mcp 源码入口', join(ROOT, 'apps', 'mcp', 'src', 'index.ts'), '检查检出是否完整（apps/mcp 缺失）'],
+      ['mcp 包描述', join(ROOT, 'apps', 'mcp', 'package.json'), '检查检出是否完整（apps/mcp 缺失）'],
     ]) {
       const ok = existsSync(file);
       log(`${ok ? 'OK  ' : 'MISS'} ${label} ${file}`);
-      if (!ok) problems.push(`缺 ${label}：先在仓库根执行 corepack pnpm -r build`);
+      if (!ok) problems.push(`缺 ${label}：${hint}`);
     }
   }
 
@@ -290,6 +295,20 @@ function copyWeb() {
   return bytes;
 }
 
+/**
+ * MCP server 单文件包 → apps/mcp/{dist/index.js,package.json}。
+ * 安装树里 server 是 apps/server/dist，resolveMcpEntry 取它的兄弟目录 apps/mcp/dist/index.js。
+ */
+function prepareMcp() {
+  rmSync(STAGE_MCP, { recursive: true, force: true });
+  mkdirSync(STAGE_MCP, { recursive: true });
+  const record = bundleMcp(STAGE_MCP);
+  const bytes = dirSize(STAGE_MCP);
+  const hash = sha256(record.entry);
+  log(`mcp 部署树 ${STAGE_MCP}  ${mb(bytes)}  sha256 ${hash}`);
+  return { entry: 'apps/mcp/dist/index.js', package: 'apps/mcp/package.json', bytes, sha256: hash };
+}
+
 function copyNode() {
   const found = resolveNodeExe();
   rmSync(STAGE_RUNTIME, { recursive: true, force: true });
@@ -332,29 +351,68 @@ function prepareCli() {
 
 /** 预置 runtime 树 + 写清单，供 tauri.conf.json 的 bundle.resources 收集 */
 function prepareRuntime() {
-  log('预置运行时树（node + server 部署树 + web 产物 + cli）');
+  log('预置运行时树（node + server 部署树 + web 产物 + mcp + cli）');
   mkdirSync(STAGE_DIR, { recursive: true });
   const serverBytes = deployServer();
   const webBytes = copyWeb();
+  const mcp = prepareMcp();
   const node = copyNode();
   const cli = prepareCli();
+  const bundleConfig = prepareBundleConfig();
 
   const manifest = {
     generatedBy: 'scripts/desktop/build-windows.mjs',
     generatedAt: new Date().toISOString(),
     node,
     cli,
-    sizes: { server: serverBytes, web: webBytes, total: dirSize(STAGE_DIR) },
+    mcp,
+    bundleConfig: { path: relative(TAURI_DIR, bundleConfig), adds: 'bundle.resources[bundle-stage/apps/mcp] = apps/mcp' },
+    sizes: { server: serverBytes, web: webBytes, mcp: mcp.bytes, total: dirSize(STAGE_DIR) },
   };
   writeFileSync(join(STAGE_DIR, 'runtime-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   log(`运行时树合计 ${mb(manifest.sizes.total)}`);
   return manifest;
 }
 
+/**
+ * tauri.conf.json 的 bundle.resources 是显式映射表：没声明的暂存目录不会进安装包，
+ * 所以 apps/mcp 必须补一条映射。这里在暂存树里生成「原配置 + apps/mcp 映射」的完整副本，
+ * 构建时用 `tauri build --config` 合并，仓库里的 tauri.conf.json 不动。
+ * 用完整副本而不是部分覆盖：深合并与整体替换两种语义下结果一致，不会挤掉 server/web 映射。
+ */
+function prepareBundleConfig() {
+  const base = JSON.parse(readFileSync(join(TAURI_DIR, 'tauri.conf.json'), 'utf8'));
+  const resources = base?.bundle?.resources;
+  if (resources !== undefined && (Array.isArray(resources) || typeof resources !== 'object')) {
+    fail(
+      'tauri.conf.json 的 bundle.resources 不是映射表，无法追加 apps/mcp；' +
+        '请手工在映射里加 "bundle-stage/apps/mcp": "apps/mcp"',
+    );
+  }
+  const config = {
+    ...base,
+    bundle: { ...base.bundle, resources: { ...(resources ?? {}), 'bundle-stage/apps/mcp': 'apps/mcp' } },
+  };
+  const file = join(STAGE_DIR, 'tauri.build.conf.json');
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  log(`bundle 配置覆盖 ${file}（bundle.resources 追加 apps/mcp）`);
+  return file;
+}
+
 function build() {
   const tauriArgs = ['build'];
   if (bundles === null) tauriArgs.push('--no-bundle');
   else tauriArgs.push('--bundles', bundles);
+
+  // 覆盖配置只在暂存树里真有 mcp 产物时启用：否则 Tauri 的资源校验会因为缺文件直接失败
+  const bundleConfig = join(STAGE_DIR, 'tauri.build.conf.json');
+  if (existsSync(bundleConfig) && existsSync(join(STAGE_MCP, 'dist', 'index.js'))) {
+    // 传相对 cwd 的路径：cmd.exe 垫片对含非 ASCII/空格的绝对路径参数不友好（仓库路径本身是中文）
+    tauriArgs.push('--config', relative(DESKTOP, bundleConfig));
+    log(`tauri --config ${bundleConfig}`);
+  } else {
+    log('暂存树没有 apps/mcp，本次安装包不含 MCP（需要时去掉 --skip-runtime 重跑）');
+  }
 
   runCmdShim(join(DESKTOP, 'node_modules', '.bin', 'tauri.cmd'), tauriArgs, { cwd: DESKTOP });
 }

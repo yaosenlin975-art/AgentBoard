@@ -50,6 +50,9 @@ const SERVER_DIST = join(SERVER_DIST_DIR, 'index.js');
 const STAGE_SERVER_DIST = join(ROOT, 'desktop', 'src-tauri', 'bundle-stage', 'apps', 'server', 'dist');
 const PKG_ROOT = join(ROOT, 'dist-package', 'AgentBoard');
 const PKG_SERVER_DIST = join(PKG_ROOT, 'app', 'apps', 'server', 'dist', 'index.js');
+/** mcp 单文件包：server 的 resolveMcpEntry 按 apps/server/dist 的兄弟目录 apps/mcp/dist/index.js 找 */
+const STAGE_MCP_DIR = join(ROOT, 'desktop', 'src-tauri', 'bundle-stage', 'apps', 'mcp');
+const PKG_MCP_DIR = join(PKG_ROOT, 'app', 'apps', 'mcp');
 /** web 产物目录：源码侧与两份产物内层各一份 */
 const WEB_DIST = join(ROOT, 'apps', 'web', 'dist');
 const PKG_WEB_DIST = join(PKG_ROOT, 'app', 'apps', 'web', 'dist');
@@ -756,6 +759,22 @@ function assertBundleContainsSource(bundleFile) {
 }
 
 /**
+ * mcp 单文件包最小校验：入口 + 同级 package.json 必须在位。
+ * 入口启动即 require('../package.json') 取版本，缺文件时 server 的 mcp-info 直接判「MCP 未构建」，
+ * 而设置页 4 张 Harness 卡全废——所以这里当硬失败而不是警告。
+ */
+function assertMcpBundle(dir, label) {
+  const entry = join(dir, 'dist', 'index.js');
+  const packageFile = join(dir, 'package.json');
+  if (!existsSync(entry)) fail(`${label} 缺 mcp 入口：${entry}（重跑一次完整构建）`);
+  if (!existsSync(packageFile)) fail(`${label} 缺 mcp package.json：${packageFile}（入口启动即 require('../package.json')）`);
+  const size = statSync(entry).size;
+  // 自包含 bundle 约 1.4MB；明显更小说明拷进来的是 tsc 分片产物或空壳
+  if (size < 200_000) fail(`${label} mcp 入口只有 ${size} 字节，不像自包含 bundle：${entry}`);
+  return size;
+}
+
+/**
  * 便携包校验。三条判据（bundle 与源码 dist 不可能字节相等，所以不用 sha256）：
  *   a) bundle mtime 不早于 dist 最新文件（防复用旧产物）
  *   b) **构建期内**：bundle mtime 不早于本次便携包步骤的启动时刻（同一次运行内的强判据）
@@ -788,6 +807,9 @@ function verifyPortable(expected, portableStepStartMs) {
   // N6：便携包内层 server bundle 必须含 G4 端点标记
   const pkgServerDiag = assertServerBundleHasDiagMarker(PKG_SERVER_DIST, '便携包 server bundle');
   const dotfilesAllow = warnBundleDotfilesAllow(PKG_SERVER_DIST);
+
+  // 便携包必须自带可独立运行的 MCP server（设置页 4 张 Harness 卡依赖它）
+  const pkgMcpBytes = assertMcpBundle(PKG_MCP_DIR, '便携包');
 
   // D13：包内壳必须由当前壳源码编译。zip 外层 mtime 是打包时刻，
   // 只比外层会把「新容器装旧内容」判成通过（D11 就漏了这里）。
@@ -876,6 +898,7 @@ function verifyPortable(expected, portableStepStartMs) {
     zipHead: nameHead,
     webMarkerHits: packagedWeb.counts[WEB_DIST_MARKER],
     serverDiagMarkerHits: pkgServerDiag,
+    mcpBundleBytes: pkgMcpBytes,
   };
 }
 
@@ -1030,6 +1053,9 @@ function verifyNsis(expected) {
   // 暂存树是 makensis 的输入，但包里到底装了什么只有解包能证明（同「验内层」原则）
   const nsisDiag = assertNsisEmbedsServerDiagMarker(setup);
   const embeddedCli = assertNsisEmbedsCli(setup, stagedCli);
+  // mcp 是 bundle.resources 新增项：暂存树有还不够，必须解包确认映射真生效
+  const stagedMcpBytes = assertMcpBundle(STAGE_MCP_DIR, 'NSIS 暂存树');
+  const embeddedMcp = assertNsisEmbedsMcp(setup);
 
   return {
     kind: 'nsis',
@@ -1041,7 +1067,58 @@ function verifyNsis(expected) {
     stagedServerDiagHits: stagedDiag,
     embeddedServerDiagHits: nsisDiag,
     cli: { staged: stagedCli, embedded: embeddedCli },
+    mcp: { stagedBytes: stagedMcpBytes, embedded: embeddedMcp },
   };
+}
+
+/**
+ * 从 NSIS 安装包里抽出 apps/mcp/{dist/index.js,package.json}，与暂存树逐字节比对。
+ * 为什么要解包：apps/mcp 是 bundle.resources 的新增项，映射没生效时暂存树照样有文件、
+ * 安装包却是空的——只有解包能证明安装版设置页的 4 张 Harness 卡真能用。
+ */
+function assertNsisEmbedsMcp(setupPath) {
+  const sevenZip = ['C:/Program Files/7-Zip/7z.exe', 'C:/Program Files (x86)/7-Zip/7z.exe'].find((p) =>
+    existsSync(p),
+  );
+  if (sevenZip === undefined) {
+    log('⚠ 未找到 7-Zip，跳过 NSIS 内嵌 mcp 校验');
+    return null;
+  }
+  const tempDir = join(LOG_DIR, '.nsis-mcp-probe');
+  rmSync(tempDir, { recursive: true, force: true });
+  mkdirSync(tempDir, { recursive: true });
+  const result = spawnSync(
+    sevenZip,
+    ['x', setupPath, `-o${tempDir}`, 'apps/mcp/dist/index.js', 'apps/mcp/package.json', '-y'],
+    { encoding: 'utf8' },
+  );
+  const files = [
+    { path: 'apps/mcp/dist/index.js', staged: join(STAGE_MCP_DIR, 'dist', 'index.js') },
+    { path: 'apps/mcp/package.json', staged: join(STAGE_MCP_DIR, 'package.json') },
+  ];
+  const missing = files.filter((item) => !existsSync(join(tempDir, item.path)));
+  if (missing.length > 0) {
+    rmSync(tempDir, { recursive: true, force: true });
+    fail(
+      `从 NSIS 安装包取 mcp 运行文件失败（7-Zip exit=${result.status}，缺少 ${missing.map((item) => item.path).join('、')}）：\n` +
+        '  → tauri.conf.json 的 bundle.resources 没把 apps/mcp 打进包（build-windows.mjs 的 --config 覆盖没生效）',
+    );
+  }
+  const record = {};
+  for (const item of files) {
+    const embedded = fingerprintFile(join(tempDir, item.path));
+    const staged = fingerprintFile(item.staged);
+    if (embedded.sha256 !== staged.sha256) {
+      rmSync(tempDir, { recursive: true, force: true });
+      fail(
+        `NSIS 内嵌 ${item.path} 与暂存树不一致（安装包用了旧 mcp 产物）：\n` +
+          `  embedded ${embedded.sha256}\n  staged   ${staged.sha256}`,
+      );
+    }
+    record[item.path] = { size: staged.size, sha256: staged.sha256 };
+  }
+  rmSync(tempDir, { recursive: true, force: true });
+  return record;
 }
 
 /**

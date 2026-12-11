@@ -9,6 +9,8 @@
  *
  * 组装内容（appDir 布局与 Windows 便携包一致，壳的 resolve_server_entry/resolve_node 按同一路径找）：
  *   appDir/apps/server/dist/index.js   esbuild 单文件 server 包（external: better-sqlite3 / sherpa-onnx-node）
+ *   appDir/apps/mcp/dist/index.js      esbuild 单文件 MCP server 包（自包含，无外部依赖解析）
+ *   appDir/apps/mcp/package.json       同包描述：入口用 createRequire('../package.json') 自报版本，缺了起不来
  *   appDir/apps/web/dist/              web 静态产物
  *   appDir/apps/server/package.json    server 包描述（bindings 解析用）
  *   appDir/node_modules/…              better-sqlite3（含原生 .node）/ bindings / file-uri-to-path /
@@ -167,7 +169,7 @@ export function pnpmPackage(name) {
   return fallback;
 }
 
-function findEsbuild() {
+export function findEsbuild() {
   const store = join(ROOT, 'node_modules', '.pnpm');
   const dirs = readdirSync(store)
     .filter((entry) => entry.startsWith('esbuild@'))
@@ -180,8 +182,12 @@ function findEsbuild() {
   fail('找不到 esbuild（pnpm 虚拟仓库），请先执行 pnpm install');
 }
 
-function bundle(entry, outfile, extra = []) {
+function bundle(entry, outfile, extra = [], { requireBanner = true } = {}) {
   const esbuild = findEsbuild();
+  // mcp 入口自带 createRequire(import.meta.url)：再注入同名 require 会在解析期撞名
+  const banner = requireBanner
+    ? ["--banner:js=import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);"]
+    : [];
   run(
     process.execPath,
     [
@@ -193,7 +199,7 @@ function bundle(entry, outfile, extra = []) {
       // README 前置 Node ≥20：构建机（PATH node）与随包 node（如 mac 的 darwin 22.x）版本可能不同，
       // 取最低支持版本的语法档，产物在新旧 node 上都能跑。
       '--target=node20',
-      '--banner:js=import{createRequire as __cr}from\'node:module\';const require=__cr(import.meta.url);',
+      ...banner,
       ...extra,
       `--outfile=${outfile}`,
       '--log-level=warning',
@@ -206,6 +212,27 @@ function bundle(entry, outfile, extra = []) {
 export function bundleCli(outfile) {
   mkdirSync(dirname(outfile), { recursive: true });
   bundle(join(ROOT, 'packages', 'cli', 'dist', 'index.js'), outfile);
+}
+
+/**
+ * 将 MCP server 打成单文件，落成 `<mcpDir>/dist/index.js` + `<mcpDir>/package.json`。
+ *
+ * 为什么 package.json 必须一起落：入口用 createRequire(import.meta.url) 读 `../package.json`
+ * 的 version 做协议自报，缺文件时进程启动即 MODULE_NOT_FOUND（server 的 mcp-info 直接判「MCP 未构建」）。
+ * 落位必须与 apps/mcp 源码同形（dist 的上一级），否则 '../package.json' 指向错目录。
+ *
+ * @param {string} mcpDir 目标 mcp 包目录（调用方给安装树里的 apps/mcp）
+ * @returns {{ entry: string, packageJson: string, bytes: number }}
+ */
+export function bundleMcp(mcpDir) {
+  const entry = join(mcpDir, 'dist', 'index.js');
+  const packageJson = join(mcpDir, 'package.json');
+  mkdirSync(dirname(entry), { recursive: true });
+  bundle(join(ROOT, 'apps', 'mcp', 'src', 'index.ts'), entry, [], { requireBanner: false });
+  copyFileSync(join(ROOT, 'apps', 'mcp', 'package.json'), packageJson);
+  const bytes = statSync(entry).size;
+  log(`mcp bundle ${relative(ROOT, entry)}  ${(bytes / 1024 / 1024).toFixed(2)} MB`);
+  return { entry, packageJson, bytes };
 }
 
 /**
@@ -227,6 +254,8 @@ export function assembleAppPayload({ appDir, includeCli = true, sherpaPlatformPa
     ['--external:better-sqlite3', '--external:sherpa-onnx-node'],
   );
   if (includeCli) bundleCli(join(appDir, 'cli', 'index.js'));
+  log('打包 mcp server …');
+  bundleMcp(join(appDir, 'apps', 'mcp'));
 
   log('复制 web 产物与原生依赖 …');
   copyTree(join(ROOT, 'apps', 'web', 'dist'), join(appDir, 'apps', 'web', 'dist'));
