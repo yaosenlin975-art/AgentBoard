@@ -48,6 +48,7 @@ function buildFigure(tool: Tool, from: Point, to: Point, color: string, lineWidt
 function isMeaningful(ann: Annotation): boolean {
   if (ann.type === 'arrow') return Math.hypot(ann.x2 - ann.x1, ann.y2 - ann.y1) >= MIN_DRAG;
   if (ann.type === 'text') return true;
+  if (ann.type === 'pen') return ann.points.length >= 2;
   return ann.w >= MIN_DRAG || ann.h >= MIN_DRAG;
 }
 

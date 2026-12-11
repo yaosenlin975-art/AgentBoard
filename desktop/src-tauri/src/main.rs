@@ -1823,6 +1823,7 @@ fn main() {
             capture::capture_selection,
             capture::capture_region,
             capture::capture_set_region,
+            capture::capture_show_form,
             capture::capture_close,
             capture_shortcut::capture_get_shortcut,
             capture_shortcut::capture_set_shortcut,

@@ -1,7 +1,7 @@
 /**
  * capture 浮窗（卡 9ae978b8）：工作区必选、一次 draft 请求、单卡直建、多卡编辑器、适配器失败保留输入。
  */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
@@ -110,7 +110,7 @@ describe('capture 工具栏', () => {
     expect(invokeMock).toHaveBeenCalledWith('capture_close');
   });
 
-  it('选择尺寸截图后进入面板化标注编辑器（面板有宽度上限，不占满整屏）', async () => {
+  it('选择尺寸截图后进入全屏 1:1 标注编辑器（无小面板壳，含选区尺寸标签）', async () => {
     renderWindow({
       pngDataUrl: PNG,
       width: 100,
@@ -121,9 +121,31 @@ describe('capture 工具栏', () => {
     // Image.onload 是微任务：先把它跑完再结束用例，否则测试结束后会落到真实 getContext。
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByTestId('capture-editor-toolbar')).toBeInTheDocument();
-    const panel = screen.getByTestId('capture-editor-panel');
-    expect(panel.className).toContain('max-w-[820px]');
-    expect(panel.className).toContain('max-h-[85vh]');
+    // 卡 21532a1c：不再有小面板壳，编辑层铺满窗口
+    expect(screen.queryByTestId('capture-editor-panel')).toBeNull();
+    // 尺寸标签显示选区图片像素尺寸
+    expect(screen.getByTestId('capture-editor-size').textContent).toBe('60 x 40');
+  });
+
+  it('点 √ 完成截图：裁图回表单并通知壳侧缩成浮窗（capture_show_form）', async () => {
+    renderWindow({
+      pngDataUrl: PNG,
+      width: 100,
+      height: 80,
+      selection: { x: 10, y: 12, width: 60, height: 40 },
+    });
+    await waitFor(() => expect(screen.getByTestId('capture-editor-canvas')).toBeInTheDocument());
+    await act(async () => { await Promise.resolve(); });
+    // jsdom 的 2D context / toDataURL 不可用：给 confirm 的离屏裁图桩掉
+    const ctx = { drawImage: vi.fn(), clearRect: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(PNG);
+    fireEvent.click(screen.getByTestId('capture-editor-confirm'));
+    await waitFor(() => expect(screen.getByTestId('capture-window')).toBeInTheDocument());
+    expect(invokeMock).toHaveBeenCalledWith('capture_show_form');
+    // √ 是图标按钮，语义走 aria-label
+    expect(screen.queryByTestId('capture-editor-confirm')).toBeNull();
+    expect(invokeMock).toHaveBeenCalledWith('capture_selection');
   });
 
   it('工具按钮只有图标，语义走 aria-label / title', async () => {

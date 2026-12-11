@@ -40,10 +40,15 @@ export function useAnnotationEditing(tolerance: number): AnnotationEditing {
     setAnnotations((current) => [...current, annotation]);
   }, []);
 
+  /** 撤销（卡 21532a1c）：有选中先撤销选中的那条，否则撤销最后一条。 */
   const undo = useCallback(() => {
+    if (selected === null) {
+      setAnnotations((current) => current.slice(0, -1));
+      return;
+    }
+    setAnnotations((current) => current.filter((_, index) => index !== selected));
     setSelected(null);
-    setAnnotations((current) => current.slice(0, -1));
-  }, []);
+  }, [selected]);
 
   const clear = useCallback(() => {
     setSelected(null);

@@ -1,22 +1,22 @@
 /**
- * 截图标注编辑器（卡 8b725e09；卡 d14ac627 加选中/改色/图标工具、面板不再全屏）：
- * 整屏快照铺满画布 + 选区遮罩/红框/8 手柄 + 标注 → 前端裁切确认。
+ * 截图标注编辑器（卡 8b725e09 小面板起步；卡 d14ac627 加选中/改色/图标工具；卡 21532a1c 改微信式全屏 1:1）：
+ * 整屏快照铺满全屏编辑层 + 选区遮罩/红框/8 手柄/尺寸标签 + 标注（可选中/移动/缩放/删除/Ctrl+Z）→ 前端裁切确认。
  *
  * 尺寸口径：
  * - `image` 是 pngDataUrl 图片自身的物理像素尺寸（naturalWidth/Height），也是 canvas 位图尺寸、
  *   四块遮罩、红框、8 个手柄、标注坐标与 confirm() 裁切的唯一坐标系；
  * - `selection` 是同一坐标系下的初始选区；
- * - CSS 显示尺寸按面板可用空间等比缩放（不放大），指针坐标再乘回图片像素。
+ * - 窗口本就覆盖整个虚拟桌面（capture.rs 按物理像素建窗），显示尺寸 = 视口尺寸，
+ *   scale = 视口/图片 = 1/dpr，画布与桌面像素 1:1 对齐；指针坐标按 canvas boundingRect 折算回图片像素。
  *
  * 壳侧 payload 的 width/height 是「选区尺寸」而不是整屏尺寸，这里不接收，
  * 避免把整屏快照塞进一块选区大小的画布（白屏根因）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CaptureImageSize, CaptureSelectionRect } from '../../lib/captureBridge';
-import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
 import { drawAnnotation, rectFromDrag, type Annotation, type Point, type Tool } from './annotations';
 import { ANNOTATION_COLORS, ANNOTATION_WIDTHS, ColorSwatches, ToolButtons, WidthSwatches } from './AnnotationToolbar';
-import { AnnotationSelectionOverlay } from './AnnotationSelectionOverlay';
+import { AnnotationSelectionOverlay, isEditableTarget } from './AnnotationSelectionOverlay';
 import { useAnnotationEditing } from './useAnnotationEditing';
 
 interface Props {
@@ -31,12 +31,6 @@ const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
 type Handle = typeof HANDLES[number];
 const MIN_SIZE = 10;
 const TEXT_SIZE_CSS = 16;
-/** 面板宽度上限与视口高度占比：创建任务流程不再占满整屏（卡 d14ac627 第 2 条）。 */
-const PANEL_MAX_WIDTH = 820;
-const PANEL_HEIGHT_RATIO = 0.85;
-/** 面板内边距 + 工具栏占位（CSS 像素），用来把画布压进 85vh 以内。 */
-const PANEL_CHROME_WIDTH = 32;
-const PANEL_CHROME_HEIGHT = 96;
 /** 工具栏在图片显示尺寸内的最大宽度，用于把工具栏夹在可视范围内。 */
 const TOOLBAR_MAX_WIDTH = 520;
 const TOOLBAR_HEIGHT = 40;
@@ -44,22 +38,19 @@ const TOOLBAR_GAP = 12;
 /** 命中容差（图片像素）：太紧则细箭头、单行文字点不中。 */
 const HIT_TOLERANCE = 6;
 
-/** 等比缩放到面板可用空间内（不放大），返回图片的 CSS 显示尺寸。 */
+/** 等比缩放到视口内（不设 1 上限：全屏编辑层要与桌面像素 1:1 对齐，DPI 缩放下 scale = 1/dpr）。 */
 export function fitDisplay(image: CaptureImageSize, viewport: CaptureImageSize): CaptureImageSize {
   if (image.width <= 0 || image.height <= 0) return { width: 0, height: 0 };
-  const scale = Math.min(viewport.width / image.width, viewport.height / image.height, 1);
+  const scale = Math.min(viewport.width / image.width, viewport.height / image.height);
   const safe = Number.isFinite(scale) && scale > 0 ? scale : 1;
   return { width: Math.round(image.width * safe), height: Math.round(image.height * safe) };
 }
 
-/** 画布可用的 CSS 尺寸预算：窗口尺寸与面板上限取小。 */
-function panelViewportSize(): CaptureImageSize {
+/** 编辑层可用 CSS 尺寸：窗口即虚拟桌面，直接取视口（卡 21532a1c 全屏 1:1）。 */
+function windowViewportSize(): CaptureImageSize {
   const viewportWidth = window.innerWidth > 0 ? window.innerWidth : 1280;
   const viewportHeight = window.innerHeight > 0 ? window.innerHeight : 720;
-  return {
-    width: Math.max(160, Math.min(PANEL_MAX_WIDTH, viewportWidth) - PANEL_CHROME_WIDTH),
-    height: Math.max(120, Math.round(viewportHeight * PANEL_HEIGHT_RATIO) - PANEL_CHROME_HEIGHT),
-  };
+  return { width: Math.max(160, viewportWidth), height: Math.max(120, viewportHeight) };
 }
 
 function resizeRect(rect: CaptureSelectionRect, handle: Handle, dx: number, dy: number): CaptureSelectionRect {
@@ -89,6 +80,9 @@ function shiftAnnotation(annotation: Annotation, dx: number, dy: number): Annota
   if (annotation.type === 'arrow') {
     return { ...annotation, x1: annotation.x1 - dx, y1: annotation.y1 - dy, x2: annotation.x2 - dx, y2: annotation.y2 - dy };
   }
+  if (annotation.type === 'pen') {
+    return { ...annotation, points: annotation.points.map((p) => ({ x: p.x - dx, y: p.y - dy })) };
+  }
   return { ...annotation, x: annotation.x - dx, y: annotation.y - dy };
 }
 
@@ -102,7 +96,7 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
   const [editing, setEditing] = useState<{ point: Point; value: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [viewport, setViewport] = useState<CaptureImageSize>(panelViewportSize);
+  const [viewport, setViewport] = useState<CaptureImageSize>(windowViewportSize);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const modeRef = useRef<'select' | 'move' | Handle | 'draw' | 'annotation'>('select');
@@ -116,10 +110,22 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
   const scaleY = image.height > 0 ? display.height / image.height : 1;
 
   useEffect(() => {
-    const onResize = (): void => setViewport(panelViewportSize());
+    const onResize = (): void => setViewport(windowViewportSize());
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // 卡 21532a1c 第 1c 条：Ctrl+Z 撤销——有选中先撤销选中，否则撤最后一条；文字输入时不抢。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      editor.undo();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editor]);
 
   useEffect(() => {
     const target = new Image();
@@ -205,6 +211,11 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
     const point = localPoint(event);
     if (modeRef.current === 'draw') {
       if (tool === 'arrow') setDraft({ type: 'arrow', x1: start.x, y1: start.y, x2: point.x, y2: point.y, color, lineWidth: stroke });
+      else if (tool === 'pen') setDraft((current) => {
+        // 卡 21532a1c：画笔沿拖拽轨迹采点；首点在 pointerDown 落，后续逐点追加。
+        if (current === null || current.type !== 'pen') return { type: 'pen', points: [start, point], color, lineWidth: stroke };
+        return { ...current, points: [...current.points, point] };
+      });
       else if (tool === 'ellipse' || tool === 'rect') setDraft({ type: tool, ...rectFromDrag(start, point), color, lineWidth: stroke });
       return;
     }
@@ -301,9 +312,8 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
   const toolbarLeft = Math.max(0, Math.min(display.width - TOOLBAR_MAX_WIDTH, rect.x * scaleX));
 
   return (
-    <div data-testid="capture-editor" className="fixed inset-0 flex items-center justify-center bg-black/70 p-4">
-      <div data-testid="capture-editor-panel" className="flex max-h-[85vh] w-full max-w-[820px] flex-col items-center gap-2 rounded-lg bg-surface-card p-3 text-ink shadow-xl">
-        <div className="relative" style={{ width: display.width, height: display.height }}>
+    <div data-testid="capture-editor" className="fixed inset-0 overflow-hidden">
+      <div className="relative h-full w-full">
           <canvas
             ref={canvasRef}
             data-testid="capture-editor-canvas"
@@ -315,6 +325,15 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
           />
+          {/* 卡 21532a1c：选区尺寸标签（图片物理像素），微信式悬在选区左上角外。 */}
+          <div
+            data-testid="capture-editor-size"
+            aria-hidden="true"
+            className="pointer-events-none absolute z-10 rounded bg-surface-card px-1.5 py-0.5 text-xs font-medium text-ink shadow"
+            style={{ left: rect.x * scaleX, top: Math.max(0, rect.y * scaleY - 22) }}
+          >
+            {Math.round(rect.width)} x {Math.round(rect.height)}
+          </div>
           {tool === null && HANDLES.map((handle) => {
             const left = rect.x + (handle.includes('w') ? 0 : handle.includes('e') ? rect.width : rect.width / 2);
             const top = rect.y + (handle.includes('n') ? 0 : handle.includes('s') ? rect.height : rect.height / 2);
@@ -373,11 +392,30 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
             <ColorSwatches value={color} onChange={setColor} testIdPrefix="capture-editor-color" />
             <WidthSwatches value={stroke} onChange={setStroke} testIdPrefix="capture-editor-width" />
             <span className="mx-0.5 h-5 w-px bg-hairline" aria-hidden="true" />
-            <button type="button" data-testid="capture-editor-confirm" className={`${BUTTON_PRIMARY} h-7 px-2`} onClick={confirm} disabled={!loaded}>
-              确定
+            <button
+              type="button"
+              data-testid="capture-editor-cancel"
+              onClick={onCancel}
+              aria-label="取消截图"
+              title="取消截图"
+              className="flex size-7 items-center justify-center rounded-full bg-red-500 text-white ab-transition hover:bg-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
             </button>
-            <button type="button" data-testid="capture-editor-cancel" className={`${BUTTON_SECONDARY} h-7 px-2`} onClick={onCancel}>
-              取消
+            <button
+              type="button"
+              data-testid="capture-editor-confirm"
+              onClick={confirm}
+              disabled={!loaded}
+              aria-label="完成截图"
+              title="完成截图"
+              className="flex size-7 items-center justify-center rounded-full bg-emerald-600 text-white ab-transition hover:bg-emerald-500 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 12.5l5 5L20 7" />
+              </svg>
             </button>
           </div>
           {error !== null && (
@@ -385,7 +423,6 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
               {error}
             </p>
           )}
-        </div>
       </div>
     </div>
   );

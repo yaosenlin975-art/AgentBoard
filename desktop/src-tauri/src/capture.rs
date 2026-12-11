@@ -948,6 +948,18 @@ pub fn capture_set_region(x: i32, y: i32, width: i32, height: i32) -> Result<(),
     }
 }
 
+/// 卡 21532a1c：标注/圈选结束进入表单阶段——把全屏编辑窗缩成屏幕正中的小浮窗
+/// （表单卡片 max-w-520 + 页面内边距 = 560 逻辑宽；内容超高时表单内部滚动）。
+#[tauri::command]
+pub fn capture_show_form(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+        let _ = window.set_size(tauri::LogicalSize::new(560.0_f64, 720.0_f64));
+        let _ = window.center();
+        diagnostics::info("capture 浮窗已切到表单尺寸（560x720，居中）");
+    }
+}
+
 /// 关闭 capture 浮窗并清掉本次选区状态。
 #[tauri::command]
 pub fn capture_close(app: tauri::AppHandle) -> Result<(), String> {

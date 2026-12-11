@@ -21,7 +21,8 @@ const HANDLE_CURSOR: Record<Handle, string> = {
   end: 'crosshair',
 };
 
-function isEditableTarget(target: EventTarget | null): boolean {
+/** 输入框/可编辑目标内不抢全局快捷键（Delete/Ctrl+Z 共用口径）。 */
+export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
 }

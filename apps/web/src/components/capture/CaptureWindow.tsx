@@ -17,6 +17,7 @@ import {
   readCaptureEditor,
   readOcrAvailability,
   replayCachedOcr,
+  showCaptureForm,
   subscribeCaptureOcr,
   type CaptureEditorData,
   type CaptureImageSize,
@@ -320,9 +321,11 @@ export function CaptureWindow() {
     setAnnotatorSize(size);
     setEditor(null);
     setNotice('已载入圈选后的截图');
+    // 卡 21532a1c 第 4 条：表单阶段不再全屏——编辑窗缩成屏幕正中的小浮窗。
+    showCaptureForm();
   };
 
-  // 卡 8b725e09：编辑器取消 = 放弃圈选，整屏原图直接进表单（不额外调壳命令）。
+  // 卡 8b725e09：编辑器取消 = 放弃圈选，整屏原图直接进表单；窗口同样缩回浮窗（卡 21532a1c）。
   const handleEditorCancel = (): void => {
     if (editor !== null) {
       replaceScreenshot(editor.pngDataUrl);
@@ -330,6 +333,7 @@ export function CaptureWindow() {
     }
     setEditor(null);
     setNotice('已保留原始截图');
+    showCaptureForm();
   };
 
   return (

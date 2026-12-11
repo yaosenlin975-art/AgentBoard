@@ -16,11 +16,13 @@ export const TOOL_LABEL: Record<Tool, string> = {
   rect: '框选',
   text: '文字',
   arrow: '箭头',
+  pen: '画笔',
 };
 
-const TOOL_ORDER: Tool[] = ['ellipse', 'rect', 'text', 'arrow'];
+const TOOL_ORDER: Tool[] = ['pen', 'ellipse', 'rect', 'text', 'arrow'];
 
 const TOOL_ICON: Record<Tool, ReactNode> = {
+  pen: <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1zM14.5 6.5l3 3" />,
   ellipse: <circle cx="12" cy="12" r="8" />,
   rect: <rect x="4" y="6" width="16" height="12" rx="1.5" />,
   text: <path d="M5 6h14M12 6v13M9 19h6" />,

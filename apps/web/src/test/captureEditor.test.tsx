@@ -111,6 +111,50 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('全屏 1:1 与撤销/确认（卡 21532a1c）', () => {
+  it('编辑层不再有小面板壳，选区左上角外挂尺寸标签（图片像素）', () => {
+    render(
+      <CaptureEditor
+        imageSrc="data:image/png;base64,AAAA"
+        image={{ width: 1280, height: 800 }}
+        selection={{ x: 400, y: 300, width: 461, height: 346 }}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('capture-editor-panel')).toBeNull();
+    expect(screen.getByTestId('capture-editor-size').textContent).toBe('461 x 346');
+    // √ / ✕ 是图标按钮，语义走 aria-label
+    expect(screen.getByTestId('capture-editor-confirm')).toHaveAttribute('aria-label', '完成截图');
+    expect(screen.getByTestId('capture-editor-cancel')).toHaveAttribute('aria-label', '取消截图');
+  });
+
+  it('Ctrl+Z：有选中先撤销选中的那条，无选中撤最后一条', () => {
+    renderEditor();
+    // 画两条涂鸦：先 rect 后 pen
+    fireEvent.click(screen.getByTestId('capture-tool-rect'));
+    dragOnCanvas([100, 100], [200, 200]);
+    fireEvent.click(screen.getByTestId('capture-tool-pen'));
+    dragOnCanvas([300, 300], [400, 400]);
+    // 切选择工具，点中 pen（对角线上）→ 出现选中框
+    fireEvent.click(screen.getByTestId('capture-tool-select'));
+    pointer(canvas(), 'pointerDown', 350, 350);
+    pointer(canvas(), 'pointerUp', 350, 350);
+    expect(screen.getByTestId('capture-selection-box')).toBeInTheDocument();
+
+    // Ctrl+Z 撤掉选中的 pen，重绘只剩 rect
+    const markBeforeUndo = context.calls.length;
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    const afterFirst = annotationCallsSince(markBeforeUndo).join('|');
+    expect(afterFirst).not.toContain('moveTo 300,300');
+    expect(afterFirst).toContain('strokeRect 100');
+    // 再 Ctrl+Z（无选中）撤 rect
+    const markBeforeUndo2 = context.calls.length;
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(annotationCallsSince(markBeforeUndo2).join('|')).not.toContain('strokeRect 100');
+  });
+});
+
 describe('文字工具（第 4 条）', () => {
   it('点一下画布就出现输入框，输入后回车落成文字标注', () => {
     renderEditor();

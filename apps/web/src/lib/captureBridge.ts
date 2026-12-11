@@ -248,6 +248,13 @@ export async function replayCachedOcr(): Promise<CaptureOcrPayload | null> {
   }
 }
 
+/** 卡 21532a1c：标注/圈选结束进表单阶段——壳侧把全屏编辑窗缩成屏幕正中的小浮窗；浏览器里无壳可调，忽略。 */
+export function showCaptureForm(): void {
+  const tauri = internals();
+  if (tauri === undefined) return;
+  void tauri.invoke('capture_show_form').catch(() => undefined);
+}
+
 /** 关闭 capture 浮窗；浏览器里无壳可关，直接忽略。 */
 export function invokeCaptureClose(): void {
   const tauri = internals();
