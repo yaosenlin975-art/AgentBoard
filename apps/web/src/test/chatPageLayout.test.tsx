@@ -38,6 +38,7 @@ beforeEach(() => {
   useNavStore.setState({ view: 'chat', chatSessionFocus: null, boardFocus: null });
   server.use(
     http.get('/api/chat/sessions', () => HttpResponse.json({ sessions: [sessionOf(SESSION_A, 'codebuddy', 1000), sessionOf(SESSION_B, 'deepseek', 2000)] })),
+    http.get('/api/chat/sessions/all', () => HttpResponse.json({ sessions: [sessionOf(SESSION_A, 'codebuddy', 1000), sessionOf(SESSION_B, 'deepseek', 2000)] })),
     http.get('/api/chat/sessions/:id/messages', () => HttpResponse.json({ messages: [] })),
     http.get('/api/clis', () => HttpResponse.json([])),
     http.get('/api/workspaces', () => HttpResponse.json([{ id: WS, name: '主项目', path: 'D:/demo', created_at: 1 }])),
@@ -73,6 +74,7 @@ describe('会话整页两栏布局（卡 ba9053d4）', () => {
 
   it('空列表给空态文案；「＋ 新建」弹新建会话弹窗', async () => {
     server.use(http.get('/api/chat/sessions', () => HttpResponse.json({ sessions: [] })));
+    server.use(http.get('/api/chat/sessions/all', () => HttpResponse.json({ sessions: [] })));
     renderPage();
     expect(await screen.findByTestId('chat-session-empty')).toHaveTextContent('暂无会话');
     await userEvent.click(screen.getByTestId('chat-new-session'));

@@ -23,7 +23,6 @@ import { useDecisionLayerCounts } from '../decisions/useDecisions';
 import { useDecisionsScope } from '../../state/useDecisionsScope';
 import { useSidebarShortcut } from './useSidebarShortcut';
 import { DRAWER_ANCHOR_MIN_VIEWPORT } from '../../lib/drawerAnchor';
-import { SessionDrawers } from '../chat/SessionDrawers';
 
 const ENTRY_ICON: Record<NavView, string> = {
   home: 'M3 11l9-8 9 8M5 10v10h14V10M9 20v-6h6v6',
@@ -331,8 +330,6 @@ export function SideBar({ workspace }: { workspace: Workspace | null }) {
           );
         })}
       </ul>
-      {/* 卡 77d1a6b5：会话抽屉区（拍板①手风琴切换工作区、②无聊天工作区不渲染）；收起态不渲染 */}
-      {!collapsed && <SessionDrawers currentWorkspaceId={workspace?.id ?? null} />}
 
       {/* ③ 设置 */}
       <div className="ab-sidebar-bottom mt-auto flex flex-col gap-1 px-2 pb-1">

@@ -73,6 +73,7 @@ beforeEach(() => {
   useNavStore.setState({ view: 'chat', chatSessionFocus: null, boardFocus: null });
   server.use(
     http.get('/api/chat/sessions', () => HttpResponse.json({ sessions: FIXTURE_SESSIONS })),
+    http.get('/api/chat/sessions/all', () => HttpResponse.json({ sessions: FIXTURE_SESSIONS })),
     http.get('/api/chat/sessions/:id/messages', () => HttpResponse.json({ messages: [] })),
     http.get('/api/clis', () => HttpResponse.json([])),
     http.get('/api/clis/codebuddy/models', () =>
