@@ -90,3 +90,117 @@ export function drawAnnotation(ctx: CanvasRenderingContext2D, ann: Annotation): 
   }
   ctx.restore();
 }
+
+export type BoxHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+export type ArrowHandle = 'start' | 'end';
+export type Handle = BoxHandle | ArrowHandle;
+
+export interface Bounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 没有 ctx 可量字宽时按平均字宽估算：命中区只需覆盖视觉范围，不追求像素级贴合。 */
+const TEXT_WIDTH_RATIO = 0.6;
+const BOX_HANDLES: BoxHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+/** 标注的外接框（图片/画布物理像素坐标系）。 */
+export function annotationBounds(ann: Annotation): Bounds {
+  if (ann.type === 'arrow') {
+    return {
+      x: Math.min(ann.x1, ann.x2),
+      y: Math.min(ann.y1, ann.y2),
+      w: Math.abs(ann.x2 - ann.x1),
+      h: Math.abs(ann.y2 - ann.y1),
+    };
+  }
+  if (ann.type === 'text') {
+    return { x: ann.x, y: ann.y, w: ann.text.length * ann.fontSize * TEXT_WIDTH_RATIO, h: ann.fontSize };
+  }
+  return { x: ann.x, y: ann.y, w: ann.w, h: ann.h };
+}
+
+/** 可拖拽的缩放手柄位置；文字没有手柄（只支持整体移动）。 */
+export function annotationHandles(ann: Annotation): { handle: Handle; point: Point }[] {
+  if (ann.type === 'arrow') {
+    return [
+      { handle: 'start', point: { x: ann.x1, y: ann.y1 } },
+      { handle: 'end', point: { x: ann.x2, y: ann.y2 } },
+    ];
+  }
+  if (ann.type === 'text') return [];
+  return BOX_HANDLES.map((handle) => ({
+    handle,
+    point: {
+      x: ann.x + (handle.includes('w') ? 0 : handle.includes('e') ? ann.w : ann.w / 2),
+      y: ann.y + (handle.includes('n') ? 0 : handle.includes('s') ? ann.h : ann.h / 2),
+    },
+  }));
+}
+
+function distanceToSegment(point: Point, from: Point, to: Point): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return Math.hypot(point.x - from.x, point.y - from.y);
+  const t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / lengthSq));
+  return Math.hypot(point.x - (from.x + t * dx), point.y - (from.y + t * dy));
+}
+
+function insideBounds(bounds: Bounds, point: Point, tolerance: number): boolean {
+  return (
+    point.x >= bounds.x - tolerance &&
+    point.x <= bounds.x + bounds.w + tolerance &&
+    point.y >= bounds.y - tolerance &&
+    point.y <= bounds.y + bounds.h + tolerance
+  );
+}
+
+/** 从最上层（数组末尾）往前找命中的标注，返回索引；-1 = 未命中。 */
+export function hitTest(annotations: Annotation[], point: Point, tolerance: number): number {
+  for (let index = annotations.length - 1; index >= 0; index -= 1) {
+    const ann = annotations[index];
+    if (ann === undefined) continue;
+    if (ann.type === 'arrow') {
+      const gap = distanceToSegment(point, { x: ann.x1, y: ann.y1 }, { x: ann.x2, y: ann.y2 });
+      if (gap <= tolerance + ann.lineWidth / 2) return index;
+      continue;
+    }
+    if (ann.type === 'ellipse') {
+      const rx = Math.max(ann.w / 2, 1) + tolerance;
+      const ry = Math.max(ann.h / 2, 1) + tolerance;
+      const nx = (point.x - (ann.x + ann.w / 2)) / rx;
+      const ny = (point.y - (ann.y + ann.h / 2)) / ry;
+      if (nx * nx + ny * ny <= 1) return index;
+      continue;
+    }
+    if (insideBounds(annotationBounds(ann), point, tolerance)) return index;
+  }
+  return -1;
+}
+
+export function moveAnnotation(ann: Annotation, dx: number, dy: number): Annotation {
+  if (ann.type === 'arrow') return { ...ann, x1: ann.x1 + dx, y1: ann.y1 + dy, x2: ann.x2 + dx, y2: ann.y2 + dy };
+  return { ...ann, x: ann.x + dx, y: ann.y + dy };
+}
+
+/** 拖手柄改大小：框类改对应边，箭头改端点，文字原样返回。 */
+export function resizeAnnotation(ann: Annotation, handle: Handle, point: Point, minSize = 8): Annotation {
+  if (ann.type === 'arrow') {
+    if (handle === 'start') return { ...ann, x1: point.x, y1: point.y };
+    if (handle === 'end') return { ...ann, x2: point.x, y2: point.y };
+    return ann;
+  }
+  if (ann.type === 'text') return ann;
+  let left = ann.x;
+  let top = ann.y;
+  let right = ann.x + ann.w;
+  let bottom = ann.y + ann.h;
+  if (handle.includes('w')) left = Math.min(point.x, right - minSize);
+  if (handle.includes('e')) right = Math.max(point.x, left + minSize);
+  if (handle.includes('n')) top = Math.min(point.y, bottom - minSize);
+  if (handle.includes('s')) bottom = Math.max(point.y, top + minSize);
+  return { ...ann, x: left, y: top, w: right - left, h: bottom - top };
+}

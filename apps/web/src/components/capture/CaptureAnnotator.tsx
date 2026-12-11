@@ -1,15 +1,19 @@
 /**
- * 截屏标注画布（卡 30f2a3f1）：底图铺满 + 圆环/矩形/文字/箭头 + 撤销/清除 + 导出 PNG。
+ * 截屏标注画布（卡 30f2a3f1；卡 d14ac627 加选中/改色/图标工具）：底图铺满 + 圈/框/文字/箭头 + 撤销/清除 + 导出 PNG。
  *
  * 尺寸口径：`width` / `height` 是选区物理像素，也是 canvas 的位图尺寸；预览的 CSS 尺寸
  * 按 `devicePixelRatio` 折算，指针坐标再乘回物理像素。导出走一块同尺寸离屏 canvas，
- * 与预览共用 drawAnnotation，所以导出的像素尺寸恒等于选区、标注位置与预览一致。
+ * 与预览共用 drawAnnotation，所以导出的像素尺寸恒等于选区、标注位置与预览一致；
+ * 选中框与手柄是 DOM 浮层，不参与 canvas 绘制，因此进不了导出图。
  *
  * 壳层只依赖 props 契约（imageSrc/width/height/onExport/onCancel），不依赖这里的实现。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
 import { drawAnnotation, rectFromDrag, type Annotation, type Point, type Tool } from './annotations';
+import { ANNOTATION_COLORS, ANNOTATION_WIDTHS, ColorSwatches, ToolButtons, WidthSwatches } from './AnnotationToolbar';
+import { AnnotationSelectionOverlay } from './AnnotationSelectionOverlay';
+import { useAnnotationEditing } from './useAnnotationEditing';
 
 export interface CaptureAnnotatorProps {
   /** 底图：data URL 或 blob URL（冻结层裁出的选区截图） */
@@ -23,18 +27,11 @@ export interface CaptureAnnotatorProps {
   devicePixelRatio?: number;
 }
 
-const TOOLS: { tool: Tool; label: string }[] = [
-  { tool: 'ellipse', label: '圆环' },
-  { tool: 'rect', label: '矩形' },
-  { tool: 'text', label: '文字' },
-  { tool: 'arrow', label: '箭头' },
-];
-
-const COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#111827'] as const;
-const WIDTHS = [2, 4, 6] as const;
 /** 小于这个物理像素的拖拽当误触，不进撤销栈 */
 const MIN_DRAG = 2;
 const TEXT_SIZE_CSS = 16;
+/** 命中容差（CSS 像素）：太紧则细箭头、单行文字点不中 */
+const HIT_TOLERANCE_CSS = 6;
 
 interface Editing {
   point: Point;
@@ -56,16 +53,17 @@ function isMeaningful(ann: Annotation): boolean {
 
 export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, devicePixelRatio }: CaptureAnnotatorProps) {
   const dpr = (devicePixelRatio ?? (typeof window === 'undefined' ? 1 : window.devicePixelRatio)) || 1;
-  const [tool, setTool] = useState<Tool>('rect');
-  const [color, setColor] = useState<string>(COLORS[0]);
-  const [stroke, setStroke] = useState<number>(WIDTHS[1]);
-  const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [tool, setTool] = useState<Tool | null>('rect');
+  const [color, setColor] = useState<string>(ANNOTATION_COLORS[0]);
+  const [stroke, setStroke] = useState<number>(ANNOTATION_WIDTHS[1]);
+  const editor = useAnnotationEditing(HIT_TOLERANCE_CSS * dpr);
   const [draft, setDraft] = useState<Annotation | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const startRef = useRef<Point | null>(null);
   const lineWidth = stroke * dpr;
+  const { annotations } = editor;
 
   useEffect(() => {
     const img = new Image();
@@ -91,39 +89,53 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
     draw();
   }, [draw]);
 
-  const toPoint = (event: React.PointerEvent<HTMLCanvasElement>): Point => {
-    const canvas = event.currentTarget;
+  const pointFromClient = (clientX: number, clientY: number): Point => {
+    const canvas = canvasRef.current;
+    if (canvas === null) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
     const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
     const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
-    return { x: (event.clientX - rect.left) * scaleX, y: (event.clientY - rect.top) * scaleY };
+    return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const point = toPoint(event);
+    const point = pointFromClient(event.clientX, event.clientY);
     if (tool === 'text') {
       const rect = event.currentTarget.getBoundingClientRect();
       setEditing({ point, left: event.clientX - rect.left, top: event.clientY - rect.top, value: '' });
       return;
     }
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (tool === null) {
+      editor.beginDrag(point);
+      return;
+    }
     startRef.current = point;
     setDraft(buildFigure(tool, point, point, color, lineWidth));
-    event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const point = pointFromClient(event.clientX, event.clientY);
+    if (tool === null) {
+      editor.dragTo(point);
+      return;
+    }
     const start = startRef.current;
     if (start === null) return;
-    setDraft(buildFigure(tool, start, toPoint(event), color, lineWidth));
+    setDraft(buildFigure(tool, start, point, color, lineWidth));
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (tool === null) {
+      editor.endDrag();
+      return;
+    }
     const start = startRef.current;
     startRef.current = null;
     setDraft(null);
     if (start === null) return;
-    const ann = buildFigure(tool, start, toPoint(event), color, lineWidth);
-    if (isMeaningful(ann)) setAnnotations((current) => [...current, ann]);
+    const ann = buildFigure(tool, start, pointFromClient(event.clientX, event.clientY), color, lineWidth);
+    if (isMeaningful(ann)) editor.add(ann);
   };
 
   const commitText = () => {
@@ -131,10 +143,7 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
     const text = editing.value.trim();
     if (text !== '') {
       const { point } = editing;
-      setAnnotations((current) => [
-        ...current,
-        { type: 'text', x: point.x, y: point.y, text, color, lineWidth, fontSize: TEXT_SIZE_CSS * dpr },
-      ]);
+      editor.add({ type: 'text', x: point.x, y: point.y, text, color, lineWidth, fontSize: TEXT_SIZE_CSS * dpr });
     }
     setEditing(null);
   };
@@ -156,44 +165,10 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
   return (
     <div data-testid="capture-annotator" data-annotation-count={annotations.length} className="inline-flex flex-col gap-2">
       <div data-testid="capture-toolbar" className="flex flex-wrap items-center gap-1.5">
-        {TOOLS.map(({ tool: value, label }) => (
-          <button
-            key={value}
-            type="button"
-            data-testid={`capture-tool-${value}`}
-            aria-pressed={tool === value}
-            onClick={() => setTool(value)}
-            className={`${BUTTON_SECONDARY} ${tool === value ? 'border-accent text-ink' : ''}`}
-          >
-            {label}
-          </button>
-        ))}
-        <span className="mx-1 h-5 w-px bg-hairline" aria-hidden />
-        {COLORS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            data-testid={`capture-color-${value}`}
-            aria-label={`颜色 ${value}`}
-            aria-pressed={color === value}
-            onClick={() => setColor(value)}
-            style={{ backgroundColor: value }}
-            className={`h-6 w-6 rounded-full border ${color === value ? 'border-ink' : 'border-transparent'}`}
-          />
-        ))}
-        <span className="mx-1 h-5 w-px bg-hairline" aria-hidden />
-        {WIDTHS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            data-testid={`capture-width-${value}`}
-            aria-pressed={stroke === value}
-            onClick={() => setStroke(value)}
-            className={`${BUTTON_SECONDARY} ${stroke === value ? 'border-accent text-ink' : ''}`}
-          >
-            {value}px
-          </button>
-        ))}
+        <ToolButtons tool={tool} onSelect={setTool} />
+        <span className="mx-0.5 h-5 w-px bg-hairline" aria-hidden="true" />
+        <ColorSwatches value={color} onChange={setColor} />
+        <WidthSwatches value={stroke} onChange={setStroke} />
       </div>
 
       <div className="relative" style={{ width: cssWidth }}>
@@ -210,8 +185,25 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
           onPointerCancel={() => {
             startRef.current = null;
             setDraft(null);
+            editor.endDrag();
           }}
         />
+        {editor.selectedAnnotation !== null && (
+          <AnnotationSelectionOverlay
+            annotation={editor.selectedAnnotation}
+            scaleX={1 / dpr}
+            scaleY={1 / dpr}
+            toPoint={(event) => pointFromClient(event.clientX, event.clientY)}
+            onHandleDown={editor.beginResize}
+            onDrag={editor.dragTo}
+            onDragEnd={editor.endDrag}
+            onColorChange={(next) => {
+              setColor(next);
+              editor.setSelectedColor(next);
+            }}
+            onDelete={editor.remove}
+          />
+        )}
         {editing !== null && (
           <input
             data-testid="capture-text-input"
@@ -235,7 +227,7 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
           type="button"
           data-testid="capture-undo"
           disabled={annotations.length === 0}
-          onClick={() => setAnnotations((current) => current.slice(0, -1))}
+          onClick={editor.undo}
           className={BUTTON_SECONDARY}
         >
           撤销
@@ -244,7 +236,7 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
           type="button"
           data-testid="capture-clear"
           disabled={annotations.length === 0}
-          onClick={() => setAnnotations([])}
+          onClick={editor.clear}
           className={BUTTON_SECONDARY}
         >
           清除

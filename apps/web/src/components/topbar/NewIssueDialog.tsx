@@ -560,7 +560,7 @@ export function NewIssueDialog({
   );
 
   return (
-    <Modal open={open} title="新建任务" onClose={onClose}>
+    <Modal open={open} title="新建任务" onClose={onClose} size="xl" scrollable layer={60}>
       <form onSubmit={submit} className="space-y-3" data-testid="new-issue-form" onPaste={onPaste}>
         {/* 状态预填（NEW-ISSUE-PLUS）：服务端创建时固定落「待规划」，这里只展示，不可改 */}
         <div className="flex items-center gap-2 text-sm">

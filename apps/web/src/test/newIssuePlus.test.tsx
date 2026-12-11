@@ -106,6 +106,19 @@ describe('新建任务入口（待规划列头 +）', () => {
     expect(await screen.findByRole('dialog', { name: '新建任务' })).toBeInTheDocument();
   });
 
+  it('看板内 + 号打开的是同一个建任务窗口壳（xl 面板 + 遮罩层 60）', async () => {
+    mockData();
+    renderBoard();
+
+    await userEvent.click(await screen.findByTestId('column-create-待规划'));
+
+    const dialog = await screen.findByRole('dialog', { name: '新建任务' });
+    expect(dialog.className).toContain('max-w-3xl');
+    expect(dialog.className).toContain('max-h-[85vh]');
+    expect(dialog.className).toContain('overflow-y-auto');
+    expect(screen.getByTestId('modal-overlay').style.zIndex).toBe('60');
+  });
+
   it('提交后 POST 不带 status（服务端固定落待规划）并关闭对话框', async () => {
     let body: Record<string, unknown> | null = null;
     mockData();

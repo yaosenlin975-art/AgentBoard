@@ -102,4 +102,18 @@ describe('App 级新建任务快捷键（e20aeaf9）', () => {
     dispatchShortcut('new-issue');
     expect(await screen.findByTestId('new-issue-form')).toBeInTheDocument();
   });
+
+  it('快捷键入口与看板入口是同一个建任务窗口壳（xl 面板 + 遮罩层 60）', async () => {
+    useNavStore.setState({ view: 'home' });
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('sidebar-workspace')).toHaveTextContent('主项目'));
+    dispatchShortcut('new-issue');
+
+    const dialog = await screen.findByRole('dialog', { name: '新建任务' });
+    expect(dialog.className).toContain('max-w-3xl');
+    expect(dialog.className).toContain('max-h-[85vh]');
+    expect(dialog.className).toContain('overflow-y-auto');
+    expect(screen.getByTestId('modal-overlay').style.zIndex).toBe('60');
+    expect(screen.getByTestId('new-issue-form')).toBeInTheDocument();
+  });
 });

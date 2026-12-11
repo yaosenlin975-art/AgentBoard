@@ -9,8 +9,8 @@ export interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   scrollable?: boolean;
-  /** 宽度档位：md=28rem（默认，既有调用方不变），lg=42rem（设置页账号管理这类多列内容） */
-  size?: 'md' | 'lg';
+  /** 宽度档位：md=28rem（默认，既有调用方不变），lg=42rem（设置页账号管理这类多列内容），xl=48rem（新建任务表单） */
+  size?: 'md' | 'lg' | 'xl';
   /**
    * S2c：modal（默认）= 原来的 portal 弹窗；inline = 不套遮罩/弹窗壳，直接把内容渲染进调用方的容器
    * （右侧滑出 drawer 用；抽屉自己提供标题、关闭按钮与滚动容器）。
@@ -23,11 +23,14 @@ export interface ModalProps {
   placement?: 'center' | 'right' | 'side';
   /** placement="side" 时用来测量右缘的锚定元素选择器 */
   anchorSelector?: string;
+  /** 遮罩层 z-index，默认 50；需要压在其它浮层（抽屉 40、看板 50）之上时提高 */
+  layer?: number;
 }
 
 const SIZE_CLASS: Record<NonNullable<ModalProps['size']>, string> = {
   md: 'max-w-md',
   lg: 'max-w-2xl',
+  xl: 'max-w-3xl',
 };
 
 /** dialog 内可 Tab 到达的元素（排除 disabled / tabindex=-1 / hidden input） */
@@ -39,7 +42,7 @@ function tabbablesIn(root: HTMLElement): HTMLElement[] {
 }
 
 /** 已打开的浮层按打开顺序入共享栈（见 lib/overlayStack）：嵌套时只有最上层响应 Esc */
-export function Modal({ open, title, onClose, children, scrollable = false, size = 'md', variant = 'modal', placement = 'center', anchorSelector }: ModalProps) {
+export function Modal({ open, title, onClose, children, scrollable = false, size = 'md', variant = 'modal', placement = 'center', anchorSelector, layer = 50 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   // 最新 onClose 放 ref：避免父级每次渲染换新函数时重跑 effect（会重新抢焦点）
@@ -195,7 +198,8 @@ export function Modal({ open, title, onClose, children, scrollable = false, size
 
   const overlay = (
     <div
-      className={`fixed inset-0 z-50 flex bg-black/40 ${isDrawer ? 'justify-end' : 'items-center justify-center p-4'}`}
+      className={`fixed inset-0 flex bg-black/40 ${isDrawer ? 'justify-end' : 'items-center justify-center p-4'}`}
+      style={{ zIndex: layer }}
       data-testid="modal-overlay"
       onMouseDown={onClose}
     >
@@ -207,7 +211,7 @@ export function Modal({ open, title, onClose, children, scrollable = false, size
         className={
           isDrawer
             ? 'h-full w-full max-w-[30rem] overflow-y-auto overscroll-contain rounded-none border-l border-hairline bg-surface-card p-5 text-ink shadow-xl'
-            : `w-full ${SIZE_CLASS[size]} rounded-lg border border-hairline bg-surface-card p-5 text-ink shadow-xl${scrollable ? ' max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain' : ''}`
+            : `w-full ${SIZE_CLASS[size]} rounded-lg border border-hairline bg-surface-card p-5 text-ink shadow-xl${scrollable ? ` ${size === 'xl' ? 'max-h-[85vh]' : 'max-h-[calc(100dvh-2rem)]'} overflow-y-auto overscroll-contain` : ''}`
         }
         onMouseDown={(e) => e.stopPropagation()}
       >

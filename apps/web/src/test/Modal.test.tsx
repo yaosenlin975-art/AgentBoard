@@ -46,8 +46,9 @@ describe('Modal 居中与层叠（DIALOG-CENTER）', () => {
     expect(overlay.className).toContain('inset-0');
     expect(overlay.className).toContain('items-center');
     expect(overlay.className).toContain('justify-center');
-    // 祖先容器里不应再有 overlay
-    expect(overlay.closest('div[style]')).toBeNull();
+    // 祖先容器里不应再有 overlay：层级写在 overlay 自身的 style 上，不靠外层 wrapper
+    expect(overlay.parentElement?.getAttribute('style')).toBeNull();
+    expect(overlay.style.zIndex).toBe('50');
   });
 
   it('移除工作空间弹窗：两个按钮单行不换行且有最小宽度，弹窗可滚动', () => {
@@ -133,5 +134,34 @@ describe('Modal 并排落位（SETTINGS-LAYOUT）', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(innerClose).toHaveBeenCalledTimes(1);
     expect(outerClose).not.toHaveBeenCalled();
+  });
+
+  it('size=xl：48rem 宽度上限 + 85vh 高度上限（建任务窗口不占满整屏）', () => {
+    render(
+      <Modal open title="新建任务" onClose={vi.fn()} size="xl" scrollable>
+        <p>内容</p>
+      </Modal>,
+    );
+    const dialog = screen.getByRole('dialog', { name: '新建任务' });
+    expect(dialog.className).toContain('max-w-3xl');
+    expect(dialog.className).toContain('max-h-[85vh]');
+    expect(dialog.className).toContain('overflow-y-auto');
+  });
+
+  it('layer 覆盖遮罩层级，默认 50', () => {
+    const { unmount } = render(
+      <Modal open title="低层" onClose={vi.fn()}>
+        <p>内容</p>
+      </Modal>,
+    );
+    expect(screen.getByTestId('modal-overlay').style.zIndex).toBe('50');
+    unmount();
+
+    render(
+      <Modal open title="高层" onClose={vi.fn()} layer={60}>
+        <p>内容</p>
+      </Modal>,
+    );
+    expect(screen.getByTestId('modal-overlay').style.zIndex).toBe('60');
   });
 });

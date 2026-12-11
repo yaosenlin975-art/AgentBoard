@@ -110,7 +110,7 @@ describe('capture 工具栏', () => {
     expect(invokeMock).toHaveBeenCalledWith('capture_close');
   });
 
-  it('选择尺寸截图后进入微信式全屏编辑器', async () => {
+  it('选择尺寸截图后进入面板化标注编辑器（面板有宽度上限，不占满整屏）', async () => {
     renderWindow({
       pngDataUrl: PNG,
       width: 100,
@@ -118,10 +118,31 @@ describe('capture 工具栏', () => {
       selection: { x: 10, y: 12, width: 60, height: 40 },
     });
     await waitFor(() => expect(screen.getByTestId('capture-editor-canvas')).toBeInTheDocument());
+    // Image.onload 是微任务：先把它跑完再结束用例，否则测试结束后会落到真实 getContext。
+    await act(async () => { await Promise.resolve(); });
     expect(screen.getByTestId('capture-editor-toolbar')).toBeInTheDocument();
-    expect(screen.getByTestId('capture-tool-ellipse')).toHaveTextContent('圈选');
-    expect(screen.getByTestId('capture-tool-rect')).toHaveTextContent('框选');
-    expect(screen.getByTestId('capture-tool-text')).toHaveTextContent('文字');
-    expect(screen.getByTestId('capture-tool-arrow')).toHaveTextContent('箭头');
+    const panel = screen.getByTestId('capture-editor-panel');
+    expect(panel.className).toContain('max-w-[820px]');
+    expect(panel.className).toContain('max-h-[85vh]');
+  });
+
+  it('工具按钮只有图标，语义走 aria-label / title', async () => {
+    renderWindow({
+      pngDataUrl: PNG,
+      width: 100,
+      height: 80,
+      selection: { x: 10, y: 12, width: 60, height: 40 },
+    });
+    await waitFor(() => expect(screen.getByTestId('capture-editor-canvas')).toBeInTheDocument());
+    const labels: Record<string, string> = { ellipse: '圈选', rect: '框选', text: '文字', arrow: '箭头' };
+    for (const [tool, label] of Object.entries(labels)) {
+      const button = screen.getByTestId(`capture-tool-${tool}`);
+      expect(button).toHaveAttribute('aria-label', label);
+      expect(button).toHaveAttribute('title', label);
+      expect(button.textContent).toBe('');
+      expect(button.querySelector('svg')).not.toBeNull();
+    }
+    expect(screen.getByTestId('capture-tool-select')).toHaveAttribute('aria-label', '选择标注');
+    await act(async () => { await Promise.resolve(); });
   });
 });
