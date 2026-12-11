@@ -115,3 +115,50 @@ describe('WS cache patch ordering', () => {
     expect(empty.getQueryData(['runs', 'i-1'])).toBeUndefined();
   });
 });
+
+const countsKey = ['issues', 'counts', ['ws-1']] as const;
+
+describe('issue 事件与侧栏 counts 缓存', () => {
+  it('新建卡：列表已加载但没有该卡 → 只加新状态', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['issues', 'ws-1'], [issue('i-1', 'a', 1)]);
+    qc.setQueryData(countsKey, { 'ws-1': { 待规划: 1 } });
+    patchServerEvent(qc, { type: 'issue.changed', issue: { ...issue('i-2', 'b', 2), status: '进行中' } });
+    expect(qc.getQueryData(countsKey)).toEqual({ 'ws-1': { 待规划: 1, 进行中: 1 } });
+  });
+
+  it('状态变更：旧状态 -1、新状态 +1，看板与侧栏一致', () => {
+    const qc = new QueryClient();
+    const moved = issue('i-1', 'a', 1);
+    qc.setQueryData(['issues', 'ws-1'], [moved, issue('i-2', 'b', 1)]);
+    qc.setQueryData(countsKey, { 'ws-1': { 待规划: 2, 进行中: 0 } });
+    patchServerEvent(qc, { type: 'issue.changed', issue: { ...moved, status: '进行中', updated_at: 2 } });
+    expect(qc.getQueryData(countsKey)).toEqual({ 'ws-1': { 待规划: 1, 进行中: 1 } });
+    expect(qc.getQueryData<Issue[]>(['issues', 'ws-1'])![0]!.status).toBe('进行中');
+  });
+
+  it('删除卡：按缓存里的旧状态 -1', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['issue', 'i-1'], { ...issue('i-1', 'a', 1), status: '已关闭' });
+    qc.setQueryData(countsKey, { 'ws-1': { 待规划: 1, 已关闭: 1 } });
+    patchServerEvent(qc, { type: 'issue.deleted', issue_id: 'i-1', workspace_id: 'ws-1' });
+    expect(qc.getQueryData(countsKey)).toEqual({ 'ws-1': { 待规划: 1, 已关闭: 0 } });
+  });
+
+  it('旧状态未知（列表与详情都未缓存）→ 不做猜测性加减，兜底失效归 ws.ts 的 counts 前缀', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(countsKey, { 'ws-1': { 待规划: 1 } });
+    patchServerEvent(qc, { type: 'issue.changed', issue: { ...issue('i-9', 'x', 1), status: '进行中' } });
+    expect(qc.getQueryData(countsKey)).toEqual({ 'ws-1': { 待规划: 1 } });
+    expect(qc.getQueryState(countsKey)?.isInvalidated).toBe(false);
+  });
+
+  it('乱序旧帧不改计数（updated_at 守卫与列表写入同一条）', () => {
+    const qc = new QueryClient();
+    const current = { ...issue('i-1', 'a', 5), status: '进行中' };
+    qc.setQueryData(['issues', 'ws-1'], [current]);
+    qc.setQueryData(countsKey, { 'ws-1': { 进行中: 1 } });
+    patchServerEvent(qc, { type: 'issue.changed', issue: { ...current, status: '待规划', updated_at: 4 } });
+    expect(qc.getQueryData(countsKey)).toEqual({ 'ws-1': { 进行中: 1 } });
+  });
+});

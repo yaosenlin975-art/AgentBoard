@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';import type { Issue, Workspace } from '@agentboard/shared';
 import { WorkspaceList } from '../components/workspace/WorkspaceList';
+import { patchServerEvent } from '../api/ws-updaters';
 import { useAppStore } from '../state/appStore';
 import { server } from './server';
 
@@ -19,11 +20,12 @@ const issuesWs1: Issue[] = [
 
 function renderList() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <WorkspaceList />
     </QueryClientProvider>,
   );
+  return { qc, ...view };
 }
 
 function mockWorkspaces(list: Workspace[]) {
@@ -289,5 +291,37 @@ describe('WorkspaceList', () => {
       expect(screen.getByRole('dialog', { name: '移除工作空间' })).toBeInTheDocument();
       expect(screen.getByTestId('workspace-card-ws-1')).toBeInTheDocument();
     });
+  });
+
+  it('WS issue.changed 到达后侧栏计数即时跟着变，且不重取 counts', async () => {
+    const countsCalls: string[] = [];
+    server.use(
+      http.get('/api/issues/counts', ({ request }) => {
+        countsCalls.push(request.url);
+        return HttpResponse.json({
+          items: [
+            { workspace_id: 'ws-1', total: issuesWs1.length, counts: { 待规划: 2, 进行中: 1, 已关闭: 1 } },
+          ],
+        });
+      }),
+    );
+    mockWorkspaces([ws1]);
+    const { qc } = renderList();
+    const card = await screen.findByTestId('workspace-card-ws-1');
+    await waitFor(() =>
+      expect(within(card).getByTestId('stat-待规划').firstElementChild).toHaveTextContent('2'),
+    );
+
+    // 看板已加载（列表缓存存在）：状态变更事件到达后计数就地加减，不靠失效重取
+    act(() => {
+      qc.setQueryData(['issues', 'ws-1'], issuesWs1);
+      patchServerEvent(qc, { type: 'issue.changed', issue: { ...issuesWs1[0]!, status: '进行中', updated_at: 99 } });
+    });
+
+    await waitFor(() =>
+      expect(within(card).getByTestId('stat-进行中').firstElementChild).toHaveTextContent('2'),
+    );
+    expect(within(card).getByTestId('stat-待规划').firstElementChild).toHaveTextContent('1');
+    expect(countsCalls).toHaveLength(1);
   });
 });

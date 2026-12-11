@@ -111,8 +111,60 @@ function patchRuns(qc: QueryClient, issueId: string, event: TaskEvent): void {
   });
 }
 
-/** issue 缓存写入（updated_at 守卫：更旧的服务端帧不覆盖较新缓存） */
+/**
+ * PERF-4b 的 counts 缓存形如 `['issues','counts', visibleIds]` → workspace_id → (status → count)。
+ * WS 帧按载荷就地加减：ws.ts 的 400ms 去重窗口会丢掉同一 key 的后续失效，
+ * 只靠失效回填在连发事件下会留下旧值；失效保留作旧状态未知时的兜底。
+ */
+const ISSUE_COUNTS_KEY = ['issues', 'counts'] as const;
+
+type IssueCountsCache = Record<string, Record<string, number>>;
+
+/**
+ * `before` 为 null = 新建卡（只加不减）；`after` 为 null = 删除（只减不加）；
+ * `before` 为 undefined = 旧状态未知（该工作区看板没打开），不猜增量，
+ * 由 ws.ts 对 `['issues','counts']` 前缀的失效兜底。
+ */
+function patchIssueCounts(
+  qc: QueryClient,
+  workspaceId: string,
+  before: Issue | null | undefined,
+  after: string | null,
+): void {
+  if (before === undefined) return;
+  const from = before?.status ?? null;
+  if (from === after) return;
+  for (const query of qc.getQueryCache().findAll({ queryKey: ISSUE_COUNTS_KEY })) {
+    const ids: unknown = query.queryKey[2];
+    if (!Array.isArray(ids) || !ids.some((id) => id === workspaceId)) continue;
+    qc.setQueryData<IssueCountsCache>(query.queryKey, (existing) => {
+      const counts = existing?.[workspaceId];
+      if (existing === undefined || counts === undefined) return existing;
+      const next = { ...counts };
+      if (from !== null) next[from] = (next[from] ?? 0) - 1;
+      if (after !== null) next[after] = (next[after] ?? 0) + 1;
+      return { ...existing, [workspaceId]: next };
+    });
+  }
+}
+
+/**
+ * 旧状态取详情与列表缓存中较新的一份：`null` = 列表已加载但没有该卡（新建）；
+ * `undefined` = 两处都未缓存（该工作区看板没打开），算不出增量。
+ */
+function cachedIssue(qc: QueryClient, issueId: string, workspaceId: string): Issue | null | undefined {
+  const detail = qc.getQueryData<Issue>(['issue', issueId]);
+  const list = qc.getQueryData<readonly Issue[]>(['issues', workspaceId]);
+  if (list === undefined) return detail;
+  const listed = list.find((item) => item.id === issueId);
+  if (detail === undefined) return listed ?? null;
+  if (listed === undefined) return detail;
+  return listed.updated_at > detail.updated_at ? listed : detail;
+}
+
+/** issue 缓存写入（updated_at 守卫：更旧的服务端帧不覆盖较新缓存）；counts 同步加减 */
 function writeIssue(qc: QueryClient, issue: Issue): void {
+  const before = cachedIssue(qc, issue.id, issue.workspace_id);
   qc.setQueryData(['issue', issue.id], (existing: Issue | undefined) => {
     if (existing && issue.updated_at < existing.updated_at) return existing;
     return issue;
@@ -123,6 +175,8 @@ function writeIssue(qc: QueryClient, issue: Issue): void {
     if (!current || issue.updated_at < current.updated_at) return existing;
     return existing.map((item) => (item.id === issue.id ? issue : item));
   });
+  if (before !== undefined && before !== null && issue.updated_at < before.updated_at) return;
+  patchIssueCounts(qc, issue.workspace_id, before, issue.status);
 }
 
 /**
@@ -189,9 +243,12 @@ export function patchServerEvent(qc: QueryClient, event: ServerWsEvent): void {
     case 'issue.changed':
       patchIssue(qc, event.issue);
       return;
-    case 'issue.deleted':
+    case 'issue.deleted': {
+      const before = cachedIssue(qc, event.issue_id, event.workspace_id);
       qc.setQueryData(['issue', event.issue_id], () => undefined);
+      patchIssueCounts(qc, event.workspace_id, before, null);
       return;
+    }
     case 'comment.added':
       patchComment(qc, event.comment);
       return;

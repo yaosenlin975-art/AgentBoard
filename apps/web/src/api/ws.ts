@@ -34,6 +34,9 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
     case 'issue.changed':
       return [
         ['issues', event.issue.workspace_id],
+        // 侧栏状态计数：ws-updaters 已按载荷就地加减，这里再按前缀失效兜底
+        // （旧状态未知、乱序帧等算不出增量的情形），PERF-8 去重窗口把连发事件合并成一次聚合请求。
+        ['issues', 'counts'],
         ['issue', event.issue.id],
         // 依赖区（blocker 状态、被阻塞者增减）按前缀失效；不新增 WS 事件类型（设计 §17 末条）
         ['dependencies'],
@@ -43,12 +46,13 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
     case 'issue.deleted':
       return [
         ['issues', event.workspace_id],
+        ['issues', 'counts'],
         ['issue', event.issue_id],
         ['dependencies'],
       ];
     case 'comment.added':
       // PERF-8：载荷无 workspace_id，无法定位到具体列表 → 只失效评论/详情相关 key，不再全域失效 ['issues']。
-      // 列表刷新由服务端同批发送的 `issue.changed`（带 workspace_id）负责，粒度正确且不会连带 counts。
+      // 列表与 counts 的刷新由服务端同批发送的 `issue.changed`（带 workspace_id）负责，粒度正确。
       // 详情 issue 对象含 comment_count，一并精确失效
       return [
         ['comments', event.comment.issue_id],

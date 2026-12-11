@@ -23,10 +23,11 @@ const issue: Issue = {
 };
 
 describe('eventToQueryKeys', () => {
-  it('issue.changed → issues+workspace、issue+id、依赖前缀与个人重点', () => {
+  it('issue.changed → issues+workspace、counts 前缀、issue+id、依赖前缀与个人重点', () => {
     const event: WsEvent = { type: 'issue.changed', issue };
     expect(eventToQueryKeys(event)).toEqual([
       ['issues', 'ws-1'],
+      ['issues', 'counts'],
       ['issue', 'i-1'],
       ['dependencies'],
       ['home', 'focus'],
@@ -34,10 +35,11 @@ describe('eventToQueryKeys', () => {
     ]);
   });
 
-  it('issue.deleted → issues+workspace、issue+id 与依赖前缀', () => {
+  it('issue.deleted → issues+workspace、counts 前缀、issue+id 与依赖前缀', () => {
     const event: WsEvent = { type: 'issue.deleted', issue_id: 'i-1', workspace_id: 'ws-1' };
     expect(eventToQueryKeys(event)).toEqual([
       ['issues', 'ws-1'],
+      ['issues', 'counts'],
       ['issue', 'i-1'],
       ['dependencies'],
     ]);
@@ -139,6 +141,8 @@ describe('connectWs 失效去重（PERF-8）', () => {
     expect(keys.filter((k) => k === JSON.stringify(['issues', 'ws-1']))).toHaveLength(1);
     // 两个帧都指向 ['issue','i-1']，去重后只失效一次
     expect(keys.filter((k) => k === JSON.stringify(['issue', 'i-1']))).toHaveLength(1);
+    // 侧栏计数：issue.changed 的载荷已就地加减，同时进失效链兜底
+    expect(keys.filter((k) => k === JSON.stringify(['issues', 'counts']))).toHaveLength(1);
     dispose();
   });
 
