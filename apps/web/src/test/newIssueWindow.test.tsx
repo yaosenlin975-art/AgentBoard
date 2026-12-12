@@ -6,7 +6,7 @@
  * - 加载态 / 错误态（可重试）/ 全归档空态覆盖。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
@@ -67,6 +67,24 @@ describe('pickDefaultWorkspace（属性穷举：persisted × 归档组合）', (
       expect(pickDefaultWorkspace(list, persisted)).toBe(expected);
     });
   }
+
+  it('属性：有限工作区集合的所有归档掩码均优先已选活动区，否则回退首个活动区', () => {
+    const catalog: Workspace[] = [
+      { id: 'p0', name: '零', path: 'D:/p0', created_at: 0 },
+      { id: 'p1', name: '一', path: 'D:/p1', created_at: 1 },
+      { id: 'p2', name: '二', path: 'D:/p2', created_at: 2 },
+    ];
+    for (let archivedMask = 0; archivedMask < 1 << catalog.length; archivedMask += 1) {
+      const list = catalog.map((workspace, index) => archivedMask & (1 << index)
+        ? { ...workspace, archived_at: index + 1 }
+        : workspace);
+      const activeIds = list.filter((workspace) => workspace.archived_at == null).map((workspace) => workspace.id);
+      for (const persisted of [null, ...catalog.map((workspace) => workspace.id), 'missing']) {
+        const expected = persisted !== null && activeIds.includes(persisted) ? persisted : activeIds[0] ?? '';
+        expect(pickDefaultWorkspace(list, persisted)).toBe(expected);
+      }
+    }
+  });
 });
 
 describe('NewIssueWindow', () => {
@@ -74,7 +92,7 @@ describe('NewIssueWindow', () => {
     useAppStore.setState({ workspaceId: 'ws-2' });
     renderWindow();
     await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
-    expect(screen.getByTestId('new-issue-workspace')).toHaveValue('ws-2');
+    await waitFor(() => expect(screen.getByTestId('new-issue-workspace')).toHaveValue('ws-2'));
     await userEvent.type(screen.getByTestId('new-issue-title'), '热键建单草稿');
     expect(screen.getByTestId('new-issue-title')).toHaveValue('热键建单草稿');
     // 挂载不触发任何壳侧关闭
@@ -95,23 +113,55 @@ describe('NewIssueWindow', () => {
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('close_new_issue_window'));
   });
 
-  it('加载中显示加载态；失败显示错误态并可重试', async () => {
+  it.each([
+    ['ws-2', WS, 'ws-2'],
+    ['gone', WS, 'ws-1'],
+    ['ws-1', [{ ...WS[0]!, archived_at: 9 }, WS[1]!], 'ws-2'],
+    [null, [], ''],
+  ] as const)('延迟列表到达前可编辑且不上传；persisted=%s安全回填%s', async (persisted, list, expected) => {
+    useAppStore.setState({ workspaceId: persisted });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let uploads = 0;
+    server.use(
+      http.get('/api/workspaces', async () => { await pending; return HttpResponse.json(list); }),
+      http.post('/api/workspaces/:id/attachments', () => { uploads += 1; return HttpResponse.json({}); }),
+    );
+    renderWindow();
+    const title = screen.getByTestId('new-issue-title');
+    fireEvent.change(title, { target: { value: '冷启动草稿' } });
+    expect(screen.getByText('正在加载工作区…')).toBeInTheDocument();
+    expect(screen.getByTestId('new-issue-submit')).toBeDisabled();
+    fireEvent.drop(screen.getByTestId('new-issue-dropzone'), { dataTransfer: { files: [new File(['image'], 'a.png', { type: 'image/png' })] } });
+    expect(uploads).toBe(0);
+    await act(async () => { release(); await pending; });
+    await waitFor(() => expect(screen.queryByText('正在加载工作区…')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('new-issue-workspace')).toHaveValue(expected));
+    expect(title).toHaveValue('冷启动草稿');
+    if (expected) await waitFor(() => expect(screen.getByTestId('new-issue-submit')).toBeEnabled());
+    else expect(screen.getByTestId('new-issue-submit')).toBeDisabled();
+  });
+
+  it('工作区失败保留可编辑表单；重试后草稿保留并恢复创建', async () => {
     let fail = true;
     server.use(http.get('/api/workspaces', () => fail
       ? HttpResponse.json({ error: 'boom' }, { status: 500 })
       : HttpResponse.json(WS)));
     renderWindow();
-    expect(screen.getByTestId('new-issue-window-loading')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('new-issue-window-error')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('new-issue-title'), { target: { value: '失败期间的草稿' } });
+    await screen.findByRole('alert');
+    expect(screen.getByTestId('new-issue-submit')).toBeDisabled();
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: '重试' }));
-    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('new-issue-submit')).toBeEnabled());
+    expect(screen.getByTestId('new-issue-title')).toHaveValue('失败期间的草稿');
   });
 
-  it('全部工作区已归档：空态提示，不出表单', async () => {
+  it('全部工作区已归档：保留草稿表单但禁止提交', async () => {
     server.use(http.get('/api/workspaces', () => HttpResponse.json(WS.map((w) => ({ ...w, archived_at: 9 })))));
     renderWindow();
     await waitFor(() => expect(screen.getByTestId('new-issue-window-empty')).toBeInTheDocument());
-    expect(screen.queryByTestId('new-issue-form')).toBeNull();
+    expect(screen.getByTestId('new-issue-form')).toBeInTheDocument();
+    expect(screen.getByTestId('new-issue-submit')).toBeDisabled();
   });
 });

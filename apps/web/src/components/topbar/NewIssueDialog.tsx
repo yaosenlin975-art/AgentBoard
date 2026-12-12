@@ -69,6 +69,7 @@ type CreateMode = 'manual' | 'smart';
 export interface NewIssueDialogProps {
   open: boolean;
   workspaceId: string;
+  workspaceReady?: boolean;
   parentIssueId?: string | null;
   parentIssueTitle?: string;
   onClose: () => void;
@@ -82,7 +83,7 @@ export interface NewIssueDialogProps {
 }
 
 export function NewIssueDialog({
-  open, workspaceId, parentIssueId = null, parentIssueTitle, onClose,
+  open, workspaceId, workspaceReady = true, parentIssueId = null, parentIssueTitle, onClose,
   standalone = false, closeOnEscape = true, initialMode = 'manual', initialDescription = '',
   initialImage = null, extraFields, allowDispatch = false,
 }: NewIssueDialogProps) {
@@ -98,6 +99,7 @@ export function NewIssueDialog({
     queryKey: WORKSPACES_KEY,
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
     enabled: open && !workspaceLocked,
+    ...(standalone ? { retry: false } : {}),
   });
   const [title, setTitle] = useState(initialDescription.split(/\r?\n/, 1)[0] ?? '');
   const [description, setDescription] = useState(initialDescription);
@@ -238,6 +240,10 @@ export function NewIssueDialog({
   };
 
   const addFiles = (files: File[]): void => {
+    if (!workspaceReady || !targetWorkspace) {
+      setError('请等待工作区加载完成后再添加图片');
+      return;
+    }
     const { accepted, rejection } = collectDraftImages(files, imagesRef.current.length, MAX_DRAFT_IMAGES);
     if (accepted.length > 0) {
       const created = accepted.map(({ file, mimeType }) => ({
@@ -326,7 +332,7 @@ export function NewIssueDialog({
   const uploading = images.some((item) => item.status === 'uploading');
   const uploadFailed = images.some((item) => item.status === 'error');
   const attachmentIds = images.filter((item) => item.attachmentId !== undefined).map((item) => item.attachmentId!);
-  const canSubmit = !create.isPending && !uploading && !uploadFailed && title.trim() !== '';
+  const canSubmit = workspaceReady && !create.isPending && !uploading && !uploadFailed && title.trim() !== '';
 
   /** SUBMIT-HINT：禁用时的第一条理由（与 canSubmit 同源判定；读屏经 aria-describedby，鼠标经 title） */
   const submitDisabledReason =
@@ -359,7 +365,7 @@ export function NewIssueDialog({
   /** 生成草稿：成功进可编辑草稿表单；失败回退手动表单并保留需求原文 */
   const generate = async (): Promise<void> => {
     const text = requirement.trim();
-    if (text === '' || !targetWorkspace || generating || imagesRef.current.some((item) => item.status !== 'ready')) return;
+    if (!workspaceReady || text === '' || !targetWorkspace || generating || imagesRef.current.some((item) => item.status !== 'ready')) return;
     setSmartMessage(null);
     setError(null);
     const controller = new AbortController();
@@ -506,7 +512,7 @@ export function NewIssueDialog({
           data-testid="new-issue-workspace"
           aria-label="目标工作区"
           value={targetWorkspace}
-          disabled={workspaceLocked}
+          disabled={workspaceLocked || !workspaceReady}
           onChange={(e) => setTargetWorkspaceId(e.target.value)}
           className={inputCls}
         >
@@ -628,9 +634,9 @@ export function NewIssueDialog({
           </div>
         )}
 
-        {workspaceLoading && <p role="status" className="text-xs text-ink-3">正在加载工作区…</p>}
-        {workspaceError && <p role="alert" className="text-sm text-red-600">工作区加载失败 <button type="button" onClick={() => void retryWorkspaces()}>重试</button></p>}
-        {workspaces?.length === 0 && <p role="status">暂无工作区，请先在主窗口创建工作区。</p>}
+        {workspaceLoading && <p role="status" data-testid="new-issue-window-loading" className="text-xs text-ink-3">正在加载工作区…</p>}
+        {workspaceError && <p role="alert" data-testid="new-issue-window-error" className="text-sm text-red-600">工作区加载失败 <button type="button" onClick={() => void retryWorkspaces()}>重试</button></p>}
+        {workspaces?.every((workspace) => workspace.archived_at != null) && <p data-testid="new-issue-window-empty" role="status">暂无可用工作区，请先在主窗口创建或还原工作区。</p>}
         {extraFields}
         <DraftCardsEditor controller={draftCards} />
         {allowDispatch && draftCards.cards !== null && (
@@ -776,7 +782,7 @@ export function NewIssueDialog({
                 type="button"
                 data-testid="smart-generate"
                 onClick={() => void generate()}
-                disabled={!targetWorkspace || requirement.trim() === '' || adapterUnavailable || images.some((item) => item.status !== 'ready')}
+                disabled={!workspaceReady || !targetWorkspace || requirement.trim() === '' || adapterUnavailable || images.some((item) => item.status !== 'ready')}
                 className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink ab-transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 生成草稿

@@ -49,6 +49,7 @@ export function NewIssueWindow() {
   const { data: workspaces, isPending, isError, refetch } = useQuery({
     queryKey: WORKSPACES_KEY,
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
+    retry: false,
   });
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
 
@@ -69,7 +70,7 @@ export function NewIssueWindow() {
         aria-label="新建任务浮窗"
         className="h-full w-full overflow-auto bg-surface-page text-ink"
       >
-        {(workspaceId === null || workspaceId === '') && <div
+        {request.parentIssueId !== null && (workspaceId === null || workspaceId === '') && <div
           data-tauri-drag-region="deep"
           className="flex h-8 shrink-0 items-center justify-between bg-surface-raised px-3 select-none"
         >
@@ -88,10 +89,10 @@ export function NewIssueWindow() {
           </button>
         </div>}
 
-        {isPending && workspaceId === null && (
+        {request.parentIssueId !== null && isPending && workspaceId === null && (
           <p role="status" data-testid="new-issue-window-loading" className="p-6 text-center text-sm text-ink-3">正在加载工作区…</p>
         )}
-        {isError && workspaceId === null && (
+        {request.parentIssueId !== null && isError && workspaceId === null && (
           <div data-testid="new-issue-window-error" role="alert" className="grid gap-2 p-6 text-center text-sm">
             <p className="text-red-600 dark:text-red-400">工作区列表加载失败，请确认服务已就绪。</p>
             <button type="button" onClick={() => void refetch()} className="mx-auto rounded border border-hairline px-3 py-1 text-xs text-ink-2 hover:bg-surface-raised">
@@ -99,14 +100,15 @@ export function NewIssueWindow() {
             </button>
           </div>
         )}
-        {workspaceId !== null && workspaces !== undefined && workspaces.every((w) => w.archived_at != null) && workspaceId === '' && (
+        {request.parentIssueId !== null && workspaceId !== null && workspaces !== undefined && workspaces.every((w) => w.archived_at != null) && workspaceId === '' && (
           <p data-testid="new-issue-window-empty" className="p-6 text-center text-sm text-ink-3">暂无可用工作区：请先在主窗口创建或还原一个工作区。</p>
         )}
         {workspaceId === '' && request.parentIssueId !== null && workspaces?.some((w) => w.archived_at == null) && (
           <p role="alert" className="p-6 text-sm text-red-600">父任务的来源工作区不可用；请关闭窗口并从有效工作区重试，不能跨工作区创建子任务。</p>
         )}
-        {workspaceId !== null && workspaceId !== '' && (
-          <NewIssueDialog open standalone workspaceId={workspaceId} onClose={onClose}
+        {(request.parentIssueId === null || (workspaceId !== null && workspaceId !== '')) && (
+          <NewIssueDialog open standalone workspaceId={workspaceId ?? ''} onClose={onClose}
+            workspaceReady={workspaceId !== null && workspaceId !== ''}
             parentIssueId={request.parentIssueId} parentIssueTitle={request.parentIssueTitle}
             initialMode={request.mode} allowDispatch={request.allowDispatch} />
         )}
