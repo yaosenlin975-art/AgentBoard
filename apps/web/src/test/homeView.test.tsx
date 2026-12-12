@@ -232,10 +232,13 @@ describe('HOME-02 当前系统推进与系统管理', () => {
     renderWithQuery(<HomeView />);
 
     await screen.findByTestId('home-system-panel-ws-a');
+    // 卡 bf605592：面板默认收起，先展开再断言内容。
+    fireEvent.click(screen.getByTestId('home-system-toggle-ws-a'));
     expect(screen.getByTestId('home-system-manage-ws-a')).toBeInTheDocument();
     expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('sys-a');
     fireEvent.click(screen.getByTestId('home-workspace-activate-ws-b'));
     await screen.findByTestId('home-system-panel-ws-b');
+    fireEvent.click(screen.getByTestId('home-system-toggle-ws-b'));
     expect(screen.queryByTestId('home-system-manage-ws-b')).not.toBeInTheDocument();
     expect(screen.queryByTestId('home-system-select-ws-b')).not.toBeInTheDocument();
     expect(screen.getByTestId('home-system-panel-ws-b')).toHaveTextContent('系统B2');
@@ -245,6 +248,8 @@ describe('HOME-02 当前系统推进与系统管理', () => {
     useFixtures([{ ...wsA, can_manage: true }], [{ ...summaryA, current_system_id: null }]);
     renderWithQuery(<HomeView />);
 
+    await screen.findByTestId('home-system-panel-ws-a');
+    fireEvent.click(screen.getByTestId('home-system-toggle-ws-a'));
     await screen.findByTestId('home-system-prompt-ws-a');
     expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('');
     expect(screen.queryByTestId('home-action-group-ws-a-decisions')).not.toBeInTheDocument();
@@ -258,6 +263,8 @@ describe('HOME-02 当前系统推进与系统管理', () => {
     }]);
     renderWithQuery(<HomeView />);
 
+    await screen.findByTestId('home-system-panel-ws-a');
+    fireEvent.click(screen.getByTestId('home-system-toggle-ws-a'));
     await screen.findByTestId('home-system-complete-ws-a');
     expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('sys-a');
   });
@@ -295,10 +302,81 @@ describe('HOME-02 当前系统推进与系统管理', () => {
     );
     renderWithQuery(<HomeView />);
 
+    await screen.findByTestId('home-system-panel-ws-a');
+    fireEvent.click(screen.getByTestId('home-system-toggle-ws-a'));
     const select = await screen.findByTestId('home-assign-ws-a-unassigned');
     fireEvent.change(select, { target: { value: 'sys-a' } });
     await waitFor(() => expect(patched).toEqual({ system_id: 'sys-a' }));
     await waitFor(() => expect(select).toHaveValue('sys-a'));
+  });
+});
+
+describe('HOME-SYS-PANEL 当前系统面板折叠与滚动（卡 bf605592）', () => {
+  it('① 默认收起：只显示开关行与当前系统摘要，选择器/管理区/内容体都不渲染', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [summaryA]);
+    renderWithQuery(<HomeView />);
+
+    const toggle = await screen.findByTestId('home-system-toggle-ws-a');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('home-system-current-ws-a')).toHaveTextContent('系统甲');
+    expect(screen.queryByTestId('home-system-select-ws-a')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-system-manage-ws-a')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-system-body-ws-a')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-system-prompt-ws-a')).not.toBeInTheDocument();
+  });
+
+  it('② 展开：内容体最大高度 500px 且内部滚动，选择器与管理区可见', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [summaryA]);
+    renderWithQuery(<HomeView />);
+
+    const toggle = await screen.findByTestId('home-system-toggle-ws-a');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const body = screen.getByTestId('home-system-body-ws-a');
+    // 卡面口径：max-height:500px + overflow 滚动（Tailwind 任意值类，jsdom 不算样式故断言类名）。
+    expect(body.className).toContain('max-h-[500px]');
+    expect(body.className).toContain('overflow-y-auto');
+    expect(screen.getByTestId('home-system-select-ws-a')).toHaveValue('sys-a');
+    expect(screen.getByTestId('home-system-manage-ws-a')).toBeInTheDocument();
+    // 展开后摘要让位给选择器，不重复显示。
+    expect(screen.queryByTestId('home-system-current-ws-a')).not.toBeInTheDocument();
+  });
+
+  it('③ 再点收起：内容体卸载，摘要恢复；往复切换状态稳定', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [summaryA]);
+    renderWithQuery(<HomeView />);
+
+    const toggle = await screen.findByTestId('home-system-toggle-ws-a');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('home-system-body-ws-a')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('home-system-body-ws-a')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-system-current-ws-a')).toHaveTextContent('系统甲');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('home-system-body-ws-a')).toBeInTheDocument();
+  });
+
+  it('④ 未设置当前系统：收起态摘要显示未设置，展开后提示选择', async () => {
+    useFixtures([{ ...wsA, can_manage: true }], [{ ...summaryA, current_system_id: null }]);
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-system-toggle-ws-a');
+    expect(screen.getByTestId('home-system-current-ws-a')).toHaveTextContent('未设置当前系统');
+    fireEvent.click(screen.getByTestId('home-system-toggle-ws-a'));
+    expect(screen.getByTestId('home-system-prompt-ws-a')).toHaveTextContent('请选择当前系统');
+  });
+
+  it('⑤ 只读工作区：收起态显示当前系统名，展开也不出现管理控件', async () => {
+    useFixtures([{ ...wsB, can_manage: false }], [summaryB]);
+    renderWithQuery(<HomeView />);
+
+    await screen.findByTestId('home-system-toggle-ws-b');
+    expect(screen.getByTestId('home-system-current-ws-b')).toHaveTextContent('系统B2');
+    fireEvent.click(screen.getByTestId('home-system-toggle-ws-b'));
+    expect(screen.queryByTestId('home-system-select-ws-b')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-system-manage-ws-b')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-system-panel-ws-b')).toHaveTextContent('系统B2');
   });
 });
 

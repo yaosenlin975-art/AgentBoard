@@ -2,6 +2,8 @@
  * HOME-02（卡 12aa03a4）：当前系统推进与系统管理。
  * 数据源：`GET /api/workspaces/:id/statuses`；系统管理走 HOME-SYS REST。
  * owner 才能管理系统与切换当前系统；member/viewer 只读。
+ * 卡 bf605592：整个面板默认收起（开关行显示当前系统摘要）；展开后内容最大高度 500px 内部滚动。
+ * 数据查询保持无条件挂载——收起只影响渲染，不改数据刷新语义。
  */
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,6 +22,8 @@ const buttonClass = 'h-8 shrink-0 rounded-lg border border-hairline px-2 text-xs
 
 export function HomeSystemPanel({ workspaceId, summary, canManage }: HomeSystemPanelProps) {
   const queryClient = useQueryClient();
+  // 卡 bf605592：默认收起；开关行常显，展开才渲染面板内容。
+  const [expanded, setExpanded] = useState(false);
   const [newSystemName, setNewSystemName] = useState('');
   const [renames, setRenames] = useState<Record<string, string>>({});
   const [assignments, setAssignments] = useState<Record<string, string>>({});
@@ -99,9 +103,36 @@ export function HomeSystemPanel({ workspaceId, summary, canManage }: HomeSystemP
       data-testid={`home-system-panel-${workspaceId}`}
       className="mt-3 space-y-2 rounded-lg border border-hairline bg-surface-card p-2 text-xs"
     >
+      {/* 卡 bf605592：首行即折叠开关——默认收起只显示「当前系统 + 摘要」；
+          展开后同一行换成选择器/只读名，下方内容进 500px 内部滚动容器。 */}
       <div className="flex items-center gap-2">
-        <span className="font-medium text-ink">当前系统</span>
-        {canManage ? (
+        <button
+          type="button"
+          data-testid={`home-system-toggle-${workspaceId}`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex shrink-0 items-center gap-1 font-medium text-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className={`size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+          当前系统
+        </button>
+        {!expanded && (
+          <span data-testid={`home-system-current-${workspaceId}`} className="truncate text-ink-3">
+            {currentName}
+          </span>
+        )}
+        {expanded && (canManage ? (
           <select
             data-testid={`home-system-select-${workspaceId}`}
             aria-label="选择当前系统"
@@ -116,8 +147,8 @@ export function HomeSystemPanel({ workspaceId, summary, canManage }: HomeSystemP
           </select>
         ) : (
           <span>{currentName}</span>
-        )}
-        {canManage && currentSystemId !== null && (
+        ))}
+        {expanded && canManage && currentSystemId !== null && (
           <button
             type="button"
             data-testid={`home-clear-system-${workspaceId}`}
@@ -128,6 +159,11 @@ export function HomeSystemPanel({ workspaceId, summary, canManage }: HomeSystemP
           </button>
         )}
       </div>
+      {expanded && (
+      <div
+        data-testid={`home-system-body-${workspaceId}`}
+        className="max-h-[500px] space-y-2 overflow-y-auto pr-1"
+      >
       {currentSystemId === null && canManage && (
         <p data-testid={`home-system-prompt-${workspaceId}`} className="text-ink-3">请选择当前系统</p>
       )}
@@ -243,6 +279,8 @@ export function HomeSystemPanel({ workspaceId, summary, canManage }: HomeSystemP
             </div>
           )}
         </div>
+      )}
+      </div>
       )}
     </section>
   );
