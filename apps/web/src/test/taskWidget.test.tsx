@@ -62,7 +62,7 @@ class FakeWebSocket {
   }
 }
 
-const invoke = vi.fn(async () => undefined);
+const invoke = vi.fn(async (_command: string, _args?: Record<string, unknown>) => undefined);
 let resizeContent: () => void;
 
 function renderWidget() {
@@ -187,7 +187,7 @@ describe('TaskWidgetWindow', () => {
     renderWidget();
 
     const expand = await screen.findByTestId('task-widget-expand');
-    expect(expand).toHaveAttribute('aria-label', '单击展开任务浮窗，长按拖动');
+    expect(expand).toHaveAttribute('aria-label', '单击展开任务浮窗，按住拖动');
     expect(screen.getByTestId('task-widget-summary')).toHaveTextContent('0 项已领取的进行中任务');
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('0');
     expand.focus();
@@ -269,8 +269,8 @@ describe('TaskWidgetWindow', () => {
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
     const widget = screen.getByTestId('task-widget');
-    const ring = screen.getByRole('button', { name: '单击展开任务浮窗，长按拖动' });
-    expect(ring).toHaveAttribute('title', '单击展开任务浮窗，长按拖动');
+    const ring = screen.getByRole('button', { name: '单击展开任务浮窗，按住拖动' });
+    expect(ring).toHaveAttribute('title', '单击展开任务浮窗，按住拖动');
     expect(ring).toHaveAccessibleDescription('2 项已领取的进行中任务');
 
     await user.click(ring);
@@ -403,12 +403,71 @@ describe('TaskWidgetWindow', () => {
     act(() => vi.advanceTimersByTime(500));
     expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
 
-    // 按住移出圆环
+    // 按住后丢失捕获
     fireEvent.pointerDown(ring, { button: 0, pointerId: 1 });
     act(() => vi.advanceTimersByTime(100));
-    fireEvent.pointerLeave(ring, { pointerId: 1 });
+    fireEvent.lostPointerCapture(ring, { pointerId: 1 });
     act(() => vi.advanceTimersByTime(500));
     expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+  });
+
+  // 任意方向与分割下，净位移到阈值即进入原生拖动，且只调用一次。
+  it.each([0, 45, 90, 135, 180, 225, 270, 315].flatMap((angle) => [1, 3, 9].map((steps) => ({ angle, steps }))))(
+    '左键拖动 $angle°/$steps 步：达 4px 即原生拖动一次且不展开',
+    async ({ angle, steps }) => {
+      renderWidget();
+      await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+      const widget = screen.getByTestId('task-widget');
+      const ring = screen.getByTestId('task-widget-expand');
+      vi.useFakeTimers();
+      const dx = Math.cos(angle * Math.PI / 180);
+      const dy = Math.sin(angle * Math.PI / 180);
+
+      fireEvent.pointerDown(ring, { button: 0, pointerId: 7, clientX: 100, clientY: 100 });
+      for (let i = 1; i <= steps; i++) {
+        fireEvent.pointerMove(ring, { pointerId: 7, clientX: 100 + dx * 40 * i / steps, clientY: 100 + dy * 40 * i / steps });
+      }
+      fireEvent.pointerUp(ring, { button: 0, pointerId: 7 });
+      fireEvent.click(ring, { detail: 1 });
+
+      expect(invoke.mock.calls.filter(([command]) => command === 'plugin:window|start_dragging')).toHaveLength(1);
+      expect(widget).toHaveAttribute('data-expanded', 'false');
+    },
+  );
+
+  it.each([
+    ['原地微抖', 3],
+    ['不足阈值', 2],
+  ])('%s（净位移 %dpx）不拖动，仍按单击展开', async (_label, distance) => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    const ring = screen.getByTestId('task-widget-expand');
+    vi.useFakeTimers();
+
+    fireEvent.pointerDown(ring, { button: 0, pointerId: 7, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(ring, { pointerId: 7, clientX: 100 + distance, clientY: 100 });
+    fireEvent.pointerMove(ring, { pointerId: 7, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(ring, { button: 0, pointerId: 7 });
+    fireEvent.click(ring, { detail: 1 });
+
+    expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+  });
+
+  it.each([[1], [2]])('鼠标 button=%d 拖动不触发原生拖动也不展开', async (button) => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    const ring = screen.getByTestId('task-widget-expand');
+    vi.useFakeTimers();
+
+    fireEvent.pointerDown(ring, { button, pointerId: 7, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(ring, { pointerId: 7, clientX: 160, clientY: 100 });
+    fireEvent.pointerUp(ring, { button, pointerId: 7 });
+
+    expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+    expect(widget).toHaveAttribute('data-expanded', 'false');
   });
 
   it('右键按下不启动长按拖动', async () => {

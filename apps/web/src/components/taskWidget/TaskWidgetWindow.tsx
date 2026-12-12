@@ -7,9 +7,9 @@
  * 收起路径（全部保留）：Esc、右上角收起按钮（卡 4e9b92ea）、点击某个任务、
  * 原生侧 agentboard:task-widget-hidden 事件、以及鼠标单击展开后离开浮窗 1500ms 的空闲收起。
  *
- * 拖拽（卡 4e9b92ea）：圆环长按 350ms 进入原生窗口拖动（plugin:window start_dragging），
- * 松手后的 click 被吞掉不展开；短按（未达阈值）仍是普通单击展开。
- * pointercancel / 提前松手 / 指针移出都清定时器与拖拽标记。
+ * 拖拽：圆环左键移动 4 CSS px 或长按 350ms 进入原生窗口拖动。
+ * 拖动后的 click 被吞掉不展开；短按仍是普通单击展开。
+ * pointerup / pointercancel / lostpointercapture 清理待拖拽状态。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -25,6 +25,7 @@ const MOTION_MS = 180;
 const MAX_HEIGHT = 700;
 /** 卡 4e9b92ea：长按判定阈值——按住超过此时长进入窗口拖动，松手不展开。 */
 const LONG_PRESS_MS = 350;
+const DRAG_DISTANCE = 4;
 
 interface WidgetGroup {
   workspace: Workspace;
@@ -79,12 +80,13 @@ export function TaskWidgetWindow() {
   const ring = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  // 卡 4e9b92ea：长按拖拽状态机。pressTimer=未达阈值的计时器；dragging=已交给原生拖动，
-  // 松手后的 click 必须吞掉（原生 startDragging 返回后浏览器仍会派发 click）。
+  // dragging 保留到 click，避免原生拖动结束后误展开。
   const pressTimer = useRef<number | null>(null);
+  const press = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const dragging = useRef(false);
 
   const clearPress = (): void => {
+    press.current = null;
     if (pressTimer.current !== null) {
       window.clearTimeout(pressTimer.current);
       pressTimer.current = null;
@@ -92,7 +94,7 @@ export function TaskWidgetWindow() {
   };
 
   const startWindowDrag = (): void => {
-    pressTimer.current = null;
+    clearPress();
     dragging.current = true;
     const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
     if (!internals) return;
@@ -105,11 +107,20 @@ export function TaskWidgetWindow() {
     if (event.button !== 0 || expanded) return;
     clearPress();
     dragging.current = false;
+    press.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     pressTimer.current = window.setTimeout(startWindowDrag, LONG_PRESS_MS);
   };
 
-  /** 提前松手 / pointercancel / 指针移出：未到阈值就取消长按判定。 */
-  const onRingPointerEnd = (): void => {
+  const onRingPointerMove = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    const origin = press.current;
+    if (origin === null || origin.pointerId !== event.pointerId) return;
+    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < DRAG_DISTANCE) return;
+    startWindowDrag();
+  };
+
+  const onRingPointerEnd = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    if (press.current?.pointerId !== event.pointerId) return;
     clearPress();
   };
 
@@ -209,14 +220,15 @@ export function TaskWidgetWindow() {
         type="button"
         data-testid="task-widget-expand"
         inert={expanded}
-        aria-label="单击展开任务浮窗，长按拖动"
+        aria-label="单击展开任务浮窗，按住拖动"
         aria-describedby="task-widget-summary"
-        title="单击展开任务浮窗，长按拖动"
+        title="单击展开任务浮窗，按住拖动"
         className="task-widget-ring text-xs font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
         onPointerDown={onRingPointerDown}
+        onPointerMove={onRingPointerMove}
         onPointerUp={onRingPointerEnd}
         onPointerCancel={onRingPointerEnd}
-        onPointerLeave={onRingPointerEnd}
+        onLostPointerCapture={onRingPointerEnd}
         onClick={(event) => {
           // 卡 4e9b92ea：长按拖动松手后的 click 吞掉，不展开。
           if (dragging.current) {
