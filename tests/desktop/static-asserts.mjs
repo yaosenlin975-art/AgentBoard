@@ -486,6 +486,24 @@ const assertions = [
       };
     },
   },
+  {
+    id: 'A24',
+    title: 'new-issue 全局热键走独立浮窗，不再依赖主窗页面就绪（卡 4f1b1575）',
+    expect: 'present',
+    file: F.main,
+    check: (src) => {
+      const body = src.match(/fn dispatch_new_issue\([\s\S]*?\r?\n}\r?\n/)?.[0] ?? '';
+      if (body === '') return { ok: false, evidence: '未找到 dispatch_new_issue' };
+      // 旧实现：wake 主窗 + eval 派发 CustomEvent，页面未就绪时只置 pending 标记 → 按热键没反应。
+      const evalsIntoMain = /window\.eval\(/.test(body) || /MAIN_WINDOW/.test(body);
+      const dependsOnPage = /dashboard_page_ready|pending_new_issue/.test(body);
+      const opensOwnWindow = /spawn_new_issue_window|new_issue_steps\(/.test(body);
+      return {
+        ok: !evalsIntoMain && !dependsOnPage && opensOwnWindow,
+        evidence: `eval 主窗 ${evalsIntoMain} / 依赖页面就绪 ${dependsOnPage} / 独立建窗 ${opensOwnWindow}`,
+      };
+    },
+  },
 ];
 
 function main() {
