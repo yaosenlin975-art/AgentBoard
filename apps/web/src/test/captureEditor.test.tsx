@@ -6,8 +6,9 @@
  * 画布 boundingRect 被 stub 成图片像素尺寸（1280×800），指针 clientX/Y 与图片坐标 1:1。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { CaptureEditor } from '../components/capture/CaptureEditor';
+import { CaptureAnnotator } from '../components/capture/CaptureAnnotator';
 
 class RecordingContext {
   strokeStyle = '';
@@ -170,6 +171,61 @@ describe('回归属性：选区指针同步与落笔选中（ea74a4c5）', () =>
     expect(screen.getByTestId('capture-selection-box')).toBeInTheDocument();
     expect(screen.getByTestId('capture-tool-select')).toHaveAttribute('aria-pressed', 'true');
   });
+});
+
+describe('文字左键锚定与默认焦点（卡 9114a1ea）', () => {
+  const variants = ['editor', 'annotator'] as const;
+  afterEach(() => vi.unstubAllGlobals());
+  const mount = (variant: typeof variants[number], dpr: number) => {
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('innerHeight', 800);
+    const width = 1280 * dpr;
+    const height = 800 * dpr;
+    render(variant === 'editor'
+      ? <CaptureEditor imageSrc="x" image={{ width, height }} selection={{ x: 0, y: 0, width, height }} onConfirm={vi.fn()} onCancel={vi.fn()} />
+      : <CaptureAnnotator imageSrc="x" width={width} height={height} devicePixelRatio={dpr} onExport={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('capture-tool-text'));
+    return {
+      target: screen.getByTestId(variant === 'editor' ? 'capture-editor-canvas' : 'capture-canvas'),
+      inputId: variant === 'editor' ? 'capture-editor-text-input' : 'capture-text-input',
+    };
+  };
+
+  it.each(variants.flatMap((variant) => [1, 1.5, 2].flatMap((dpr) =>
+    ([[160, 120], [420, 240]] as const).map(([x, y]) => ({ variant, dpr, x, y })),
+  )))('$variant DPR=$dpr 左键锚点($x,$y)保留输入焦点并提交同坐标', ({ variant, dpr, x, y }) => {
+    const { target, inputId } = mount(variant, dpr);
+    const down = createEvent.pointerDown(target, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true, cancelable: true });
+    fireEvent(target, down);
+    const input = screen.getByTestId(inputId) as HTMLInputElement;
+    // jsdom 不执行兼容鼠标默认动作；显式建模真机已观察到的 mousedown 焦点回移。
+    if (!down.defaultPrevented) {
+      const mouse = createEvent.mouseDown(target, { button: 0, bubbles: true, cancelable: true });
+      fireEvent(target, mouse);
+      if (!mouse.defaultPrevented) act(() => input.blur());
+    }
+    fireEvent.pointerUp(target, { clientX: x, clientY: y, button: 0, pointerId: 1 });
+    expect(down.cancelable).toBe(true);
+    expect(down.defaultPrevented).toBe(true);
+    expect(screen.getByTestId(inputId)).toBe(input);
+    expect(input).toHaveFocus();
+    expect(parseFloat(input.style.left)).toBeCloseTo(x, 6);
+    expect(parseFloat(input.style.top)).toBeCloseTo(y, 6);
+    fireEvent.change(input, { target: { value: '左侧锚点' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByTestId(inputId)).toBeNull();
+    expect(context.calls).toContain(`fillText 左侧锚点 ${x * dpr},${y * dpr} #ef4444`);
+  });
+
+  it.each(variants.flatMap((variant) => [1, 2].map((button) => ({ variant, button }))))(
+    '$variant 鼠标button=$button不创建文字输入', ({ variant, button }) => {
+      const { target, inputId } = mount(variant, 1);
+      const down = createEvent.pointerDown(target, { clientX: 160, clientY: 120, button, pointerId: 1, bubbles: true, cancelable: true });
+      fireEvent(target, down);
+      expect(screen.queryByTestId(inputId)).toBeNull();
+      expect(down.defaultPrevented).toBe(false);
+    },
+  );
 });
 
 describe('全屏 1:1 与撤销/确认（卡 21532a1c）', () => {

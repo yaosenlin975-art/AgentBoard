@@ -188,6 +188,9 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
     const point = localPoint(event);
     // 文字工具不设指针捕获：输入框要接住后续的点击与键盘，捕获会让指针事件黏在画布上。
     if (tool === 'text') {
+      if (event.button !== 0) return;
+      // 保留输入框焦点，阻止兼容 mousedown 将焦点移回画布并触发空提交。
+      event.preventDefault();
       startRef.current = null;
       modeRef.current = 'select';
       setEditing({ point, value: '' });

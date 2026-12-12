@@ -102,6 +102,9 @@ export function CaptureAnnotator({ imageSrc, width, height, onExport, onCancel, 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const point = pointFromClient(event.clientX, event.clientY);
     if (tool === 'text') {
+      if (event.button !== 0) return;
+      // 保留输入框焦点，阻止兼容 mousedown 将焦点移回画布并触发空提交。
+      event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
       setEditing({ point, left: event.clientX - rect.left, top: event.clientY - rect.top, value: '' });
       return;
