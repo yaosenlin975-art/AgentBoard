@@ -5,6 +5,10 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import type { Issue, Workspace, WorkspaceStatus } from '@agentboard/shared';
 import { TaskWidgetWindow } from '../components/taskWidget/TaskWidgetWindow';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const widgetCss = readFileSync(join(__dirname, '../components/taskWidget/taskWidget.css'), 'utf8');
 import { server } from './server';
 
 const workspaces: Workspace[] = [
@@ -106,6 +110,19 @@ afterEach(() => {
 });
 
 describe('TaskWidgetWindow', () => {
+  it('卡 293a1385：收起圆环使用不透明主题底色，只填圆内不改变透明窗口', async () => {
+    renderWidget();
+    expect(screen.getByTestId('task-widget')).toHaveAttribute('data-expanded', 'false');
+    expect(screen.getByTestId('task-widget-expand')).toHaveClass('task-widget-ring');
+    // jsdom 不加载 Vite 的 CSS：读取真实规则，确保底色属于圆环而非整个窗口。
+    const rule = widgetCss.match(/\.task-widget-ring\s*\{([^}]+)\}/)?.[1];
+    expect(rule).toContain('background: var(--ab-page);');
+    expect(rule).not.toMatch(/background:[^;]*(?:transparent|color-mix)/);
+    expect(rule).toContain('border-radius: 50%;');
+    expect(rule).toContain('clip-path: circle(50%);');
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+  });
+
   it('shows only started, claimed issues grouped by workspace and opens original target', async () => {
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));

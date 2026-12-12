@@ -35,6 +35,8 @@
   height: var(--widget-ring-size);
   border-radius: 50%;
   clip-path: circle(50%);
+  /* 卡 293a1385：浮标内部须遮住桌面文字；透明窗口与圆外区域仍保持透明。 */
+  background: var(--ab-page);
   pointer-events: auto;
   transition: opacity var(--widget-motion) ease;
 }
