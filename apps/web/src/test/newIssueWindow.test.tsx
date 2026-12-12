@@ -180,4 +180,14 @@ describe('NewIssueWindow', () => {
     expect([...(descriptionLabel as HTMLLabelElement).classList].filter((c) => ['flex', 'flex-1', 'flex-col'].includes(c))).toHaveLength(3);
     expect(screen.getByTestId('new-issue-description')).toHaveClass('flex-1');
   });
+
+  // 卡 7101591f：窗口无系统边框，拖动全靠页面自绘标题栏；壳侧 drag.js 只在带
+  // data-tauri-drag-region 的元素上发起 start_dragging，属性丢失即「无法拖动」。
+  it('标题栏带 data-tauri-drag-region="deep"（整条标题栏可拖动，按钮不被抢）', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    const header = screen.getByRole('region', { name: '新建任务' }).querySelector('header');
+    expect(header).toHaveAttribute('data-tauri-drag-region', 'deep');
+    expect(header?.querySelector('[data-testid="new-issue-window-close"]')).not.toHaveAttribute('data-tauri-drag-region');
+  });
 });

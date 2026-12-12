@@ -29,6 +29,7 @@ const F = {
   tauriConf: 'desktop/src-tauri/tauri.conf.json',
   cargoToml: 'desktop/src-tauri/Cargo.toml',
   capability: 'desktop/src-tauri/capabilities/decision-notifications.json',
+  newIssueCapability: 'desktop/src-tauri/capabilities/new-issue-window.json',
   portable: 'scripts/package-portable.mjs',
   startCmd: 'scripts/portable/start.cmd',
   buildRs: 'desktop/src-tauri/build.rs',
@@ -458,6 +459,30 @@ const assertions = [
         ok: inPkg || devCandWouldEscape,
         evidence: `命中 ${e ? e.rel : '无'}（包内=${inPkg}）`
           + (devCandWouldEscape ? '；dev 候选在包内可命中（正是 D10 门控要跳过的那条），仅靠存在性会逃逸' : ''),
+      };
+    },
+  },
+  {
+    id: 'A23',
+    title: 'new-issue 浮窗 capability 授予 start_dragging（无边框窗口的标题栏拖拽）',
+    expect: 'present',
+    file: F.newIssueCapability,
+    check: (src) => {
+      let conf;
+      try {
+        conf = JSON.parse(src);
+      } catch {
+        return { ok: false, evidence: 'capabilities JSON 非法' };
+      }
+      const perms = new Set(conf?.permissions ?? []);
+      // 卡 7101591f：窗口 decorations(false)，拖动全靠页面 data-tauri-drag-region；
+      // core:window:default 不含 allow-start-dragging，缺它 drag.js 的调用被 ACL 拒绝 → 拖不动。
+      const needed = ['core:window:allow-start-dragging', 'allow-close-new-issue-window'];
+      const missing = needed.filter((p) => !perms.has(p));
+      const label = (conf?.windows ?? []).join(',');
+      return {
+        ok: missing.length === 0 && label === 'new-issue',
+        evidence: missing.length === 0 ? `windows=${label}；拖拽/自关闭权限齐全` : `缺 ${missing.join('/')}`,
       };
     },
   },

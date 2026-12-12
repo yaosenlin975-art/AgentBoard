@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "new-issue-window",
-  "description": "卡 6338c169：/new-issue 独立建单浮窗自关闭；表单走服务 HTTP API，不需要额外命令",
+  "description": "卡 6338c169：/new-issue 独立建单浮窗自关闭；卡 7101591f：另放行 start_dragging——窗口 decorations(false)，拖动全靠页面标题栏的 data-tauri-drag-region，而 core:window:default 不含该权限，缺失时 drag.js 的调用被 ACL 拒绝、窗口拖不动。表单走服务 HTTP API，不需要额外命令",
   "windows": ["new-issue"],
   "remote": {
     "urls": ["http://127.0.0.1:*"]
   },
   "permissions": [
     "core:default",
+    "core:window:allow-start-dragging",
     "allow-close-new-issue-window"
   ]
 }
