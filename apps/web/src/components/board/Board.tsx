@@ -65,7 +65,7 @@ import { ErrorState } from '../ui/ErrorState';
 
 // WEB-BUNDLE（3451075e）：弹窗只在用户点开时才需要，从首屏静态依赖里摘出去。
 const NewIssueDialog = lazy(() =>
-  import('../topbar/NewIssueDialog').then((m) => ({ default: m.NewIssueDialog })),
+  import('../newIssue/NewIssueLauncher').then((m) => ({ default: m.NewIssueLauncher })),
 );
 const ReleaseRunningDialog = lazy(() =>
   import('./ReleaseRunningDialog').then((m) => ({ default: m.ReleaseRunningDialog })),

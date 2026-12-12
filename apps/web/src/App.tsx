@@ -22,7 +22,7 @@ import { ToastProvider } from './lib/toast';
 
 // e20aeaf9：新建任务弹窗升到 App 层，任意视图按 n 都能唤起（Board 只在 view==='board' 消费自己那份）
 const NewIssueDialog = lazy(() =>
-  import('./components/topbar/NewIssueDialog').then((m) => ({ default: m.NewIssueDialog })),
+  import('./components/newIssue/NewIssueLauncher').then((m) => ({ default: m.NewIssueLauncher })),
 );
 
 // WEB-BUNDLE（3451075e）：重视图改成动态导入，避免它们进首屏 modulepreload。

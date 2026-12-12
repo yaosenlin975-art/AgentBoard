@@ -100,11 +100,40 @@ afterEach(() => {
 });
 
 describe('capture 工具栏', () => {
+  it('共享字段保留 OCR/图片；未选工作区不提交，选定后附件和文字一起落库', async () => {
+    const created: Record<string, unknown>[] = [];
+    server.use(http.post('/api/issues', async ({ request }) => {
+      created.push(await request.json() as Record<string, unknown>);
+      return HttpResponse.json({ id: 'new-1', title: '识别标题', labels: [] }, { status: 201 });
+    }));
+    renderWindow(null, { available: true, maxImageDimension: 4096 }, { text: '识别标题\n识别正文', imagePath: PNG });
+    const title = await screen.findByTestId('new-issue-title');
+    await waitFor(() => expect(title).toHaveValue('识别标题'));
+    expect(screen.getByTestId('new-issue-submit')).toBeDisabled();
+    expect(screen.queryByTestId('modal-overlay')).toBeNull();
+    await userEvent.selectOptions(screen.getByTestId('new-issue-workspace'), 'ws-1');
+    await waitFor(() => expect(screen.getByTestId('new-issue-submit')).toBeEnabled());
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({ workspace_id: 'ws-1', title: '识别标题', priority: '中', attachment_ids: ['att-1'] });
+    expect(created[0]?.description).toContain('识别正文');
+    expect(created[0]?.description).toContain('/api/workspaces/ws-1/attachments/att-1');
+  });
+
+  it('OCR失败/不可用仍可编辑同一表单，不另开新任务窗', async () => {
+    renderWindow(null, { available: false, maxImageDimension: 4096 }, { error: '识别失败' });
+    expect(await screen.findByTestId('capture-ocr-unavailable')).toBeInTheDocument();
+    expect(await screen.findByTestId('capture-ocr-error')).toHaveTextContent('识别失败');
+    await userEvent.type(screen.getByTestId('new-issue-title'), '手动标题');
+    expect(screen.getByTestId('new-issue-title')).toHaveValue('手动标题');
+    expect(invokeMock).not.toHaveBeenCalledWith('open_new_issue_window', expect.anything());
+  });
+
   it('工具栏关闭按钮调用 capture_close', async () => {
     renderWindow();
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('capture_selection'));
 
-    const close = screen.getByTestId('capture-close');
+    const close = screen.getByTestId('new-issue-window-close');
     expect(close).toHaveAttribute('aria-label', '关闭');
     await userEvent.click(close);
     expect(invokeMock).toHaveBeenCalledWith('capture_close');
@@ -190,7 +219,7 @@ describe('capture 工具栏', () => {
     expect(invokeMock).not.toHaveBeenCalledWith('capture_show_form');
     // 终止后编辑器卸载；表单字段不出现（窗口关闭由壳侧执行，jsdom 里组件树仍在）
     await waitFor(() => expect(screen.queryByTestId('capture-editor-canvas')).toBeNull());
-    expect(screen.queryByTestId('capture-requirement')).toBeNull();
+    expect(screen.queryByTestId('new-issue-description')).toBeNull();
   });
 
   it('编辑器阶段 Esc（非输入焦点）：与 × 同义终止流程', async () => {
@@ -216,7 +245,7 @@ describe('capture 工具栏', () => {
 
   it('表单阶段 Esc 不终止流程（监听只在编辑器阶段挂载）', async () => {
     renderWindow(null);
-    await waitFor(() => expect(screen.getByTestId('capture-requirement')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('new-issue-description')).toBeInTheDocument());
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(invokeMock).not.toHaveBeenCalledWith('capture_close');
   });

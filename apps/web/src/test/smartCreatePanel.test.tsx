@@ -55,9 +55,9 @@ function setup(options: { draftStatus?: number; confirm?: boolean } = {}) {
 }
 
 async function generateDraft(text = '做两件事：第一，第二'): Promise<void> {
-  await userEvent.type(await screen.findByTestId('smart-create-requirement'), text);
-  await userEvent.click(screen.getByTestId('smart-create-generate'));
-  await screen.findByTestId('smart-create-draft');
+  await userEvent.type(await screen.findByTestId('smart-requirement'), text);
+  await userEvent.click(screen.getByTestId('smart-generate'));
+  await screen.findByTestId('draft-cards');
 }
 
 beforeEach(() => {
@@ -84,7 +84,7 @@ describe('独立智能创建面板', () => {
     const { created, dispatched } = setup({ confirm: false });
     await generateDraft();
 
-    await userEvent.click(screen.getByTestId('smart-create-dispatch'));
+    await userEvent.click(screen.getByTestId('smart-create-and-dispatch'));
     expect(window.confirm).toHaveBeenCalledTimes(1);
     expect(created).toHaveLength(0);
     expect(dispatched).toHaveLength(0);
@@ -94,20 +94,20 @@ describe('独立智能创建面板', () => {
     const { created, dispatched } = setup({ confirm: true });
     await generateDraft();
 
-    await userEvent.click(screen.getByTestId('smart-create-dispatch'));
+    await userEvent.click(screen.getByTestId('smart-create-and-dispatch'));
     await waitFor(() => expect(dispatched).toHaveLength(2));
     expect(created).toHaveLength(2);
     expect(dispatched.map((call) => call.id)).toEqual(['issue-1', 'issue-2']);
     expect(dispatched[0]?.body).toMatchObject({ cli: 'codex', prompt: '做两件事：第一，第二', workspace_id: 'ws-1' });
-    expect(await screen.findByTestId('smart-create-notice')).toHaveTextContent('已创建并派发 2 张任务');
+    expect(await screen.findByTestId('smart-message')).toHaveTextContent('已创建并派发 2 张任务');
   });
 
   it('生成失败保留需求原文并给出错误', async () => {
     setup({ draftStatus: 502 });
-    await userEvent.type(await screen.findByTestId('smart-create-requirement'), '保留这段需求');
-    await userEvent.click(screen.getByTestId('smart-create-generate'));
+    await userEvent.type(await screen.findByTestId('smart-requirement'), '保留这段需求');
+    await userEvent.click(screen.getByTestId('smart-generate'));
 
-    expect(await screen.findByTestId('smart-create-error')).toHaveTextContent('模拟器失败');
-    expect(screen.getByTestId('smart-create-requirement')).toHaveValue('保留这段需求');
+    expect(await screen.findByTestId('smart-message')).toHaveTextContent('模拟器失败');
+    expect(screen.getByTestId('smart-requirement')).toHaveValue('保留这段需求');
   });
 });

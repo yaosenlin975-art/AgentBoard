@@ -87,7 +87,7 @@ describe('手动新建任务成功 toast', () => {
 
     await waitFor(() => expect(screen.getByTestId('toast-message')).toHaveTextContent('「示例任务」任务创建完成'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByTestId('toast')).toHaveAttribute('role', 'status');
   });
 
   it('标题超 24 字符：toast 文案截断到 24 字符', async () => {

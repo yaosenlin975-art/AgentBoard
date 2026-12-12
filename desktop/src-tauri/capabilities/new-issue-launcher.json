@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "new-issue-launcher",
+  "description": "070c09b0：主窗所有建单入口直接打开独立窗口，不唤醒或依赖面板。",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:*"] },
+  "permissions": ["allow-open-new-issue-window"]
+}

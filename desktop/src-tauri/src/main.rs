@@ -606,7 +606,7 @@ fn dispatch_new_issue(app: &AppHandle) {
     for step in steps {
         match step {
             NewIssueStep::Abort => diagnostics::info("new-issue 热键忽略：退出流程进行中"),
-            NewIssueStep::Create => open_new_issue_window(app),
+            NewIssueStep::Create => { let _ = spawn_new_issue_window(app, NewIssueRequest::default()); },
             NewIssueStep::Show => {
                 if let Some(window) = &window {
                     let _ = window.show();
@@ -628,36 +628,72 @@ fn dispatch_new_issue(app: &AppHandle) {
 
 /// 建独立建单浮窗：居中 560x720、自绘标题栏、聚焦可输入；建窗线程模式与任务浮窗一致
 /// （创建锁串行 + run_on_main_thread，WebView2 不能在窗口消息回调里创建）。
-fn open_new_issue_window(app: &AppHandle) {
+#[derive(Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct NewIssueRequest {
+    workspace_id: Option<String>,
+    parent_issue_id: Option<String>,
+    parent_issue_title: Option<String>,
+    mode: Option<String>,
+    allow_dispatch: bool,
+}
+
+fn new_issue_url(base: &str, request: &NewIssueRequest) -> Result<tauri::Url, String> {
+    let mut url = tauri::Url::parse(&format!("{base}/new-issue")).map_err(|error| error.to_string())?;
+    {
+        let mut query = url.query_pairs_mut();
+        if let Some(id) = &request.workspace_id { query.append_pair("workspace", id); }
+        if let Some(id) = &request.parent_issue_id { query.append_pair("parent", id); }
+        if let Some(title) = &request.parent_issue_title { query.append_pair("parentTitle", title); }
+        if request.mode.as_deref() == Some("smart") { query.append_pair("mode", "smart"); }
+        if request.allow_dispatch { query.append_pair("dispatch", "true"); }
+    }
+    Ok(url)
+}
+
+/// 所有普通建单入口直达独立窗；创建结果回传页面，失败不会静默掉回内嵌表单。
+#[tauri::command]
+async fn open_new_issue_window(app: AppHandle, window: WebviewWindow, request: Option<NewIssueRequest>) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW { return Err("仅主窗口可打开新建任务窗".into()); }
+    let receiver = spawn_new_issue_window(&app, request.unwrap_or_default());
+    tauri::async_runtime::spawn_blocking(move || receiver.recv().unwrap_or_else(|_| Err("建窗线程已退出".into())))
+        .await.map_err(|error| error.to_string())?
+}
+
+fn spawn_new_issue_window(app: &AppHandle, request: NewIssueRequest) -> std::sync::mpsc::Receiver<Result<(), String>> {
     let app = app.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let state = app.state::<ShellState>();
         let _creating = state.new_issue_creating.lock().expect("new-issue window lock");
         let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            // 锁内复查：连按热键时前一建窗已完成则只聚焦，绝不重建（保草稿）。
-            if let Some(window) = handle.get_webview_window(NEW_ISSUE_WINDOW) {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+        let fallback = sender.clone();
+        if let Err(error) = app.run_on_main_thread(move || {
+            if handle.state::<ShellState>().quitting.load(Ordering::SeqCst) {
+                let _ = sender.send(Err("应用正在退出".into()));
                 return;
             }
-            match build_new_issue_window(&handle) {
-                Ok(_) => diagnostics::info("new-issue 独立浮窗已创建（居中 560x720）"),
-                Err(error) => diagnostics::error(error),
-            }
-        });
+            // 已存在时只聚焦：不覆盖未提交草稿或改变草稿的父任务/工作区。
+            let result = if let Some(window) = handle.get_webview_window(NEW_ISSUE_WINDOW) {
+                window.show().and_then(|_| window.unminimize()).and_then(|_| window.set_focus()).map_err(|error| error.to_string())
+            } else {
+                build_new_issue_window(&handle, &request).map(|_| ())
+            };
+            if let Err(error) = &result { diagnostics::error(error.clone()); }
+            let _ = sender.send(result);
+        }) { let _ = fallback.send(Err(error.to_string())); }
     });
+    receiver
 }
 
-fn build_new_issue_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+fn build_new_issue_window(app: &AppHandle, request: &NewIssueRequest) -> Result<WebviewWindow, String> {
     let state = app.state::<ShellState>();
-    let url = format!("{}/new-issue", server_process::base_url(state.port));
+    let url = new_issue_url(&server_process::base_url(state.port), request)?;
     let window = WebviewWindowBuilder::new(
         app,
         NEW_ISSUE_WINDOW,
         WebviewUrl::External(
-            tauri::Url::parse(&url).map_err(|error| format!("new-issue 浮窗 URL 无效：{error}"))?,
+            url,
         ),
     )
     .title("AgentBoard 新建任务")
@@ -1938,6 +1974,7 @@ fn main() {
             autostart::autostart_set,
             open_widget_issue,
             set_widget_compact,
+            open_new_issue_window,
             close_new_issue_window,
             capture::capture_start,
             capture::capture_selection,
@@ -2234,7 +2271,7 @@ mod tests {
         fit_task_widget_geometry, new_issue_steps, open_decision_count, platform_id,
         platform_init_script, poll_until, review_issue_count, same_shortcut, service_menu_label,
         shell_init_script, task_widget_fit_area, wake_steps, window_chrome, NewIssueStep,
-        NewIssueWindowPhase, TaskWidgetGeometry, TaskWidgetWorkArea, WakeStep, WindowPhase,
+        NewIssueWindowPhase, NewIssueRequest, new_issue_url, TaskWidgetGeometry, TaskWidgetWorkArea, WakeStep, WindowPhase,
         BOARD_VIEW_JS,
     };
 
@@ -2266,6 +2303,24 @@ mod tests {
                     matches!(steps.last(), Some(NewIssueStep::SetFocus) | Some(NewIssueStep::Create)),
                     "hotkey must end with a perceivable result: {phase:?} -> {steps:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn new_issue_context_roundtrips_special_characters() {
+        for text in ["", "plain", "父任务 + 空格 /?&=#%", "emoji🧭\nline"] {
+            for mode in [None, Some("manual"), Some("smart")] {
+                let request = NewIssueRequest {
+                    workspace_id: Some(text.into()), parent_issue_id: Some(text.into()),
+                    parent_issue_title: Some(text.into()), mode: mode.map(str::to_string), allow_dispatch: true,
+                };
+                let url = new_issue_url("http://127.0.0.1:8787", &request).unwrap();
+                assert_eq!(url.path(), "/new-issue");
+                let pairs: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+                for field in ["workspace", "parent", "parentTitle"] { assert_eq!(pairs.get(field).map(String::as_str), Some(text)); }
+                assert_eq!(pairs.get("mode").map(String::as_str), if mode == Some("smart") { Some("smart") } else { None });
+                assert_eq!(pairs.get("dispatch").map(String::as_str), Some("true"));
             }
         }
     }

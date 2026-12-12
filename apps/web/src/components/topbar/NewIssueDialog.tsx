@@ -6,11 +6,11 @@
  * warnings 以清单展示不吞掉。取消生成会 abort 请求，不按失败回退。
  * 图片三条入口（选择、拖拽、粘贴）共用同一 pending 上传与预览流程；提交只传 `attachment_ids`。
  */
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Priority, Workspace } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
-import { createIssue } from '../../api/endpoints';
+import { createIssue, dispatchIssue } from '../../api/endpoints';
 import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
 import { useToast } from '../../lib/toast';
 import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, type ImageMimeType } from '../../lib/imageDraft';
@@ -25,7 +25,7 @@ import {
   type IssueDraft,
 } from '../../lib/smartDraft';
 import { DraftCardsEditor, useDraftCards } from '../../lib/draftCards';
-import { Modal } from '../ui/Modal';
+import { NewIssueSurface } from '../newIssue/NewIssueSurface';
 import { BUTTON_SECONDARY } from '../ui/buttonStyles';
 import { LabelChipsEditor } from '../detail/LabelChipsEditor';
 import type { Issue } from '@agentboard/shared';
@@ -71,33 +71,41 @@ function fileSize(size: number): string {
 
 type CreateMode = 'manual' | 'smart';
 
-export function NewIssueDialog({
-  open,
-  workspaceId,
-  parentIssueId = null,
-  parentIssueTitle,
-  onClose,
-}: {
+export interface NewIssueDialogProps {
   open: boolean;
   workspaceId: string;
   parentIssueId?: string | null;
   parentIssueTitle?: string;
   onClose: () => void;
-}) {
+  standalone?: boolean;
+  closeOnEscape?: boolean;
+  initialMode?: CreateMode;
+  initialDescription?: string;
+  initialImage?: File | null;
+  extraFields?: ReactNode;
+  allowDispatch?: boolean;
+}
+
+export function NewIssueDialog({
+  open, workspaceId, parentIssueId = null, parentIssueTitle, onClose,
+  standalone = false, closeOnEscape = true, initialMode = 'manual', initialDescription = '',
+  initialImage = null, extraFields, allowDispatch = false,
+}: NewIssueDialogProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  /** 06cfe2c9：目标工作区（默认打开时的工作区；子任务模式锁定为父任务所在工作区） */
   const workspaceLocked = parentIssueId !== null;
   const [targetWorkspaceId, setTargetWorkspaceId] = useState(workspaceId);
-  const targetWorkspace = targetWorkspaceId === workspaceId ? workspaceId : targetWorkspaceId;
-  const labelSuggestions = [...new Set((queryClient.getQueryData<Issue[]>(['issues', targetWorkspace]) ?? []).flatMap((i) => i.labels))];
-  const { data: workspaces } = useQuery({
+  const targetWorkspace = targetWorkspaceId;
+  const activeWorkspace = useRef(targetWorkspace);
+  activeWorkspace.current = targetWorkspace;
+  const labelSuggestions = [...new Set((queryClient.getQueryData<Issue[]>(['issues', targetWorkspace]) ?? []).flatMap((issue) => issue.labels))];
+  const { data: workspaces, isPending: workspaceLoading, isError: workspaceError, refetch: retryWorkspaces } = useQuery({
     queryKey: WORKSPACES_KEY,
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
     enabled: open && !workspaceLocked,
   });
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(initialDescription.split(/\r?\n/, 1)[0] ?? '');
+  const [description, setDescription] = useState(initialDescription);
   const [priority, setPriority] = useState<Priority>('中');
   const [labels, setLabels] = useState<string[]>([]);
   const [images, setImages] = useState<PendingImage[]>([]);
@@ -106,7 +114,7 @@ export function NewIssueDialog({
   const imagesRef = useRef<PendingImage[]>([]);
   imagesRef.current = images;
   /** IMG-IN-BODY：图片 markdown 插到正文光标处（与描述编辑器同一插入口径） */
-  const descriptionRef = useRef('');
+  const descriptionRef = useRef(initialDescription);
   const descriptionCaretRef = useRef(0);
   const descriptionElRef = useRef<HTMLTextAreaElement | null>(null);
   descriptionRef.current = description;
@@ -114,8 +122,8 @@ export function NewIssueDialog({
   const draftKeyRef = useRef<string>(crypto.randomUUID());
 
   // ---- 智能创建（SMART-CREATE-UI）----
-  const [mode, setMode] = useState<CreateMode>('manual');
-  const [requirement, setRequirement] = useState('');
+  const [mode, setMode] = useState<CreateMode>(initialMode);
+  const [requirement, setRequirement] = useState(initialDescription);
   const [adapter, setAdapter] = useState<DraftAdapter>('codex');
   /** 可选优先级：空串 = 不传（服务端按不推断处理），选了就原样透传 */
   const [draftPriority, setDraftPriority] = useState<Priority | ''>('');
@@ -127,10 +135,22 @@ export function NewIssueDialog({
   /** 用户已取消：迟到结果直接丢弃，不按失败回退 */
   const cancelRef = useRef(false);
   // ---- MULTI-DRAFT（6a59ef60）：多条需求 → 多张可编辑卡，逐张取消/创建（共享实现见 lib/draftCards） ----
+  const dispatchRequested = useRef(false);
   const draftCards = useDraftCards({
     workspaceId: targetWorkspace,
     priority: draftPriority === '' ? priority : draftPriority,
+    attachmentIds: images.filter((item) => item.status === 'ready' && item.attachmentId).map((item) => item.attachmentId!),
+    onIssuesCreated: (ids) => {
+      if (!dispatchRequested.current) return;
+      dispatchRequested.current = false;
+      void Promise.allSettled(ids.map((id) => dispatchIssue(id, { cli: adapter, prompt: requirement.trim(), workspace_id: targetWorkspace }))).then((results) => {
+        const failed = results.filter((item) => item.status === 'rejected').length;
+        setError(failed ? `${failed} 张任务派发失败；任务已创建，请在看板重试派发。` : null);
+        setSmartMessage(`已创建并派发 ${results.length - failed} 张任务`);
+      });
+    },
     onAllCreated: () => {
+      if (allowDispatch) return;
       setTitle('');
       setDescription('');
       setRequirement('');
@@ -164,6 +184,12 @@ export function NewIssueDialog({
     setTargetWorkspaceId(workspaceId);
   }, [workspaceId]);
   useEffect(() => {
+    for (const item of imagesRef.current) {
+      if (item.markdown) {
+        descriptionRef.current = removeImageMarkdown(descriptionRef.current, item.markdown);
+      }
+    }
+    setDescription(descriptionRef.current);
     clearImages();
     setError(null);
     draftKeyRef.current = crypto.randomUUID();
@@ -206,10 +232,12 @@ export function NewIssueDialog({
   };
 
   const uploadImage = (item: PendingImage): void => {
+    const originWorkspace = targetWorkspace;
     patchImage(item.localId, { status: 'uploading', error: undefined });
     void api
       .uploadAttachment(targetWorkspace, item.file, item.mimeType)
       .then((result: AttachmentUploadResult) => {
+        if (!imagesRef.current.some((image) => image.localId === item.localId) || activeWorkspace.current !== originWorkspace) return;
         patchImage(item.localId, { status: 'ready', attachmentId: result.id, error: undefined });
         insertImageIntoDescription(item, result.id);
       })
@@ -234,6 +262,27 @@ export function NewIssueDialog({
     }
     setError(rejection);
   };
+
+  // OCR late arrival appends instead of replacing the user's edits.
+  const previousSeed = useRef(initialDescription);
+  useEffect(() => {
+    if (!initialDescription || previousSeed.current === initialDescription) return;
+    previousSeed.current = initialDescription;
+    setDescription((text) => text ? `${text}\n${initialDescription}` : initialDescription);
+    setRequirement((text) => text ? `${text}\n${initialDescription}` : initialDescription);
+    setTitle((text) => text || initialDescription.split(/\r?\n/, 1)[0] || '');
+  }, [initialDescription]);
+  const seededImage = useRef<{ file: File; workspace: string } | null>(null);
+  useEffect(() => {
+    if (!open || !initialImage || !targetWorkspace) return;
+    if (seededImage.current?.file === initialImage && seededImage.current.workspace === targetWorkspace) return;
+    const previous = seededImage.current;
+    if (previous && previous.file !== initialImage) {
+      for (const image of imagesRef.current.filter((image) => image.file === previous.file)) removeImage(image);
+    }
+    seededImage.current = { file: initialImage, workspace: targetWorkspace };
+    addFiles([initialImage]);
+  }, [open, initialImage, targetWorkspace]);
 
   const removeImage = (item: PendingImage): void => {
     const next = imagesRef.current.filter((candidate) => candidate.localId !== item.localId);
@@ -300,7 +349,7 @@ export function NewIssueDialog({
 
   const submit = (e: FormEvent): void => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (!targetWorkspace || !canSubmit) return;
     // EMPTY-DESC：描述允许留空；留空时带 allow_empty=true 跳过服务端空面校验
     const blankDescription = isBlankDescription(description);
     create.mutate({
@@ -319,7 +368,7 @@ export function NewIssueDialog({
   /** 生成草稿：成功进可编辑草稿表单；失败回退手动表单并保留需求原文 */
   const generate = async (): Promise<void> => {
     const text = requirement.trim();
-    if (text === '' || generating) return;
+    if (text === '' || !targetWorkspace || generating || imagesRef.current.some((item) => item.status !== 'ready')) return;
     setSmartMessage(null);
     setError(null);
     const controller = new AbortController();
@@ -349,7 +398,7 @@ export function NewIssueDialog({
       if (cancelRef.current) return; // 用户已取消：丢弃迟到结果
       setDraft(result);
       // MULTI-DRAFT：≥2 张卡时不进单卡表单，改为多卡编辑器（1 条需求 1 张，可逐张取消）
-      if (result.cards.length >= 2) {
+      if (result.cards.length >= 2 || allowDispatch) {
         draftCards.start(result.cards);
         setSmartMessage(`已按需求分条生成 ${result.cards.length} 张草稿卡，可逐张编辑或取消后创建`);
         return;
@@ -379,7 +428,7 @@ export function NewIssueDialog({
       setSmartMessage(mapDraftError(e, adapter));
       // 回退手动表单：需求原文灌进描述（不覆盖用户已填的描述），保留已选优先级/标签
       setDescription((current) => (current.trim() === '' ? text : current));
-      setMode('manual');
+      if (!allowDispatch) setMode('manual');
     } finally {
       abortRef.current = null;
       if (!cancelRef.current) setGenerating(false);
@@ -470,7 +519,8 @@ export function NewIssueDialog({
           onChange={(e) => setTargetWorkspaceId(e.target.value)}
           className={inputCls}
         >
-          {(workspaces ?? [{ id: workspaceId, name: workspaceId }]).map((workspace) => (
+          {targetWorkspace === '' && <option value="">请选择工作区</option>}
+          {(workspaces ?? [{ id: workspaceId, name: workspaceId }]).filter((workspace) => !('archived_at' in workspace) || workspace.archived_at == null).map((workspace) => (
             <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
           ))}
         </select>
@@ -560,7 +610,7 @@ export function NewIssueDialog({
   );
 
   return (
-    <Modal open={open} title="新建任务" onClose={onClose} size="xl" scrollable layer={60}>
+    <NewIssueSurface open={open} standalone={standalone} closeOnEscape={closeOnEscape} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3" data-testid="new-issue-form" onPaste={onPaste}>
         {/* 状态预填（NEW-ISSUE-PLUS）：服务端创建时固定落「待规划」，这里只展示，不可改 */}
         <div className="flex items-center gap-2 text-sm">
@@ -587,7 +637,19 @@ export function NewIssueDialog({
           </div>
         )}
 
+        {workspaceLoading && <p role="status" className="text-xs text-ink-3">正在加载工作区…</p>}
+        {workspaceError && <p role="alert" className="text-sm text-red-600">工作区加载失败 <button type="button" onClick={() => void retryWorkspaces()}>重试</button></p>}
+        {workspaces?.length === 0 && <p role="status">暂无工作区，请先在主窗口创建工作区。</p>}
+        {extraFields}
         <DraftCardsEditor controller={draftCards} />
+        {allowDispatch && draftCards.cards !== null && (
+          <button type="button" data-testid="smart-create-and-dispatch" disabled={draftCards.creating || draftCards.remainingCount === 0}
+            className={BUTTON_SECONDARY} onClick={() => {
+              if (!window.confirm(`将创建 ${draftCards.remainingCount} 张任务并立即派发给「${ADAPTER_LABEL[adapter]}」，确认继续？`)) return;
+              dispatchRequested.current = true;
+              void draftCards.createCards();
+            }}>创建并派发</button>
+        )}
 
         {mode === 'smart' ? smartPanel : (
           <>
@@ -723,7 +785,7 @@ export function NewIssueDialog({
                 type="button"
                 data-testid="smart-generate"
                 onClick={() => void generate()}
-                disabled={requirement.trim() === '' || adapterUnavailable}
+                disabled={!targetWorkspace || requirement.trim() === '' || adapterUnavailable || images.some((item) => item.status !== 'ready')}
                 className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink ab-transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 生成草稿
@@ -733,7 +795,7 @@ export function NewIssueDialog({
               <button
                 type="submit"
                 data-testid="new-issue-submit"
-                disabled={!canSubmit}
+                disabled={!targetWorkspace || !canSubmit}
                 title={submitDisabledReason ?? undefined}
                 aria-describedby={submitDisabledReason !== null ? 'new-issue-submit-hint' : undefined}
                 className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink ab-transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
@@ -749,6 +811,6 @@ export function NewIssueDialog({
           </div>
         </div>
       </form>
-    </Modal>
+    </NewIssueSurface>
   );
 }
