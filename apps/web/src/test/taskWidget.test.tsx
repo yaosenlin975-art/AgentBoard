@@ -141,7 +141,7 @@ describe('TaskWidgetWindow', () => {
     renderWidget();
 
     const expand = await screen.findByTestId('task-widget-expand');
-    expect(expand).toHaveAttribute('aria-label', '单击展开任务浮窗');
+    expect(expand).toHaveAttribute('aria-label', '单击展开任务浮窗，长按拖动');
     expect(screen.getByTestId('task-widget-summary')).toHaveTextContent('0 项已领取的进行中任务');
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('0');
     expand.focus();
@@ -223,8 +223,8 @@ describe('TaskWidgetWindow', () => {
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
     const widget = screen.getByTestId('task-widget');
-    const ring = screen.getByRole('button', { name: '单击展开任务浮窗' });
-    expect(ring).toHaveAttribute('title', '单击展开任务浮窗');
+    const ring = screen.getByRole('button', { name: '单击展开任务浮窗，长按拖动' });
+    expect(ring).toHaveAttribute('title', '单击展开任务浮窗，长按拖动');
     expect(ring).toHaveAccessibleDescription('2 项已领取的进行中任务');
 
     await user.click(ring);
@@ -286,5 +286,92 @@ describe('TaskWidgetWindow', () => {
     }
     expect(widget).toContainElement(title);
     expect(title.closest('.select-text, .select-all')).toBeNull();
+  });
+
+  // ---- 卡 4e9b92ea：收起按钮 + 长按拖拽不展开 ----
+
+  it('展开后右上角收起按钮：点击恢复圆环+数字收起态并通知壳侧缩窗', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+
+    const collapse = screen.getByTestId('task-widget-collapse');
+    expect(collapse).toHaveAttribute('aria-label', '收起任务浮窗');
+    vi.useFakeTimers();
+    fireEvent.click(collapse);
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+    // 收起动画后壳侧缩回圆环尺寸
+    act(() => vi.advanceTimersByTime(180));
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: true });
+    // 圆环+数字模式恢复可见
+    expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
+  });
+
+  it('长按拖拽：按住超过阈值调 start_dragging，松手 click 不展开（回归根因）', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    const ring = screen.getByTestId('task-widget-expand');
+    vi.useFakeTimers();
+
+    // 完整指针序列：down → 350ms 长按判定 → 原生拖动 → up → click
+    fireEvent.pointerDown(ring, { button: 0, pointerId: 1 });
+    act(() => vi.advanceTimersByTime(350));
+    expect(invoke).toHaveBeenCalledWith('plugin:window|start_dragging');
+    fireEvent.pointerUp(ring, { button: 0, pointerId: 1 });
+    fireEvent.click(ring, { detail: 1 });
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+
+    // 拖拽后的下一次普通单击仍可展开（标记只吞一次 click）
+    fireEvent.click(ring, { detail: 1 });
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+  });
+
+  it('短按未达阈值：不触发拖动，松手正常展开', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const widget = screen.getByTestId('task-widget');
+    const ring = screen.getByTestId('task-widget-expand');
+    vi.useFakeTimers();
+
+    fireEvent.pointerDown(ring, { button: 0, pointerId: 1 });
+    act(() => vi.advanceTimersByTime(200));
+    fireEvent.pointerUp(ring, { button: 0, pointerId: 1 });
+    fireEvent.click(ring, { detail: 1 });
+    expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+    expect(widget).toHaveAttribute('data-expanded', 'true');
+  });
+
+  it('pointercancel / 指针移出清理长按计时：之后不会迟到触发拖动', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const ring = screen.getByTestId('task-widget-expand');
+    vi.useFakeTimers();
+
+    // pointercancel 中断
+    fireEvent.pointerDown(ring, { button: 0, pointerId: 1 });
+    act(() => vi.advanceTimersByTime(100));
+    fireEvent.pointerCancel(ring, { pointerId: 1 });
+    act(() => vi.advanceTimersByTime(500));
+    expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+
+    // 按住移出圆环
+    fireEvent.pointerDown(ring, { button: 0, pointerId: 1 });
+    act(() => vi.advanceTimersByTime(100));
+    fireEvent.pointerLeave(ring, { pointerId: 1 });
+    act(() => vi.advanceTimersByTime(500));
+    expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+  });
+
+  it('右键按下不启动长按拖动', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    const ring = screen.getByTestId('task-widget-expand');
+    vi.useFakeTimers();
+    fireEvent.pointerDown(ring, { button: 2, pointerId: 1 });
+    act(() => vi.advanceTimersByTime(500));
+    expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
   });
 });
