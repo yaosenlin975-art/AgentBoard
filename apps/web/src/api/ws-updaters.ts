@@ -196,15 +196,40 @@ export function isIssueListFrozen(key: unknown[]): boolean {
   return key[0] === 'issues' && typeof key[1] === 'string' && frozenIssues.has(key[1]);
 }
 
+// Independent repair path: never pass through the WS 400ms invalidation deduper.
+// Coalesce concurrent requests, explicitly cancel an older snapshot fetch before
+// restarting it (invalidate alone can dedupe into that stale in-flight request).
+const issueRepairs = new WeakMap<QueryClient, Map<string, Promise<void>>>();
+export function refreshIssueList(qc: QueryClient, workspaceId: string): void {
+  if (isIssueListFrozen(['issues', workspaceId])) return; // final release always repairs
+  let pending = issueRepairs.get(qc);
+  if (!pending) { pending = new Map(); issueRepairs.set(qc, pending); }
+  if (pending.has(workspaceId)) return;
+  const queryKey = ['issues', workspaceId];
+  const repair = qc.cancelQueries({ queryKey, exact: true })
+    .then(() => {
+      if (!isIssueListFrozen(queryKey)) return qc.invalidateQueries({ queryKey, exact: true });
+    })
+    .catch(() => { /* query error is retained; next counts tick/open retries */ })
+    .finally(() => pending.delete(workspaceId));
+  pending.set(workspaceId, repair);
+}
+
 export function freezeIssueCache(qc: QueryClient, workspaceId: string): () => void {
   const entry = frozenIssues.get(workspaceId) ?? { queue: [] as Issue[], count: 0 };
   entry.count += 1;
   frozenIssues.set(workspaceId, entry);
+  let released = false;
   return () => {
+    if (released) return;
+    released = true;
     entry.count -= 1;
     if (entry.count > 0) return;
     frozenIssues.delete(workspaceId);
     for (const issue of entry.queue) writeIssue(qc, issue);
+    // Cancel/no-op/failed PATCH can all have skipped invalidations and missed frames.
+    // Replaying known frames alone cannot prove completeness.
+    refreshIssueList(qc, workspaceId);
   };
 }
 

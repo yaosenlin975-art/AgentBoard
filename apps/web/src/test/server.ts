@@ -7,6 +7,8 @@ import { setupServer } from 'msw/node';
 export const server = setupServer(
   http.get('/api/workspaces', () => HttpResponse.json([])),
   http.get('/api/issues', () => HttpResponse.json([])),
+  // Board's independent 15s reconciliation witness (each test can override exact counts).
+  http.get('/api/issues/counts', () => HttpResponse.json({ items: [] })),
   // 工作区状态字典默认空（组件回落内置五条；各测试按需覆盖）
   http.get('/api/workspaces/:id/statuses', () => HttpResponse.json([])),
   // 任务详情「依赖」区默认无依赖（DEP-3；各测试可覆盖）

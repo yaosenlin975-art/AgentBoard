@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import type { Issue, ServerWsEvent, WsEvent } from '@agentboard/shared';
-import { INVALIDATE_DEDUPE_MS, connectWs, eventToQueryKeys } from '../api/ws';
+import { INVALIDATE_DEDUPE_MS, RECONNECT_MS, connectWs, eventToQueryKeys } from '../api/ws';
 import { freezeIssueCache } from '../api/ws-updaters';
 
 const issue: Issue = {
@@ -175,14 +175,40 @@ describe('connectWs 失效去重（PERF-8）', () => {
     dispose();
   });
 
-  it('在线 task 批处理直接 patch；首次连接不失效，断线重连全量失效', async () => {
+  it('首连关闭后重连成功会刷新已缓存列表（弥补失败空窗）', async () => {
+    vi.useFakeTimers();
+    const qc = new QueryClient();
+    qc.setQueryData(['issues', 'ws-1'], [issue]);
+    const spy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue(undefined as never);
+    const dispose = connectWs({ queryClient: qc });
+    FakeWebSocket.instances[0]!.onclose?.(); // 首次握手失败，尚未 everConnected
+    await vi.advanceTimersByTimeAsync(RECONNECT_MS);
+    FakeWebSocket.instances[1]!.onopen?.();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['issues', 'ws-1'], exact: true }));
+    dispose();
+    vi.useRealTimers();
+  });
+
+  it('首次连接成功也刷新已缓存列表（旧 REST 快照自愈）', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['issues', 'ws-1'], [issue]);
+    const spy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue(undefined as never);
+    const dispose = connectWs({ queryClient: qc });
+    FakeWebSocket.instances[0]!.onopen?.();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['issues', 'ws-1'], exact: true }));
+    dispose();
+  });
+
+  it('在线 task 批处理直接 patch；重连时全域失效（列表由独立 repair 路径处理）', async () => {
     vi.useFakeTimers();
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue(undefined as never);
     qc.setQueryData(['run-events', 'r-1'], []);
+    qc.setQueryData(['issues', 'ws-1'], [issue]);
     const dispose = connectWs({ queryClient: qc });
     FakeWebSocket.instances[0]!.onopen?.();
-    expect(spy).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['issues', 'ws-1'], exact: true }));
+    spy.mockClear();
     emit({ type: 'task:message', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 5, message: { type: 'text', delta: 'new' } });
     emit({ type: 'task:message', workspace_id: 'ws-1', issue_id: 'i-1', run_id: 'r-1', session_id: 's-1', seq: 3, message: { type: 'text', delta: 'old' } });
     await vi.advanceTimersByTimeAsync(150);
@@ -191,7 +217,7 @@ describe('connectWs 失效去重（PERF-8）', () => {
     FakeWebSocket.instances[0]!.onclose?.();
     await vi.advanceTimersByTimeAsync(2000);
     FakeWebSocket.instances[1]!.onopen?.();
-    expect(spy).toHaveBeenCalledWith();
+    expect(spy).toHaveBeenCalledWith({ predicate: expect.any(Function) });
     dispose();
     vi.useRealTimers();
   });

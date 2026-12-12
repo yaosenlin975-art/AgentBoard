@@ -6,7 +6,7 @@ import type { ServerWsEvent } from '@agentboard/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import type { WsStatus } from '../state/appStore';
 import { HOME_FOCUS_EVENT_KEYS } from './homeFocusKeys';
-import { isIssueListFrozen, patchServerEvent } from './ws-updaters';
+import { isIssueListFrozen, patchServerEvent, refreshIssueList } from './ws-updaters';
 
 export const RECONNECT_MS = 2000;
 
@@ -187,9 +187,17 @@ export function connectWs(options: ConnectWsOptions): () => void {
     }
     ws.onopen = () => {
       onStatus?.('open');
-      // P3-13：断线期间丢失的帧无法增量补回 → 重连成功即全量失效；
-      // 首次连接不算重连，不触发失效。
-      if (everConnected) void queryClient.invalidateQueries();
+      // Even first success may follow failed attempts / an old REST snapshot.
+      // Repair issue lists separately so reconnect never overwrites a frozen drag.
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: ['issues'] })) {
+        const key = query.queryKey;
+        if (key.length === 2 && typeof key[1] === 'string' && key[1] !== 'counts') {
+          refreshIssueList(queryClient, key[1]);
+        }
+      }
+      if (everConnected) void queryClient.invalidateQueries({
+        predicate: query => query.queryKey[0] !== 'issues' || query.queryKey[1] === 'counts',
+      });
       everConnected = true;
     };
     ws.onmessage = (ev) => handleMessage(ev.data);

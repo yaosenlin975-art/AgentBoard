@@ -21,6 +21,7 @@ import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import type { Issue } from '@agentboard/shared';
 import { listIssues as listIssuesApi, patchIssue as patchIssueApi } from '../../api/endpoints';
 import { freezeIssueCache } from '../../api/ws-updaters';
+import { useBoardReconciliation } from './useBoardReconciliation';
 import { NO_SELECTED_LABELS, useAppStore } from '../../state/appStore';
 import { commitDrop, detectDropCollision, groupByColumn, resolveDrop } from '../../lib/dnd';
 import { resolveReparent, type ReparentPatch } from '../../lib/reparent';
@@ -141,6 +142,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   const statuses = useWorkspaceStatuses(workspaceId);
   const columns = statuses.names;
 
+  useBoardReconciliation(workspaceId);
   const enabled = workspaceId !== null;
   // PERF-9：区分「加载中」与「真的没任务」——isPending 期间列内渲染骨架，不用 `[]` 冒充空态；
   // 切工作空间用 keepPreviousData 保留上一屏，配 placeholder 标记说明这是上一空间数据。
