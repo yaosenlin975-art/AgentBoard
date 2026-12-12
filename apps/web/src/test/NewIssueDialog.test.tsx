@@ -267,17 +267,33 @@ describe('新建任务附图', () => {
     expect(issueCalls[0]!.body.allow_empty).toBeUndefined();
   });
 
-  it('切换 workspace 后图片 tag 清空，不跨空间引用', async () => {
+  // 卡 76a00094：staged 附件绑在旧工作区、不能跨空间沿用，但用户已选的图片不该丢 ——
+  // 换空间时重传到新工作区并改写正文引用，tag 与正文引用全程保留。
+  it('切换目标工作区：附件重传到新工作区，tag 与正文引用跟随', async () => {
     setupHandlers();
     const { rerenderWith } = renderDialog('ws-1');
 
     pasteImage(pngFile());
     await waitFor(() => expect(uploads).toHaveLength(1));
-    expect(screen.getByText('已上传')).toBeInTheDocument();
+    await waitFor(() =>
+      expect((screen.getByTestId('new-issue-description') as HTMLTextAreaElement).value)
+        .toContain('/api/workspaces/ws-1/attachments/att-1'),
+    );
 
     rerenderWith('ws-2');
-    await waitFor(() => expect(screen.queryByText('已上传')).toBeNull());
-    expect(screen.queryByTestId('new-issue-image-tags')).toBeNull();
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    expect(uploads[1]!.workspaceId).toBe('ws-2');
+    await waitFor(() => expect(screen.getByText('已上传')).toBeInTheDocument());
+
+    const description = screen.getByTestId('new-issue-description') as HTMLTextAreaElement;
+    expect(description.value).toContain('/api/workspaces/ws-2/attachments/att-2');
+    expect(description.value).not.toContain('/api/workspaces/ws-1/');
+    expect(screen.getByTestId('new-issue-image-tags')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByTestId('new-issue-title'), '换空间后提交');
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body).toMatchObject({ workspace_id: 'ws-2', attachment_ids: ['att-2'] });
   });
 
   it('上传未完成或失败时禁止提交', async () => {
@@ -416,7 +432,8 @@ describe('目标工作区（06cfe2c9）', () => {
     expect(select).toHaveValue('ws-1');
   });
 
-  it('切换目标工作区后图片草稿清空（图片属于旧工作区）', async () => {
+  // 卡 76a00094：同一张图换空间后重传（不是复制成两张），正文只留新工作区的引用。
+  it('切换目标工作区（下拉选择）：图片不丢，重传到新工作区', async () => {
     setupHandlers();
     renderDialog();
 
@@ -425,8 +442,14 @@ describe('目标工作区（06cfe2c9）', () => {
     expect(uploads[0]!.workspaceId).toBe('ws-1');
 
     await userEvent.selectOptions(screen.getByTestId('new-issue-workspace'), 'ws-2');
-    await waitFor(() => expect(screen.queryByText('已上传')).toBeNull());
-    expect(screen.queryByTestId('new-issue-image-tags')).toBeNull();
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    expect(uploads[1]!.workspaceId).toBe('ws-2');
+    await waitFor(() => expect(screen.getByText('已上传')).toBeInTheDocument());
+
+    expect(screen.getAllByTestId(/new-issue-image-\d+/)).toHaveLength(1);
+    const description = screen.getByTestId('new-issue-description') as HTMLTextAreaElement;
+    expect(description.value).toContain('/api/workspaces/ws-2/attachments/att-2');
+    expect(description.value).not.toContain('/api/workspaces/ws-1/');
   });
 
   it('标签 chips 编辑器：输入回车添加、已有标签联想、提交带 labels 数组', async () => {

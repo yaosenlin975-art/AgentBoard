@@ -14,7 +14,7 @@ import { useClis } from '../../api/clis';
 import { createIssue, dispatchIssue } from '../../api/endpoints';
 import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
 import { useToast } from '../../lib/toast';
-import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, type ImageMimeType } from '../../lib/imageDraft';
+import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, replaceImageMarkdown, type ImageMimeType } from '../../lib/imageDraft';
 import {
   ADAPTER_LABEL,
   DRAFT_ADAPTERS,
@@ -179,8 +179,8 @@ export function NewIssueDialog({
 
   useEffect(() => () => clearImages(), []);
 
-  // 关闭或切换 workspace：图片草稿属于旧 workspace，立即丢弃（不发删除请求，staged 附件按 TTL 过期）
-  // 06cfe2c9：外部 workspaceId 变化时目标工作区跟随；目标工作区内部切换同样触发清理
+  // 关闭或换父任务：草稿整体重置（下次打开全新表单）
+  // 06cfe2c9：外部 workspaceId 变化时目标工作区跟随；工作区切换的清理见下方「附件跟随」effect
   useEffect(() => {
     setTargetWorkspaceId(workspaceId);
   }, [workspaceId]);
@@ -200,7 +200,7 @@ export function NewIssueDialog({
     setDraft(null);
     setSmartMessage(null);
     if (parentIssueId !== null) setMode('manual');
-  }, [targetWorkspace, open, parentIssueId]);
+  }, [open, parentIssueId]);
 
   // 生成中的计时：让用户看到「进度」（服务端超时 120s）
   useEffect(() => {
@@ -268,6 +268,40 @@ export function NewIssueDialog({
     setError(rejection);
   };
 
+  /**
+   * 卡 76a00094：切换目标工作区不丢附件。
+   * staged 附件绑在旧工作区（提交时服务端按 attachment_ids 校验空间），不能跨空间沿用；
+   * 因此换空间时把每张图重新上传到新工作区，并把正文里的引用改到新地址，标签全程保持可见。
+   */
+  const rebindImage = (item: PendingImage, workspace: string): void => {
+    const previous = item.markdown;
+    patchImage(item.localId, { status: 'uploading', error: undefined });
+    void api
+      .uploadAttachment(workspace, item.file, item.mimeType)
+      .then((result: AttachmentUploadResult) => {
+        if (activeWorkspace.current !== workspace) return;
+        const markdown = imageMarkdown(item.file.name, `/api/workspaces/${workspace}/attachments/${result.id}`);
+        descriptionRef.current = replaceImageMarkdown(descriptionRef.current, previous ?? '', markdown);
+        setDescription(descriptionRef.current);
+        patchImage(item.localId, { status: 'ready', attachmentId: result.id, markdown, error: undefined });
+      })
+      .catch((e: unknown) => {
+        if (activeWorkspace.current !== workspace) return;
+        patchImage(item.localId, { status: 'error', error: e instanceof Error ? e.message : '上传失败' });
+      });
+  };
+
+  useEffect(() => {
+    for (const item of imagesRef.current) rebindImage(item, targetWorkspace);
+    draftKeyRef.current = crypto.randomUUID();
+    setError(null);
+    setDraft(null);
+    setSmartMessage(null);
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setGenerating(false);
+  }, [targetWorkspace]);
+
   // OCR late arrival appends instead of replacing the user's edits.
   const previousSeed = useRef(initialDescription);
   useEffect(() => {
@@ -284,6 +318,11 @@ export function NewIssueDialog({
     const previous = seededImage.current;
     if (previous && previous.file !== initialImage) {
       for (const image of imagesRef.current.filter((image) => image.file === previous.file)) removeImage(image);
+    }
+    // 卡 76a00094：同一张种子图已随目标工作区切换保留在草稿里 → 只更新归属，不再加一份
+    if (imagesRef.current.some((image) => image.file === initialImage)) {
+      seededImage.current = { file: initialImage, workspace: targetWorkspace };
+      return;
     }
     seededImage.current = { file: initialImage, workspace: targetWorkspace };
     addFiles([initialImage]);

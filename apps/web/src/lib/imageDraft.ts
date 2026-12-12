@@ -204,3 +204,9 @@ export function removeImageMarkdown(text: string, markdown: string): string {
   const escaped = markdown.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return text.replace(new RegExp(`[ \\t]*${escaped}[ \\t]*\\n?`, 'g'), '');
 }
+
+/** 卡 76a00094：目标工作区切换后把正文里同一张图的引用换到新工作区的附件地址（只换这段 markdown，不动其余排版） */
+export function replaceImageMarkdown(text: string, previous: string, next: string): string {
+  if (previous === '' || !text.includes(previous)) return text;
+  return text.split(previous).join(next);
+}
