@@ -112,24 +112,39 @@ afterEach(() => {
 });
 
 describe('回归属性：选区指针同步与落笔选中（ea74a4c5）', () => {
-  it('同起终点不同 move 分割不改变选区（移动及全部手柄，DPR 1/1.5/2）', () => {
-    for (const dpr of [1, 1.5, 2]) {
+  // 27 个独立场景保留全部目标与 DPR；每例比较单步/19 步，避免一个 it 串行
+  // 承担 108 次挂载与 783 次 move，在全量 worker 争用时耗尽 5s 预算。
+  it.each([1, 1.5, 2].flatMap((dpr) => ([
+    [null, '376,238,400,300'],
+    ['nw', '376,238,324,262'], ['n', '300,238,400,262'], ['ne', '300,238,476,262'],
+    ['e', '300,200,476,300'], ['se', '300,200,476,338'], ['s', '300,200,400,338'],
+    ['sw', '376,200,324,338'], ['w', '376,200,324,300'],
+  ] as const).map(([handle, expected]) => ({ dpr, handle, expected }))))(
+    '同起终点不同 move 分割不改变选区（DPR=$dpr，handle=$handle）',
+    ({ dpr, handle, expected }) => {
       vi.mocked(HTMLCanvasElement.prototype.getBoundingClientRect).mockReturnValue({ left: 0, top: 0, width: 1280 / dpr, height: 800 / dpr } as DOMRect);
-      for (const handle of [null, 'nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
-        const results: string[] = [];
-        for (const parts of [1, 2, 7, 19]) {
-          const view = render(<CaptureEditor imageSrc="x" image={{ width: 1280, height: 800 }} selection={{ x: 300, y: 200, width: 400, height: 300 }} onConfirm={vi.fn()} onCancel={vi.fn()} />);
-          const target = handle === null ? canvas() : view.container.querySelector(`[data-handle="${handle}"]`) as HTMLElement;
-          pointer(target, 'pointerDown', 500 / dpr, 350 / dpr);
-          for (let i = 1; i <= parts; i++) pointer(target, 'pointerMove', (500 + 76 * i / parts) / dpr, (350 + 38 * i / parts) / dpr);
-          pointer(target, 'pointerUp', 576 / dpr, 388 / dpr);
-          results.push(context.calls.filter((call) => call.startsWith('strokeRect')).at(-1)!);
-          view.unmount();
-        }
-        expect(new Set(results).size, `DPR=${dpr}, handle=${handle}: ${results.join(';')}`).toBe(1);
+      const results: string[] = [];
+      for (const parts of [1, 19]) {
+        context.calls.length = 0; // 只读取本次交互，避免每轮扫描所有历史帧。
+        const view = render(<CaptureEditor imageSrc="x" image={{ width: 1280, height: 800 }} selection={{ x: 300, y: 200, width: 400, height: 300 }} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+        const target = handle === null ? canvas() : view.container.querySelector(`[data-handle="${handle}"]`) as HTMLElement;
+        pointer(target, 'pointerDown', 500 / dpr, 350 / dpr);
+        for (let i = 1; i <= parts; i++) pointer(target, 'pointerMove', (500 + 76 * i / parts) / dpr, (350 + 38 * i / parts) / dpr);
+        pointer(target, 'pointerUp', 576 / dpr, 388 / dpr);
+        const result = context.calls.slice().reverse().find((call) => call.startsWith('strokeRect'));
+        expect(result).toBeDefined();
+        const geometry = result!.split(' ')[1]!.split(',').map(Number);
+        expect(geometry).toHaveLength(4);
+        // DPR=1.5 的坐标换算会产生浮点尾差；仍要求两条路径都真的到达目标几何。
+        expected.split(',').map(Number).forEach((value, index) => {
+          expect(geometry[index]).toBeCloseTo(value, 6);
+        });
+        results.push(result!);
+        view.unmount();
       }
-    }
-  });
+      expect(new Set(results).size, results.join(';')).toBe(1);
+    },
+  );
 
   it('手柄拖拽事件派回手柄本身（指针捕获语义）也能缩放选区', () => {
     // 卡 ea74a4c5 反例固化：真实浏览器 setPointerCapture 后 move/up 目标是手柄而不是画布；
