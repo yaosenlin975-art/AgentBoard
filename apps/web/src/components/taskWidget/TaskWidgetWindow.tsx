@@ -56,12 +56,20 @@ export function TaskWidgetWindow() {
     queries: workspaces.map((workspace) => ({
       queryKey: ['issues', workspace.id] as const,
       queryFn: () => listIssues(workspace.id),
+      staleTime: 15_000,
+      refetchInterval: 15_000,
+      refetchIntervalInBackground: true,
+      refetchOnWindowFocus: 'always',
     })),
   });
   const statusQueries = useQueries({
     queries: workspaces.map((workspace) => ({
       queryKey: statusesKey(workspace.id),
       queryFn: () => api.get<WorkspaceStatus[]>(`/api/workspaces/${encodeURIComponent(workspace.id)}/statuses`),
+      staleTime: 15_000,
+      refetchInterval: 15_000,
+      refetchIntervalInBackground: true,
+      refetchOnWindowFocus: 'always',
     })),
   });
   const [expanded, setExpanded] = useState(false);

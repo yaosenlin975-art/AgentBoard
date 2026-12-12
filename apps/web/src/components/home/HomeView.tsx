@@ -182,6 +182,9 @@ export function HomeView() {
   const workspacesQuery = useQuery({
     queryKey: ['home', 'workspaces'],
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
   });
   const workspaces = useMemo(
     () => (workspacesQuery.data ?? [])
@@ -196,6 +199,9 @@ export function HomeView() {
       `/api/systems/summary?workspace_ids=${encodeURIComponent(idsKey)}`,
     ),
     enabled: idsKey !== '',
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: 'always',
   });
 
   useEffect(() => {

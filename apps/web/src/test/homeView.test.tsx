@@ -2,8 +2,8 @@
  * HOME-01（卡 389129d5）：首页入口、跨工作区圆环、系统展开与状态过滤跳转。
  * 统计口径由 /api/systems/summary 提供；前端只渲染，不重算。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http, delay } from 'msw';
 import type { HomeFocusCandidate, HomeFocusItem, Issue, Workspace, WorkspaceSystemSummary } from '@agentboard/shared';
@@ -122,6 +122,10 @@ function makeDecision(id: string, issueId: string, question: string, overrides: 
   };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   localStorage.clear();
   useAppStore.setState({ workspaceId: null });
@@ -221,6 +225,27 @@ describe('HOME-01 首页总览', () => {
     renderWithQuery(<HomeView />);
     await screen.findByTestId('home-error');
     expect(screen.getByTestId('home-retry')).toBeInTheDocument();
+  });
+
+  it('漏掉 issue.changed 后，首页圆环在对账间隔内刷新摘要', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let current = { ...summaryA, counts: { ...summaryA.counts, '待规划': 2 } };
+    server.use(
+      http.get('/api/workspaces', () => HttpResponse.json([wsA])),
+      http.get('/api/systems/summary', () => HttpResponse.json({ items: [current] })),
+      http.get('/api/home/focus', () => HttpResponse.json({ items: [] })),
+      http.get('/api/home/focus/candidates', () => HttpResponse.json({ items: [] })),
+      http.get('/api/decisions', () => HttpResponse.json({ decisions: [], counts: { grace: 0, open: 0, stale_open: 0, answered_recent: 0 } })),
+    );
+    const { unmount } = renderWithQuery(<HomeView />);
+    await waitFor(() => expect(screen.getByTestId('home-ring-segment-ws-a-待规划')).toHaveAttribute('data-count', '2'));
+
+    // 模拟服务端已更新，但 issue.changed 丢失：缓存只能靠主动对账发现变化。
+    current = { ...current, counts: { ...current.counts, '待规划': 7 } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await waitFor(() => expect(screen.getByTestId('home-ring-segment-ws-a-待规划')).toHaveAttribute('data-count', '7'));
+    unmount();
+    vi.useRealTimers();
   });
 });
 

@@ -152,6 +152,35 @@ describe('TaskWidgetWindow', () => {
     expect(screen.queryByText('已领取任务')).toBeNull();
   });
 
+  it('reconciles an issue changed without a WebSocket event', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    await screen.findByText('已领取任务');
+
+    // 服务端多了一张已领取进行中任务，但模拟 WS 漏帧；15 秒对账应让卡片自愈出现。
+    issues = [...issues, issue({ id: 'i-late', workspace_id: 'ws-1', title: '漏事件新任务', status: '进行中', claimed_by: 'agent-late' })];
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(await screen.findByText('漏事件新任务')).toBeInTheDocument();
+  });
+
+  it('reconciles workspace status metadata without a WebSocket event', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const previous = statuses['ws-1']!;
+    const view = renderWidget();
+    try {
+      await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+      // 进行中状态被服务端重新分类为 open，但模拟漏掉了 status.changed。
+      statuses['ws-1'] = previous.map((status) => status.name === '进行中' ? { ...status, kind: 'open' } : status);
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('1'));
+    } finally {
+      statuses['ws-1'] = previous;
+      view.unmount();
+    }
+  });
+
   it('shows zero in the ring and supports keyboard expansion', async () => {
     issues = [];
     const user = userEvent.setup();
