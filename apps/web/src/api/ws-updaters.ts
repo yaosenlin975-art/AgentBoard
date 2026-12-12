@@ -162,7 +162,10 @@ function cachedIssue(qc: QueryClient, issueId: string, workspaceId: string): Iss
   return listed.updated_at > detail.updated_at ? listed : detail;
 }
 
-/** issue 缓存写入（updated_at 守卫：更旧的服务端帧不覆盖较新缓存）；counts 同步加减 */
+/** issue 缓存写入（updated_at 守卫：更旧的服务端帧不覆盖较新缓存）；counts 同步加减。
+ * 新建卡（列表已加载但没有该卡）直接 upsert 追加：counts 会 +1，列表也必须跟上，
+ * 否则看板列空而侧栏计数涨（cca73f23）。不能只靠 ['issues',ws] 失效重取补新卡——
+ * 它会被 ws.ts 的 PERF-8 400ms 去重吞掉，或撞上创建提交前的陈旧快照，staleTime:Infinity 下不自愈。 */
 function writeIssue(qc: QueryClient, issue: Issue): void {
   const before = cachedIssue(qc, issue.id, issue.workspace_id);
   qc.setQueryData(['issue', issue.id], (existing: Issue | undefined) => {
@@ -172,7 +175,8 @@ function writeIssue(qc: QueryClient, issue: Issue): void {
   qc.setQueryData(['issues', issue.workspace_id], (existing: readonly Issue[] | undefined) => {
     if (!existing) return existing;
     const current = existing.find((item) => item.id === issue.id);
-    if (!current || issue.updated_at < current.updated_at) return existing;
+    if (!current) return [...existing, issue];
+    if (issue.updated_at < current.updated_at) return existing;
     return existing.map((item) => (item.id === issue.id ? issue : item));
   });
   if (before !== undefined && before !== null && issue.updated_at < before.updated_at) return;
