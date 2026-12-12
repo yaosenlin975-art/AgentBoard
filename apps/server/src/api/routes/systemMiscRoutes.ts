@@ -20,6 +20,7 @@ import { ApiError, NotFoundError } from '../../errors.js';
 import { centerSnapshotDir, exportCenterSnapshot, validateCenterSnapshot } from '../../services/centerSnapshot.js';
 import { listSkills } from '../../services/skills.js';
 import { getCachedClis } from '../../services/cliDetect.js';
+import type { ReadCliSnapshot } from '../../services/cliSnapshot.js';
 import { buildMcpInfo } from '../../services/mcpInfo.js';
 import { readSettings } from '../../config.js';
 import { appendClientErrorLog } from '../../services/clientDiagnosticsLog.js';
@@ -29,6 +30,7 @@ export interface SystemMiscRouterDeps {
   /** 中心库：center-snapshot 的源库 */
   db: Db;
   getAdapter: (cliId: string) => AgentAdapter;
+  readClis?: ReadCliSnapshot;
   /** DB-2B：当前进程实际使用的库路径（缺省 db.name；测试注入） */
   currentDbPath: string | null;
   /** SERVER-SINGLETON：实例标识（`/api/version` 输出；测试可注入） */
@@ -182,8 +184,14 @@ export function createSystemMiscRouter(deps: SystemMiscRouterDeps): Router {
   });
 
   // ---- clis ----
-  router.get('/clis', (_req, res) => {
-    res.json(getCachedClis());
+  router.get('/clis', async (_req, res) => {
+    const snapshot = deps.readClis === undefined
+      ? { clis: getCachedClis(), stale: false }
+      : await deps.readClis();
+    // 保持原数组载荷；重探测失败不是「全卸载」，旧值仍可用，退避期持续标记。
+    res.set('X-AgentBoard-Clis-Stale', String(snapshot.stale));
+    if (snapshot.stale) res.set('X-AgentBoard-Clis-Error', 'CLI_DETECT_FAILED');
+    res.json(snapshot.clis);
   });
 
   router.get('/clis/:id/models', async (req, res) => {

@@ -21,6 +21,7 @@ import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
 import { createDecisionRouter } from './decisionRoutes.js';
 import { createHomeFocusRouter } from './homeFocusRoutes.js';
 import type { DraftRunner } from '../services/smartCreateDraft.js';
+import type { ReadCliSnapshot } from '../services/cliSnapshot.js';
 import { createTaskQueue, type TaskQueue } from '../services/taskQueue.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AgentAdapter } from '@agentboard/adapters';
@@ -47,6 +48,8 @@ export interface RouterDeps {
   db: Db;
   attachments: AttachmentStore;
   getAdapter: (cliId: string) => AgentAdapter;
+  /** CLI TTL 快照读取器（createApp 装配；直接路由测试可省略） */
+  readClis?: ReadCliSnapshot;
   /** WS 广播钩子（index.ts 装配 hub.broadcast） */
   broadcast: (event: ServerWsEvent) => void;
   /** KB-GRAPH 页面加载上限（仅测试注入；生产用 GRAPH_MAX_PAGES） */
@@ -235,6 +238,7 @@ export function createRouter(deps: RouterDeps): Router {
     db,
     getAdapter,
     currentDbPath,
+    ...(deps.readClis === undefined ? {} : { readClis: deps.readClis }),
     ...(deps.instance === undefined ? {} : { instance: deps.instance }),
     ...(deps.skillsRoot === undefined ? {} : { skillsRoot: deps.skillsRoot }),
   }));

@@ -28,6 +28,7 @@ import { initSchema } from './db/schema.js';
 import { sweepExpiredLeases } from './services/claim.js';
 import { inspectIssueLabels } from './services/labelIntegrity.js';
 import { getCachedClis, refreshClis } from './services/cliDetect.js';
+import { createCliSnapshotReader } from './services/cliSnapshot.js';
 import { apiNotFound, createRouter, errorHandler } from './api/routes.js';
 import type { DocsDirOverrides } from './knowledge/paths.js';
 import { createWsHub, type WsHub } from './ws/hub.js';
@@ -128,6 +129,12 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
     hub.broadcast({ type: 'clis.changed', clis: getCachedClis() });
   }
 
+  const readClis = createCliSnapshotReader({
+    adapters: options.adapters ?? ADAPTERS,
+    onChange: (clis) => hub.broadcast({ type: 'clis.changed', clis }),
+    onError: (error) => appendServerLog(`[clis] refresh failed: ${String(error)}`),
+  });
+
   const app = express();
   // KB-IMG-1：启动后后台回收没有行引用的孤儿图片文件（失败不影响启动）。
   // STORE-4d：走 scoped store——common 页扫中心目录，workspace 页扫各工作区库目录（行按库比对）
@@ -151,7 +158,7 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
     res.setHeader('x-agentboard-version', SERVER_VERSION);
     next();
   });
-  app.use('/api', createRouter({ db, getAdapter, attachments, broadcast: (event) => hub.broadcast(event), knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.taskQueue === undefined ? {} : { taskQueue: options.taskQueue }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
+  app.use('/api', createRouter({ db, getAdapter, attachments, readClis, broadcast: (event) => hub.broadcast(event), knowledgeGraphPageLimit: options.knowledgeGraphPageLimit, ...(options.knowledgeDocsPaths === undefined ? {} : { knowledgeDocsPaths: options.knowledgeDocsPaths }), skillsRoot: options.skillsRoot, restart: options.restart, draftRunner: options.draftRunner, draftTimeoutMs: options.draftTimeoutMs, voice: options.voice, ...(options.skillsSync === undefined ? {} : { skillsSync: options.skillsSync }), ...(options.taskQueue === undefined ? {} : { taskQueue: options.taskQueue }), ...(options.instance === undefined ? {} : { instance: options.instance }), ...(options.attachmentStorageDir === undefined ? {} : { attachmentStorageDir: options.attachmentStorageDir }) }));
   app.use('/api', apiNotFound);
 
   // P2-01（方向 B §7.3）：启动扫两目录建内存索引 + reconcile 只读报告（fire-and-forget，失败不阻断启动）。
