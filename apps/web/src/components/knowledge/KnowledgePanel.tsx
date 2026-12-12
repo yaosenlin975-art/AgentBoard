@@ -198,6 +198,27 @@ export function KnowledgePanel({
       return api.get<{ items: PageItem[] }>(`/api/knowledge/pages?${recentParams}`);
     },
   });
+  // 48c1f2e9：列表搜索同时命中项目文档（Docs/ 与工作区根下的普通 md，只读来源索引）。
+  // 知识页库与源文件索引是两套数据源；搜索时合并展示，避免「文件明明在 Docs/ 里，知识库却搜不到」。
+  const docHits = useQuery({
+    queryKey: ['knowledge-list-doc-hits', workspaceId, query],
+    enabled: view === 'list' && workspaceId !== null && query !== '',
+    queryFn: () => {
+      const hitParams = new URLSearchParams({ workspace_id: workspaceId!, q: query, limit: '20' });
+      return api.get<{ items: DocSource[]; total: number }>(`/api/knowledge/sources?${hitParams}`);
+    },
+  });
+  const docHitItems = docHits.data?.items ?? [];
+  // 禁用查询 isPending=true 但 fetchStatus='idle'；两者同时成立才算加载中（防空态闪烁）
+  const docHitsLoading = docHits.isPending && docHits.fetchStatus === 'fetching';
+  /** 点击文档命中：带着同一搜索词切到项目文档视图并选中详情（复用既有只读详情面板） */
+  const openDocHit = (doc: DocSource): void => {
+    setDocsDraft(query);
+    setDocsQuery(query);
+    setDocsSelected(doc.id);
+    setDocsBodyDraft(null);
+    setView('docs');
+  };
   // AUDIT-KB（F-14）：选中项不在当前已加载列表里（列表刷新/筛选变化）→ 保持旧内容并标注，不清空
   const selectedOutside = selected !== null && !items.some(item => item.id === selected.id);
   useEffect(() => {
@@ -302,7 +323,7 @@ export function KnowledgePanel({
           <option value="both" disabled={!workspaceId}>当前项目＋公共</option><option value="workspace" disabled={!workspaceId}>当前项目</option><option value="common">公共经验</option>
         </select>
       </label>
-      <input aria-label="搜索知识" value={draft} onChange={e => setDraft(e.target.value)} maxLength={500} placeholder="搜索知识" className={"h-8 rounded-lg border border-hairline bg-surface-card px-2 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent min-w-20 flex-1"} />
+      <input aria-label="搜索知识" value={draft} onChange={e => setDraft(e.target.value)} maxLength={500} placeholder="搜索知识页与项目文档" className={"h-8 rounded-lg border border-hairline bg-surface-card px-2 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent min-w-20 flex-1"} />
       <button className="inline-flex h-8 shrink-0 items-center rounded-lg border border-accent bg-accent-soft px-3 text-xs font-medium text-accent transition-colors hover:bg-accent-soft/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent" type="submit">搜索</button>
       {/* UNSLOP-5：表单内回车即提交（真实快捷键），用键帽呈现 */}
       <span data-testid="knowledge-search-hint" className="hidden items-center gap-1 text-xs text-ink-3 xl:inline-flex" title="按 Enter 搜索">
@@ -443,7 +464,7 @@ export function KnowledgePanel({
         {list.isPending && <Skeleton testId="knowledge-skeleton" rows={3} />}
         {list.isPending && <p className="sr-only">加载中…</p>}
 
-        {!list.isPending && !list.isError && items.length === 0 && (
+        {!list.isPending && !list.isError && items.length === 0 && !(query !== '' && (docHitItems.length > 0 || docHitsLoading)) && (
           query
             ? <EmptyState testId="knowledge-empty" title="没有匹配的知识" hint="换个关键词，或清除搜索后重新浏览" />
             : scope === 'workspace'
@@ -514,6 +535,26 @@ export function KnowledgePanel({
                 <span role="status" aria-live="polite">已到底 · 共 {items.length} 条</span>
               )}
             </p>
+          </div>
+        )}
+
+        {/* 48c1f2e9：搜索时合并展示项目文档命中（Docs/ 与工作区根 md），点击带词切到项目文档详情 */}
+        {query !== '' && docHitItems.length > 0 && (
+          <div data-testid="knowledge-list-doc-hits" className={`min-h-0 overflow-auto ${items.length > 0 ? 'mt-3 max-h-[40%]' : 'flex-1'}`}>
+            <p className="px-1 text-xs font-medium text-ink-2">
+              项目文档 · {docHits.data!.total} 条匹配{items.length === 0 ? '（知识页无匹配）' : ''}
+            </p>
+            <ul className="mt-1 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface-card">
+              {docHitItems.map(doc => (
+                <li key={doc.id} data-testid={`knowledge-doc-hit-${doc.id}`}>
+                  <button type="button" className="block w-full px-3 py-2.5 text-left hover:bg-surface-raised" onClick={() => openDocHit(doc)}>
+                    <span className="block truncate text-sm font-medium text-ink">{doc.title}</span>
+                    <span className="mt-1 block truncate font-mono text-xs text-ink-3">{docWorkspaceRelPath(doc)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 px-1 text-xs text-ink-3">来自仓库根目录与 Docs/，点击在「项目文档」中查看</p>
           </div>
         )}
       </div>
