@@ -96,7 +96,8 @@ describe('智能创建（SMART-CREATE-UI）', () => {
     // 现场：草稿落进可编辑表单 + warning 清单
     expect(await screen.findByTestId('draft-status')).toBeInTheDocument();
     expect(screen.getByTestId('new-issue-title')).toHaveValue('草稿标题');
-    expect(screen.getByTestId('new-issue-labels')).toHaveValue('web,缺陷');
+    expect(screen.getByTestId('label-chip-web')).toBeInTheDocument();
+    expect(screen.getByTestId('label-chip-缺陷')).toBeInTheDocument();
     const warnings = screen.getByTestId('draft-warnings');
     expect(within(warnings).getByTestId('draft-warning-0')).toHaveTextContent('『本周任务』的筛选依据未明确');
     expect(created).toHaveLength(0); // 未确认不落库

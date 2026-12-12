@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated_at": "2026-12-08T02:14:56.616Z",
+ "generated_at": "2026-12-12T02:39:32.170Z",
  "files": {
   "agent-skill-context-budget.md": {
    "mtimeMs": 1795945844773.0544,
@@ -62,9 +62,17 @@
    "mtimeMs": 1795945844777.974,
    "size": 13355
   },
+  "desktop-new-issue-capture-interaction.md": {
+   "mtimeMs": 1797043172166.861,
+   "size": 3671
+  },
   "docs-source-readonly-index.md": {
    "mtimeMs": 1796210110943.29,
    "size": 11318
+  },
+  "env-board-credential-vault-design.md": {
+   "mtimeMs": 1797033087429.735,
+   "size": 5474
   },
   "error-text-proxy-for-code-version.md": {
    "mtimeMs": 1795945844777.974,
@@ -107,8 +115,8 @@
    "size": 18849
   },
   "opencode-db-retrospect-gap.md": {
-   "mtimeMs": 1796696096611.7034,
-   "size": 8063
+   "mtimeMs": 1796907496581.947,
+   "size": 8578
   },
   "opencode-v2-sse.md": {
    "mtimeMs": 1795945844780.48,
@@ -137,6 +145,10 @@
   "task-fetch-convergence.md": {
    "mtimeMs": 1795945844793.9456,
    "size": 13711
+  },
+  "trial-power-user-critic-20261209.md": {
+   "mtimeMs": 1796821103473.4326,
+   "size": 924
   },
   "windows-nsis-cli-install.md": {
    "mtimeMs": 1795945844793.9456,
@@ -1120,6 +1132,66 @@
    "body_md": "# 桌面端开机自启（安装页勾选）与待验收通知点击跳转\n\n## 意图与为何现在做\n\n现网安装后桌面端不自启，设置页开关显示「已启用」但实际启动项是 CLI 的 vbs，用户拨开关无反应；「卡进入待验收」系统通知点击后无任何动作。三处都是用户可见缺陷，需在 NSIS 携带 CLI 主线（NSIS-CLI-1..4）收口后一并修复。\n\n## 目标\n\n- G1 安装页新增「开机自启」勾选框，默认勾选；勾选则安装时写入指向桌面端 exe 的自启项，卸载时删除。\n- G2 设置页「开机自启」开关只反映桌面端是否为自启目标；owner=cli 时开关显示关闭且可点，点击即接管并启用桌面自启。\n- G3 「卡进入待验收」通知点击后唤醒主窗口并打开对应卡（完整跳转链）。\n\n## 非目标\n\n- 不改 CLI `kb autostart install` 的命令语义与它写入的 vbs 入口（保持「谁显式调用谁写」）。\n- 不改服务端/MCP/数据库/依赖/版本号。\n- 不改便携包行为。\n\n## 反目标\n\n- 不在系统里制造两个自启启动项：桌面与 CLI 继续共用同一 Run 值名 `AgentBoard`，同一时刻只有一个 owner。\n- 不让安装器在卸载后遗留指向已删除 exe 的死启动项。\n\n## 约束与既有系统事实\n\n- Windows 自启入口：`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` 值名 `AgentBoard`（`autostart.rs` WIN_RUN_KEY/WIN_VALUE_NAME）。桌面写入格式 `\"<exe>\" --autostart`；CLI 写入 `wscript.exe \"<repo>\\scripts\\agentboard.vbs\" autostart`。\n- owner 判定：值含 `agentboard.vbs` → cli；含 `--autostart` 且 exe 名匹配 → desktop；否则 other（`classify_windows_value`）。\n- `--autostart` 启动参数已被壳解析：驻留托盘不显示窗口（`main.rs` apply_boot / state.autostart）。\n- Bug1 事实：`read_windows` 里 `status.enabled = owner==\"desktop\" || owner==\"cli\"`，UI `enabled=status.enabled` 驱动开关，`toggle()` 在 owner==cli 时直接 return，导致「开关亮但点不动、实际是 CLI」。\n- Bug2 事实：生成的 `installer.nsi` 全文无 Run 键写入；`tauri.conf.json` 的 bundle.windows 只有 installMode=both + installerHooks。\n- Bug3 事实：`send_desktop_notification(..., None)` 对「卡进入待验收」不传 target；`on_action` 取不到 `DECISION_TARGET_EXTRA` 直接 return；Web 侧仅监听 `agentboard:open-decision`，无 issue 跳转事件。\n- NSIS 模板 hook 注入点：`NSIS_HOOK_PREINSTALL`(677) / `NSIS_HOOK_POSTINSTALL`(3395) / `NSIS_HOOK_PREUNINSTALL`(3440) / `NSIS_HOOK_POSTUNINSTALL`(6181)；`installer-hooks.nsh` 在 line 32 被 include，早于所有页面宏声明；nsDialogs 可用（模板重装页已用 `${NSD_CreateRadioButton}`）。\n- MultiUser：`MULTIUSER_EXECUTIONLEVEL Highest`、`installMode=both`，SHCTX 在安装/卸载上下文解析为 HKCU（当前用户）或 HKLM（所有用户，提权）。\n- tauri-plugin-notification Windows 平台限制（官方文档）：点击仅在 toast 仍在屏幕时上报，移入操作中心后不再上报 `tap`。\n\n## 方案与取舍\n\n### 方案 X（选定）：安装页自定义 nsDialogs 页 + 复用 owner 契约 + 通知带 IssueTarget\n\n- G1：在 `installer-hooks.nsh` 定义 `NSIS_HOOK` 之外的自定义页宏，通过 `MUI_PAGE_CUSTOMFUNCTION` 机制在目录页后插入「开机自启选项」nsDialogs 复选框页（默认勾选）。POSTINSTALL 依勾选写 Run 值：当前用户模式写 HKCU；所有用户模式写 HKLM Run（提权有权限），值指向 `$INSTDIR\\agentboard-desktop.exe --autostart`。PREUNINSTALL（非 /UPDATE）删除对应 Run 值；升级（/UPDATE）保留。\n  - 取舍：不改 Tauri 模板、不引入外部插件，与 CLI-2 PATH 钩子同文件同模式，风险集中在 nsDialogs 页顺序。\n- G2：`read_windows` 的 `enabled` 语义改为「owner==desktop 才为 true」；`AutostartSection` 的 `toggle()` 去掉 `owner==='cli'` 禁用，owner=cli 时开关显示 OFF，点击走 `apply(true, true)` 触发接管确认（复用 `AUTOSTART_TAKEOVER_CONFIRM`）。owner=other 仍保持不可改（不覆盖他人启动项）。\n  - 取舍：owner=cli 时 `enabled` 不再等于「有 AgentBoard 自启」，与旧契约文案不同；需在 `autostart.rs` 单测与 `autostart.ts` 文案同步。\n- G3：新增 `IssueTarget { workspace_id, issue_id }` 与 extra key `agentboardIssueTarget`；「卡进入待验收」通知改为携带第一条 review 的 target（多条时打开第一条，其余仍在窗口看板列可见）；`on_action` 增加对 IssueTarget 的分支，唤醒主窗口后 dispatch `agentboard:open-issue` 事件；Web 侧新增 `open-issue` 监听：切到 board 视图、设当前 workspace、滚动/高亮定位 issue。\n  - 取舍：a 方案（打开具体卡）改动最大，跨 Rust + Web + 单测；受 tauri-plugin-notification Windows「toast 离开屏幕后点击不上报」限制，点击跳转只在 toast 仍显示时有效，移入操作中心后点击不触发——此为上游限制，记录为已知边界，不自行换插件。\n\n### 方案 Y（否）：安装即静默自启、不加勾选框\n少一个页面，但用户无法当场拒绝，且与「尊重用户选择」相悖。\n\n### 方案 Z（否）：让 CLI `kb autostart install` 检测到桌面端时改写为桌面 exe\n彻底统一入口，但改 CLI 命令语义，违反 NSIS-CLI 主线「不改 CLI 命令语义」约束，成本与回归面更大。\n\n## 接口与数据结构\n\n- Run 值（桌面写入）：`\"<$INSTDIR>\\agentboard-desktop.exe\" --autostart`（REG_SZ）。\n- 自启注册位置随安装模式：CurrentUser→HKCU Run；AllUsers→HKLM Run。owner 判定读取 HKCU 与 HKLM，HKCU 优先；桌面设置写入仍限定 HKCU。\n- `AutoStartStatus`：`enabled` 新语义 = owner==\"desktop\"。\n- 通知 extra：`agentboardDecisionTarget`（保留）+ 新增 `agentboardIssueTarget`。\n- Web 事件：新增 CustomEvent `agentboard:open-issue`，detail = `{workspaceId, issueId}`；pending 变量 `__AGENTBOARD_PENDING_ISSUE__`。\n\n## 关键流程\n\n1. 安装：Welcome→License→(重装页)→Directory→**AutostartOptIn(新)**→StartMenu→InstFiles→Finish。POSTINSTALL 读勾选变量写 Run 值 + 现有 PATH 钩子。\n2. 设置页开启（owner=cli）：点开关→confirm 接管→`autostart_set(enabled:true, takeOver:true)`→写桌面 Run 值→回读 owner=desktop、enabled=true、开关 ON。\n3. 通知点击：轮询发现新 review→发通知带 IssueTarget(首条)→用户点 toast→on_action 取 IssueTarget→wake_main_window→dispatch open-issue→Web 切看板定位该卡。\n\n## 验收方式\n\n- 静默安装 `/S /CurrentUser /D=<临时>`：HKCU Run 出现指向临时 exe 的 `--autostart`；`/S /AllUsers` 需提权，验证写 HKLM（若测试环境无法提权则记未验证）。\n- 卸载 `/S`：对应 Run 值被删除；`/UPDATE` 保留。\n- 设置页：owner=cli 时开关显示 OFF 且可点，接管后 owner=desktop 且 enabled=true；owner=other 不可改。\n- `autostart.rs` 单测：新 `enabled` 语义、HKLM 识别；`autostart.ts`/`AutostartSection` 测试更新。\n- 通知：新增 Rust 单测（IssueTarget 序列化、decision_target_for_action 分支）；Web `open-issue` 事件处理测试（仿 decisionNotify.test.tsx）。\n- 真实点击跳转受 Windows toast 存活期限制，记为手动验收项，标注上游限制。\n\n## 风险与回滚\n\n- 风险1：nsDialogs 自定义页插入顺序与 MUI_PAGE 宏交互可能编译失败或页序错乱。缓解：先 makensis 编译探针，失败回退为「安装即默认自启（不加页）」并回报。\n- 风险2：AllUsers 安装通过 `SHCTX` 写 HKLM Run，并依赖安装器提权；本机未在隔离提权环境验证该分支。设置页可读取 HKLM owner，但自启切换只写 HKCU。\n- 状态3：已解决。`read_windows` 读取 HKCU 与 HKLM，HKCU 优先；AllUsers 桌面 owner 可被设置页识别。\n- 风险4：tauri-plugin-notification 上游限制导致「操作中心点击不跳转」，非本设计可解，验收区分 toast 内点击（应生效）与操作中心点击（不保证）。\n- 回滚：G1 钩子页与 Run 写入集中在 installer-hooks.nsh，可整体撤；G2/G3 为独立代码提交，逐卡 revert。\n\n## 实现落地\n\n- G1：安装器在目录页后插入默认勾选的 nsDialogs 自启页；静默安装采用默认勾选。安装使用 `SHCTX` 写 `Run\\AgentBoard`，目标为桌面 exe 加 `--autostart`；卸载只移除与当前安装目录完全匹配的值，升级不改写。\n- G2：owner 读取 HKCU 与 HKLM，HKCU 优先；`enabled` 只在 owner 为 desktop 时为 true。桌面设置写 HKCU；owner 为 CLI 时通过确认接管同名 Run 值。\n- G3：通知 extra 使用 `agentboardIssueTarget`，内容序列化为 `{workspaceId, issueId}`。仅 `tap` 动作接受目标；壳唤醒主窗口并派发 `agentboard:open-issue`，Web 侧切换 workspace、聚焦 issue 并打开详情。\n- Windows 通知的点击回调只在 toast 横幅仍显示时送达；进入操作中心后点击不保证触发。\n"
   },
   {
+   "fileName": "desktop-new-issue-capture-interaction.md",
+   "meta": {
+    "id": "313cdf1d-580c-421b-ad86-31581d25df45",
+    "slug": "desktop-new-issue-capture-interaction",
+    "title": "桌面新建任务浮窗与截图交互修复设计",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "ui",
+    "category": "design",
+    "landed": "proposed",
+    "sources": [
+     {
+      "source_id": "native-hotkey-baseline",
+      "source_type": "file",
+      "locator": "desktop/src-tauri/src/main.rs",
+      "captured_at": 1797043140714,
+      "content_hash": "1e65b30b258b5a1182e46a78d09c08966280542d4543126c1eaa1afa10424c1d"
+     },
+     {
+      "source_id": "capture-cancel-baseline",
+      "source_type": "file",
+      "locator": "apps/web/src/components/capture/CaptureWindow.tsx",
+      "captured_at": 1797043140714,
+      "content_hash": "5bc5c2127a4814fb7b1efc74c7eeefcadaa5a10b8f824aeefc446e45dd7420f7"
+     },
+     {
+      "source_id": "capture-pointer-baseline",
+      "source_type": "file",
+      "locator": "apps/web/src/components/capture/CaptureEditor.tsx",
+      "captured_at": 1797043140714,
+      "content_hash": "93128ca38e73806febfb6448910f8625016d1a876eadd0309ed8363892565237"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "native-hotkey-baseline",
+      "locator": "desktop/src-tauri/src/main.rs:549-574"
+     },
+     {
+      "source_id": "capture-cancel-baseline",
+      "locator": "apps/web/src/components/capture/CaptureWindow.tsx:318-337"
+     },
+     {
+      "source_id": "capture-pointer-baseline",
+      "locator": "apps/web/src/components/capture/CaptureEditor.tsx:102-110,182-239,313-350"
+     }
+    ],
+    "content_hash": "10045d5dbb7f7091b872aa215b9752b74ea2c6545d3f5b1f88b26babd956b257",
+    "expires_at": null,
+    "created_at": 1797043172160,
+    "updated_at": 1797043172160,
+    "created_by": "agentboard-mcp",
+    "updated_by": "agentboard-mcp",
+    "change_note": ""
+   },
+   "body_md": "## 用户确认的行为\n\n- 全局新建任务快捷键打开独立的原生小浮窗，复用看板现有表单与工作区选择；不拉起主窗，也不先截图。主窗内的 `＋` 不变。重复按键复用窗口，不并行堆叠、不丢尚未提交的内容。\n- 全屏截图建单：`×`（及同阶段的 Esc）结束本次流程，关闭窗口并清理本次截图状态；不携带原图、上传或创建。`✓` 裁图后照旧进入居中小浮窗。其它手动打开的表单不受影响。\n- 全屏工具图标可辨识，有悬停名称；画完即选中，之后仍可点选并改颜色、拖动、由手柄改大小、删除。\n- 移动和缩放选区以按下时的选区和指针为基准；由显示像素换算至截图像素一次，保持画面、选区和导出同坐标系。在边界可限位，但不在上次渲染结果上重复叠加位移。\n\n## 最小实现边界\n\n共享表单与独立窗口分别复用现有入口。快捷键的原生窗与截图窗分离，不把主看板整页克隆到浮窗，也不增加 REST 或数据库契约。截图取消走既有关闭桥接，成功后使用既有表单收缩命令。工具按钮独立正确的盒尺寸与内边距；选区与标注手柄分别命中，真实指针捕获与清理不依赖偶然的事件目标。\n\n## 验收与回滚\n\n- 独立窗在主窗前台、后台、最小化和托盘隐藏状态分别验证；核查工作区、重复快捷键、成功提交与取消。已建任务同步由卡 `cca73f23` 单独验证。\n- `×` 不建立任务、不上传截图，`✓` 仍保留正确裁切和居中表单；验证截图后再开普通新建不会看到上一轮截图。\n- 真实 WebView/浏览器检查图标可见尺寸、点选与所有标注操作；覆盖正常和高 DPI，以及同一拖动终点在不同 pointermove 频率下结果一致的属性回归。测不到的 Windows 实机项单独报告。\n- 只修改上述交互，不扩展为全局布局/性能改造；两个实现卡独立提交，必要时按卡回退。通过前置回归后再跑既有双产物构建，不覆盖安装当前实例。"
+  },
+  {
    "fileName": "docs-source-readonly-index.md",
    "meta": {
     "id": "209ee67a-8ac5-405d-b51e-4ceeaf91291b",
@@ -1252,6 +1324,84 @@
     "change_note": ""
    },
    "body_md": "# 普通项目文档只读索引\n\n## 落地情况（2026-12-02）\n\n服务端与前端已落地（提交 173e2ca8、7d970e98）：`apps/server/src/knowledge/sourceIndex.ts` 扫描 Docs/**/*.md，按 mtime+size 差量刷新，id=rel_path sha256 前 16 位；`apps/server/src/knowledge/search.ts` 提取 trigramsOf/bm25Rank 共用；`apps/server/src/api/knowledgeRoutes.ts` 新增 `GET /api/knowledge/sources` 与 `/sources/detail`；`KnowledgePanel.tsx` 增加「项目文档」视图。详情读取前重跑 realpath 校验（sourceIndex.ts:129-146），未知 id 返回 404 `KNOWLEDGE_SOURCE_NOT_FOUND`，symlink 一律拒绝。验证：knowledgeSources.test.ts 5/5 通过，server build tsc exit0，web 测试绿。\n\n原 partial 缺口已关闭（2026-12-02）：`Docs/api.md` §11 已补 `GET /api/knowledge/sources` 与 `/sources/detail` 完整契约（参数/返回/错误码，与 `knowledgeRoutes.ts:220-239` 一致）；symlink 逃逸用例（`knowledgeSources.test.ts` TOCTOU 回归）在本机真实执行通过（不再 skip），并新增 junction 目录逃逸用例（Windows 无需特权创建）覆盖「Docs 子目录被换成指向外部的链接目录」路径。无剩余缺口。\n\n## 结论\n\n`Docs/**/*.md`（仓库内项目资料，105 篇 / 11 个子目录）作为**只读来源索引**接入知识库；`.agentboard/Docs` 继续由既有 managed knowledge 独占，不合并、不互相写。\n\n普通文档不生成 front matter、不生成 slug、不进 managed knowledge 的检索/星图/读写链路，只作为独立可读列表与详情。\n\n## 为什么这样切\n\n| 维度 | 现状 | 方案 |\n| --- | --- | --- |\n| 事实源 | `.agentboard/Docs/*.md` 有 front matter，是 managed knowledge 唯一事实源 | 不动 |\n| 普通 `Docs/` | 105 篇裸 md，无 front matter，无任何索引 | 新增独立只读索引 |\n| 重复 | 无 | 普通 `Docs/` 与 `.agentboard/Docs` 路径不相交，天然不重复 |\n\n原卡设想「自动补 front matter → 转正为知识页 → 同权读写」被否：它会把 105 个文件塞进 19 字段 front matter 契约，产生 slug 冲突（同名 basename 有 4 组）、写回污染项目源文件、且 reconcile 的 409 语义无处安放。\n\n## 数据模型\n\n新增 `DocSource`（独立类型，不复用 `KnowledgePage`）：\n\n```\nid            string    // sha256(relPath) 前 16 位十六进制，路径移动即变更\nworkspace_id  string\nrel_path      string    // 归一化 POSIX 相对路径，如 designs/spec-2026-11-14-knowledge-file-first.md\ntitle         string    // 首个 H1 标题；无 H1 用文件名去扩展名\nbytes         number\nmtime_ms      number\ncontent_hash  string    // sha256(文件字节)，用于刷新判定\n```\n\n身份 = `workspace_id + rel_path`。不用 slug：文件名会冲突，路径是唯一自然键。\n\n## 服务端\n\n新增 `apps/server/src/knowledge/sourceIndex.ts`：\n\n- `DocSourceIndex(workspacePath)`：递归扫描 `<workspacePath>/Docs`，只收 `*.md`，跳过隐藏目录项、跳过 symlink、跳过非普通文件。\n- 扫描用 `node:fs/promises.readdir(path, { withFileTypes: true })` 手工递归，**不引入 glob 依赖**。\n- 缓存：首次全量扫描建索引；每次请求前按 `mtime_ms` 差量刷新（新增/修改/删除各自处理），沿用 `DocsIndex.ensureFresh` 的「索引非事实源」口径。\n- `title` 提取：正文首个 `# ` 标题行；无则文件名去 `.md`。\n- 检索：把 `trigramsOf` / `bm25Rank`（现 `apps/server/src/knowledge/index.ts:497,505`，模块内私有）提取到 `apps/server/src/knowledge/search.ts` 供两边共用，参数口径不变（title 权重 5 / body 1，k1=1.2 b=0.75，score 取负、越小越相关）。普通来源走同一套排序，避免两套相关度定义。\n\n新增端点（`apps/server/src/api/knowledgeRoutes.ts`）：\n\n| 方法 | 路径 | 参数 | 返回 |\n| --- | --- | --- | --- |\n| GET | `/api/knowledge/sources` | `workspace_id`（必填）、`q`（可选）、`limit`（默认 50，上限 200）、`offset` | `{ items: DocSource[], total, limit, offset }` |\n| GET | `/api/knowledge/sources/detail` | `workspace_id`（必填）、`id`（必填） | `{ source: DocSource, body_md }` |\n\n- `workspace_id` 必须对应到真实工作区（复用既有 `getWorkspaceRow`），根路径由服务端从工作区行推导，**不接受客户端传绝对路径或根目录**。\n- 详情按 `id` 在索引内查得 `rel_path`，再读文件；读前重跑与 `apps/server/src/services/fileOpener.ts:124-176` 同口径的校验：路径必须在 `<workspacePath>/Docs` 内、无 `..` 段、realpath 不逃逸（含 symlink）、是普通文件、扩展名 `.md`。\n- 未知工作区返回 404（不同于既有 `/search` 的空集语义，因为来源目录本身就是工作区资产）；未知 `id` 返回 404；越界路径返回 400 且不回显绝对路径。\n- 只读：这套端点没有任何写副作用，不提供 revise / rename / delete。\n\n## 前端\n\n`apps/web/src/components/knowledge/KnowledgePanel.tsx` 增加「项目文档」视图：\n\n- 独立列表：标题 + 相对路径 + 修改时间；支持关键词搜索（走 `/api/knowledge/sources?q=`）。\n- 独立详情：只读正文，用 `apps/web/src/lib/markdown.tsx` 的 `MarkdownView`（该模块不启用原始 HTML，渲染失败退回纯文本），加现成 `OpenPathButton`（`apps/web/src/components/knowledge/KnowledgePageDetail.tsx:311`）打开原文件。\n- 普通来源详情不出现知识页的编辑、归档、星标、引用管理控件。\n- 不把普通来源塞进既有 `/api/knowledge/search` 与 `/api/knowledge/pages` 响应，避免破坏 `KnowledgePage` 契约。\n\n## 边界\n\n- 不改 `.agentboard/Docs` managed knowledge 的任何行为、接口、文件布局。\n- 不写任何普通 `Docs/` 文件，不生成 front matter、`.index.json`、锁文件。\n- 不新增 npm 依赖（不引入 fast-glob：其 4.0.0 要求 Node `^22.13.0 || >=24`，项目 `engines.node>=20` 不兼容）。\n- 不改既有 `/api/knowledge/search`、`/api/knowledge/pages`、`/api/knowledge/graph` 契约。\n\n## 验收\n\n1. 端点契约测试：列表返回 105 篇中当前工作区可见的普通 md，含 `rel_path`、`title`、`content_hash`；`q` 命中标题与正文；`limit`/`offset` 分页正确。\n2. 安全测试：`..` 逃逸、绝对路径、symlink 逃逸、非 `.md`、非普通文件一律被拒且不回显绝对路径；未知 `workspace_id` / `id` 返回 404。\n3. 只读性测试：整套流程后 `Docs/` 下文件 mtime 与内容哈希不变，无新文件生成。\n4. 前端测试：列表渲染、搜索、详情正文渲染、打开原文件按钮请求参数正确；页面无知识页专属写操作控件。\n5. 回归：既有 knowledge 相关测试与 web 测试全绿。\n\n## 未决\n\n- 详情接口的 `id` 用内容哈希还是路径哈希：定稿为**路径哈希**（内容变化不应换 id）。\n- 搜索是否支持中文分词：沿用现有 trigram 口径，不额外做分词。"
+  },
+  {
+   "fileName": "env-board-credential-vault-design.md",
+   "meta": {
+    "id": "1f0ffcc4-11b5-4982-b7a8-e766e58111f7",
+    "slug": "env-board-credential-vault-design",
+    "title": "env-board 设计：凭据仓库 + 显式注入工具",
+    "revision": 4,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "infra",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:tools.js",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/src/host/tools.js",
+      "captured_at": 1796940000000,
+      "content_hash": "c58f62214430f3283c31283b1dd91ffade8f8fc8602df3c457c15085734e6694"
+     },
+     {
+      "source_id": "file:store.js",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/src/host/store.js",
+      "captured_at": 1796940000000,
+      "content_hash": "8946bf809e2f9d871194c1bbaa70878ce318a841b445ec7e406d8788a373a0ca"
+     },
+     {
+      "source_id": "file:index.js",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/src/host/index.js",
+      "captured_at": 1796940000000,
+      "content_hash": "62014447db75a12e3ba58e457147eacb6010682ebb6f375c36be06f71a106ea3"
+     },
+     {
+      "source_id": "file:client.js",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/src/client.js",
+      "captured_at": 1796940000000,
+      "content_hash": "056ffbdd92c64dbf3666d79b5189651c2f80b6adec9dcbac3bd4be705d887f54"
+     },
+     {
+      "source_id": "file:README.md",
+      "source_type": "file",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/README.md",
+      "captured_at": 1796940000000,
+      "content_hash": "748cebb1aefd5b2e79b28dae694affad9028f5b1450b507780f28d201f630639"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:tools.js",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/src/host/tools.js:86-105"
+     },
+     {
+      "source_id": "file:tools.js",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/src/host/tools.js:146-169"
+     },
+     {
+      "source_id": "file:store.js",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/src/host/store.js:78-85"
+     },
+     {
+      "source_id": "file:README.md",
+      "locator": "D:/WorkSpaces/dsh-plugins/dsh-env-board/README.md:23"
+     }
+    ],
+    "content_hash": "7d201141ea036d9b5df2be6e6c578e504c3eadb42f0f508c3fcb24b5a089769d",
+    "expires_at": null,
+    "created_at": 1796995404619,
+    "updated_at": 1797033087427,
+    "created_by": "agentboard-mcp",
+    "updated_by": "agentboard-mcp",
+    "change_note": "导出开关落地并真机验收：默认不导出、开关即时生效；补数据模型与边界"
+   },
+   "body_md": "# env-board 设计：凭据仓库 + 显式注入工具\n\n> 状态：landed（真机验收通过）。最后更新：每键「导出到宿主进程」开关落地。\n\n## 一句话\n\nenv-board 是凭据仓库：用户在 GUI 里维护值，agent 通过 `env_board_exec` 把值带进一次性命令的环境；工具输出永不返回明文。值默认不进入宿主 `process.env`。\n\n## 为什么以前\"读不到\"\n\n1. 工具从未注册：`src/host/index.js` 只 `inject = ['profileContext']` 却手动 `tools.apply(ctx)`；`tools.js` 的 `inject = ['tools','envBoard']` 因不是独立 Cordis 条目而失效，`ctx.tools` 取不到被 `typeof` 判空静默跳过。\n2. `ctx.shell.run(...)` 在 0.2.2-rc.5 不存在：只有 `resolve(request)` + `execute(spec)` + `await handle.result()`。\n3. Cordis 未 inject 访问 `ctx.<service>` 会抛 `cannot get property \"x\" without inject`；`ctx.get(name)` 才是无 inject 读法。\n4. 宿主 `ctx.logger.warn` 无文件 sink，日志里查不到那条 warn 属正常。\n\n## 数据模型\n\n`<dsh-home>/env-board/env-board.json`（AES-256-GCM，全 profile 共享）解密后是 JSON 对象：变量名 → 值；保留键 `__notes__`（备注）、`__exported__`（导出名单，字符串数组，空时省略）。\n\n- 默认**不导出**：值只存库，不进宿主 `process.env`。\n- `exported=true` 的键才写入 `process.env`，普通子进程按继承规则可见。\n- `env_board_exec` 始终看到全部键，与导出开关无关。\n- `applyStartup` 只注入导出键；板上未导出且宿主环境里值与板上相同的残留会被清掉，值不同的（用户真实环境变量）保留。\n\n## 工具面\n\n| 工具 | 说明 |\n|---|---|\n| `env_board` | `list`（键名/hasValue/len/exported/备注，无明文）/ `get`（明文，逐次批准，会进上下文）/ `set`（第 4 参 `exported`）/ `export`（只切开关）/ `delete` |\n| `env_board_exec` | 唯一能在一条命令里拿到完整面板（含敏感命名键）的通道 |\n\n## 真机验证\n\n| 项 | 结果 |\n|---|---|\n| 工具注册 | 新会话工具表出现 env_board / env_board_exec |\n| 默认关 | `CCR_EXPORT_OFF` 在普通 bash 长度 0，在 exec 内 16 |\n| 显式导出 | `CCR_EXPORT_ON` 普通 bash 长度 16 |\n| 开关即时性 | `export=true` 后普通 bash 立刻 16，`export=false` 后立刻 0，无需重启 |\n| 写/删 | 临时键建→list→delete→注入通道内归零，无残留 |\n| 单测 | `node --test --test-isolation=none test/*.test.mjs` 41/41 |\n\n## 已知边界\n\n- 导出开关只管\"进不进宿主进程环境\"，不管宿主自身的敏感名过滤（TOKEN/SECRET/PASSWORD 类键在普通 bash 仍为空）。\n- 旧的 7 个键在本次改造前已被写进 `process.env`，重启前仍在宿主环境里；重启后按默认不导出被清理。需要启动期读 env 的 MCP/插件，必须在面板里为对应键打开导出。\n- 人设工具名单能否控制 `env_board_exec` 可见性未逐人设验证（工具名稳定，机制上可配）。\n\n## 验收\n\n1. agent 用面板凭据在 exec 子进程里取到值 ✓\n2. 工具输出/上下文无明文 ✓\n3. agent 可新增/修改/删除键、切换导出 ✓\n4. 默认不导出、开关即时生效 ✓\n"
   },
   {
    "fileName": "error-text-proxy-for-code-version.md",
@@ -2093,7 +2243,7 @@
     "id": "d21f32f8-4a11-4130-a3e5-653b70916d77",
     "slug": "opencode-db-retrospect-gap",
     "title": "复盘数据缺口三线调研：opencode.db 收缩与遗留表迁移、kb CLI 选项矩阵、dsh-plugins DSH_HOME 事故",
-    "revision": 1,
+    "revision": 2,
     "scope": "workspace",
     "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
     "status": "active",
@@ -2169,15 +2319,15 @@
       "locator": "cmd:python .tmp-research/_scan_asar.py（app.asar 209MB 字节扫描，resolveDshHome/nonEmpty 命中均为守卫式）"
      }
     ],
-    "content_hash": "9b796ad30891feeb47aac14199526ef24a2e1aeb092b280d1ef0ffdab9685ff0",
+    "content_hash": "f042dfa609565a91541434d4997bd5c58c226364382b4886c9a3b301d672743a",
     "expires_at": null,
     "created_at": 1796696096604,
-    "updated_at": 1796696096604,
+    "updated_at": 1796698361789,
     "created_by": "swing-d-review",
     "updated_by": "swing-d-review",
     "change_note": ""
    },
-   "body_md": "# 复盘数据缺口三线调研（opencode.db / kb CLI / dsh-plugins 一致性）\n\n来源卡 5dec806b（2026-12-07 复盘发现），本页为只读调研后的技术结论。\n\n## 1. opencode.db：遗留表 → session_message/session_part 迁移评估\n\n- 库文件 `C:\\Users\\31633\\.local\\share\\opencode\\opencode.db`，52,065,431,552 B；journal_mode=wal，page_size=4096，page_count=12,711,287，freelist_count=12,584,282 → **空闲页 51,545,219,072 B（99.05%）**，活数据 ≈520 MB。\n- 52GB 不是数据大，是删数据留下的空闲页；auto_vacuum=0（sqlite 3.40.1）下 OS 无法回收。收缩路径只有两条：① 停写窗口内 `VACUUM`（需临时空间 ≈ 活数据大小）；② `VACUUM INTO` 出新库再原子替换。dbstat 虚表不可用（`no such table: dbstat`），页级画像只能靠 pragma。\n- 遗留表 `message`(2951 行/payload 153MB)、`part`(12801/30MB)：12-07 窗口 0 行，time_created 上限 1792569327033。活跃表 `session_message`(30758/61MB)、`session_part`(43308/139MB)，PK=(message_id, ordinal)，session_part 起点 1795530776231（≈2026-11-22 起）。payload 为 JSON（type/tool/state）。\n- 交叉验证：session_message 内 legacy_id 与 message 表 id 重叠 2890/2951（98%）→ 遗留内容已被新表覆盖，确认无消费方后可归档 DROP（省 183MB）。\n- 结论：任何按旧表写的复盘/统计脚本已查不到近期数据，须改读 session_message/session_part。其他表：kv 147 行 46MB、session_search_* 为 FTS5 影子表族、event/blob/blob_v2/session_share/permission/job/machine/workspace 等 13 张表 0 行。\n\n## 2. kb CLI 选项矩阵（12-07 实测）\n\n- `show`：`--mark-read`、`--comments <n|all>`（缺省 5、未读优先）、`--description-max-chars`（缺省 12000 上限 40000）、`--description-offset`；多 id 为摘要视图；不支持 `--workspace`。\n- `claim/work/start`：`--request-id` 幂等、`--no-knowledge`、`--knowledge-query`、`--allow-cross-workspace`；start 返回紧凑工作包（fence/DEPS/KNOWLEDGE）。\n- `release`：单卡或 `--ids-file` 批量、`--dry-run`、`--fence`；`comment`：`--stdin`、`--image` ≤5 张、`--request-id`，作者记 `agent:<KB_AGENT>`。\n- `create-issue`：`--title-stdin`、`-d/--description-stdin/--file` 互斥、`--allow-empty`、`--status <待规划|待验收>`、`-p/-l/--parent/--due/--workspace`、`--request-id`。\n- `done`：`--notes`、`--scope`、`--close`（待验收+关闭一步）、`--close-record --changelog-title --type 新增|修复|调整 --knowledge-page <id>`、`--design-not-advanced`；`update` 走 `--expected_updated_at` CAS。\n- `decisions --issue <id>` 是跨工作区取决策详情的唯一路径（`decision <id> --workspace` 不支持）；`decisions --all` 不存在，需逐工作区循环；`stats` 一次返回五状态计数；`grep` 本地检索不读 .gitignore。\n- 坑：kb 错误走 stderr，PowerShell `2>&1` 合流产生 RemoteException 噪音（不影响内容）。\n\n## 3. dsh-plugins 垃圾文件与数据一致性\n\n- 实况：根 `undefined/` 为目录（内含 `personas/index.json` 1,985,106B、12-08 08:01 仍在被写 + market-cache/ 结构与正常数据目录一致）；`dsh-personas/undefined/` 同构（12-06）；根 `makeNode` 0B 文件。\n- 根因链（部分确认）：`dsh-personas/src/host/workbuddy.js:31-35` 的 `dshHome(env)`：`env.DSH_HOME !== undefined && env.DSH_HOME !== '' ? override : join(homedir(), '.dsh')` —— 守卫了 undefined/空串，但若 DSH_HOME 被赋成字符串 `\"undefined\"`，`join(\"undefined\", \"personas\")` 变相对路径落到进程 cwd。真库 `C:\\Users\\31633\\.dsh\\personas\\index.json`（12-08 09:31）与坏目录并行写入 → 正常/异常进程并存，异常进程 cwd=dsh-plugins。\n- harness 侧已排除：app.asar（209MB）字节扫描确认核心读取点 `resolveDshHome → resolveRoot(configured, env, DSH_HOME_ENV, defaultDshHome)` 与 `nonEmpty(process.env.DSH_HOME) ?? join(homedir(),'.dsh')` 均为守卫式，bundle 内无字符串化赋值路径；dsh-harnessmm python runner 用 tempfile 临时 home；Node spawn env 值为 undefined 时该键被静默丢弃，不会产生字符串 `\"undefined\"`。\n- **真凶未定论**：需按「写入时刻正在运行且 cwd=dsh-plugins 的进程」锁定，怀疑某个 CLI 包装器把未定义的 `${DSH_HOME}` shell 插值成字面 `\"undefined\"`。\n- `makeNode` 名字本身不是垃圾代码：`dsh-session-tree/src/dom.js:91` 的正常函数；根目录 0B 文件是 shell 重定向事故残留。\n- 卡面 12-07 记载的 changelog 重复（fc514ac2/580b4d3c 同文、同 commit 38b36c7c）与旧卡 91e73f56→8ccfc59e 替代，本次在当前 changelog 列表首页未复现，口径以卡面记载为准。\n\n## 4. 方法坑\n\n- context-insights jsonl 的 `tools[]` 是清单不是调用计数，不可用于统计调用次数。\n- `ELECTRON_RUN_AS_NODE=1` 下 `fs.readFileSync` 直读 asar 报 ENOENT（asar 协议限制）；用 Python 字节扫描 asar 文件体可行。\n- opencode.db 这类大库画像用 `PRAGMA`（page_count/freelist_count/journal_mode）+ 定点 count，不要全表扫描。\n"
+   "body_md": "# 复盘数据缺口三线调研（opencode.db / kb CLI / dsh-plugins 一致性）\n\n来源卡 5dec806b（2026-12-07 复盘发现），本页为只读调研后的技术结论。12-08 第二轮修订：补 DSH_HOME=undefined 事故溯源（第 1–4 轮交叉取证）。\n\n## 1. opencode.db：遗留表 → session_message/session_part 迁移评估\n\n- 库文件 `C:\\Users\\31633\\.local\\share\\opencode\\opencode.db`，52,065,431,552 B；journal_mode=wal，page_size=4096，page_count=12,711,287，freelist_count=12,584,282 → **空闲页 51,545,219,072 B（99.05%）**，活数据 ≈520 MB。\n- 52GB 不是数据大，是删数据留下的空闲页；auto_vacuum=0（sqlite 3.40.1）下 OS 无法回收。收缩路径只有两条：① 停写窗口内 `VACUUM`（需临时空间 ≈ 活数据大小）；② `VACUUM INTO` 出新库再原子替换。dbstat 虚表不可用（`no such table: dbstat`），页级画像只能靠 pragma。\n- 遗留表 `message`(2951 行/payload 153MB)、`part`(12801/30MB)：12-07 窗口 0 行，time_created 上限 1792569327033。活跃表 `session_message`(30758/61MB)、`session_part`(43308/139MB)，PK=(message_id, ordinal)，session_part 起点 1795530776231（≈2026-11-22 起）。payload 为 JSON（type/tool/state）。\n- 交叉验证：session_message 内 legacy_id 与 message 表 id 重叠 2890/2951（98%）→ 遗留内容已被新表覆盖，确认无消费方后可归档 DROP（省 183MB）。\n- 结论：任何按旧表写的复盘/统计脚本已查不到近期数据，须改读 session_message/session_part。其他表：kv 147 行 46MB、session_search_* 为 FTS5 影子表族、event/blob/blob_v2/session_share/permission/job/machine/workspace 等 13 张表 0 行。\n\n## 2. kb CLI 选项矩阵（12-07 实测）\n\n- `show`：`--mark-read`、`--comments <n|all>`（缺省 5、未读优先）、`--description-max-chars`（缺省 12000 上限 40000）、`--description-offset`；多 id 为摘要视图；不支持 `--workspace`。\n- `claim/work/start`：`--request-id` 幂等、`--no-knowledge`、`--knowledge-query`、`--allow-cross-workspace`；start 返回紧凑工作包（fence/DEPS/KNOWLEDGE）。\n- `release`：单卡或 `--ids-file` 批量、`--dry-run`、`--fence`；`comment`：`--stdin`、`--image` ≤5 张、`--request-id`，作者记 `agent:<KB_AGENT>`。\n- `create-issue`：`--title-stdin`、`-d/--description-stdin/--file`、`--parent`、`--labels`、`--priority`；`dep add/del` 用完整 UUID 建/删依赖边；`list-tasks` 支持 `--all-status --raw-json`。\n- `knowledge`：`create`（`--category` design|solved|pinned|open + `--domain` 必填 + `--landed`）、`revise`（CAS：`--expected-revision`）、`show`、`list`（`--scope` 必填）。\n- `changelog`：`create --workspace <id|名> --type 新增|修复|调整 --stdin`。\n- 已知坑：`kb.cmd` shim 会把参数里的 `|` 当管道拆参（假错 `'D:\\Program' is not recognized`、exit 255 碎片执行）；中文标题经 PowerShell 管道传 `--title-stdin` 报 U+FFFD，须 bash `cat |` 或 python subprocess `input=utf-8` 直传；MCP `ask_decision` 假成功不落库禁用；决策只能挂待规划/无主卡。\n\n## 3. dsh-plugins DSH_HOME=\"undefined\" 事故与数据一致性\n\n- 事实：`D:\\WorkSpaces\\dsh-plugins\\undefined\\` 目录被创建（created 12-07 18:10:22），root `index.json`（1,985,106 B）lastWrite 12-08 08:01:51，`undefined\\personas\\index.json` lastWrite 12-08 09:34:27，另有 market-cache。\n- 机理：字面目录名 `\"undefined\"` = 某处把未定义变量 `String(undefined)` 拼进了 DSH_HOME 相关路径，产物被当成 DSH 家目录使用（index.json/personas 缓存均为该插件链路的真实产物）。\n- 溯源（12-08 四轮交叉取证，全部只读）：计划任务、Run 注册表键、shell:startup 自启文件夹、存活 node 进程 cmdline、PowerShell History、`.dsh` 全部配置/插件清单——均无 DSH_HOME=undefined 的持久来源；`.dsh` 中 DSH_HOME 仅出现在文档描述文本。\n- 时间窗交叉：08:01:51 根层写入时 `.dsh\\sessions` 无任何目录活动 → 根层写入者不在任何 DSH 会话内；09:31-09:34 存在 DSH 会话（session-50912ebb，工作区 --D-WorkSpaces-三亚学院-）且同窗有 dsh-personas 正常编辑（src\\client.js 09:32:15、test\\client.test.mjs 09:32:35、lib\\client.js 09:32:47）→ 嵌套层写入者高度可能是 dsh-personas 测试/客户端代码路径在 DSH 插件宿主 env 下运行时产生。\n- 结论：**字面 \"undefined\" 只存在于某个进程的内存 env**（test\\personas.test.mjs 式的实验赋值，或某脚本内 `env.DSH_HOME = undefined` 被 String() 化），非持久配置、非计划任务、非自启项。根治在代码层：dsh-personas 等 DSH_HOME 消费方需在入口断言 `DSH_HOME` 已定义（`if (!process.env.DSH_HOME) throw` 或给默认回退 `~/.dsh`），防御该类字面拼接；目录本身可整删（内容为缓存产物）。\n- 验证方法：删除 `undefined\\` 后观察是否再生；若再生，用 Process Monitor（Path 过滤 `undefined`）抓写入者 PID 与 cmdline，一次定位。\n\n## 4. 复盘数据缺口清单（合并三线）\n\n- opencode.db 复盘脚本若读 message/part 旧表则数据缺失 → 改读 session_message/session_part（12-07 起活跃）。\n- kb CLI 决策与跨工作区操作的选项矩阵已补齐（见第 2 节），复盘流程可直接引用。\n- dsh-plugins 一致性根因在 DSH_HOME 消费方缺入口校验，非存储层损坏；修复归属 dsh-personas 插件维护方，本卡只沉淀结论不改代码。\n"
   },
   {
    "fileName": "opencode-v2-sse.md",
@@ -2666,6 +2816,45 @@
     "change_note": ""
    },
    "body_md": "# 任务取数收敛：agent 默认不再拉整区全量\n\n- status: proposed\n- date: 2026-11-24\n- card: 0973c3b0-2d51-4b57-9dee-c633575dae7d（父卡）｜子卡 520c5ac9 / 9990c1e1 / 7f06a288 / 4e33a9ba / b8630a2c / fab43112\n- supersedes: 无（延续 `agent-token-efficient-workflow` 的「精简默认」路线，不重复其结论）\n\n## 1. 问题与需求\n\n现象：agent 调用看板取任务时习惯「把当前工作区所有任务一次拉出来」，而不是只取未完成。\n\n实测定性（工作区 `e41eb0fb-c367-43cf-a99d-6dc5239a5694`，966 张卡：待规划 3 / 进行中 0 / 待验收 77 / 已关闭 874 / 已废弃 12）：\n\n| 入口 | 向服务端取数 | 交付给 agent |\n| --- | --- | --- |\n| `kb list-tasks` | 80 行 / 17.1 KB | 12.9 KB |\n| `kb list-tasks --status 待规划` | 966 行 / 646 KB | 3 行 / 409 B |\n| `kb list-tasks --tree` | 966 行 / 646 KB | 183 KB |\n| `kb list-tasks --all-status --full --json` | 966 行 / 950 KB | 2.62 MB |\n| `kb next` | 966 行 / 2.36 MB | 3 张卡 |\n| `kb stats` | 966 行 / 64.7 KB | 425 B |\n| `kb show <父卡>` | 966 行 / 2.36 MB | 1 张卡 |\n| MCP `list_tasks` 缺省（每页 50） | 50 行 / 35 KB × 20 页 | 首页 44 已关闭 + 6 待验收，待规划出现在第 16 行 |\n| MCP `next_tasks` | 966 行 / 2.36 MB + N 次依赖请求 | 同 `kb next` |\n\n对照：服务端 `GET /api/issues?status=待规划&fields=…` 实测 3 行 / 605 B / 4 ms，比 CLI 现路径小 1068 倍。\n\n根因（七条，均有代码位置）：\n\n1. `packages/cli/src/commands/listTasks.ts:292` 收敛条件为 `allStatus !== true && status === undefined && tree !== true`；给 `--status` 即 `filterQuery` 变空（:348），拉整区再本地 `.filter()`（:352）。服务端 `status=` 能力从未被调用。\n2. `--tree` 无条件全量（:138 `readWorkspaceTree` 调 `readWorkspaceIssues` 不传 filterQuery，:168 本地筛）。\n3. `--help`（`packages/cli/src/index.ts:187`）与 skill 速查只讲工作区不收敛；收敛提示只写 stderr 且只在真正收敛分支打印。\n4. `skills/swing-dev/SKILL.md:76` 明确教 `--all-status --full --json` 找在飞卡，单次 2.62 MB。\n5. MCP `list_tasks`（`apps/mcp/src/tools/tasks.ts:223-237`）无 `kinds` / `unclaimed` / `unfinished`，分页走 `ORDER BY i.id ASC`（`apps/server/src/db/repos/issue.ts:394`），首页 0 张待规划。\n6. 窄命令取数同样全量：`packages/cli/src/commands/next.ts:51`、`apps/mcp/src/tools/boardViews.ts:50`（无 kinds / 无 fields）、`packages/cli/src/commands/show.ts:80`（父卡子卡统计拉整区）、`packages/cli/src/commands/stats.ts:29`（整区 3 列投影 64.7 KB）。\n7. 缺省收敛集合含 `review`，本区 80 行里 77 行是待验收——对「我该干什么」无用，正确入口是 `kb next`；两个命令的分工没有写在任何入口。\n\n需求：\n\n- agent 侧默认取数只覆盖「当前要决策的行」，精确查询的代价必须随命中数下降，而不是随整区规模上升。\n- 不改变任何命令的**输出格式**与退出码；改动只发生在取数路径。\n- 保留可自证的体量证据，防止后续反弹。\n\n## 2. 方案比较\n\n| 方案 | 做法 | 取舍 | 结论 |\n| --- | --- | --- | --- |\n| A 只改文档 | 在 skill 里要求「别拉全量」 | 零代码；命令本身仍教全量，agent 照做仍付 646 KB～2.36 MB | 否决（不解决根因） |\n| B 服务端过滤 + 窄命令投影 | `--status` 走 `status=`；`next` / `stats` / `show` 加 `kinds` + `fields`；MCP `list_tasks` 补收敛参数 | 改动集中在取数层，输出逐字不变；复用既有 query 参数（`status` / `kinds` / `unclaimed` / `fields`），无新端点、无新依赖、无迁移 | **采用** |\n| C 全局改分页排序为 `sort_order,created_at,id` | 让 MCP 首页更「有用」 | 破坏既有契约（`Docs/api.md` 写「分页模式 id 升序」，`apps/server/test/pagination.test.ts` 断言 id 序，web 分页消费方按 id 序去重） | 否决（收益可由 B 的 `kinds` + `unclaimed` 拿到：收敛后首页 50 行内含待规划，实测第 16 行；真正的「找活」入口是 `next_tasks`） |\n| D 新增 `children_by_status` 投影替换 `show` 的整区请求 | 服务端少一次整区读 | 需要改 `GET /api/issues/:id` 响应契约与 CLI/MCP/web 三处消费 | 暂缓（B 的 `kinds` + `fields` 已把 2.36 MB 降到 8.2 KB，够用；等有第二个消费方再议） |\n\n开源选型：本改动只调整既有 REST 查询参数的使用方，不引入第三方库、不新增依赖，故不做库对比。\n\n## 3. 接口设计（只新增调用方式，不改契约）\n\n已存在的服务端参数，本轮第一次被 CLI / MCP 使用：\n\n| 参数 | 语义（既有） | 本轮使用方 |\n| --- | --- | --- |\n| `status=<状态名>` | 该工作区已定义任意状态名；分页与非分页都生效（`apps/server/src/api/routes/issueRoutes.ts:374,390`） | `kb list-tasks --status`（平铺 + 树） |\n| `kinds=open,started,review,blocked` | kind 白名单，比对状态字典（`issueRoutes.ts:141-152`） | `kb next`、`kb stats`、`kb show` 父卡、MCP `next_tasks` / `workspace_stats` / `list_tasks` |\n| `unclaimed=1` | `claimed_by IS NULL`（`issueRoutes.ts:155-160`） | MCP `list_tasks` 缺省 |\n| `fields=<白名单>` | 字段投影，未请求 `description` 时响应不含正文（`issueRoutes.ts:376-381`） | 上述全部 |\n\nCLI 侧口径（新增，写进 `--help`）：\n\n- `kb list-tasks`：缺省 = 当前工作区 · 未完成无主（不变）。\n- `kb list-tasks --status X`：服务端过滤 `status=X`，**不叠加** `unclaimed` / `kinds`（显式状态必须给出该状态全貌，含他人占用）。\n- `kb list-tasks --tree --status X`：两段式——① `status=X` 取命中行；② 对命中行缺的祖先 id 逐个 `GET /api/issues/:id?workspace_id=` 补链；任一步失败回落一次整区全量（输出与改前逐行一致）。\n- `kb list-tasks --all-status` / `--tree` / `--all`：保留全量路径，但 stderr 增一行成本提示（实测行数），提示精确查询的下一步。\n\nMCP 侧（新增可选参数，缺省即收敛）：\n\n- `list_tasks`：新增 `unfinished`（默认 `true`）、`kinds`、`unclaimed`、`all_status`（`true` 恢复旧全量）。缺省请求 = `kinds=open,started,review,blocked&unclaimed=1`。\n- `next_tasks` / `workspace_stats`：取数改带 `kinds` + `fields`，返回结构不变。\n\n## 4. 关键流程\n\n平铺 `--status`：\n```\nkb list-tasks --status 待规划\n  → GET /api/issues?workspace=<id>&status=待规划&fields=<LIST_TASK_FIELDS>\n  → 3 行 / 605 B → 渲染\n  （旧服务端 400/404 → 回落整区 + 本地 .filter()，输出不变）\n```\n\n树 `--status` 两段式：\n```\n① GET /api/issues?workspace=<id>&status=待规划&fields=<LIST_TASK_FIELDS>   → 命中集\n② 对命中集缺失的祖先 id → GET /api/issues/<id>?workspace_id=<id>          → 补链\n③ 仍缺祖先（脏数据/跨库）→ 整区回落一次，行为同改前\n```\n\nstats：\n```\nGET /api/issues/counts?workspace_ids=<id>                       → 五状态计数 + total（150 B）\nGET /api/issues?workspace=<id>&kinds=open,started,review,blocked\n    &fields=status,claimed_by,blocked_by_open_count             → unclaimed_open / blocked_open（5.4 KB）\n（counts 端点 404 → 回落单次整区 3 列投影，与改前口径一致）\n```\n\n## 5. 数据结构\n\n不改任何表、任何响应结构、任何 CLI JSON 字段。改动只影响「发起哪条查询、带哪些 query 参数」。\n\n## 6. 验收与证伪\n\n- 体量：`--status 待规划` 服务端回包 ≤ 2 KB；`kb next` ≤ 60 KB；`kb stats` ≤ 10 KB；`kb show <父卡>` ≤ 12 KB；MCP `list_tasks` 缺省首页含待规划且首屏 ≤ 40 KB。\n- 一致性：上述命令的输出在改前改后逐字相同（除 stderr 新增成本提示行）。\n- 变异：去掉 C1 的 `status=` 参数 → 对应体量用例必须红。\n- 旧服务端兼容：`fields` / `kinds` / `counts` 返回 400/404 时回落一次，输出不变。\n\n## 6.1 kb next 选取口径变更（FETCHC-6，用户 2026-11-24 指定）\n\nkb next / MCP \next_tasks 从「待规划 · 无主 · 前置全解除」扩为「**待规划 或 进行中(无主)** · 前置全解除」：\n\n- 进行中且 claimed_by 为空 = worker 掉线遗留卡，skills/swing-dev/SKILL.md:65 已把它定性为可续做卡；此前 \next 看不到，只能靠 --all-status 全量扫描发现。\n- 排序：进行中在前、待规划在后（续做的上下文切换成本低于新开）；组内保持服务端顺序，不 sort。\n- 不改 NextItem 结构、不改 --json 信封；摘要行改为给分组计数（续做 x / 新开 y）。\n- 服务端 claim 已允许「进行中 + 无人占用」（\u0007pps/server/src/services/claim.ts:194），无需改服务端。\n- 待验收不纳入（等人验收不是可派活）。\n\n\n## 6.2 实际接口口径\n\n- 按决策 abe9b253 保留 kb next 原有同标签结果。只排除内置「已关闭」，已废弃及自定义终态仍参与。\n- CLI 读取状态字典。只有内置「已关闭」属于 done 时，按其余 kind 读取七字段投影。存在自定义 done、状态字典不可用或筛选参数被拒时回退整区投影。旧服务端拒绝投影参数时回退原请求。\n- CLI 待规划列表体量门槛仍待达成。FETCHC-5 待真实数据验收，父卡在子卡关闭并复算后验收。\n\n## 7. 文件所有权（避免同文件双 owner）\n\n- `packages/cli/src/commands/listTasks.ts`：C1（取数）+ C3（导出 `LIST_TASK_FIELDS`、stderr 成本提示）；C4 不碰此文件。\n- `apps/mcp/src/**`：仅 C2。\n- `packages/cli/src/commands/{stats,show}.ts`：仅 C3。`next.ts` 的请求 URL 一行归 C3，其余（选取口径、摘要文案）归 C6，两卡串行。\n- `packages/cli/src/index.ts`、`README.md`、`Docs/api.md`、`skills/**`：仅 C4。\n- 新增测试文件：C5。\n\n## 8. 坑与约束\n\n- `--status` 不能叠加 `unclaimed`：否则 `--status 进行中` 恒空（卡都被占着），agent 会误判「没人干活」。\n- 树模式过滤必须补祖先，否则层级路径断裂；`readWorkspaceTree` 的 `visibleIds` 依赖完整 `issueById`，补链缺失会静默丢行。\n- `show` 父卡三态计数只统计未完成三态，用 `kinds` 过滤不会丢被统计的行；但 `children_total` / `children_closed` 仍以详情投影为准，不得由过滤结果反推。\n- `stats` 的已关闭 / 已废弃计数不能由 `kinds=open,…` 集合推出，必须走 counts 端点或保留整区读。\n- pnpm 在本机 `--filter … exec` 会触发 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`；直接跑 `packages/cli/node_modules/.bin/vitest run`。\n## 6.3 待规划列表紧凑响应\n\n决策 d0cb0dbe rev1 采用可选紧凑响应。非分页 GET /api/issues 同时指定 status、fields、format=compact 时返回 {\"fields\":[列名],\"rows\":[[列值]]}。列名顺序沿用字段投影，空列表仍返回字段。普通数组、分页信封与回滚开关维持原行为。CLI 先请求紧凑格式，识别旧服务的数组响应；服务不接受时重试原投影并沿用已有 status 回退。状态过滤、树祖先、字段顺序和 CLI 输出保持。真实待规划数据按未压缩的 HTTP 响应体测量 2000 B 门槛。\n"
+  },
+  {
+   "fileName": "trial-power-user-critic-20261209.md",
+   "meta": {
+    "id": "9665c73d-9eda-40af-8ac5-836ff699ab26",
+    "slug": "trial-power-user-critic-20261209",
+    "title": "【试用-挑剔用户】知识页链路",
+    "revision": 2,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "archived",
+    "domain": "board",
+    "category": "open",
+    "landed": null,
+    "sources": [
+     {
+      "source_id": "agent:critic-5d1dc45e",
+      "source_type": "agent",
+      "locator": "agent:critic-5d1dc45e",
+      "captured_at": 1796820800000,
+      "content_hash": "25555013be05997839d860bebd9502c55046f899dc308f2e73a0b0d3e9d78d9b",
+      "snapshot": "仅用于流程试验"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "agent:critic-5d1dc45e",
+      "locator": "cmd:kb knowledge create trial"
+     }
+    ],
+    "content_hash": "9beda2ce38d1838475b9f5f02604a3acbb8a18889a0fdec023b74d8cc97d62a9",
+    "expires_at": null,
+    "created_at": 1796820352428,
+    "updated_at": 1796821103472,
+    "created_by": "critic-5d1dc45e",
+    "updated_by": "agentboard-mcp",
+    "change_note": ""
+   },
+   "body_md": "试用页：仅验证 CLI/MCP 创建与回读链路，结束前归档。\n"
   },
   {
    "fileName": "windows-nsis-cli-install.md",

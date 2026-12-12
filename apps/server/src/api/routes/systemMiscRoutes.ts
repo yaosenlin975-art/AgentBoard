@@ -57,7 +57,9 @@ const PICK_FOLDER_PS_SCRIPT = [
   '$d=New-Object System.Windows.Forms.FolderBrowserDialog',
   "$d.Description='选择工作空间文件夹'",
   '$d.ShowNewFolderButton=$true',
-  'if($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){[Console]::Out.Write($d.SelectedPath)}',
+  "$f=New-Object System.Windows.Forms.Form",
+  "$f.TopMost=$true",
+  'if($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK){[Console]::Out.Write($d.SelectedPath)}',
 ].join('; ');
 
 function pickFolderErrorDetail(stderr: string, fallback: string): string {

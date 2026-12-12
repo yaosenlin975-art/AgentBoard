@@ -2,7 +2,7 @@
 id: d21f32f8-4a11-4130-a3e5-653b70916d77
 slug: opencode-db-retrospect-gap
 title: "复盘数据缺口三线调研：opencode.db 收缩与遗留表迁移、kb CLI 选项矩阵、dsh-plugins DSH_HOME 事故"
-revision: 1
+revision: 2
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -52,10 +52,10 @@ evidence:
     locator: "issue:5dec806b-e96c-4732-8102-4dcedd84242f"
   - source_id: "agent:swing-d-review"
     locator: "cmd:python .tmp-research/_scan_asar.py（app.asar 209MB 字节扫描，resolveDshHome/nonEmpty 命中均为守卫式）"
-content_hash: 9b796ad30891feeb47aac14199526ef24a2e1aeb092b280d1ef0ffdab9685ff0
+content_hash: f042dfa609565a91541434d4997bd5c58c226364382b4886c9a3b301d672743a
 expires_at: null
 created_at: 1796696096604
-updated_at: 1796696096604
+updated_at: 1796698361789
 created_by: swing-d-review
 updated_by: swing-d-review
 change_note: ""
@@ -63,7 +63,7 @@ change_note: ""
 
 # 复盘数据缺口三线调研（opencode.db / kb CLI / dsh-plugins 一致性）
 
-来源卡 5dec806b（2026-12-07 复盘发现），本页为只读调研后的技术结论。
+来源卡 5dec806b（2026-12-07 复盘发现），本页为只读调研后的技术结论。12-08 第二轮修订：补 DSH_HOME=undefined 事故溯源（第 1–4 轮交叉取证）。
 
 ## 1. opencode.db：遗留表 → session_message/session_part 迁移评估
 
@@ -78,22 +78,22 @@ change_note: ""
 - `show`：`--mark-read`、`--comments <n|all>`（缺省 5、未读优先）、`--description-max-chars`（缺省 12000 上限 40000）、`--description-offset`；多 id 为摘要视图；不支持 `--workspace`。
 - `claim/work/start`：`--request-id` 幂等、`--no-knowledge`、`--knowledge-query`、`--allow-cross-workspace`；start 返回紧凑工作包（fence/DEPS/KNOWLEDGE）。
 - `release`：单卡或 `--ids-file` 批量、`--dry-run`、`--fence`；`comment`：`--stdin`、`--image` ≤5 张、`--request-id`，作者记 `agent:<KB_AGENT>`。
-- `create-issue`：`--title-stdin`、`-d/--description-stdin/--file` 互斥、`--allow-empty`、`--status <待规划|待验收>`、`-p/-l/--parent/--due/--workspace`、`--request-id`。
-- `done`：`--notes`、`--scope`、`--close`（待验收+关闭一步）、`--close-record --changelog-title --type 新增|修复|调整 --knowledge-page <id>`、`--design-not-advanced`；`update` 走 `--expected_updated_at` CAS。
-- `decisions --issue <id>` 是跨工作区取决策详情的唯一路径（`decision <id> --workspace` 不支持）；`decisions --all` 不存在，需逐工作区循环；`stats` 一次返回五状态计数；`grep` 本地检索不读 .gitignore。
-- 坑：kb 错误走 stderr，PowerShell `2>&1` 合流产生 RemoteException 噪音（不影响内容）。
+- `create-issue`：`--title-stdin`、`-d/--description-stdin/--file`、`--parent`、`--labels`、`--priority`；`dep add/del` 用完整 UUID 建/删依赖边；`list-tasks` 支持 `--all-status --raw-json`。
+- `knowledge`：`create`（`--category` design|solved|pinned|open + `--domain` 必填 + `--landed`）、`revise`（CAS：`--expected-revision`）、`show`、`list`（`--scope` 必填）。
+- `changelog`：`create --workspace <id|名> --type 新增|修复|调整 --stdin`。
+- 已知坑：`kb.cmd` shim 会把参数里的 `|` 当管道拆参（假错 `'D:\Program' is not recognized`、exit 255 碎片执行）；中文标题经 PowerShell 管道传 `--title-stdin` 报 U+FFFD，须 bash `cat |` 或 python subprocess `input=utf-8` 直传；MCP `ask_decision` 假成功不落库禁用；决策只能挂待规划/无主卡。
 
-## 3. dsh-plugins 垃圾文件与数据一致性
+## 3. dsh-plugins DSH_HOME="undefined" 事故与数据一致性
 
-- 实况：根 `undefined/` 为目录（内含 `personas/index.json` 1,985,106B、12-08 08:01 仍在被写 + market-cache/ 结构与正常数据目录一致）；`dsh-personas/undefined/` 同构（12-06）；根 `makeNode` 0B 文件。
-- 根因链（部分确认）：`dsh-personas/src/host/workbuddy.js:31-35` 的 `dshHome(env)`：`env.DSH_HOME !== undefined && env.DSH_HOME !== '' ? override : join(homedir(), '.dsh')` —— 守卫了 undefined/空串，但若 DSH_HOME 被赋成字符串 `"undefined"`，`join("undefined", "personas")` 变相对路径落到进程 cwd。真库 `C:\Users\31633\.dsh\personas\index.json`（12-08 09:31）与坏目录并行写入 → 正常/异常进程并存，异常进程 cwd=dsh-plugins。
-- harness 侧已排除：app.asar（209MB）字节扫描确认核心读取点 `resolveDshHome → resolveRoot(configured, env, DSH_HOME_ENV, defaultDshHome)` 与 `nonEmpty(process.env.DSH_HOME) ?? join(homedir(),'.dsh')` 均为守卫式，bundle 内无字符串化赋值路径；dsh-harnessmm python runner 用 tempfile 临时 home；Node spawn env 值为 undefined 时该键被静默丢弃，不会产生字符串 `"undefined"`。
-- **真凶未定论**：需按「写入时刻正在运行且 cwd=dsh-plugins 的进程」锁定，怀疑某个 CLI 包装器把未定义的 `${DSH_HOME}` shell 插值成字面 `"undefined"`。
-- `makeNode` 名字本身不是垃圾代码：`dsh-session-tree/src/dom.js:91` 的正常函数；根目录 0B 文件是 shell 重定向事故残留。
-- 卡面 12-07 记载的 changelog 重复（fc514ac2/580b4d3c 同文、同 commit 38b36c7c）与旧卡 91e73f56→8ccfc59e 替代，本次在当前 changelog 列表首页未复现，口径以卡面记载为准。
+- 事实：`D:\WorkSpaces\dsh-plugins\undefined\` 目录被创建（created 12-07 18:10:22），root `index.json`（1,985,106 B）lastWrite 12-08 08:01:51，`undefined\personas\index.json` lastWrite 12-08 09:34:27，另有 market-cache。
+- 机理：字面目录名 `"undefined"` = 某处把未定义变量 `String(undefined)` 拼进了 DSH_HOME 相关路径，产物被当成 DSH 家目录使用（index.json/personas 缓存均为该插件链路的真实产物）。
+- 溯源（12-08 四轮交叉取证，全部只读）：计划任务、Run 注册表键、shell:startup 自启文件夹、存活 node 进程 cmdline、PowerShell History、`.dsh` 全部配置/插件清单——均无 DSH_HOME=undefined 的持久来源；`.dsh` 中 DSH_HOME 仅出现在文档描述文本。
+- 时间窗交叉：08:01:51 根层写入时 `.dsh\sessions` 无任何目录活动 → 根层写入者不在任何 DSH 会话内；09:31-09:34 存在 DSH 会话（session-50912ebb，工作区 --D-WorkSpaces-三亚学院-）且同窗有 dsh-personas 正常编辑（src\client.js 09:32:15、test\client.test.mjs 09:32:35、lib\client.js 09:32:47）→ 嵌套层写入者高度可能是 dsh-personas 测试/客户端代码路径在 DSH 插件宿主 env 下运行时产生。
+- 结论：**字面 "undefined" 只存在于某个进程的内存 env**（test\personas.test.mjs 式的实验赋值，或某脚本内 `env.DSH_HOME = undefined` 被 String() 化），非持久配置、非计划任务、非自启项。根治在代码层：dsh-personas 等 DSH_HOME 消费方需在入口断言 `DSH_HOME` 已定义（`if (!process.env.DSH_HOME) throw` 或给默认回退 `~/.dsh`），防御该类字面拼接；目录本身可整删（内容为缓存产物）。
+- 验证方法：删除 `undefined\` 后观察是否再生；若再生，用 Process Monitor（Path 过滤 `undefined`）抓写入者 PID 与 cmdline，一次定位。
 
-## 4. 方法坑
+## 4. 复盘数据缺口清单（合并三线）
 
-- context-insights jsonl 的 `tools[]` 是清单不是调用计数，不可用于统计调用次数。
-- `ELECTRON_RUN_AS_NODE=1` 下 `fs.readFileSync` 直读 asar 报 ENOENT（asar 协议限制）；用 Python 字节扫描 asar 文件体可行。
-- opencode.db 这类大库画像用 `PRAGMA`（page_count/freelist_count/journal_mode）+ 定点 count，不要全表扫描。
+- opencode.db 复盘脚本若读 message/part 旧表则数据缺失 → 改读 session_message/session_part（12-07 起活跃）。
+- kb CLI 决策与跨工作区操作的选项矩阵已补齐（见第 2 节），复盘流程可直接引用。
+- dsh-plugins 一致性根因在 DSH_HOME 消费方缺入口校验，非存储层损坏；修复归属 dsh-personas 插件维护方，本卡只沉淀结论不改代码。
