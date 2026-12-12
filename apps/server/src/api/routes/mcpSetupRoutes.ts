@@ -1,17 +1,20 @@
 /**
- * MCP-HARNESS：Harness MCP 快速配置（把 AgentBoard 的 MCP server 一键写进本机 4 个 Harness）。
+ * MCP-HARNESS：Harness MCP 快速配置（把 AgentBoard 的 MCP server 一键写进本机 Harness 客户端配置文件）。
  *
  * 端点：
- * - `GET  /api/system/mcp-targets`                4 个目标的路径/是否存在/是否已配置/错误
+ * - `GET  /api/system/mcp-targets`                各目标的路径/是否存在/是否已配置/错误
  * - `POST /api/system/mcp-targets/:id/install`    幂等写入（已配置则覆盖 agentboard 条目，其余内容不动）
  * - `POST /api/system/mcp-targets/:id/uninstall`  移除 agentboard 条目（其余内容不动）
  *
- * 目标格式（路径一律 `os.homedir()` 动态解析，不硬编码用户目录）：
+ * 目标格式（路径一律按 home / 应用数据目录动态解析，不硬编码用户目录）：
  * - pi       `~/.pi/agent/mcp.json`      JSON `{"mcpServers": {name: {type,command,args,env}}}`
  * - codex    `~/.codex/config.toml`      TOML `[mcp_servers.<name>]` command / args（数组）/ env（内联表）
  * - deepseek `~/.deepseek/mcp.json`      JSON（deepseek-tui 的 `mcp add` 管同一文件；容器按现文件探测）
  * - zcode    `~/.zcode/cli/config.json`  JSON `{"mcp": {"servers": {name: {type,command,args,env}}}}`
  *            —— 该文件还有 plugins / skills 等键，必须原样保留（JSON 合并只动 `mcp.servers.<name>`）
+ * - workbuddy `~/.workbuddy/mcp.json`    JSON `{"mcpServers": {name: {type,command,args,env}}}`
+ * - qoder    `~/.qoder-cn/settings.json` JSON 顶层 `mcpServers`（现有 stdio 条目不带 type，照此写）
+ * - trae     `<应用数据目录>/Trae CN/User/mcp.json` JSON 顶层 `mcpServers`（同 qoder，不带 type）
  *
  * 写入约束：
  * - **幂等**：同名条目已存在则覆盖其键（其他条目、其他顶层键一律不动），重跑产物字节相同，
@@ -34,25 +37,29 @@ import { readSettings } from '../../config.js';
 import { ApiError, NotFoundError } from '../../errors.js';
 import { resolveMcpEntry } from '../../services/mcpInfo.js';
 
-/** 写入的 MCP server 名：4 个 Harness 共用，也是 configured 判定与 uninstall 的目标键 */
+/** 写入的 MCP server 名：各 Harness 共用，也是 configured 判定与 uninstall 的目标键 */
 export const MCP_SERVER_NAME = 'agentboard';
 /** 写前备份后缀（`<file>.bak-agentboard`） */
 export const BACKUP_SUFFIX = '.bak-agentboard';
 
-export type McpTargetId = 'pi' | 'codex' | 'deepseek' | 'zcode';
+export type McpTargetId = 'pi' | 'codex' | 'deepseek' | 'zcode' | 'workbuddy' | 'qoder' | 'trae';
 export type McpTargetFormat = 'json' | 'toml';
 
 interface TargetSpec {
   id: McpTargetId;
   label: string;
   format: McpTargetFormat;
-  /** 相对 home 的路径片段（join 拼接，Windows/POSIX 同一份声明） */
+  /** 路径基准：home（默认）或用户应用数据目录（Windows %APPDATA% / macOS Application Support / XDG） */
+  base?: 'home' | 'appdata';
+  /** 相对基准目录的路径片段（join 拼接，Windows/POSIX 同一份声明） */
   relPath: string[];
   /**
    * JSON 容器候选路径：取第一个**已存在且为对象**的；都不命中时用第一条新建。
    * deepseek 由 deepseek-tui 管理同一文件，先读现文件探实际字段名，避免写出 CLI 不认的结构。
    */
   jsonPaths?: string[][];
+  /** 条目是否带 `type: "stdio"`：Qoder / Trae 现有 stdio 条目均不带，按各自文件里的形状写 */
+  stdioType?: boolean;
 }
 
 const TARGETS: TargetSpec[] = [
@@ -65,7 +72,10 @@ const TARGETS: TargetSpec[] = [
     relPath: ['.deepseek', 'mcp.json'],
     jsonPaths: [['mcpServers'], ['mcp', 'servers'], ['servers']],
   },
-  { id: 'zcode', label: 'Z code', format: 'json', relPath: ['.zcode', 'cli', 'config.json'], jsonPaths: [['mcp', 'servers']] },
+  { id: 'zcode', label: 'ZCode', format: 'json', relPath: ['.zcode', 'cli', 'config.json'], jsonPaths: [['mcp', 'servers']] },
+  { id: 'workbuddy', label: 'WorkBuddy', format: 'json', relPath: ['.workbuddy', 'mcp.json'], jsonPaths: [['mcpServers']] },
+  { id: 'qoder', label: 'Qoder CN', format: 'json', relPath: ['.qoder-cn', 'settings.json'], jsonPaths: [['mcpServers']], stdioType: false },
+  { id: 'trae', label: 'Trae CN', format: 'json', base: 'appdata', relPath: ['Trae CN', 'User', 'mcp.json'], jsonPaths: [['mcpServers']], stdioType: false },
 ];
 
 /** server 入口（写进配置的 command/args/env 三件套） */
@@ -79,6 +89,8 @@ export interface McpServerSpec {
 export interface McpSetupRouterDeps {
   /** home 目录覆盖（仅测试注入；生产 os.homedir()） */
   homeDir?: string;
+  /** 用户应用数据目录覆盖（仅测试注入；生产按平台解析） */
+  appDataDir?: string;
   /** MCP 入口绝对路径覆盖（仅测试注入；生产 resolveMcpEntry 按仓库布局解析） */
   entryPath?: string;
   /** 端口覆盖（仅测试注入；生产读服务设置） */
@@ -99,6 +111,7 @@ export interface McpTargetStatus {
 
 interface SetupContext {
   home: string;
+  appData: string;
   entryPath: string;
   port: number;
   server: McpServerSpec;
@@ -120,8 +133,25 @@ function entryMissingMessage(entryPath: string): string {
   return `MCP 未构建（先 pnpm --filter @agentboard/mcp build）：${entryPath}`;
 }
 
-function configPathOf(spec: TargetSpec, home: string): string {
-  return join(home, ...spec.relPath);
+function configPathOf(spec: TargetSpec, ctx: SetupContext): string {
+  return join(spec.base === 'appdata' ? ctx.appData : ctx.home, ...spec.relPath);
+}
+
+/** 用户应用数据目录：Windows %APPDATA%、macOS Application Support、其余 XDG 配置目录 */
+function defaultAppDataDir(home: string): string {
+  if (process.platform === 'win32') return process.env.APPDATA ?? join(home, 'AppData', 'Roaming');
+  if (process.platform === 'darwin') return join(home, 'Library', 'Application Support');
+  return process.env.XDG_CONFIG_HOME ?? join(home, '.config');
+}
+
+/** 写进 JSON 容器的条目：形状跟随各客户端现有 stdio 条目（`stdioType: false` 时不带 type） */
+function jsonEntry(spec: TargetSpec, server: McpServerSpec): JsonObject {
+  const entry: JsonObject = {};
+  if (spec.stdioType !== false) entry.type = 'stdio';
+  entry.command = server.command;
+  entry.args = [...server.args];
+  entry.env = { ...server.env };
+  return entry;
 }
 
 function containerLabel(path: string[]): string {
@@ -308,7 +338,7 @@ function isConfigured(spec: TargetSpec, text: string, configPath: string): boole
 }
 
 function statusOf(spec: TargetSpec, ctx: SetupContext): McpTargetStatus {
-  const configPath = configPathOf(spec, ctx.home);
+  const configPath = configPathOf(spec, ctx);
   const base = { id: spec.id, label: spec.label, configPath, format: spec.format };
   const entryHint = existsSync(ctx.entryPath) ? null : entryMissingMessage(ctx.entryPath);
   const file = readTargetFile(configPath);
@@ -338,7 +368,7 @@ function backupOnce(configPath: string): { backupPath: string; backupCreated: bo
 }
 
 function installTarget(spec: TargetSpec, ctx: SetupContext): MutateResult {
-  const configPath = configPathOf(spec, ctx.home);
+  const configPath = configPathOf(spec, ctx);
   const file = readTargetFile(configPath);
   if (file.error !== null) throw new ApiError(422, 'CONFIG_READ_ERROR', file.error);
   const before = file.text;
@@ -351,12 +381,7 @@ function installTarget(spec: TargetSpec, ctx: SetupContext): MutateResult {
     const container = getContainer(root, pickJsonPath(spec, root, configPath), configPath, true);
     // getContainer(create=true) 在路径新建时必然返回对象；兜底仅为类型收窄
     if (container === null) throw new ApiError(500, 'CONFIG_CONTAINER_MISSING', `${configPath} 容器创建失败`);
-    container[MCP_SERVER_NAME] = {
-      type: 'stdio',
-      command: ctx.server.command,
-      args: [...ctx.server.args],
-      env: { ...ctx.server.env },
-    };
+    container[MCP_SERVER_NAME] = jsonEntry(spec, ctx.server);
     after = `${JSON.stringify(root, null, 2)}\n`;
   }
 
@@ -379,7 +404,7 @@ function installTarget(spec: TargetSpec, ctx: SetupContext): MutateResult {
 }
 
 function uninstallTarget(spec: TargetSpec, ctx: SetupContext): MutateResult {
-  const configPath = configPathOf(spec, ctx.home);
+  const configPath = configPathOf(spec, ctx);
   const file = readTargetFile(configPath);
   if (file.error !== null) throw new ApiError(422, 'CONFIG_READ_ERROR', file.error);
   if (file.text === null) {
@@ -433,6 +458,7 @@ export function createMcpSetupRouter(deps: McpSetupRouterDeps = {}): Router {
     const port = deps.port ?? readSettings().port;
     return {
       home: deps.homeDir ?? homedir(),
+      appData: deps.appDataDir ?? defaultAppDataDir(deps.homeDir ?? homedir()),
       entryPath,
       port,
       server: buildServerSpec(port, entryPath),

@@ -1,6 +1,6 @@
 /**
  * MCP-HARNESS（卡 77d25bd6）：Harness MCP 快速配置——把 AgentBoard 的 MCP server
- * 一键写进本机 4 个 Harness 客户端配置文件（pi / codex / deepseek / zcode）。
+ * 一键写进本机各 Harness 客户端配置文件（pi / codex / deepseek / zcode / workbuddy / qoder / trae）。
  *
  * - 目标状态全部来自 GET /api/system/mcp-targets（前端不读文件）：error 非空 → 错误，
  *   !exists → 未安装配置文件，configured → 已配置，其余 → 未配置；

@@ -1,7 +1,7 @@
 /**
  * MCP-HARNESS：Harness MCP 快速配置契约测试。
  *
- * 覆盖 4 种目标格式（Pi / Codex / Deepseek / Z code）的 status / install / uninstall：
+ * 覆盖各目标格式（Pi / Codex / Deepseek / ZCode / WorkBuddy / Qoder CN / Trae CN）的 status / install / uninstall：
  * - install 后 JSON 容器与 TOML 段内容正确、备份文件存在且保存写前原文；
  * - 幂等重跑（第二次 install 字节不变、changed=false、备份不被覆盖）；
  * - uninstall 干净移除 agentboard 条目且其余键/段原样保留；
@@ -25,6 +25,7 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 let t: TestDb;
 let home: string;
+let appData: string;
 let entry: string;
 let app: Express;
 
@@ -33,6 +34,9 @@ const configPath = {
   codex: (): string => join(home, '.codex', 'config.toml'),
   deepseek: (): string => join(home, '.deepseek', 'mcp.json'),
   zcode: (): string => join(home, '.zcode', 'cli', 'config.json'),
+  workbuddy: (): string => join(home, '.workbuddy', 'mcp.json'),
+  qoder: (): string => join(home, '.qoder-cn', 'settings.json'),
+  trae: (): string => join(appData, 'Trae CN', 'User', 'mcp.json'),
 };
 
 /** 与写入口径一致的期望条目（JSON 目标） */
@@ -49,8 +53,8 @@ function write(path: string, content: string): void {
   writeFileSync(path, content, 'utf8');
 }
 
-/** 用真实 createRouter 装配 app（含 /api 前缀与本卡新增路由），只注入临时 home/entry/port */
-function buildApp(overrides: { homeDir?: string; entryPath?: string } = {}): Express {
+/** 用真实 createRouter 装配 app（含 /api 前缀与本卡新增路由），只注入临时 home/appData/entry/port */
+function buildApp(overrides: { homeDir?: string; appDataDir?: string; entryPath?: string } = {}): Express {
   const built = express();
   built.use(express.json());
   built.use('/api', createRouter({
@@ -60,6 +64,7 @@ function buildApp(overrides: { homeDir?: string; entryPath?: string } = {}): Exp
     attachments: new AttachmentStore(t.db, join(home, 'attachments')),
     mcpSetup: {
       homeDir: overrides.homeDir ?? home,
+      appDataDir: overrides.appDataDir ?? appData,
       entryPath: overrides.entryPath ?? entry,
       port: PORT,
     },
@@ -71,6 +76,7 @@ function buildApp(overrides: { homeDir?: string; entryPath?: string } = {}): Exp
 beforeEach(() => {
   t = createTestDb();
   home = mkdtempSync(join(tmpdir(), 'agentboard-mcp-setup-'));
+  appData = mkdtempSync(join(tmpdir(), 'agentboard-mcp-appdata-'));
   // 伪造已构建的 MCP 入口：install 只校验存在性，不执行
   entry = join(home, 'repo', 'apps', 'mcp', 'dist', 'index.js');
   write(entry, '// mcp entry stub\n');
@@ -80,10 +86,11 @@ beforeEach(() => {
 afterEach(() => {
   t.cleanup();
   rmSync(home, { recursive: true, force: true });
+  rmSync(appData, { recursive: true, force: true });
 });
 
 describe('GET /api/system/mcp-targets', () => {
-  it('返回 4 个目标：id/label/configPath/exists/configured/error 齐全，未配置时 configured=false', async () => {
+  it('返回全部目标：id/label/configPath/exists/configured/error 齐全，未配置时 configured=false', async () => {
     const res = await request(app).get('/api/system/mcp-targets');
     expect(res.status).toBe(200);
     expect(res.body.server_name).toBe('agentboard');
@@ -93,10 +100,13 @@ describe('GET /api/system/mcp-targets', () => {
     expect(res.body.mcp.args).toEqual([entry]);
     expect(res.body.mcp.env).toEqual({ AGENTBOARD_BASE_URL: BASE_URL });
 
-    expect(res.body.targets.map((target: { id: string }) => target.id)).toEqual(['pi', 'codex', 'deepseek', 'zcode']);
+    expect(res.body.targets.map((target: { id: string }) => target.id)).toEqual([
+      'pi', 'codex', 'deepseek', 'zcode', 'workbuddy', 'qoder', 'trae',
+    ]);
+    expect(res.body.targets.map((target: { label: string }) => target.label)).toEqual([
+      'Pi Desktop', 'Codex', 'Deepseek', 'ZCode', 'WorkBuddy', 'Qoder CN', 'Trae CN',
+    ]);
     for (const target of res.body.targets) {
-      expect(typeof target.label).toBe('string');
-      expect(target.configPath.startsWith(home)).toBe(true);
       expect(target.exists).toBe(false);
       expect(target.configured).toBe(false);
       expect(target.error).toBeNull();
@@ -106,7 +116,11 @@ describe('GET /api/system/mcp-targets', () => {
       configPath.codex(),
       configPath.deepseek(),
       configPath.zcode(),
+      configPath.workbuddy(),
+      configPath.qoder(),
+      configPath.trae(),
     ]);
+    expect(configPath.trae().startsWith(appData)).toBe(true);
   });
 
   it('入口未构建：entry_missing=true 且每个目标 error 带构建提示', async () => {
@@ -405,15 +419,179 @@ describe('codex（TOML 段落，文本级替换）', () => {
 });
 
 describe('真实 createApp 接线（RULE-3）', () => {
-  it('GET /api/system/mcp-targets 在真实 app 上返回 200 与 4 个目标', async () => {
+  it('GET /api/system/mcp-targets 在真实 app 上返回 200 与全部 7 个目标', async () => {
     const created = await createApp({ db: t.db, refreshClisOnBoot: false });
     const res = await request(created.app).get('/api/system/mcp-targets');
     expect(res.status).toBe(200);
-    expect(res.body.targets.map((target: { id: string }) => target.id)).toEqual(['pi', 'codex', 'deepseek', 'zcode']);
-    // 生产装配：路径基于真实 home 动态解析（os.homedir()），必须落在用户主目录下
+    expect(res.body.targets.map((target: { id: string }) => target.id)).toEqual([
+      'pi', 'codex', 'deepseek', 'zcode', 'workbuddy', 'qoder', 'trae',
+    ]);
+    // 生产装配：路径基于真实 home / 应用数据目录动态解析，不硬编码
     for (const target of res.body.targets) {
       expect(target.configPath).toContain('.');
-      expect(target.configPath.startsWith(homedir())).toBe(true);
+      if (target.id === 'trae') {
+        expect(target.configPath.endsWith(join('Trae CN', 'User', 'mcp.json'))).toBe(true);
+      } else {
+        expect(target.configPath.startsWith(homedir())).toBe(true);
+      }
     }
   }, 30_000);
+});
+
+describe('workbuddy / qoder / trae（96863651 新增目标）', () => {
+  const workbuddyOriginal = {
+    mcpServers: { 'magpie-memory': { type: 'stdio', command: 'magpie', args: ['mcp', 'memory'], env: {} } },
+  };
+  const qoderOriginal = {
+    enabledPlugins: { 'github@qoder': true },
+    mcpServers: {
+      rea: { command: 'node', args: ['x.js'], env: { A: '1' } },
+      unityMCP: { url: 'http://127.0.0.1:1/mcp', type: 'http' },
+    },
+  };
+  const traeOriginal = {
+    mcpServers: { GitHub: { command: 'npx', args: ['-y', 'x'], env: {}, fromGalleryId: '123' } },
+  };
+
+  it('workbuddy：条目带 type=stdio，其余 server 原样保留，uninstall 后语义等价', async () => {
+    write(configPath.workbuddy(), `${JSON.stringify(workbuddyOriginal, null, 2)}\n`);
+    const res = await request(app).post('/api/system/mcp-targets/workbuddy/install').send({});
+    expect(res.status).toBe(200);
+    const written = JSON.parse(read(configPath.workbuddy()));
+    expect(written.mcpServers['magpie-memory']).toEqual(workbuddyOriginal.mcpServers['magpie-memory']);
+    expect(written.mcpServers.agentboard).toEqual(expectedJsonEntry());
+
+    const removed = await request(app).post('/api/system/mcp-targets/workbuddy/uninstall').send({});
+    expect(removed.body.removed).toBe(true);
+    expect(JSON.parse(read(configPath.workbuddy()))).toEqual(workbuddyOriginal);
+  });
+
+  it('qoder：条目不带 type，enabledPlugins 与其他 server（含远程 url 项）原样保留', async () => {
+    write(configPath.qoder(), `${JSON.stringify(qoderOriginal, null, 2)}\n`);
+    const res = await request(app).post('/api/system/mcp-targets/qoder/install').send({});
+    expect(res.status).toBe(200);
+    const written = JSON.parse(read(configPath.qoder()));
+    expect(written.enabledPlugins).toEqual(qoderOriginal.enabledPlugins);
+    expect(written.mcpServers.rea).toEqual(qoderOriginal.mcpServers.rea);
+    expect(written.mcpServers.unityMCP).toEqual(qoderOriginal.mcpServers.unityMCP);
+    expect(written.mcpServers.agentboard).toEqual({ command: 'node', args: [entry], env: { AGENTBOARD_BASE_URL: BASE_URL } });
+    expect(Object.hasOwn(written.mcpServers.agentboard, 'type')).toBe(false);
+
+    const status = await request(app).get('/api/system/mcp-targets');
+    expect(status.body.targets.find((target: { id: string }) => target.id === 'qoder').configured).toBe(true);
+  });
+
+  it('trae：写在应用数据目录下，条目不带 type，fromGalleryId 等字段保留；不碰 home', async () => {
+    write(configPath.trae(), `${JSON.stringify(traeOriginal, null, 2)}\n`);
+    const res = await request(app).post('/api/system/mcp-targets/trae/install').send({});
+    expect(res.status).toBe(200);
+    const written = JSON.parse(read(configPath.trae()));
+    expect(written.mcpServers.GitHub).toEqual(traeOriginal.mcpServers.GitHub);
+    expect(Object.hasOwn(written.mcpServers.agentboard, 'type')).toBe(false);
+    expect(existsSync(join(home, 'Trae CN'))).toBe(false);
+
+    const removed = await request(app).post('/api/system/mcp-targets/trae/uninstall').send({});
+    expect(removed.body.removed).toBe(true);
+    expect(JSON.parse(read(configPath.trae()))).toEqual(traeOriginal);
+  });
+
+  it('qoder / trae 幂等：第二次 install changed=false 且文件字节不变', async () => {
+    write(configPath.qoder(), `${JSON.stringify(qoderOriginal, null, 2)}\n`);
+    write(configPath.trae(), `${JSON.stringify(traeOriginal, null, 2)}\n`);
+    await request(app).post('/api/system/mcp-targets/qoder/install').send({});
+    await request(app).post('/api/system/mcp-targets/trae/install').send({});
+    const qoderBytes = read(configPath.qoder());
+    const traeBytes = read(configPath.trae());
+    const again = await request(app).post('/api/system/mcp-targets/qoder/install').send({});
+    expect(again.body.changed).toBe(false);
+    expect(read(configPath.qoder())).toBe(qoderBytes);
+    const againTrae = await request(app).post('/api/system/mcp-targets/trae/install').send({});
+    expect(againTrae.body.changed).toBe(false);
+    expect(read(configPath.trae())).toBe(traeBytes);
+  });
+
+  it('qoder 容器形状冲突：mcpServers 不是对象时 422 且文件不变', async () => {
+    const broken = '{ "mcpServers": [] }\n';
+    write(configPath.qoder(), broken);
+    const res = await request(app).post('/api/system/mcp-targets/qoder/install').send({});
+    expect(res.status).toBe(422);
+    expect(read(configPath.qoder())).toBe(broken);
+  });
+});
+
+describe('属性：任意 JSON 形状下 install/uninstall 只动 agentboard 条目（96863651）', () => {
+  function mulberry32(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function randomJson(rand: () => number, depth: number): unknown {
+    const pick = Math.floor(rand() * (depth >= 3 ? 5 : 7));
+    if (pick === 0) return null;
+    if (pick === 1) return rand() < 0.5;
+    if (pick === 2) return Math.floor(rand() * 1000);
+    if (pick === 3) return `s${Math.floor(rand() * 1000)}`;
+    if (pick === 4) return `C:\\Program Files\\x${Math.floor(rand() * 100)}.exe`;
+    if (pick === 5) return Array.from({ length: Math.floor(rand() * 3) }, () => randomJson(rand, depth + 1));
+    const object: Record<string, unknown> = {};
+    for (let i = 0; i < Math.floor(rand() * 4); i += 1) object[`k${i}`] = randomJson(rand, depth + 1);
+    return object;
+  }
+
+  it('对 45 组随机原文件：其余键值不变、条目形状符合目标、幂等、uninstall 后除 agentboard 外与原文等价、备份保持首轮原文', async () => {
+    const targets: Array<{ id: 'workbuddy' | 'qoder' | 'trae'; path: () => string; withType: boolean }> = [
+      { id: 'workbuddy', path: configPath.workbuddy, withType: true },
+      { id: 'qoder', path: configPath.qoder, withType: false },
+      { id: 'trae', path: configPath.trae, withType: false },
+    ];
+    let seed = 96863651;
+    for (const target of targets) {
+      let firstOriginal: string | null = null;
+      for (let round = 0; round < 15; round += 1) {
+        seed += 1;
+        const rand = mulberry32(seed);
+        const servers: Record<string, unknown> = {};
+        for (let i = 0; i < Math.floor(rand() * 4); i += 1) servers[`srv${i}`] = randomJson(rand, 1);
+        if (rand() < 0.3) servers.agentboard = randomJson(rand, 1);
+        const root: Record<string, unknown> = { mcpServers: servers };
+        for (let i = 0; i < Math.floor(rand() * 3); i += 1) root[`top${i}`] = randomJson(rand, 1);
+        const originalText = `${JSON.stringify(root, null, 2)}\n`;
+        write(target.path(), originalText);
+        firstOriginal ??= originalText;
+
+        const installed = await request(app).post(`/api/system/mcp-targets/${target.id}/install`).send({});
+        expect(installed.status).toBe(200);
+        const afterInstall = JSON.parse(read(target.path()));
+        expect(Object.keys(afterInstall).sort()).toEqual(Object.keys(root).sort());
+        for (const key of Object.keys(root)) {
+          if (key !== 'mcpServers') expect(afterInstall[key]).toEqual(root[key]);
+        }
+        for (const name of Object.keys(servers)) {
+          if (name !== 'agentboard') expect(afterInstall.mcpServers[name]).toEqual(servers[name]);
+        }
+        expect(Object.hasOwn(afterInstall.mcpServers.agentboard, 'type')).toBe(target.withType);
+        expect(afterInstall.mcpServers.agentboard.command).toBe('node');
+        expect(afterInstall.mcpServers.agentboard.args).toEqual([entry]);
+        expect(afterInstall.mcpServers.agentboard.env).toEqual({ AGENTBOARD_BASE_URL: BASE_URL });
+        expect(read(`${target.path()}.bak-agentboard`)).toBe(firstOriginal);
+
+        const installedBytes = read(target.path());
+        const again = await request(app).post(`/api/system/mcp-targets/${target.id}/install`).send({});
+        expect(again.body.changed).toBe(false);
+        expect(read(target.path())).toBe(installedBytes);
+
+        const removed = await request(app).post(`/api/system/mcp-targets/${target.id}/uninstall`).send({});
+        expect(removed.body.removed).toBe(true);
+        // uninstall 的语义是「移除 agentboard 条目」：原文若自带同名条目也一并移除，其余逐键等价
+        const withoutAgentboard = { ...root, mcpServers: Object.fromEntries(Object.entries(servers).filter(([name]) => name !== 'agentboard')) };
+        expect(JSON.parse(read(target.path()))).toEqual(withoutAgentboard);
+      }
+    }
+  }, 60_000);
 });

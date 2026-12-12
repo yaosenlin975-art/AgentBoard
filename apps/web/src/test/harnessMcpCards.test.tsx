@@ -1,6 +1,6 @@
 /**
  * MCP-HARNESS（卡 77d25bd6）HarnessMcpCards 契约测试（msw）：
- * - 初始态：4 张卡片、label / configPath（长路径中间截断、title 全量）/ 状态徽章（exists+configured 推导）/ 一键配置按钮；
+ * - 初始态：全部卡片、label / configPath（长路径中间截断、title 全量）/ 状态徽章（exists+configured 推导）/ 一键配置按钮；
  * - install：点击 → POST /api/system/mcp-targets/:id/install 恰一次，成功后徽章变「已配置」、
  *   出现行内成功文案与「移除」按钮（响应 target 就地替换，无需 refetch）；
  * - 已配置初始态：按钮文案「重新写入」；uninstall 点击 → POST uninstall，徽章变回「未配置」；
@@ -23,8 +23,11 @@ interface TargetFixture extends McpTargetStatus {
 const BASE_TARGETS: TargetFixture[] = [
   { id: 'pi', label: 'Pi Desktop', configPath: 'C:/Users/u/.pi/agent/mcp.json', exists: true, configured: false, error: null },
   { id: 'codex', label: 'Codex', configPath: 'C:/Users/u/.codex/config.toml', exists: false, configured: false, error: null },
-  { id: 'deepseek', label: 'Deepseek Harness', configPath: 'C:/Users/u/.deepseek/mcp.json', exists: false, configured: false, error: null },
-  { id: 'zcode', label: 'Z code', configPath: 'C:/Users/u/.zcode/cli/config.json', exists: false, configured: false, error: null },
+  { id: 'deepseek', label: 'Deepseek', configPath: 'C:/Users/u/.deepseek/mcp.json', exists: false, configured: false, error: null },
+  { id: 'zcode', label: 'ZCode', configPath: 'C:/Users/u/.zcode/cli/config.json', exists: false, configured: false, error: null },
+  { id: 'workbuddy', label: 'WorkBuddy', configPath: 'C:/Users/u/.workbuddy/mcp.json', exists: true, configured: false, error: null },
+  { id: 'qoder', label: 'Qoder CN', configPath: 'C:/Users/u/.qoder-cn/settings.json', exists: true, configured: false, error: null },
+  { id: 'trae', label: 'Trae CN', configPath: 'C:/Users/u/AppData/Roaming/Trae CN/User/mcp.json', exists: false, configured: false, error: null },
 ];
 
 const LONG_PATH = 'C:/Users/somebody-with-long-name/.zcode/cli/config.json';
@@ -70,7 +73,7 @@ afterEach(() => {
 });
 
 describe('HarnessMcpCards（MCP-HARNESS）', () => {
-  it('初始态：4 张卡片，label / 状态徽章（exists=false→「未安装配置文件」）/「一键配置」；长路径中间截断且 title 全量', async () => {
+  it('初始态：全部 7 张卡片，label / 状态徽章（exists=false→「未安装配置文件」）/「一键配置」；长路径中间截断且 title 全量', async () => {
     const longTargets = targetsWith({ zcode: { configPath: LONG_PATH } });
     mockTargets(longTargets);
     renderCards();
