@@ -102,7 +102,6 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
   const modeRef = useRef<'select' | 'move' | Handle | 'draw' | 'annotation'>('select');
   const startRef = useRef<Point | null>(null);
   const rectRef = useRef(rect);
-  rectRef.current = rect;
   const { annotations } = editor;
 
   const display = useMemo(() => fitDisplay(image, viewport), [image, viewport]);
@@ -196,6 +195,7 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
     }
     event.currentTarget.setPointerCapture?.(event.pointerId);
     startRef.current = point;
+    rectRef.current = rect;
     const handle = (event.target as HTMLElement).dataset.handle as Handle | undefined;
     if (tool !== null) modeRef.current = 'draw';
     // 选区手柄优先于标注命中：两者重叠时点手柄是要改选区大小，不是挪标注。
@@ -256,6 +256,7 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
       }
       if (draft === null) return;
       editor.add(draft);
+      setTool(null);
       setDraft(null);
       return;
     }
@@ -276,6 +277,8 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
         lineWidth: stroke,
         fontSize: Math.max(12, Math.round(TEXT_SIZE_CSS / (scaleX || 1))),
       });
+      // 卡 ea74a4c5：文字与拖拽工具同口径——落成即选中并回到选择工具。
+      setTool(null);
     }
     setEditing(null);
   };
@@ -345,6 +348,11 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
                 className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-red-500"
                 style={{ left: left * scaleX, top: top * scaleY }}
                 onPointerDown={onPointerDown}
+                // 卡 ea74a4c5：手柄只声明 pointerdown，捕获后 move/up 仍派回手柄；
+                // 不接住并冒泡到画布的话，拖手柄只动一下就被 pointerup 提前收尾（缩放不跟手）。
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
               />
             );
           })}

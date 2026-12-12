@@ -48,7 +48,7 @@ function IconButton({ testId, label, active, onClick, children }: IconButtonProp
       title={label}
       aria-pressed={active}
       onClick={onClick}
-      className={`${active ? BUTTON_PRIMARY : BUTTON_SECONDARY} flex size-7 items-center justify-center p-0`}
+      className={`${(active ? BUTTON_PRIMARY : BUTTON_SECONDARY).replace('px-3', 'px-0')} size-7`}
     >
       <svg
         aria-hidden="true"

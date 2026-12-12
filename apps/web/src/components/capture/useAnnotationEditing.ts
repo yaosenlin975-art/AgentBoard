@@ -38,7 +38,8 @@ export function useAnnotationEditing(tolerance: number): AnnotationEditing {
 
   const add = useCallback((annotation: Annotation) => {
     setAnnotations((current) => [...current, annotation]);
-  }, []);
+    setSelected(annotations.length);
+  }, [annotations.length]);
 
   /** 撤销（卡 21532a1c）：有选中先撤销选中的那条，否则撤销最后一条。 */
   const undo = useCallback(() => {

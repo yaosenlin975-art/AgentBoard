@@ -111,6 +111,52 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('回归属性：选区指针同步与落笔选中（ea74a4c5）', () => {
+  it('同起终点不同 move 分割不改变选区（移动及全部手柄，DPR 1/1.5/2）', () => {
+    for (const dpr of [1, 1.5, 2]) {
+      vi.mocked(HTMLCanvasElement.prototype.getBoundingClientRect).mockReturnValue({ left: 0, top: 0, width: 1280 / dpr, height: 800 / dpr } as DOMRect);
+      for (const handle of [null, 'nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+        const results: string[] = [];
+        for (const parts of [1, 2, 7, 19]) {
+          const view = render(<CaptureEditor imageSrc="x" image={{ width: 1280, height: 800 }} selection={{ x: 300, y: 200, width: 400, height: 300 }} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+          const target = handle === null ? canvas() : view.container.querySelector(`[data-handle="${handle}"]`) as HTMLElement;
+          pointer(target, 'pointerDown', 500 / dpr, 350 / dpr);
+          for (let i = 1; i <= parts; i++) pointer(target, 'pointerMove', (500 + 76 * i / parts) / dpr, (350 + 38 * i / parts) / dpr);
+          pointer(target, 'pointerUp', 576 / dpr, 388 / dpr);
+          results.push(context.calls.filter((call) => call.startsWith('strokeRect')).at(-1)!);
+          view.unmount();
+        }
+        expect(new Set(results).size, `DPR=${dpr}, handle=${handle}: ${results.join(';')}`).toBe(1);
+      }
+    }
+  });
+
+  it('手柄拖拽事件派回手柄本身（指针捕获语义）也能缩放选区', () => {
+    // 卡 ea74a4c5 反例固化：真实浏览器 setPointerCapture 后 move/up 目标是手柄而不是画布；
+    // 手柄必须自己接住 move/up，否则第一次 up 就把缩放提前收尾。
+    const view = render(<CaptureEditor imageSrc="x" image={{ width: 1280, height: 800 }} selection={{ x: 300, y: 200, width: 400, height: 300 }} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    const handle = view.container.querySelector('[data-handle="se"]') as HTMLElement;
+    pointer(handle, 'pointerDown', 700, 500);
+    pointer(handle, 'pointerMove', 730, 520);
+    pointer(handle, 'pointerMove', 760, 540);
+    pointer(handle, 'pointerUp', 760, 540);
+    expect(screen.getByTestId('capture-editor-size').textContent).toBe('460 x 340');
+    view.unmount();
+  });
+
+  it.each(['pen', 'ellipse', 'rect', 'arrow', 'text'])('%s 落笔立即选中并回到选择工具', (tool) => {
+    renderEditor();
+    fireEvent.click(screen.getByTestId(`capture-tool-${tool}`));
+    if (tool === 'text') {
+      pointer(canvas(), 'pointerDown', 100, 100);
+      fireEvent.change(screen.getByTestId('capture-editor-text-input'), { target: { value: 'text' } });
+      fireEvent.keyDown(screen.getByTestId('capture-editor-text-input'), { key: 'Enter' });
+    } else dragOnCanvas([100, 100], [200, 200]);
+    expect(screen.getByTestId('capture-selection-box')).toBeInTheDocument();
+    expect(screen.getByTestId('capture-tool-select')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
 describe('全屏 1:1 与撤销/确认（卡 21532a1c）', () => {
   it('编辑层不再有小面板壳，选区左上角外挂尺寸标签（图片像素）', () => {
     render(
@@ -177,6 +223,8 @@ describe('文字工具（第 4 条）', () => {
     fireEvent.blur(screen.getByTestId('capture-editor-text-input'));
     expect(annotationCalls()).toContain('fillText 失焦提交 300,320 #ef4444');
 
+    // 卡 ea74a4c5：落成后自动回到选择工具，再画文字需重新点文字工具。
+    fireEvent.click(screen.getByTestId('capture-tool-text'));
     pointer(canvas(), 'pointerDown', 400, 400);
     fireEvent.change(screen.getByTestId('capture-editor-text-input'), { target: { value: '   ' } });
     fireEvent.keyDown(screen.getByTestId('capture-editor-text-input'), { key: 'Enter' });
@@ -200,21 +248,21 @@ describe('选中与调整（第 3 条）', () => {
   function drawRect() {
     fireEvent.click(screen.getByTestId('capture-tool-rect'));
     dragOnCanvas([100, 100], [200, 200]);
-    fireEvent.click(screen.getByTestId('capture-tool-select'));
+    // 卡 ea74a4c5：落笔即选中并自动回到选择工具，无需再点选择按钮。
   }
 
   it('选择工具点中标注出现选中浮层，点空白取消选中', () => {
     renderEditor();
     drawRect();
-    expect(screen.queryByTestId('capture-selection-box')).toBeNull();
-
-    pointer(canvas(), 'pointerDown', 150, 150);
-    pointer(canvas(), 'pointerUp', 150, 150);
     expect(screen.getByTestId('capture-selection-box')).toBeInTheDocument();
 
     pointer(canvas(), 'pointerDown', 600, 600);
     pointer(canvas(), 'pointerUp', 600, 600);
     expect(screen.queryByTestId('capture-selection-box')).toBeNull();
+
+    pointer(canvas(), 'pointerDown', 150, 150);
+    pointer(canvas(), 'pointerUp', 150, 150);
+    expect(screen.getByTestId('capture-selection-box')).toBeInTheDocument();
   });
 
   it('拖动选中标注整体移动，位置进画布笔迹', () => {
