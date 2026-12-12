@@ -123,4 +123,46 @@ describe('新建会话弹窗（拍板③）', () => {
     expect(POST_BODIES[0]).not.toHaveProperty('model');
     expect(useNavStore.getState().chatSessionFocus).toBe('cs-new');
   });
+
+  it('DSH 实况（卡 6c441e16）：installed=true 即出现在 CLI 下拉，选中后可创建', async () => {
+    // 现场复刻用户截图场景：/api/clis 返回 codebuddy/opencode/dsh 三者已安装。
+    // 修复前 dsh 探测 installed=false 被过滤，下拉只剩 CodeBuddy/OpenCode（截图所示缺口）。
+    server.use(
+      http.get('/api/clis', () =>
+        HttpResponse.json([
+          { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '2.191.0', supportsModelSelection: true },
+          { id: 'opencode', displayName: 'OpenCode', installed: true, version: 'v2.5.1', supportsModelSelection: true },
+          { id: 'dsh', displayName: 'DSH', installed: true, version: '0.2.2-rc.5', supportsModelSelection: false },
+        ]),
+      ),
+      http.get('/api/clis/:id/models', ({ params }) =>
+        HttpResponse.json(params.id === 'dsh'
+          ? [{ id: 'deepseek-v4-flash', source: 'static' }, { id: 'deepseek-v4-pro', source: 'static' }]
+          : [{ id: 'm1', source: 'probed' }]),
+      ),
+    );
+    renderDialog();
+    const cli = await screen.findByTestId<HTMLSelectElement>('chat-new-cli');
+    await waitFor(() => expect(cli).toHaveTextContent('DSH'));
+    await userEvent.selectOptions(cli, 'dsh');
+    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-model').value).toBe('deepseek-v4-flash'));
+    await userEvent.click(screen.getByTestId('chat-new-submit'));
+    await waitFor(() => expect(POST_BODIES).toHaveLength(1));
+    expect(POST_BODIES[0]).toMatchObject({ agent_cli: 'dsh', workspace_id: WS_A });
+  });
+
+  it('installed=false 的 CLI 不进下拉（截图反例：探测失败的 dsh 不出现）', async () => {
+    server.use(
+      http.get('/api/clis', () =>
+        HttpResponse.json([
+          { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '2.191.0' },
+          { id: 'dsh', displayName: 'DSH', installed: false, version: null },
+        ]),
+      ),
+    );
+    renderDialog();
+    const cli = await screen.findByTestId<HTMLSelectElement>('chat-new-cli');
+    await waitFor(() => expect(cli).toHaveTextContent('CodeBuddy'));
+    expect(cli).not.toHaveTextContent('DSH');
+  });
 });

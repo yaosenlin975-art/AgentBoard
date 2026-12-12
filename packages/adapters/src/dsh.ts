@@ -1,6 +1,6 @@
 import type { ModelInfo } from '@agentboard/shared';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { resolveSpawnForm, resolveWindowsSpawnForm, spawnLineChild, whereCommand, type LineChild, type SpawnForm } from './spawn.js';
 import type { AgentAdapter, RunTurnOptions, TurnHandle, UnifiedEvent } from './types.js';
 import { createTurnRunner } from './turnRunner.js';
@@ -37,6 +37,19 @@ export interface DshCommand {
   env?: Record<string, string>;
 }
 
+/** 从垫片行提取 `"<路径>.exe" --expose-internals "<路径>.js"` 形态；非该形态返回 null。 */
+function extractElectronNodeInvocation(content: string): { exe: string; script: string } | null {
+  const m = /"([^"]+\.exe)"\s+--expose-internals\s+"([^"]+\.js)"/i.exec(content);
+  if (m === null) return null;
+  return { exe: m[1]!, script: m[2]! };
+}
+
+/** `%~dp0` 是「垫片所在目录（带尾分隔符）」：替换成 shimDir + 分隔符，而不是剥掉后直接 resolve（会丢一层目录）。 */
+function expandShimPath(value: string, shimDir: string): string {
+  const expanded = value.replace(/%~dp0/gi, `${shimDir}${sep}`);
+  return resolve(expanded.replace(/\\/g, '/'));
+}
+
 function resolveDshShimForm(shimPath: string): DshCommand | null {
   let content: string;
   try {
@@ -44,13 +57,18 @@ function resolveDshShimForm(shimPath: string): DshCommand | null {
   } catch {
     return null;
   }
-  const exeRaw = /"([^"]*DeepSeek Harness\.exe)"/i.exec(content)?.[1];
-  const scriptRaw = /"([^"]*\\app\.asar\\[^"]*\.js)"/i.exec(content)?.[1];
-  if (exeRaw === undefined || scriptRaw === undefined) return null;
-  const expand = (value: string): string =>
-    resolve(dirname(shimPath), value.replace(/%~dp0/gi, '').replace(/\\/g, '/'));
-  const exe = expand(exeRaw);
-  const script = expand(scriptRaw);
+  // 用户级转发垫片（call "<另一处>\dsh.cmd" %*）：跟随一跳再解析；目标缺失/自引用即失败，绝不回到坏垫片本身。
+  const delegate = /^\s*(?:call\s+)?"([^"]+\.(?:cmd|bat))"/im.exec(content)?.[1];
+  if (delegate !== undefined) {
+    const target = resolve(delegate);
+    if (target.toLowerCase() === resolve(shimPath).toLowerCase()) return null;
+    return resolveDshShimForm(target);
+  }
+  const invocation = extractElectronNodeInvocation(content);
+  if (invocation === null) return null;
+  const dir = dirname(shimPath);
+  const exe = expandShimPath(invocation.exe, dir);
+  const script = expandShimPath(invocation.script, dir);
   // app.asar 内部路径不会暴露为普通文件；Electron 原生加载器可直接读取。
   if (!existsSync(exe) || !/\.asar[/\\]/i.test(script)) return null;
   return {
@@ -59,16 +77,30 @@ function resolveDshShimForm(shimPath: string): DshCommand | null {
   };
 }
 
+/** 官方 runtime 垫片形态（Electron exe + --expose-internals + asar 内 js）解析成功才算可用命令。 */
+function isDshShimResolvable(shimPath: string): boolean {
+  return resolveDshShimForm(shimPath) !== null;
+}
+
 async function resolveDshCli(): Promise<DshCommand | null> {
   const whereLines = await whereCommand(DSH_CMD);
+  // PATH 命中的 .cmd/.bat 先走 dsh 专用解析：官方 runtime 垫片是 Electron 直跑形态（不是 node 垫片），
+  // 通用 resolveWindowsSpawnForm 会把它包进 cmd.exe call——转发垫片指向失效路径时整条链路报废。
+  const shim = whereLines.find((line) => /\.(cmd|bat)$/i.test(line));
+  if (shim !== undefined) {
+    const desktop = resolveDshShimForm(shim);
+    if (desktop !== null) return desktop;
+  }
+  const exe = whereLines.find((line) => line.toLowerCase().endsWith('.exe'));
+  if (exe !== undefined) return { form: { cmd: exe, prefix: [] } };
+  if (process.platform === 'win32') {
+    // PATH 垫片坏了（如转发目标已卸载）不判死：安装目录里的官方 CLI 仍可能完好，按候选目录兜底。
+    const desktopCli = dshDesktopCliCandidates().find((candidate) => isDshShimResolvable(candidate));
+    if (desktopCli !== undefined) return resolveDshShimForm(desktopCli);
+  }
   if (whereLines.length > 0) {
     const form = resolveWindowsSpawnForm(whereLines, DSH_CMD);
     if (form !== null) return { form };
-    const shim = whereLines.find((line) => /\.(cmd|bat)$/i.test(line));
-    if (shim !== undefined) {
-      const desktop = resolveDshShimForm(shim);
-      if (desktop !== null) return desktop;
-    }
     return { form: { cmd: DSH_CMD, prefix: [] } };
   }
   if (process.platform !== 'win32') return null;
@@ -181,6 +213,8 @@ export function isSupportedDshVersion(version: string): boolean {
 
 /** 不可用原因里的输出片段上限（避免把整段 loader 堆栈灌进 UI/日志） */
 export const DSH_DETECT_REASON_LIMIT = 120;
+/** 原因里回显命令的长度上限：Electron 直跑形态的 asar 脚本路径极长，截断防撑爆 UI。 */
+export const DSH_DETECT_COMMAND_LIMIT = 120;
 
 async function detectDsh(): Promise<{ installed: boolean; version: string | null; message?: string }> {
   const resolved = await resolveDshCli();
@@ -194,10 +228,12 @@ async function detectDsh(): Promise<{ installed: boolean; version: string | null
   const raw = lines.map((l) => l.trim()).filter((l) => l !== '').join(' ').slice(0, DSH_DETECT_REASON_LIMIT);
   const exit = code === null ? '无退出码' : `exit ${code}`;
   const detail = raw === '' ? '无输出' : `输出异常（${raw}）`;
+  const command = [resolved.form.cmd, ...resolved.form.prefix, '--version'].join(' ');
+  const shownCommand = command.length > DSH_DETECT_COMMAND_LIMIT ? `${command.slice(0, DSH_DETECT_COMMAND_LIMIT)}…` : command;
   return {
     installed: false,
     version: null,
-    message: `dsh CLI 不可用：${detail}，${exit}；命令 ${[resolved.form.cmd, ...resolved.form.prefix, '--version'].join(' ')}`,
+    message: `dsh CLI 不可用：${detail}，${exit}；命令 ${shownCommand}`,
   };
 }
 

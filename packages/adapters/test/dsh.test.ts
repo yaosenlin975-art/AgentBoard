@@ -349,6 +349,92 @@ describe('DSH Desktop CLI discovery', () => {
   });
 });
 
+describe('dsh PATH 垫片解析（卡 6c441e16）', () => {
+  /** 造一套「安装目录官方 runtime 垫片 + PATH 转发垫片」夹具；返回清理函数。 */
+  function makeShimFixture(opts: { delegateTargetMissing?: boolean; officialUsesDp0?: boolean }) {
+    const base = join(process.cwd(), `.tmp-dsh-shim-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    const root = join(base, 'Programs', 'DeepSeek Harness');
+    const exe = join(root, 'DeepSeek Harness.exe');
+    const shimDir = join(root, 'resources', 'runtime', 'cli', 'bin');
+    const shim = join(shimDir, 'dsh.cmd');
+    const pathDir = join(base, 'tools', 'bin');
+    const pathShim = join(pathDir, 'dsh.cmd');
+    mkdirSync(join(root, 'resources', 'app.asar'), { recursive: true });
+    mkdirSync(shimDir, { recursive: true });
+    mkdirSync(pathDir, { recursive: true });
+    writeFileSync(exe, '');
+    // 官方 runtime 垫片：%~dp0 相对路径（真实形态，四级上跳到安装根）
+    const officialBody = opts.officialUsesDp0 === false
+      ? `set "ELECTRON_RUN_AS_NODE=1"\r\n"${exe}" --expose-internals "${join(root, 'resources', 'app.asar', 'dsh', 'cli.js')}" %*\r\n`
+      : 'set "ELECTRON_RUN_AS_NODE=1"\r\n"%~dp0..\\..\\..\\..\\DeepSeek Harness.exe" --expose-internals "%~dp0..\\..\\..\\app.asar\\dsh\\cli.js" %*\r\n';
+    writeFileSync(shim, officialBody);
+    const target = opts.delegateTargetMissing ? join(base, 'gone', 'dsh.cmd') : shim;
+    writeFileSync(pathShim, `@echo off\r\ncall "${target}" %*\r\nexit /b %errorlevel%\r\n`);
+    return {
+      base, exe, pathShim,
+      expectedScript: join(root, 'resources', 'app.asar', 'dsh', 'cli.js'),
+      cleanup: () => rmSync(base, { recursive: true, force: true }),
+    };
+  }
+
+  it('PATH 转发垫片 → 跟随一跳解析官方 %~dp0 垫片为 Electron 直跑（%~dp0 含垫片目录本身）', async () => {
+    const fx = makeShimFixture({});
+    const calls: Array<{ cmd: string; args: string[]; env?: NodeJS.ProcessEnv }> = [];
+    setSpawnFn(((cmd: string, args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+      if (cmd === 'where' || cmd === 'which') return asChild(makeAutoChild([{ source: 'stdout', text: `${fx.pathShim}\n` }], 0));
+      calls.push({ cmd, args: [...args], env: options.env });
+      return asChild(makeAutoChild([{ source: 'stdout', text: '0.2.2-rc.5\r\n' }], 0));
+    }) as unknown as SpawnFn);
+    try {
+      const result = await dshAdapter.detect();
+      expect(result).toMatchObject({ installed: true, version: '0.2.2-rc.5' });
+      const probe = calls.find((call) => call.cmd === fx.exe);
+      expect(probe).toMatchObject({ cmd: fx.exe, args: ['--expose-internals', fx.expectedScript, '--version'] });
+      expect(probe!.env?.ELECTRON_RUN_AS_NODE).toBe('1');
+      // 反例固化：绝不回到 cmd.exe call 包装坏垫片
+      expect(calls.some((call) => call.cmd === 'cmd.exe')).toBe(false);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  it('PATH 转发目标已卸载 → 不判死，按安装目录候选兜底解析官方垫片', async () => {
+    const fx = makeShimFixture({ delegateTargetMissing: true });
+    const localAppData = fx.base; // Programs/DeepSeek Harness 挂在夹具根下
+    const calls: Array<{ cmd: string; args: string[] }> = [];
+    setSpawnFn(((cmd: string, args: string[]) => {
+      if (cmd === 'where' || cmd === 'which') return asChild(makeAutoChild([{ source: 'stdout', text: `${fx.pathShim}\n` }], 0));
+      calls.push({ cmd, args: [...args] });
+      return asChild(makeAutoChild([{ source: 'stdout', text: '0.2.2-rc.5\r\n' }], 0));
+    }) as unknown as SpawnFn);
+    const previous = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = localAppData;
+    try {
+      const result = await dshAdapter.detect();
+      expect(result).toMatchObject({ installed: true, version: '0.2.2-rc.5' });
+      expect(calls.some((call) => call.cmd === fx.exe)).toBe(true);
+      expect(calls.some((call) => call.cmd === 'cmd.exe')).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = previous;
+      fx.cleanup();
+    }
+  });
+
+  it('官方垫片用绝对路径（无 %~dp0）也能解析', async () => {
+    const fx = makeShimFixture({ officialUsesDp0: false });
+    setSpawnFn(((cmd: string) => {
+      if (cmd === 'where' || cmd === 'which') return asChild(makeAutoChild([{ source: 'stdout', text: `${fx.pathShim}\n` }], 0));
+      return asChild(makeAutoChild([{ source: 'stdout', text: '0.2.4\n' }], 0));
+    }) as unknown as SpawnFn);
+    try {
+      await expect(dshAdapter.detect()).resolves.toMatchObject({ installed: true, version: '0.2.4' });
+    } finally {
+      fx.cleanup();
+    }
+  });
+});
+
 describe('dsh listModels', () => {
   it('已安装 → 静态清单（source=static）', async () => {
     setSpawnFn(((cmd: string, args: string[]) => {
