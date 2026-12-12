@@ -1,0 +1,12 @@
+# 卡 58d053db：唤起任务看板全局热键命令的 ACL。
+# allow-* 在 capabilities/capture-shortcut.json（main 窗设置页）引用。
+
+[[permission]]
+identifier = "allow-board-get-shortcut"
+description = "允许设置页读取当前唤起看板全局热键"
+commands.allow = ["board_get_shortcut"]
+
+[[permission]]
+identifier = "allow-board-set-shortcut"
+description = "允许设置页改绑唤起看板全局热键（壳侧完成注册与持久化）"
+commands.allow = ["board_set_shortcut"]

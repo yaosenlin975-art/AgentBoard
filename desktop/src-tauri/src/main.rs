@@ -15,6 +15,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod board_shortcut;
 mod capture;
 mod capture_geom;
 mod capture_shortcut;
@@ -1907,8 +1908,8 @@ fn main() {
         // DEC-7：系统通知插件。Tauri v2 的插件必须在 builder 上注册，仅给 capabilities 权限不够；
         // 权限范围见 capabilities/decision-notifications.json（只覆盖 main 窗口与 127.0.0.1:8787）。
         .plugin(tauri_plugin_notification::init())
-        // capture-1/2 / 57b5f320 / d14ac627：全局热键插件。截图热键（默认 alt+t）与新建任务热键
-        // （默认 alt+n）都在 setup 里注册，回调按归一化比较分流：新建任务派发页面事件，其余走截屏覆盖层。
+        // capture-1/2 / 57b5f320 / d14ac627 / 58d053db：全局热键插件。截图（alt+t）、新建任务
+        // （alt+n）与唤起看板（alt+b）都在 setup 里注册，回调按归一化比较分流；其余按键走截屏覆盖层。
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -1916,6 +1917,9 @@ fn main() {
                         if same_shortcut(shortcut, &new_issue_shortcut::load()) {
                             diagnostics::info(format!("new-issue 热键触发：{shortcut}"));
                             dispatch_new_issue(app);
+                        } else if same_shortcut(shortcut, &board_shortcut::load()) {
+                            diagnostics::info(format!("board 热键触发：{shortcut}"));
+                            open_board(app);
                         } else {
                             diagnostics::info(format!("capture 热键触发：{shortcut}"));
                             capture::start(app);
@@ -1945,6 +1949,8 @@ fn main() {
             capture_shortcut::capture_set_shortcut,
             new_issue_shortcut::new_issue_get_shortcut,
             new_issue_shortcut::new_issue_set_shortcut,
+            board_shortcut::board_get_shortcut,
+            board_shortcut::board_set_shortcut,
             // capture-5：浮窗探活 OCR 引擎，available=false 时禁用识别入口。
             ocr::ocr_available,
             // e05c2e90：浮窗挂载后取走建窗竞态期间缓存的 OCR 结果。
@@ -2092,6 +2098,14 @@ fn main() {
                 let shortcut = new_issue_shortcut::load();
                 if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
                     diagnostics::warn(format!("new-issue 注册快捷键 {shortcut} 失败：{error}"));
+                }
+            }
+            // 卡 58d053db：唤起看板热键（默认 alt+b）。失败不致命，设置页可重新绑定。
+            {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                let shortcut = board_shortcut::load();
+                if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
+                    diagnostics::warn(format!("board 注册快捷键 {shortcut} 失败：{error}"));
                 }
             }
 
@@ -2458,6 +2472,44 @@ mod tests {
             WindowPhase::Destroyed,
         ] {
             assert_eq!(wake_steps(phase, true), vec![WakeStep::Abort]);
+        }
+    }
+
+    /// 卡 58d053db 属性回归：唤起看板热键复用 wake_steps + ensure_board_view，
+    /// 对全部 phase 穷举断言「非 quitting 必有可感知结果（Recreate 或 SetFocus 收尾）」——
+    /// 热键按下后主窗必然到前台（四态全覆盖），且 Destroyed 走重建而非空 show。
+    #[test]
+    fn board_hotkey_wake_reaches_foreground_for_all_phases() {
+        for phase in [
+            WindowPhase::Hidden,
+            WindowPhase::Minimized,
+            WindowPhase::Visible,
+            WindowPhase::Destroyed,
+        ] {
+            let steps = wake_steps(phase, false);
+            assert!(
+                matches!(steps.last(), Some(WakeStep::SetFocus) | Some(WakeStep::Recreate)),
+                "board hotkey must bring window to foreground: {phase:?} -> {steps:?}"
+            );
+            if phase == WindowPhase::Destroyed {
+                assert!(!steps.contains(&WakeStep::Show), "destroyed must recreate, not show");
+            }
+        }
+    }
+
+    /// 卡 58d053db：三个全局热键默认值互不冲突（分流按 same_shortcut 精确比较）。
+    #[test]
+    fn global_hotkey_defaults_are_distinct() {
+        let defaults = [
+            super::capture_shortcut::DEFAULT_SHORTCUT,
+            super::new_issue_shortcut::DEFAULT_SHORTCUT,
+            super::board_shortcut::DEFAULT_SHORTCUT,
+        ];
+        for (i, a) in defaults.iter().enumerate() {
+            for b in &defaults[i + 1..] {
+                let pa: super::Shortcut = a.parse().unwrap();
+                assert!(!super::same_shortcut(&pa, b), "{a} conflicts with {b}");
+            }
         }
     }
 
