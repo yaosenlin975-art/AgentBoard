@@ -5,6 +5,7 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MarkdownView } from '../../lib/markdown';
 import type { AttachmentMetadata, Issue, RecipientAction } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
+import { useClis } from '../../api/clis';
 import { addIssueComment, listIssueComments } from '../../api/endpoints';
 import type { AgentRunRow } from '../../api/runs';
 import { useCommentTriggerPreview } from '../../use-comment-trigger-preview';
@@ -162,12 +163,6 @@ function CommentAttachment({ attachment }: { attachment: AttachmentMetadata }) {
 const inputCls =
   'w-full rounded border border-neutral-300 px-2 py-1.5 text-sm outline-none focus:border-accent dark:border-neutral-700 dark:bg-neutral-800';
 
-/** /api/clis 行（web 裁剪版）；@ 候选弹层用 */
-interface CliInfo {
-  id: string;
-  installed: boolean;
-}
-
 /** 光标前缀处于「@词根」形态时返回词根（mention 弹层开启）；否则 null */
 function mentionQueryAt(textarea: HTMLTextAreaElement | null): string | null {
   if (textarea === null) return null;
@@ -230,10 +225,7 @@ export function CommentThread({
   });
 
   // P1-6：@ 候选与发送前 preview（preview 在 hook 内 debounce 300ms，/note 或空草稿不查询）
-  const { data: clis } = useQuery({
-    queryKey: ['clis'],
-    queryFn: () => api.get<CliInfo[]>('/api/clis'),
-  });
+  const { data: clis } = useClis();
   const mentionCandidates = (clis ?? []).filter((cli) => cli.id.toLowerCase().startsWith(mentionQuery ?? '')).slice(0, 8);
   const previewRecipients = useCommentTriggerPreview(issue.id, content);
   useEffect(() => {

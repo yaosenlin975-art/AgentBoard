@@ -5,8 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { CliInfo } from '@agentboard/shared';
-import { api } from '../../api/client';
+import { useClis } from '../../api/clis';
 import { unionRuns } from '../../api/runs';
 import type { AgentRunRow } from '../../api/runs';
 import { listIssueRuns } from '../../api/endpoints';
@@ -44,11 +43,7 @@ export function AgentPresence({
   /** row=看板卡面/详情行级（900ms）；header=顶栏 chip（150ms） */
   variant?: 'row' | 'header';
 }): React.JSX.Element | null {
-  const { data: clis } = useQuery<CliInfo[]>({
-    queryKey: ['clis'],
-    queryFn: () => api.get<CliInfo[]>('/api/clis'),
-    staleTime: Infinity,
-  });
+  const { data: clis } = useClis();
   const { data: runs } = useQuery<AgentRunRow[]>({
     queryKey: ['runs', issueId ?? 'disabled'] as const,
     queryFn:

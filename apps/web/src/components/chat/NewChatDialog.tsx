@@ -12,16 +12,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Workspace } from '@agentboard/shared';
 import { api } from '../../api/client';
 import { createChatSession } from '../../api/chat';
+import { useClis } from '../../api/clis';
 import { useAppStore } from '../../state/appStore';
 import { useNavStore } from '../../state/navStore';
 import { Modal } from '../ui/Modal';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD_CLASS } from '../ui/buttonStyles';
-
-interface CliInfo {
-  id: string;
-  displayName: string;
-  installed: boolean;
-}
 
 interface CliModel {
   id: string;
@@ -37,11 +32,7 @@ export function NewChatDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [modelId, setModelId] = useState<string | null>(null);
   const [targetWsId, setTargetWsId] = useState<string | null>(null);
 
-  const { data: clis } = useQuery({
-    queryKey: ['clis'],
-    queryFn: () => api.get<CliInfo[]>('/api/clis'),
-    enabled: open,
-  });
+  const { data: clis } = useClis(open);
   const installedClis = (clis ?? []).filter((cli) => cli.installed);
   // 未显式选择时派生默认值：CLI=首个已安装（模型/工作区默认值在下方 query 之后派生）
   const effectiveCliId = cliId ?? installedClis[0]?.id ?? null;

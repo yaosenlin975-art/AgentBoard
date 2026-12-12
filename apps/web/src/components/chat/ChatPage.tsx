@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { listChatSessions } from '../../api/chat';
+import { useClis } from '../../api/clis';
 import { useAppStore } from '../../state/appStore';
 import { useNavStore } from '../../state/navStore';
 import { sessionDisplayName } from './sessionMeta';
@@ -19,12 +20,6 @@ import { usePatchSession } from './usePatchSession';
 import { SessionWorkspaceList } from './SessionWorkspaceList';
 import { ChatMessages } from './ChatMessages';
 import { Composer } from './Composer';
-
-interface CliInfo {
-  id: string;
-  displayName: string;
-  installed: boolean;
-}
 
 interface CliModel {
   id: string;
@@ -45,10 +40,7 @@ function ChatHeader({ workspaceId, sessionId }: { workspaceId: string; sessionId
   const [draft, setDraft] = useState('');
   const displayName = chat !== undefined ? sessionDisplayName(chat) : '…';
 
-  const { data: clis } = useQuery({
-    queryKey: ['clis'],
-    queryFn: () => api.get<CliInfo[]>('/api/clis'),
-  });
+  const { data: clis } = useClis();
   const { data: models, isPending: modelsPending, isError: modelsError, refetch: refetchModels } = useQuery({
     queryKey: ['cli-models', chat?.agent_cli],
     queryFn: () => api.get<CliModel[]>(`/api/clis/${chat?.agent_cli}/models`),

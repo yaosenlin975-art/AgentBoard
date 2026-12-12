@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Priority, Workspace } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
+import { useClis } from '../../api/clis';
 import { createIssue, dispatchIssue } from '../../api/endpoints';
 import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
 import { useToast } from '../../lib/toast';
@@ -57,12 +58,6 @@ interface PendingImage {
   /** IMG-IN-BODY：上传成功后写进正文的那段 markdown；移除草稿图片时按它精确回删 */
   markdown?: string;
   error?: string;
-}
-
-interface CliInfoLike {
-  id: string;
-  displayName: string;
-  installed: boolean;
 }
 
 function fileSize(size: number): string {
@@ -165,11 +160,7 @@ export function NewIssueDialog({
     onNotice: setSmartMessage,
   });
 
-  const { data: clis } = useQuery({
-    queryKey: ['clis'],
-    queryFn: () => api.get<CliInfoLike[]>('/api/clis'),
-    enabled: open,
-  });
+  const { data: clis } = useClis(open);
 
   const clearImages = (): void => {
     imagesRef.current = [];
