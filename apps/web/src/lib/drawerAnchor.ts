@@ -82,3 +82,28 @@ export function computeSidePanel(anchorRight: number, viewportWidth: number): Si
   if (available < SIDE_PANEL_MIN_AVAILABLE) return { mode: 'overlay' };
   return { mode: 'side', left: anchorRight, width: sidePanelWidth(available) };
 }
+
+/**
+ * 0c0ef052：工作区抽屉（WorkspaceSidebarOverlay）高度约束。
+ *
+ * 抽屉 `absolute top-full` 锚定在侧栏品牌位正下方，真实顶边 = 标题栏（桌面 32px）+ 品牌位高度，
+ * 并非视口顶部。旧实现 `max-h-[calc(100dvh-5rem)]` 只从整视口减 80px，未计入这段顶部偏移，
+ * 桌面全屏时抽屉底边溢出视口（约 +27px），尾部「已归档」被 window/OS 状态栏遮挡。
+ * 改为按真实顶边动态算可用高，并在视口底部留状态栏安全边距。
+ */
+/** 视口底部为 window/OS 状态栏（任务栏）预留的安全边距（px） */
+export const WORKSPACE_DRAWER_BOTTOM_MARGIN = 48;
+/** 抽屉顶边与锚点底边之间的间距（与组件 mt-1 同口径，px） */
+export const WORKSPACE_DRAWER_TOP_GAP = 4;
+/** 视口极矮时的兜底最小高度（内部滚动，保证可用） */
+export const WORKSPACE_DRAWER_MIN_HEIGHT = 160;
+
+/**
+ * 抽屉最大高度 = 视口高 - 抽屉真实顶边 - 底部安全边距，下限兜底。
+ * 不变量：drawerTop + 结果 + BOTTOM_MARGIN ≤ viewportHeight（结果取到兜底下限除外），
+ * 即抽屉底边永不越过「视口底 - 状态栏边距」，无论桌面/浏览器、全屏/最大化。
+ */
+export function workspaceDrawerMaxHeight(drawerTop: number, viewportHeight: number): number {
+  const available = viewportHeight - drawerTop - WORKSPACE_DRAWER_BOTTOM_MARGIN;
+  return Math.max(WORKSPACE_DRAWER_MIN_HEIGHT, available);
+}
