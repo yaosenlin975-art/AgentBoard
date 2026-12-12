@@ -2,7 +2,7 @@
 id: edfdbd02-32d5-42c1-b10d-63ef75afcfd4
 slug: board-columns-empty-stale-cache
 title: "看板列表与侧栏计数对账及WS漏帧自愈"
-revision: 2
+revision: 3
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -30,10 +30,10 @@ evidence:
     locator: "apps/web/src/api/ws-updaters.ts:172-181"
   - source_id: s1
     locator: apps/web/src/test/boardColumnVisibility.test.tsx
-content_hash: 815e163d7864f9d7d0623c1da1ff78c7a4dc918353a3ca71f48727260b82f8cb
+content_hash: 1e5108d0bc233975f758e5cf51aee6df76ec34142ff0c90be43e607c3b7f99bd
 expires_at: null
 created_at: 1797058700837
-updated_at: 1797093648776
+updated_at: 1797094837635
 created_by: agentboard-mcp
 updated_by: web-ui-exec
 change_note: ""
@@ -42,7 +42,10 @@ change_note: ""
 ## 适用症状
 看板状态列计数小于侧栏计数，直接 GET /api/issues 与 GET /api/issues/counts 一致。列表和标签栏共用 ['issues', workspaceId]。
 
-## 根因链
+## 重要更正：实机原现象不等于缓存陈旧
+2026-12-13 00:55 的新包实测：真实列表缓存190卡、状态17/3/34均与服务端一致，但列仍0/0/32。原因是持久化状态筛选select.value=待验收，且该筛选按叶子口径排除了2张父卡。清除筛选立即17/3/34。待规划由历史16变17是现场新增卡，不是计数错误。筛选隐蔽性另见9e208dee-8730-41d6-9fd7-05813dd7a8d7，尚未修复。下述对账补强真实有效，但不能宣称其解决原现象全部根因。
+
+## 缓存自愈缺口链
 - main.tsx 全局 staleTime: Infinity；列表旧快照在重挂载后仍可持续。
 - ws.ts 的 400ms 失效去重与拖拽冻结可跳过列表重取；writeIssue upsert 只修复已收到的新建帧，不修复漏帧。
 - 修复前首次 WS 成功不失效，首连失败空窗也没有补偿；冻结 release 只回放已收到的 issue.changed。
@@ -69,4 +72,6 @@ change_note: ""
 - 保留 wsUpdaters、dragSettle、boardCreateRefresh、boardColumnVisibility 回归。
 
 ## 未验证项
-桌面安装包尚未重构建与安装；真实 dsh-plugins 工作区仍需新构建实机验收。默认高并发全量时截图属性测试曾5s超时，限定2 workers后全量通过。
+2026-12-13 已以0.1.0+2612130045/c46f737重建安装；清除筛选后三列与侧栏17/3/34一致。00:57:46真实QueryClient内存注入0/0/32，00:58:00轻量counts触发完整issues重取，14.35秒后恢复17/3/34，无服务端写入或reload，证据见fff59b91评论265e0b08。源码dist25个当前文件全部与安装同名文件一致，实际加载index-LaWahkMf.js；另63个历史hash资源滞留，整树不一致，另见30487c1f。
+
+尚未逐条真机执行WS重连和拖拽失败；不能以单测替代实机。默认高并发全量时截图属性测试曾5s超时，限定2 workers后全量通过。
