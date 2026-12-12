@@ -164,4 +164,20 @@ describe('NewIssueWindow', () => {
     expect(screen.getByTestId('new-issue-form')).toBeInTheDocument();
     expect(screen.getByTestId('new-issue-submit')).toBeDisabled();
   });
+
+  // 卡 94f7e786：浮窗 560×720 里表单内容高度 < 窗口高度 → 底部大片空白。
+  // 修法是把「铺满链」补齐：section 撑满窗口高度并按列分配余量 → form 吃掉余量 → 描述框吸收余量。
+  // 三环缺一环，页脚就会离开窗口底部（实测空白 130px → 20px，20px 即 section 的 p-5 下内边距）。
+  it('铺满链完整：section 撑满窗口高、表单与描述框按列吃满余量（页脚贴底）', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    const section = screen.getByRole('region', { name: '新建任务' });
+    const form = screen.getByTestId('new-issue-form');
+    const descriptionLabel = screen.getByTestId('new-issue-description').closest('label');
+    expect([...section.classList].filter((c) => ['flex', 'min-h-full', 'flex-col'].includes(c))).toHaveLength(3);
+    expect([...form.classList].filter((c) => ['flex', 'flex-1', 'flex-col'].includes(c))).toHaveLength(3);
+    expect(descriptionLabel).not.toBeNull();
+    expect([...(descriptionLabel as HTMLLabelElement).classList].filter((c) => ['flex', 'flex-1', 'flex-col'].includes(c))).toHaveLength(3);
+    expect(screen.getByTestId('new-issue-description')).toHaveClass('flex-1');
+  });
 });

@@ -34,6 +34,14 @@ import type { Issue } from '@agentboard/shared';
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
 
+/** 卡 94f7e786：独立建单浮窗（standalone）里表单铺满窗口高度——富余空间给描述框，操作页脚贴住窗口底部，
+ *  不再在窗口下方留大片空白；浏览器 Modal 承载时布局不变。 */
+const FORM_CLS = 'space-y-3';
+const FORM_CLS_STANDALONE = 'flex flex-1 flex-col space-y-3';
+const DESC_LABEL_CLS = 'block text-sm';
+const DESC_LABEL_CLS_STANDALONE = 'flex min-h-0 flex-1 flex-col text-sm';
+const DESC_INPUT_CLS_STANDALONE = `${inputCls} min-h-[88px] flex-1 resize-none`;
+
 // 卡 f85793f0：toast 文案里的标题超 24 字符截断加省略号（与需求示例一致）。
 function truncateTitle(title: string): string {
   const trimmed = title.trim();
@@ -470,7 +478,7 @@ export function NewIssueDialog({
           className={inputCls}
         />
       </label>
-      <label className="block text-sm">
+      <label className={standalone ? DESC_LABEL_CLS_STANDALONE : DESC_LABEL_CLS}>
         <span className="mb-1 block text-neutral-600 dark:text-neutral-300">描述（markdown，可选：正文 + 验收标准）</span>
         <textarea
           data-testid="new-issue-description"
@@ -480,7 +488,7 @@ export function NewIssueDialog({
           onChange={(e) => { setDescription(e.target.value); descriptionCaretRef.current = e.target.selectionStart; if (error !== null) setError(null); }}
           onSelect={(e) => { descriptionCaretRef.current = e.currentTarget.selectionStart; }}
           rows={4}
-          className={inputCls}
+          className={standalone ? DESC_INPUT_CLS_STANDALONE : inputCls}
         />
       </label>
       <label className="block text-sm">
@@ -608,7 +616,7 @@ export function NewIssueDialog({
 
   return (
     <NewIssueSurface open={open} standalone={standalone} closeOnEscape={closeOnEscape} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-3" data-testid="new-issue-form" onPaste={onPaste}>
+      <form onSubmit={submit} className={standalone ? FORM_CLS_STANDALONE : FORM_CLS} data-testid="new-issue-form" onPaste={onPaste}>
         {/* 状态预填（NEW-ISSUE-PLUS）：服务端创建时固定落「待规划」，这里只展示，不可改 */}
         <div className="flex items-center gap-2 text-sm">
           <span className="text-neutral-600 dark:text-neutral-300">状态</span>

@@ -20,7 +20,7 @@ export function NewIssueSurface({ open, standalone, onClose, children, closeOnEs
   if (!standalone) return <Modal open={open} title="新建任务" onClose={onClose} size="xl" scrollable layer={60}>{children}</Modal>;
   if (!open) return null;
   return (
-    <section ref={root} aria-label="新建任务" className="mx-auto w-full max-w-3xl bg-surface-page p-5 text-ink">
+    <section ref={root} aria-label="新建任务" className="mx-auto flex min-h-full w-full max-w-3xl flex-col bg-surface-page p-5 text-ink">
       <header data-tauri-drag-region="deep" className="mb-5 flex items-center justify-between select-none">
         <h1 data-tauri-drag-region="deep" className="text-lg font-semibold">新建任务</h1>
         <button type="button" aria-label="关闭" data-testid="new-issue-window-close" onClick={onClose} className="rounded px-2 py-1 text-sm text-ink-3 hover:text-ink">关闭</button>
