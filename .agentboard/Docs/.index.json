@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated_at": "2026-12-12T06:01:47.495Z",
+ "generated_at": "2026-12-12T06:58:20.845Z",
  "files": {
   "agent-skill-context-budget.md": {
    "mtimeMs": 1795945844773.0544,
@@ -49,6 +49,10 @@
   "blind-test-second-pass-verification.md": {
    "mtimeMs": 1795945844776.5652,
    "size": 8692
+  },
+  "board-columns-empty-stale-cache.md": {
+   "mtimeMs": 1797058700843.1172,
+   "size": 3332
   },
   "chat-domain-plan.md": {
    "mtimeMs": 1796307677578.3494,
@@ -930,6 +934,48 @@
     "change_note": ""
    },
    "body_md": "# 盲测报告的二次核验：前提、消费方、设计意图\n\n## 为什么需要二次核验\n\n盲测（不知道项目背景的 agent 照文档实操）产出的条目**默认不可直接采信，也不可直接判为真缺陷**。P6 实测 11 条的效果分布：\n\n| 判定 | 条数 | 含义 |\n| --- | --- | --- |\n| 文档错，改文档 | 6 | 报告对了，改文档即可 |\n| 文档漏字段/口径 | 3 | 报告方向对，但描述不精确（需实测确认漏的是什么） |\n| **报告前提不成立** | 1 | 报的\"不对等\"实测不存在，是设计 |\n| **代码错、文档对** | 1 | 报的现象真实，但归属判反了 |\n| **收益为零，不该改** | 1 | 现象真实，但改动对目标无增益 |\n\n约 **1/3 需要二次核验才能定性**（前提不成立 / 归属判反 / 收益为零）。直接照报告改，会引入两类错误：把正确的实现改成错的，或把文档改成与代码不符。\n\n## 三类核验动作（按顺序，命中即停）\n\n### 1. 核「前提」：报告说的现象真的存在吗\n\n盲测的激励结构偏向\"提交观察\"，不核对自己读到的文档是否指向同一段代码。典型：报告说\"`show` 与 `claim` 文案不对等\"，实测两者走同一解析器、输出逐字相同。\n\n核验方式：**造最小对照矩阵**，把报告的每个断言当作一行实测。\n\n```powershell\n# P6 第 10 条：把 id 形态作为变量，同一组输入跑两个命令\nforeach ($r in @('8e2f4c9','abc','zzzz','00000000-0000-4000-8000-000000000000')) {\n  kb show  $r 2>&1 | Out-String   # 与\n  kb claim $r 2>&1 | Out-String   # 逐行对比\n}\n```\n\n判据：**两个命令在同一输入上输出不同**才算\"不对等\"。都报\"任务不存在\"不是不对等。\n\n### 2. 核「消费方」：改之前先扫谁在用\n\n报告建议\"改成 X\"时，先扫现有形状的依赖方。**关键不是\"有没有依赖\"，而是\"依赖的是不是可替换的东西\"**。\n\n```powershell\n# 扫全仓消费方\nGet-ChildItem packages,apps,scripts -Recurse -Include '*.ts','*.js','*.mjs' |\n  Select-String -Pattern '\\.decisions\\b|\\.items\\b'\n```\n\nP6 第 5 条的实际发现分三层，价值递增：\n\n1. `packages/cli/src/commands/decision.ts:351-362` 透传并对每条覆写 `capabilities` — 表层依赖\n2. `apps/server/src/**/decisionApi.test.ts:262-331` 断言 `body.decisions[0]` — 测试依赖\n3. **`counts` 是跨区逐区之和的核心载荷，`{items,next_offset}` 里没有它的位置** — 依赖的是不可替换的东西\n\n第 3 层才是否决改动的理由。只看到第 1 层会说\"有依赖，要同步改\"（改动可行但成本高）；看到第 3 层才能说\"改形状收益为零\"。\n\n### 3. 核「设计意图」：这是 bug 还是契约\n\n报告把\"我不理解的行为\"记成缺陷。核验方式：**读实现，找那条分支的注释与命名**。\n\nP6 第 10 条的根因：\n\n```typescript\n// packages/cli/src/issueRef.ts\nconst HEX_REF = /^[0-9a-f]{1,35}$/i;\nexport function isShortIssueRef(ref: string): boolean {\n  return HEX_REF.test(ref.trim());\n}\n```\n\n非十六进制串（`zzzz`）**不进前缀解析分支**，直接当完整 id 请求服务端 → 落\"任务不存在\"。1–7 位十六进制串才走\"前缀至少 8 位\"文案。这是\"两种 id 形态\"的设计，不是文案不一致。\n\n判据：**能不能找到一条分支/常量/注释解释这个行为**。能找到 = 设计；找不到 = 缺陷。\n\n## 归属判定表\n\n报的现象为真时，还要判它该改文档还是改代码。P6 第 9 条是反例：报告说\"`--all` 打错提示\"，实测 `api.md:458` 已明确写\"`--all` 跨区盘点同样适用缺省收敛\"——**文档对，代码错**（`listTasks.ts:298` 无条件打印单区文案）。照着报告改文档会把正确内容改错。\n\n| 实测现象 | 文档说 | 结论 |\n| --- | --- | --- |\n| 行为与文档不符 | 无相关描述 | 文档缺，补文档 |\n| 行为与文档不符 | 有且正确 | **代码错**，报给该模块 owner |\n| 行为与文档不符 | 有但过期 | 文档过期，改文档 |\n| 行为与文档相符 | 有 | 不是问题，报告误判 |\n\n## 「不改」的合格理由\n\n拒绝修改时必须给**对目标零收益**的理由，不是\"问题小\"。\n\n- ✗ 「这是小问题，不值得改」\n- ✓ 「顶层 description 已含子命令摘要；`changelog` 有 6 个子命令，塞进顶栏只会拉长 help；对『照文档实操』零收益」\n\n## 验证成本本身要计入证据\n\n跑测试时若工作树有他人未提交的改动，测试结果不可信——**\"跑了但结论不可用\"不等于\"验证过\"**。同理，`kb done --scope` 必须只提交自己改的路径，否则会把他人在飞改动卷进本次提交。\n\n诚实记录为\"未验证\"或\"不可验证\"，比跑一个掺入无关变量的测试更有价值。\n\n## 证据\n\n- `skills/using-agentboard/SKILL.md:14` — id 合法形态只有两种（P6 第 10 条补入）\n- `skills/using-agentboard/SKILL.md:113` — `kb stats [--workspace <id>]` 可选（P6 第 8 条）\n- `skills/swing-dev/SKILL.md:87` — close/done/fail 接受 ≥8 位前缀（P6 第 1 条）\n- `skills/brainstorming/SKILL.md:226` — `--category` 缺省落 `open`（P6 第 2 条）\n- `Docs/api.md:656-659` — 列表类信封 + `decisions` 特例单列（P6 第 5、6 条）\n- `packages/cli/src/issueRef.ts:143-159` — `HEX_REF` 与非前缀透传分支（第 10 条根因）\n- `packages/cli/src/commands/listSpaces.ts:16` — `--current` 只过滤后走统一信封（第 4 条）\n- `packages/cli/src/commands/decision.ts:351-362` — `{decisions,counts,capabilities}` 的 shaping（第 5 条否决依据）\n- `packages/cli/src/commands/listTasks.ts:292-298` — 无条件打印单区收敛提示（第 9 条，代码错）\n\n"
+  },
+  {
+   "fileName": "board-columns-empty-stale-cache.md",
+   "meta": {
+    "id": "edfdbd02-32d5-42c1-b10d-63ef75afcfd4",
+    "slug": "board-columns-empty-stale-cache",
+    "title": "看板状态列空但侧栏计数非零：列表缓存陈旧 + WS 新建帧不入列",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "ui",
+    "category": "solved",
+    "landed": null,
+    "sources": [
+     {
+      "source_id": "s1",
+      "source_type": "file",
+      "locator": "apps/web/src/api/ws-updaters.ts",
+      "captured_at": 1797058634382,
+      "content_hash": "54c79caf95ccc72b3f81dca47590963432713a4ebe0777a6494706783d96ea9c"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "s1",
+      "locator": "apps/web/src/api/ws-updaters.ts:172-181"
+     },
+     {
+      "source_id": "s1",
+      "locator": "apps/web/src/test/boardColumnVisibility.test.tsx"
+     }
+    ],
+    "content_hash": "1ebf4f1552699c43bc9c9bd18526d14336f3842ec530bd05b0b8d1e29fed5cf1",
+    "expires_at": null,
+    "created_at": 1797058700837,
+    "updated_at": 1797058700837,
+    "created_by": "agentboard-mcp",
+    "updated_by": "agentboard-mcp",
+    "change_note": ""
+   },
+   "body_md": "## 适用症状\n看板某（几）个状态列空，但左侧工作区栏计数非零；MCP/HTTP 直读列表能取到这些卡。典型为「待规划/进行中」两列空而「待验收/已关闭」正常。\n\n## 排查顺序（先排除服务端，再定位 web 缓存）\n1. 服务端无过滤：`GET /api/issues?workspace=`（web 仅传 workspace，见 apps/web/src/api/endpoints.ts:37-39）→ issueRoutes.ts:376-410 无 status/kinds/unclaimed/limit 时全量返回。直读 HTTP 对比 `/api/issues` 与 `/api/issues/counts` 口径是否一致。一致 ⇒ 数据在，非服务端过滤。\n2. 字典/分桶：`GET /api/workspaces/:id/statuses` 是否内置五态；groupByColumn（apps/web/src/lib/dnd.ts:165-175）按 status 名分桶，无 kind 错配。\n3. 根本在 web 列表缓存陈旧：main.tsx:58 `staleTime:Infinity`，WS 为唯一新鲜源；列计数取 grouped[status].length（Board.tsx:203/714/730）。\n\n## 根因\n修复前 ws-updaters.ts `writeIssue` 对新建帧 `if(!current||updated_at<…)return existing`：新卡只 patchIssueCounts +1（侧栏非零），却不追加进列表 → 对应列空。ws.ts:132-144 PERF-8 400ms 去重可吞掉 ['issues',ws] 失效，放大陈旧；侧栏 counts 走独立 15s 轮询（endpoints.ts:87）→ 与陈旧列表分叉，呈现「列空、侧栏非零」。staleTime:Infinity 使陈旧在同会话内持续（重挂载不重取）。\n\n## 修复（d73a701 [cca73f23]）\nwriteIssue 改 upsert（ws-updaters.ts:175-179）：`if(!current)return[...existing,issue]`。关键：ws.ts handleEvent(217-232) 先 patchServerEvent 直补缓存、后 invalidate，故直补不受 PERF-8 去重影响，新建帧（含 claimed_by=agentboard-mcp 占用卡）即时入列。\n\n## 验证方法\n- 回归：apps/web/src/test/boardColumnVisibility.test.tsx（commit 919355b）①新鲜取数各列计数与服务端一致（含父子树、占用卡）；②陈旧缓存停两列空快照时，WS 新建帧（模拟失效被去重吞掉）仍入列。临时禁 append 复现红、恢复绿。\n- 红绿取证：把 `if(!current)return[...existing,issue]` 临时改回 `return existing` 跑②必红（count 恒0），恢复必绿。\n\n## 未验证项\n真机验收需重新构建 web 并部署（安装目录 D:\\Program Files\\AgentBoard 为旧 dist）；数据路径已用 HTTP 实测 + 渲染回归佐证。关联卡：cca73f23（新建不刷新）、4f885659（两列空）。"
   },
   {
    "fileName": "cli-ref-resolution-and-epipe.md",
