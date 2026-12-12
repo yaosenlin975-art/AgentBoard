@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated_at": "2026-12-12T06:58:20.845Z",
+ "generated_at": "2026-12-12T07:17:23.910Z",
  "files": {
   "agent-skill-context-budget.md": {
    "mtimeMs": 1795945844773.0544,
@@ -129,6 +129,10 @@
   "orphan-running-task-cleanup.md": {
    "mtimeMs": 1795945844781.479,
    "size": 5025
+  },
+  "overlay-top-full-height-pitfall.md": {
+   "mtimeMs": 1797059843908.0146,
+   "size": 3075
   },
   "parallel-full-suite-not-a-gate.md": {
    "mtimeMs": 1795945844781.479,
@@ -2511,6 +2515,48 @@
     "change_note": ""
    },
    "body_md": "## 目标与边界\n\n自动把长期无主的「进行中」任务退回「待规划」，保留用户内容、历史评论和依赖。用户已确认保留 30 分钟续做窗口。保留手动批量退回、启动清租、决策宽限和重新领取的现有语义。不删除任务，不改 REST/CLI/Web 接口或数据库结构。\n\n## 调度与配置\n\n- 复用现有服务端 `setInterval` 模式与进程生命周期。候选 node-cron 4.6.0（ISC、Node ≥20）、Croner 11.0.1（MIT、Node ≥18）均支持周期调度，未集成验证；不引入依赖。不使用操作系统或外部计划任务。\n- 在服务端现有 `config.json` 增加 `orphanCleanupWorkspaceIds: string[]` 工作区 UUID 白名单，默认 `[]`。有效列表非空且服务监听就绪后启动，先扫一轮，再每 5 分钟扫描；配置变更重启生效。清空列表并重启停用。未登记 ID 跳过并记录诊断；配置无效时不启动清扫。首轮启用仅允许明确配置的工作区，不在开发验收中写生产配置。\n\n## 数据与关键流程\n\n- 按白名单逐区走既有写入守卫和工作区数据库路由。迁移中、锁定或不可访问的区跳过并记录；其他可写区继续。不得回退写入错误的数据文件。\n- 每轮以同一 `now` 计算截止时间。在同一 SQLite `IMMEDIATE` 事务中筛选并退回：`status='进行中' AND claimed_by IS NULL AND updated_at <= now - 30分钟`，且无 `grace` 或 `open` 决策。`updated_at` 是保守的静默判断，解除租约、状态或任务更新后重计。仍有占用者的任务即使租约已到期也不纳入，此功能不扩大现有租约清理。\n- 复用手动退回的状态更新、旧代次失效与基线清理逻辑；自动筛选不走宽于本规则的 `expired` 模式。成功写回 `待规划` 并清理残余执行上下文、递增 `claim_fence`、移除旧基线、写入注明「定时清理」的 system 评论。提交后使用现有 `issue.changed` 通知看板。并发领取、更新、创建在途决策与清理按事务结果串行；再次扫描不重复写入。退回后原代次不能继续收尾，任务仍可重新领取。\n\n## 验收依据\n\n- 定向服务测试：29:59.999 仍可续做、30:00.000 纳入；活动/已过期但仍有主、grace/open、非进行中、名单外和写冻结区零变更；已重新领取的任务不被旧筛选退回。\n- 事务断言：任务和依赖保留，退回、系统评论和旧 fence 失效同时生效；下一轮不重复。手动退回和启动清租的既有定向用例保持通过。\n- 调度与真实接线：通过可控计时验证 5 分钟节拍及停用，启动隔离服务，以 HTTP/WS 观察名单内任务退回和通知，验证中心库、已本地化工作区、默认停用及隔离边界。使用 `node node_modules/vitest/vitest.mjs run` 在 `apps/server` 下执行相关测试；构建与 BOM 检查按项目命令执行。\n"
+  },
+  {
+   "fileName": "overlay-top-full-height-pitfall.md",
+   "meta": {
+    "id": "27d5dfd3-2fbd-421a-a00c-cab096e8cfe4",
+    "slug": "overlay-top-full-height-pitfall",
+    "title": "top-full 锚定浮窗的高度必须计入真实顶部偏移（全屏被状态栏遮挡）",
+    "revision": 1,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "ui",
+    "category": "solved",
+    "landed": null,
+    "sources": [
+     {
+      "source_id": "s1",
+      "source_type": "file",
+      "locator": "apps/web/src/components/overlay/WorkspaceSidebarOverlay.tsx",
+      "captured_at": 1797059826378,
+      "content_hash": "7b3ed0c9ec78739957e42b320c7f8ee9783aabfe6a17385db17fbe2d51390086"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "s1",
+      "locator": "apps/web/src/components/overlay/WorkspaceSidebarOverlay.tsx:38-52"
+     },
+     {
+      "source_id": "s1",
+      "locator": "apps/web/src/lib/drawerAnchor.ts"
+     }
+    ],
+    "content_hash": "3890d981849714be50510a8776cfcfdc4d39d07b045371a1a92bbf93ad026181",
+    "expires_at": null,
+    "created_at": 1797059843901,
+    "updated_at": 1797059843901,
+    "created_by": "agentboard-mcp",
+    "updated_by": "agentboard-mcp",
+    "change_note": ""
+   },
+   "body_md": "## 适用症状\n`absolute top-full` 锚定的浮窗/抽屉（如工作区抽屉 WorkspaceSidebarOverlay）在桌面全屏时尾部被 window/OS 状态栏（任务栏）遮挡，浏览器或最大化却正常。\n\n## 根因\n`top-full` 把浮窗顶边锚在定位祖先（侧栏品牌位 `ab-sidebar-head relative`，SideBar.tsx:193）正下方，真实顶边 = 自绘标题栏 WindowTitleBar 32px（WindowTitleBar.tsx:41，**仅桌面 Tauri 渲染**）+ 品牌位高度(~75px) + mt-1 ≈ 111px，并非视口顶。若 max-height 写成 `calc(100dvh - 5rem)`（只减 80px），等于假设浮窗从视口顶 80px 处开始，未计真实顶部偏移 → 桌面底边 = 111 + (100dvh-80) = 100dvh+31px 溢出视口，尾部被屏幕底部状态栏遮挡。浏览器无标题栏（顶边~75px）勉强不溢出，故仅桌面全屏复现。\n\n## 修复范式（d8dd63f [0c0ef052]）\n1. 纯函数 `workspaceDrawerMaxHeight(drawerTop, viewportHeight) = max(MIN, vh - drawerTop - BOTTOM_MARGIN)`（drawerAnchor.ts），底部留状态栏安全边距（48px）。\n2. 组件 `useLayoutEffect` 实测 `panel.offsetParent.getBoundingClientRect().bottom`（定位祖先底边，稳定不受进场动画 transform 影响）+ TOP_GAP 得真实顶边，动态算 maxHeight 内联样式，移除静态 max-h class；`resize` 重算。沿用 RightPanel/DrawerPanel 既有 offsetParent 实测范式。\n\n## 通用教训\n锚定浮窗的可用高度 = 视口高 - **实测顶边** - 底部安全边距，不能用「视口高 - 固定常量」假设浮窗从视口顶开始。桌面自绘标题栏高度只存在于 Tauri，固定常量无法同时覆盖桌面/浏览器，必须实测。jsdom 不做布局（offsetParent 为 null、rect 全 0），组件测试需 mock offsetParent.getBoundingClientRect + 触发 resize。\n\n## 验证\nworkspaceDrawerHeight.test.tsx 5 例（纯函数属性 + 组件内联 maxHeight）；临时移除内联 maxHeight 复现红（expected '' to be '741px'）、恢复绿；tsc 干净，drawerAnchor/SideBar/sidebarCollapse 域内 44/44 绿。真机全屏验收待 web 重新构建部署（安装目录旧 dist）。"
   },
   {
    "fileName": "parallel-full-suite-not-a-gate.md",
