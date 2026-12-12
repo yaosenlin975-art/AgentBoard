@@ -36,6 +36,10 @@ export function NewChatDialog({ open, onClose }: { open: boolean; onClose: () =>
   const installedClis = (clis ?? []).filter((cli) => cli.installed);
   // 未显式选择时派生默认值：CLI=首个已安装（模型/工作区默认值在下方 query 之后派生）
   const effectiveCliId = cliId ?? installedClis[0]?.id ?? null;
+  // 能力必须显式为 true：只读/旧服务端缺能力时既不展示静态候选，也不提交无效 model。
+  const modelSelection = clis?.find((cli) => cli.id === effectiveCliId)?.supportsModelSelection;
+  const canSelectModel = modelSelection === true;
+  const modelPolicyLabel = modelSelection === false ? '由 profile 配置决定' : '模型能力加载中或未知';
 
   const { data: workspaces } = useQuery({
     queryKey: ['workspaces'],
@@ -48,7 +52,7 @@ export function NewChatDialog({ open, onClose }: { open: boolean; onClose: () =>
   const { data: models, isPending: modelsPending, fetchStatus: modelsFetchStatus, isError: modelsError, refetch: refetchModels } = useQuery({
     queryKey: ['cli-models', effectiveCliId],
     queryFn: () => api.get<CliModel[]>(`/api/clis/${effectiveCliId}/models`),
-    enabled: open && effectiveCliId !== null,
+    enabled: open && effectiveCliId !== null && canSelectModel,
   });
   /** v5：禁用查询 isPending=true 但 fetchStatus='idle'，加载中必须两者同时成立 */
   const modelsLoading = modelsPending && modelsFetchStatus === 'fetching';
@@ -60,7 +64,7 @@ export function NewChatDialog({ open, onClose }: { open: boolean; onClose: () =>
   const create = useMutation({
     mutationFn: () => {
       if (effectiveCliId === null || effectiveWsId === null) throw new Error('未选择 Agent CLI 或目标工作区');
-      return createChatSession(effectiveWsId, effectiveCliId, effectiveModelId);
+      return createChatSession(effectiveWsId, effectiveCliId, canSelectModel ? effectiveModelId : undefined);
     },
     onSuccess: (chat) => {
       void queryClient.invalidateQueries({ queryKey: ['chat-sessions-all'] });
@@ -107,7 +111,7 @@ export function NewChatDialog({ open, onClose }: { open: boolean; onClose: () =>
 
         <label className="flex flex-col gap-1 text-xs text-ink-2">
           模型
-          {modelsError ? (
+          {canSelectModel && modelsError ? (
             <span className="flex items-center gap-2">
               <span className="text-xs text-ink-2">模型清单加载失败</span>
               <button type="button" data-testid="chat-model-retry" className={BUTTON_SECONDARY} onClick={() => void refetchModels()}>
@@ -118,12 +122,14 @@ export function NewChatDialog({ open, onClose }: { open: boolean; onClose: () =>
             <select
               data-testid="chat-new-model"
               className={`${FIELD_CLASS} w-full`}
-              value={effectiveModelId ?? ''}
-              disabled={effectiveCliId === null || modelsLoading || (models?.length ?? 0) === 0}
+              value={canSelectModel ? effectiveModelId ?? '' : ''}
+              disabled={!canSelectModel || effectiveCliId === null || modelsLoading || (models?.length ?? 0) === 0}
               onChange={(event) => setModelId(event.target.value)}
             >
               {effectiveCliId === null ? (
                 <option value="">先选择 Agent CLI</option>
+              ) : !canSelectModel ? (
+                <option value="">{modelPolicyLabel}</option>
               ) : modelsLoading ? (
                 <option value="">模型清单加载中…</option>
               ) : (models?.length ?? 0) === 0 ? (

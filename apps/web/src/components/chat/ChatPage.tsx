@@ -4,7 +4,8 @@
  * - 左列会话列表：工作区为一级 dropdown（默认只展开当前工作区，切工作区自动展开新的当前工作区），
  *   组内沿用「置顶/今天/7天内/更早/已归档」分组（SessionWorkspaceList）；
  * - 顶部栏：靠左当前会话标题（点击 inline 改名，PATCH title）；靠右 harness + 模型 dropdown——
- *   模型切换 PATCH model 持久化到会话，下一轮消息生效；harness 跨 CLI 切换不可行（会话与 CLI 绑死），
+ *   支持选择的 CLI 可 PATCH model 持久化到会话；只读 CLI 显示 profile 决定，不把历史 model 当成生效值；
+ *   harness 跨 CLI 切换不可行（会话与 CLI 绑死），
  *   按拍板展示但禁用并说明；
  * - 「＋ 新建」在左列列表底部弹 NewChatDialog；新建后的会话定位走 navStore.chatSessionFocus，本页消费一次即清除。
  */
@@ -41,10 +42,13 @@ function ChatHeader({ workspaceId, sessionId }: { workspaceId: string; sessionId
   const displayName = chat !== undefined ? sessionDisplayName(chat) : '…';
 
   const { data: clis } = useClis();
+  const modelSelection = clis?.find((cli) => cli.id === chat?.agent_cli)?.supportsModelSelection;
+  const canSelectModel = modelSelection === true;
+  const modelPolicyLabel = modelSelection === false ? '由 profile 配置决定' : '模型能力加载中或未知';
   const { data: models, isPending: modelsPending, isError: modelsError, refetch: refetchModels } = useQuery({
     queryKey: ['cli-models', chat?.agent_cli],
     queryFn: () => api.get<CliModel[]>(`/api/clis/${chat?.agent_cli}/models`),
-    enabled: chat !== undefined,
+    enabled: chat !== undefined && canSelectModel,
   });
 
   const commitRename = (): void => {
@@ -112,7 +116,7 @@ function ChatHeader({ workspaceId, sessionId }: { workspaceId: string; sessionId
             <option value={chat.agent_cli}>{chat.agent_cli}</option>
           )}
         </select>
-        {modelsError ? (
+        {canSelectModel && modelsError ? (
           <span className="flex items-center gap-1 text-caption12 text-ink-3">
             模型清单加载失败
             <button
@@ -128,13 +132,15 @@ function ChatHeader({ workspaceId, sessionId }: { workspaceId: string; sessionId
           <select
             data-testid="chat-model-select"
             aria-label="模型"
-            title="切换后写入会话，下一轮消息生效"
-            value={currentModel ?? ''}
-            disabled={chat === undefined || modelsPending || (!modelsError && modelOptions.length === 0 && currentModel === null)}
-            onChange={(event) => patch.mutate({ model: event.target.value })}
+            title={canSelectModel ? '切换后写入会话，下一轮消息生效' : modelPolicyLabel}
+            value={canSelectModel ? currentModel ?? '' : ''}
+            disabled={!canSelectModel || chat === undefined || modelsPending || (!modelsError && modelOptions.length === 0 && currentModel === null)}
+            onChange={(event) => { if (canSelectModel) patch.mutate({ model: event.target.value }); }}
             className="max-w-[10rem] rounded-md border border-hairline bg-surface-card px-1 py-0.5 text-caption12 text-ink-2"
           >
-            {modelOptions.length === 0 && currentModel === null ? (
+            {!canSelectModel ? (
+              <option value="">{modelPolicyLabel}</option>
+            ) : modelOptions.length === 0 && currentModel === null ? (
               <option value="">未发现可用模型</option>
             ) : (
               <>

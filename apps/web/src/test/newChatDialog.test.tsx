@@ -36,7 +36,7 @@ beforeEach(() => {
 describe('新建会话弹窗（拍板③）', () => {
   const POST_BODIES: Array<{ workspace_id?: string; agent_cli?: string; model?: string }> = [];
   const MODELS: Record<string, Array<{ id: string; source: string }>> = {
-    dsh: [{ id: 'dsh-chat', source: 'probed' }, { id: 'dsh-reason', source: 'probed' }],
+    codebuddy: [{ id: 'buddy-chat', source: 'probed' }, { id: 'buddy-reason', source: 'probed' }],
     codex: [{ id: 'gpt-x', source: 'probed' }],
   };
 
@@ -55,8 +55,8 @@ describe('新建会话弹窗（拍板③）', () => {
       http.get('/api/workspaces', () => HttpResponse.json(WORKSPACES)),
       http.get('/api/clis', () =>
         HttpResponse.json([
-          { id: 'dsh', displayName: 'DSH', installed: true, version: '1' },
-          { id: 'codex', displayName: 'Codex', installed: true, version: '1' },
+          { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '1', supportsModelSelection: true },
+          { id: 'codex', displayName: 'Codex', installed: true, version: '1', supportsModelSelection: true },
         ]),
       ),
       http.get('/api/clis/:id/models', ({ params }) =>
@@ -73,10 +73,10 @@ describe('新建会话弹窗（拍板③）', () => {
     renderDialog();
     const cli = await screen.findByTestId<HTMLSelectElement>('chat-new-cli');
     await waitFor(() => expect(cli.options.length).toBe(2));
-    expect(cli.value).toBe('dsh');
-    expect([...cli.options].map((o) => o.value)).toEqual(['dsh', 'codex']);
+    expect(cli.value).toBe('codebuddy');
+    expect([...cli.options].map((o) => o.value)).toEqual(['codebuddy', 'codex']);
     const model = screen.getByTestId<HTMLSelectElement>('chat-new-model');
-    await waitFor(() => expect(model.value).toBe('dsh-chat'));
+    await waitFor(() => expect(model.value).toBe('buddy-chat'));
     const ws = screen.getByTestId<HTMLSelectElement>('chat-new-workspace');
     expect(ws.value).toBe(WS_A);
     expect(ws.selectedOptions[0]?.textContent).toBe('工作区甲（当前）');
@@ -85,7 +85,7 @@ describe('新建会话弹窗（拍板③）', () => {
   it('切换 CLI：模型清单随新 CLI 的能力接口级联重置（数据全来自端点，无前端映射）', async () => {
     renderDialog();
     const model = await screen.findByTestId<HTMLSelectElement>('chat-new-model');
-    await waitFor(() => expect(model.value).toBe('dsh-chat'));
+    await waitFor(() => expect(model.value).toBe('buddy-chat'));
     await userEvent.selectOptions(screen.getByTestId('chat-new-cli'), 'codex');
     await waitFor(() => expect(model.value).toBe('gpt-x'));
   });
@@ -93,28 +93,28 @@ describe('新建会话弹窗（拍板③）', () => {
   it('创建成功：POST 带 model，切到目标工作区并 focusChatSession 定位新会话', async () => {
     renderDialog();
     await screen.findByTestId<HTMLSelectElement>('chat-new-cli');
-    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-model').value).toBe('dsh-chat'));
+    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-model').value).toBe('buddy-chat'));
     await userEvent.click(screen.getByTestId('chat-new-submit'));
     await waitFor(() => expect(POST_BODIES).toHaveLength(1));
-    expect(POST_BODIES[0]).toMatchObject({ workspace_id: WS_A, agent_cli: 'dsh', model: 'dsh-chat' });
+    expect(POST_BODIES[0]).toMatchObject({ workspace_id: WS_A, agent_cli: 'codebuddy', model: 'buddy-chat' });
     expect(useAppStore.getState().workspaceId).toBe(WS_A);
     expect(useNavStore.getState().chatSessionFocus).toBe('cs-new');
   });
 
   it('反向：能力接口失败给重试，恢复后模型可选', async () => {
     let failModels = true;
-    server.use(http.get('/api/clis/dsh/models', () =>
-      failModels ? HttpResponse.json({}, { status: 500 }) : HttpResponse.json(MODELS.dsh),
+    server.use(http.get('/api/clis/codebuddy/models', () =>
+      failModels ? HttpResponse.json({}, { status: 500 }) : HttpResponse.json(MODELS.codebuddy),
     ));
     renderDialog();
     const retry = await screen.findByTestId('chat-model-retry');
     failModels = false;
     await userEvent.click(retry);
-    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-model').value).toBe('dsh-chat'));
+    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-model').value).toBe('buddy-chat'));
   });
 
   it('模型清单为空：select 提示「未发现可用模型」且仍可创建（POST 不带 model）', async () => {
-    server.use(http.get('/api/clis/dsh/models', () => HttpResponse.json([])));
+    server.use(http.get('/api/clis/codebuddy/models', () => HttpResponse.json([])));
     renderDialog();
     const model = await screen.findByTestId<HTMLSelectElement>('chat-new-model');
     await waitFor(() => expect(model.selectedOptions[0]?.textContent).toBe('未发现可用模型'));
@@ -145,10 +145,73 @@ describe('新建会话弹窗（拍板③）', () => {
     const cli = await screen.findByTestId<HTMLSelectElement>('chat-new-cli');
     await waitFor(() => expect(cli).toHaveTextContent('DSH'));
     await userEvent.selectOptions(cli, 'dsh');
-    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-model').value).toBe('deepseek-v4-flash'));
+    const model = screen.getByTestId<HTMLSelectElement>('chat-new-model');
+    expect(model).toBeDisabled();
+    expect(model).toHaveTextContent('由 profile 配置决定');
+    expect([...model.options].map((option) => option.value)).toEqual(['']);
     await userEvent.click(screen.getByTestId('chat-new-submit'));
     await waitFor(() => expect(POST_BODIES).toHaveLength(1));
     expect(POST_BODIES[0]).toMatchObject({ agent_cli: 'dsh', workspace_id: WS_A });
+    expect(POST_BODIES[0]).not.toHaveProperty('model');
+  });
+
+  it.each([false, undefined])('能力位为 %s：禁用模型，忽略静态清单且创建不带 model', async (capability) => {
+    let modelRequests = 0;
+    server.use(
+      http.get('/api/clis', () => HttpResponse.json([
+        { id: 'dsh', displayName: 'DSH', installed: true, version: '1', supportsModelSelection: capability },
+      ])),
+      http.get('/api/clis/dsh/models', () => {
+        modelRequests += 1;
+        return HttpResponse.json([{ id: 'static-is-not-effective', source: 'static' }]);
+      }),
+    );
+    renderDialog();
+    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-cli').value).toBe('dsh'));
+    const model = screen.getByTestId<HTMLSelectElement>('chat-new-model');
+    expect(model).toBeDisabled();
+    expect(model.value).toBe('');
+    expect(model).toHaveTextContent(capability === false ? '由 profile 配置决定' : '模型能力加载中或未知');
+    await userEvent.click(screen.getByTestId('chat-new-submit'));
+    await waitFor(() => expect(POST_BODIES).toHaveLength(1));
+    expect(POST_BODIES[0]).not.toHaveProperty('model');
+    expect(modelRequests).toBe(0);
+  });
+
+  it('可选 CLI 切到只读 CLI 不泄漏上次模型，切回后恢复目录', async () => {
+    server.use(http.get('/api/clis', () => HttpResponse.json([
+      { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '1', supportsModelSelection: true },
+      { id: 'dsh', displayName: 'DSH', installed: true, version: '1', supportsModelSelection: false },
+    ])));
+    renderDialog();
+    const model = await screen.findByTestId<HTMLSelectElement>('chat-new-model');
+    await waitFor(() => expect(model.value).toBe('buddy-chat'));
+    await userEvent.selectOptions(model, 'buddy-reason');
+    await userEvent.selectOptions(screen.getByTestId('chat-new-cli'), 'dsh');
+    expect(model).toBeDisabled();
+    expect(model.value).toBe('');
+    await userEvent.click(screen.getByTestId('chat-new-submit'));
+    await waitFor(() => expect(POST_BODIES).toHaveLength(1));
+    expect(POST_BODIES[0]).not.toHaveProperty('model');
+    await userEvent.selectOptions(screen.getByTestId('chat-new-cli'), 'codebuddy');
+    await waitFor(() => expect(model).toBeEnabled());
+    expect(model.value).toBe('buddy-chat');
+  });
+
+  it('CLI 能力仍加载时先禁用模型，加载为支持选择后再启用', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    server.use(http.get('/api/clis', async () => {
+      await pending;
+      return HttpResponse.json([
+        { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '1', supportsModelSelection: true },
+      ]);
+    }));
+    renderDialog();
+    expect(screen.getByTestId('chat-new-model')).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.getByTestId<HTMLSelectElement>('chat-new-model').value).toBe('buddy-chat'));
+    expect(screen.getByTestId('chat-new-model')).toBeEnabled();
   });
 
   it('installed=false 的 CLI 不进下拉（截图反例：探测失败的 dsh 不出现）', async () => {

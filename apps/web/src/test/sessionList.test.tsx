@@ -75,7 +75,9 @@ beforeEach(() => {
     http.get('/api/chat/sessions', () => HttpResponse.json({ sessions: FIXTURE_SESSIONS })),
     http.get('/api/chat/sessions/all', () => HttpResponse.json({ sessions: FIXTURE_SESSIONS })),
     http.get('/api/chat/sessions/:id/messages', () => HttpResponse.json({ messages: [] })),
-    http.get('/api/clis', () => HttpResponse.json([])),
+    http.get('/api/clis', () => HttpResponse.json([
+      { id: 'codebuddy', displayName: 'CodeBuddy', installed: true, version: '1', supportsModelSelection: true },
+    ])),
     http.get('/api/clis/codebuddy/models', () =>
       HttpResponse.json([
         { id: 'gpt-5', source: 'static' },
@@ -182,6 +184,67 @@ describe('会话 ⋯ 菜单（卡 f57aac5a ⑦）', () => {
 });
 
 describe('顶部栏（卡 f57aac5a ②③）', () => {
+  it.each([false, undefined])('能力位为 %s：历史 model 不冒充实际模型，不发 PATCH 且仍可续聊', async (capability) => {
+    const stored = sessionOf('cs-dsh', 'dsh', NOW, { title: '历史 DSH', model: 'stored-not-effective' });
+    let patches = 0;
+    let modelRequests = 0;
+    server.use(
+      http.get('/api/chat/sessions', () => HttpResponse.json({ sessions: [stored] })),
+      http.get('/api/chat/sessions/all', () => HttpResponse.json({ sessions: [stored] })),
+      http.get('/api/clis', () => HttpResponse.json([
+        { id: 'dsh', displayName: 'DSH', installed: true, version: '1', supportsModelSelection: capability },
+      ])),
+      http.get('/api/clis/dsh/models', () => {
+        modelRequests += 1;
+        return HttpResponse.json([{ id: 'deepseek-v4-flash', source: 'static' }]);
+      }),
+      http.patch('/api/chat/sessions/:id', () => {
+        patches += 1;
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderPage();
+    await screen.findAllByTestId('chat-session-item');
+    await userEvent.click(itemOf('历史 DSH'));
+    const model = await screen.findByTestId<HTMLSelectElement>('chat-model-select');
+    await waitFor(() => expect(model).toHaveTextContent(capability === false ? '由 profile 配置决定' : '模型能力加载中或未知'));
+    expect(model).toBeDisabled();
+    expect(model.value).toBe('');
+    expect(model).not.toHaveTextContent('stored-not-effective');
+    expect(model).not.toHaveTextContent('deepseek-v4-flash');
+    fireEvent.change(model, { target: { value: 'ignored' } });
+    expect(patches).toBe(0);
+    expect(modelRequests).toBe(0);
+    expect(screen.getByTestId('chat-title')).toHaveTextContent('历史 DSH');
+    expect(screen.getByTestId('chat-composer')).toBeInTheDocument();
+  });
+
+  it('支持选择的 CLI 保留历史 model，即使当前目录没有该值也不自动覆写', async () => {
+    const stored = sessionOf('cs-old', 'codebuddy', NOW, { title: '历史模型', model: 'previous-model' });
+    let patches = 0;
+    server.use(
+      http.get('/api/chat/sessions', () => HttpResponse.json({ sessions: [stored] })),
+      http.get('/api/chat/sessions/all', () => HttpResponse.json({ sessions: [stored] })),
+      http.patch('/api/chat/sessions/:id', () => { patches += 1; return HttpResponse.json(stored); }),
+    );
+    renderPage();
+    await screen.findAllByTestId('chat-session-item');
+    await userEvent.click(itemOf('历史模型'));
+    const model = await screen.findByTestId<HTMLSelectElement>('chat-model-select');
+    await waitFor(() => expect(model).toBeEnabled());
+    expect(model.value).toBe('previous-model');
+    expect(patches).toBe(0);
+  });
+
+  it('支持选择但目录为空：禁用并显示空态，不自动 PATCH', async () => {
+    server.use(http.get('/api/clis/codebuddy/models', () => HttpResponse.json([])));
+    renderPage();
+    await screen.findAllByTestId('chat-session-item');
+    await userEvent.click(itemOf('置顶会话'));
+    const model = await screen.findByTestId('chat-model-select');
+    await waitFor(() => expect(model).toHaveTextContent('未发现可用模型'));
+    expect(model).toBeDisabled();
+  });
   it('选中会话后标题显示于顶部；点击 inline 改名 → PATCH title', async () => {
     renderPage();
     await screen.findAllByTestId('chat-session-item');
