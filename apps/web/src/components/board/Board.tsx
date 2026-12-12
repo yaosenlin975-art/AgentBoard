@@ -570,6 +570,23 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
       {/* TOPBAR-REDESIGN：46px 单行顶栏（搜索 + 标签 + 右端显示控件），替换旧双行外壳。
           TOPBAR-02：左侧面包屑已删除（当前工作区/视图由左栏 SideBar 承担）。
           ≤920px：搜索/控件一行，标签整行换行（LABEL-BAR：不横滚，避免裁掉「更多」浮层）。 */}
+      {statusFilter !== null && (
+        <div
+          role="status"
+          data-testid="board-status-filter-banner"
+          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-accent/30 bg-accent-soft px-4 py-2 text-caption12 text-ink"
+        >
+          <strong className="font-semibold text-accent">当前状态筛选：{statusFilter}</strong>
+          <span>仅显示叶子任务，侧栏统计全部任务</span>
+          <button
+            type="button"
+            onClick={() => changeStatusFilter('')}
+            className="ml-auto shrink-0 rounded border border-accent/40 px-2 py-1 font-medium text-accent hover:bg-surface-card focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          >
+            清除状态筛选
+          </button>
+        </div>
+      )}
       <TopBar
         controls={
           <>
