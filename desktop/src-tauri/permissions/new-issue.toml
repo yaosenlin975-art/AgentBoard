@@ -1,0 +1,17 @@
+# 卡 6338c169：新建任务独立浮窗与全局热键命令的 ACL。
+# Tauri v2 应用自定义 capability 后自定义命令默认拒：allow-* 在 capabilities/new-issue-window.json 引用。
+
+[[permission]]
+identifier = "allow-close-new-issue-window"
+description = "允许 new-issue 浮窗提交成功或取消后销毁自己"
+commands.allow = ["close_new_issue_window"]
+
+[[permission]]
+identifier = "allow-new-issue-get-shortcut"
+description = "允许设置页读取当前新建任务全局热键"
+commands.allow = ["new_issue_get_shortcut"]
+
+[[permission]]
+identifier = "allow-new-issue-set-shortcut"
+description = "允许设置页改绑新建任务全局热键（壳侧完成注册与持久化）"
+commands.allow = ["new_issue_set_shortcut"]

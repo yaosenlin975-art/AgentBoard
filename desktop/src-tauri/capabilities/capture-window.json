@@ -11,6 +11,9 @@
     "allow-capture-selection",
     "allow-capture-close",
     "allow-ocr-available",
-    "allow-capture-ocr-replay"
+    "allow-capture-ocr-replay",
+    "allow-capture-show-form",
+    "allow-capture-region",
+    "allow-capture-set-region"
   ]
 }

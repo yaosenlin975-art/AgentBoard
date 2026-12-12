@@ -10,6 +10,8 @@
     "allow-capture-start",
     "allow-capture-get-shortcut",
     "allow-capture-set-shortcut",
+    "allow-new-issue-get-shortcut",
+    "allow-new-issue-set-shortcut",
     "global-shortcut:allow-is-registered",
     "global-shortcut:allow-unregister",
     "global-shortcut:allow-unregister-all"

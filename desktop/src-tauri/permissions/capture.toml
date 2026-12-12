@@ -37,3 +37,19 @@ commands.allow = ["capture_ocr_replay"]
 identifier = "allow-capture-set-shortcut"
 description = "允许设置页改绑截图全局热键（壳侧完成注册与持久化）"
 commands.allow = ["capture_set_shortcut"]
+
+# 卡 6338c169：21532a1c 引入编辑确认流程时漏配的三条 ACL（invoke 被默认拒，浮窗不缩）。
+[[permission]]
+identifier = "allow-capture-show-form"
+description = "允许 capture 浮窗确认后缩成屏幕正中的表单小窗"
+commands.allow = ["capture_show_form"]
+
+[[permission]]
+identifier = "allow-capture-region"
+description = "允许 capture 浮窗按最终选区裁原始整屏快照取 PNG"
+commands.allow = ["capture_region"]
+
+[[permission]]
+identifier = "allow-capture-set-region"
+description = "允许 capture 浮窗在确认前调整选区矩形"
+commands.allow = ["capture_set_region"]

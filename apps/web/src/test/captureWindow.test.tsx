@@ -167,4 +167,57 @@ describe('capture 工具栏', () => {
     expect(screen.getByTestId('capture-tool-select')).toHaveAttribute('aria-label', '选择标注');
     await act(async () => { await Promise.resolve(); });
   });
+
+  // ---- 卡 6338c169：编辑器取消 = 终止整个截图流程（关窗清状态），不带原图进表单 ----
+
+  const EDITOR_SELECTION = {
+    pngDataUrl: PNG,
+    width: 100,
+    height: 80,
+    selection: { x: 10, y: 12, width: 60, height: 40 },
+  } as const;
+
+  async function renderEditorStage() {
+    renderWindow(EDITOR_SELECTION);
+    await waitFor(() => expect(screen.getByTestId('capture-editor-canvas')).toBeInTheDocument());
+    await act(async () => { await Promise.resolve(); });
+  }
+
+  it('编辑器 × 取消：invoke capture_close 终止流程，不进表单、不 show_capture_form', async () => {
+    await renderEditorStage();
+    fireEvent.click(screen.getByTestId('capture-editor-cancel'));
+    expect(invokeMock).toHaveBeenCalledWith('capture_close');
+    expect(invokeMock).not.toHaveBeenCalledWith('capture_show_form');
+    // 终止后编辑器卸载；表单字段不出现（窗口关闭由壳侧执行，jsdom 里组件树仍在）
+    await waitFor(() => expect(screen.queryByTestId('capture-editor-canvas')).toBeNull());
+    expect(screen.queryByTestId('capture-requirement')).toBeNull();
+  });
+
+  it('编辑器阶段 Esc（非输入焦点）：与 × 同义终止流程', async () => {
+    await renderEditorStage();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(invokeMock).toHaveBeenCalledWith('capture_close');
+    expect(invokeMock).not.toHaveBeenCalledWith('capture_show_form');
+    await waitFor(() => expect(screen.queryByTestId('capture-editor-canvas')).toBeNull());
+  });
+
+  it('文字标注输入框内 Esc：只退出文字编辑，不终止流程（属性：输入焦点豁免）', async () => {
+    await renderEditorStage();
+    fireEvent.click(screen.getByTestId('capture-tool-text'));
+    const canvas = screen.getByTestId('capture-editor-canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 80));
+    fireEvent.pointerDown(canvas, { clientX: 30, clientY: 30, pointerId: 1, buttons: 1 });
+    const input = await screen.findByTestId('capture-editor-text-input');
+    fireEvent.keyDown(input, { key: 'Escape', bubbles: true });
+    await waitFor(() => expect(screen.queryByTestId('capture-editor-text-input')).toBeNull());
+    expect(invokeMock).not.toHaveBeenCalledWith('capture_close');
+    expect(screen.getByTestId('capture-editor-canvas')).toBeInTheDocument();
+  });
+
+  it('表单阶段 Esc 不终止流程（监听只在编辑器阶段挂载）', async () => {
+    renderWindow(null);
+    await waitFor(() => expect(screen.getByTestId('capture-requirement')).toBeInTheDocument());
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(invokeMock).not.toHaveBeenCalledWith('capture_close');
+  });
 });

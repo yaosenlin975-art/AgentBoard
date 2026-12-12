@@ -12,6 +12,7 @@ import { WEB_VERSION } from './api/version';
 import { initTheme } from './theme';
 import { TaskWidgetWindow } from './components/taskWidget/TaskWidgetWindow';
 import { CaptureWindow } from './components/capture/CaptureWindow';
+import { NewIssueWindow } from './components/newIssue/NewIssueWindow';
 import './index.css';
 
 // CHUNK-RECOVER-W：旧页面引用已不存在的 chunk（dist 重建过）→ 自动刷新一次，再失败只提示不循环
@@ -44,7 +45,7 @@ if (window.location.pathname === '/task-widget') {
 }
 
 // capture 是独立浮窗：根容器铺满窗口，自己滚动；不继承主应用的页面高度假设
-if (window.location.pathname === '/capture') {
+if (window.location.pathname === '/capture' || window.location.pathname === '/new-issue') {
   document.documentElement.style.height = '100%';
   document.body.style.height = '100%';
   document.body.style.overflow = 'hidden';
@@ -74,6 +75,7 @@ createRoot(document.getElementById('root')!).render(
           <Routes>
             <Route path="/task-widget" element={<TaskWidgetWindow />} />
             <Route path="/capture" element={<CaptureWindow />} />
+            <Route path="/new-issue" element={<NewIssueWindow />} />
             <Route path="*" element={<App />} />
           </Routes>
         </BrowserRouter>

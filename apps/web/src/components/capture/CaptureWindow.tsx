@@ -35,6 +35,7 @@ import {
   type DraftAdapter,
 } from '../../lib/smartDraft';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
+import { isEditableTarget } from '../shell/useSidebarShortcut';
 import { CaptureAnnotator } from './CaptureAnnotator';
 import { CaptureEditor } from './CaptureEditor';
 
@@ -85,6 +86,8 @@ export function CaptureWindow() {
   const [annotatorSize, setAnnotatorSize] = useState<CaptureImageSize | null>(null);
   // 卡 8b725e09：capture_selection 的一次性 payload（整屏图 + 图片坐标系初始选区），非 null 时优先进编辑器。
   const [editor, setEditor] = useState<CaptureEditorData | null>(null);
+  // 卡 6338c169：× / Esc 终止流程后置位——jsdom/浏览器里壳侧关窗有延迟，先卸载内容防误操作。
+  const [terminated, setTerminated] = useState(false);
 
   const draftCards = useDraftCards({
     workspaceId,
@@ -325,16 +328,33 @@ export function CaptureWindow() {
     showCaptureForm();
   };
 
-  // 卡 8b725e09：编辑器取消 = 放弃圈选，整屏原图直接进表单；窗口同样缩回浮窗（卡 21532a1c）。
+  // 卡 6338c169：编辑器取消（× / 同阶段 Esc）= 终止整个截图流程——关窗、清壳侧选区状态，
+  // 不带原图进表单、不上传、不建任务。capture_close 同时清 LAST_RECT/LAST_SELECTION。
   const handleEditorCancel = (): void => {
-    if (editor !== null) {
-      replaceScreenshot(editor.pngDataUrl);
-      setAnnotatorSize(editor.image);
-    }
     setEditor(null);
-    setNotice('已保留原始截图');
-    showCaptureForm();
+    setTerminated(true);
+    invokeCaptureClose();
   };
+
+  // 卡 6338c169：编辑器阶段 Esc 与 × 同义（终止流程）。输入焦点（文字标注 input 等）
+  // 不在这里消费——CaptureEditor 的文字输入自己处理 Esc 退出编辑，不终止流程。
+  useEffect(() => {
+    if (editor === null) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || isEditableTarget(event.target)) return;
+      event.preventDefault();
+      setEditor(null);
+      setTerminated(true);
+      invokeCaptureClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editor]);
+
+  // 终止后壳侧销毁窗口前的空档：渲染空壳，表单/编辑器都不出现。
+  if (terminated) {
+    return <main data-testid="capture-window" aria-label="截图捕获浮窗" className="h-full w-full bg-surface-page" />;
+  }
 
   return (
     <main data-testid="capture-window" aria-label="截图捕获浮窗" className="h-full w-full overflow-auto bg-surface-page p-4 text-ink">

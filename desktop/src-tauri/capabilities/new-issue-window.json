@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "new-issue-window",
+  "description": "卡 6338c169：/new-issue 独立建单浮窗自关闭；表单走服务 HTTP API，不需要额外命令",
+  "windows": ["new-issue"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": [
+    "core:default",
+    "allow-close-new-issue-window"
+  ]
+}

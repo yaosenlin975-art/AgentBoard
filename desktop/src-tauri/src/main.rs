@@ -44,6 +44,8 @@ use tauri_plugin_global_shortcut::Shortcut;
 
 /// 主窗口 label：托盘 / 菜单 / 单例 / 重建都按这一个 key 找窗口。
 const MAIN_WINDOW: &str = "main";
+/// 卡 6338c169：全局新建任务热键的独立小浮窗（URL /new-issue，复用共享 NewIssueDialog）。
+const NEW_ISSUE_WINDOW: &str = "new-issue";
 const TASK_WIDGET_WINDOW: &str = "task-widget";
 const TASK_WIDGET_STATE_FILE: &str = "task-widget.json";
 const TASK_WIDGET_EXPANDED_WIDTH: f64 = 400.0;
@@ -59,8 +61,6 @@ const PENDING_DECISION_TARGET: &str = "__AGENTBOARD_PENDING_DECISION__";
 const ISSUE_TARGET_EXTRA: &str = "agentboardIssueTarget";
 const ISSUE_TARGET_EVENT: &str = "agentboard:open-issue";
 const PENDING_ISSUE_TARGET: &str = "__AGENTBOARD_PENDING_ISSUE__";
-const NEW_ISSUE_EVENT: &str = "agentboard:shortcut";
-const PENDING_NEW_ISSUE: &str = "__AGENTBOARD_PENDING_NEW_ISSUE__";
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -195,7 +195,8 @@ struct ShellState {
     pending_decision_target: Mutex<Option<DecisionTarget>>,
     /// G3：待验收通知的卡跳转目标，暂存机制与 pending_decision_target 对称。
     pending_issue_target: Mutex<Option<IssueTarget>>,
-    pending_new_issue: AtomicBool,
+    /// 卡 6338c169：new-issue 独立浮窗建窗串行锁（WebView2 创建须离开窗口消息回调线程）。
+    new_issue_creating: Mutex<()>,
     /// 用户点了「退出」后置位：此时正在启动线程若刚拉起 server，必须立刻停掉，不能留下孤儿进程。
     quitting: AtomicBool,
     /// CR-6：启动时解析一次的服务端口（config.json 的 port，非法/缺失退回 8787）；探活与导航都用它。
@@ -546,31 +547,146 @@ fn same_shortcut(pressed: &Shortcut, saved: &str) -> bool {
         .is_ok_and(|parsed| parsed.mods == pressed.mods && parsed.key == pressed.key)
 }
 
-/// 全局新建任务热键（默认 Alt+N）：页面就绪直接派发；未就绪先缓存，页面加载完成后补发。
-fn dispatch_new_issue(app: &AppHandle) {
-    let state = app.state::<ShellState>();
-    wake_main_window(app);
-    if !state.dashboard_page_ready.load(Ordering::SeqCst) {
-        state.pending_new_issue.store(true, Ordering::SeqCst);
-        diagnostics::info("new-issue 热键暂存：页面未就绪");
-        return;
+/// 卡 6338c169：new-issue 浮窗的可观察状态（与主窗 WindowPhase 同口径，独立小窗无重建语义）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NewIssueWindowPhase {
+    /// webview 不存在：建窗（首按或曾被销毁）。
+    Absent,
+    /// 已存在但不可见（被隐藏/最小化）：show + unminimize + focus，不重建 → 草稿保留。
+    Hidden,
+    /// 已存在且可见：只 focus，不触碰页面 → 草稿保留。
+    Visible,
+}
+
+/// 浮窗动作序列（顺序即执行顺序）。核心不变量：窗口已存在时绝不 Recreate——
+/// 重建会重挂载表单丢掉未提交草稿；quitting 一律 Abort。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NewIssueStep {
+    Create,
+    Show,
+    Unminimize,
+    SetFocus,
+    Abort,
+}
+
+fn new_issue_steps(phase: NewIssueWindowPhase, quitting: bool) -> Vec<NewIssueStep> {
+    if quitting {
+        return vec![NewIssueStep::Abort];
     }
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        state.pending_new_issue.store(true, Ordering::SeqCst);
-        return;
-    };
-    if let Err(error) = window.eval("window.dispatchEvent(new CustomEvent('agentboard:shortcut',{detail:{action:'new-issue'}}));") {
-        diagnostics::error(format!("new-issue 热键派发失败：{error}"));
-    } else {
-        diagnostics::info("new-issue 热键已派发");
+    match phase {
+        NewIssueWindowPhase::Absent => vec![NewIssueStep::Create],
+        NewIssueWindowPhase::Hidden => {
+            vec![NewIssueStep::Show, NewIssueStep::Unminimize, NewIssueStep::SetFocus]
+        }
+        NewIssueWindowPhase::Visible => vec![NewIssueStep::SetFocus],
     }
 }
 
-fn dispatch_pending_new_issue(app: &AppHandle) {
-    let state = app.state::<ShellState>();
-    if state.pending_new_issue.swap(false, Ordering::SeqCst) {
-        dispatch_new_issue(app);
+fn new_issue_window_phase(window: Option<&WebviewWindow>) -> NewIssueWindowPhase {
+    match window {
+        None => NewIssueWindowPhase::Absent,
+        Some(window) => {
+            if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+                NewIssueWindowPhase::Visible
+            } else {
+                NewIssueWindowPhase::Hidden
+            }
+        }
     }
+}
+
+/// 全局新建任务热键（默认 Alt+N）：只开/复用独立小浮窗，不唤醒主窗、不先截图。
+/// 主窗前台/后台/最小化/托盘隐藏四态行为一致：本函数不读主窗任何状态。
+fn dispatch_new_issue(app: &AppHandle) {
+    let state = app.state::<ShellState>();
+    let quitting = state.quitting.load(Ordering::SeqCst);
+    let window = app.get_webview_window(NEW_ISSUE_WINDOW);
+    let steps = new_issue_steps(new_issue_window_phase(window.as_ref()), quitting);
+    for step in steps {
+        match step {
+            NewIssueStep::Abort => diagnostics::info("new-issue 热键忽略：退出流程进行中"),
+            NewIssueStep::Create => open_new_issue_window(app),
+            NewIssueStep::Show => {
+                if let Some(window) = &window {
+                    let _ = window.show();
+                }
+            }
+            NewIssueStep::Unminimize => {
+                if let Some(window) = &window {
+                    let _ = window.unminimize();
+                }
+            }
+            NewIssueStep::SetFocus => {
+                if let Some(window) = &window {
+                    let _ = window.set_focus();
+                }
+            }
+        }
+    }
+}
+
+/// 建独立建单浮窗：居中 560x720、自绘标题栏、聚焦可输入；建窗线程模式与任务浮窗一致
+/// （创建锁串行 + run_on_main_thread，WebView2 不能在窗口消息回调里创建）。
+fn open_new_issue_window(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<ShellState>();
+        let _creating = state.new_issue_creating.lock().expect("new-issue window lock");
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            // 锁内复查：连按热键时前一建窗已完成则只聚焦，绝不重建（保草稿）。
+            if let Some(window) = handle.get_webview_window(NEW_ISSUE_WINDOW) {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+                return;
+            }
+            match build_new_issue_window(&handle) {
+                Ok(_) => diagnostics::info("new-issue 独立浮窗已创建（居中 560x720）"),
+                Err(error) => diagnostics::error(error),
+            }
+        });
+    });
+}
+
+fn build_new_issue_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    let state = app.state::<ShellState>();
+    let url = format!("{}/new-issue", server_process::base_url(state.port));
+    let window = WebviewWindowBuilder::new(
+        app,
+        NEW_ISSUE_WINDOW,
+        WebviewUrl::External(
+            tauri::Url::parse(&url).map_err(|error| format!("new-issue 浮窗 URL 无效：{error}"))?,
+        ),
+    )
+    .title("AgentBoard 新建任务")
+    .inner_size(560.0, 720.0)
+    .min_inner_size(420.0, 480.0)
+    // 与 capture 表单同观感：无系统边框，页面自绘标题栏（NewIssueWindow.tsx）。
+    .decorations(false)
+    .resizable(true)
+    .maximizable(false)
+    .minimizable(true)
+    .skip_taskbar(true)
+    .always_on_top(true)
+    .center()
+    .focused(true)
+    .visible(true)
+    .build()
+    .map_err(|error| format!("创建 new-issue 浮窗失败：{error}"))?;
+    let _ = window.set_focus();
+    Ok(window)
+}
+
+/// 浮窗前端提交成功/取消后自关：销毁 webview（下次热键全新表单），不隐藏驻留。
+#[tauri::command]
+fn close_new_issue_window(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != NEW_ISSUE_WINDOW {
+        return Err("只能关闭新建任务浮窗".to_string());
+    }
+    window
+        .destroy()
+        .map_err(|error| format!("关闭 new-issue 浮窗失败：{error}"))
 }
 
 /// 主窗口页面可接收前端事件后，交付尚未消费的最近一个通知目标。
@@ -1397,7 +1513,6 @@ fn build_main_window(
                     if dashboard_ready {
                         dispatch_pending_decision_target(&handle);
                         dispatch_pending_issue_target(&handle);
-                        dispatch_pending_new_issue(&handle);
                     }
                 }
             }
@@ -1819,6 +1934,7 @@ fn main() {
             autostart::autostart_set,
             open_widget_issue,
             set_widget_compact,
+            close_new_issue_window,
             capture::capture_start,
             capture::capture_selection,
             capture::capture_region,
@@ -1875,7 +1991,7 @@ fn main() {
                 dashboard_page_ready: AtomicBool::new(false),
                 pending_decision_target: Mutex::new(None),
                 pending_issue_target: Mutex::new(None),
-                pending_new_issue: AtomicBool::new(false),
+                new_issue_creating: Mutex::new(()),
                 quitting: AtomicBool::new(false),
                 // CR-6：启动时解析一次端口；探活/导航/重建窗口统一取这里，不再硬编码 8787。
                 port: server_process::resolve_port(),
@@ -2101,11 +2217,61 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        fit_task_widget_geometry, open_decision_count, platform_id, platform_init_script,
-        poll_until, review_issue_count, same_shortcut, service_menu_label, shell_init_script,
-        task_widget_fit_area, wake_steps, window_chrome, TaskWidgetGeometry, TaskWidgetWorkArea,
-        WakeStep, WindowPhase, BOARD_VIEW_JS,
+        fit_task_widget_geometry, new_issue_steps, open_decision_count, platform_id,
+        platform_init_script, poll_until, review_issue_count, same_shortcut, service_menu_label,
+        shell_init_script, task_widget_fit_area, wake_steps, window_chrome, NewIssueStep,
+        NewIssueWindowPhase, TaskWidgetGeometry, TaskWidgetWorkArea, WakeStep, WindowPhase,
+        BOARD_VIEW_JS,
     };
+
+    /// 卡 6338c169 属性回归：new-issue 浮窗动作表的三条不变量，对全部
+    /// phase × quitting 组合穷举（2×3=6 域全覆盖，等价属性测试的穷举域）：
+    /// 1) quitting ⇒ 只有 Abort（退出中不开窗不聚焦）；
+    /// 2) 窗口已存在（Hidden/Visible）⇒ 序列绝不含 Create（保未提交草稿）；
+    /// 3) 非 quitting ⇒ 序列必以 SetFocus 或 Create 收尾（热键必有可感知结果）。
+    #[test]
+    fn new_issue_steps_properties_hold_for_all_phases() {
+        for quitting in [false, true] {
+            for phase in [
+                NewIssueWindowPhase::Absent,
+                NewIssueWindowPhase::Hidden,
+                NewIssueWindowPhase::Visible,
+            ] {
+                let steps = new_issue_steps(phase, quitting);
+                if quitting {
+                    assert_eq!(steps, vec![NewIssueStep::Abort], "quitting must abort: {phase:?}");
+                    continue;
+                }
+                if phase != NewIssueWindowPhase::Absent {
+                    assert!(
+                        !steps.contains(&NewIssueStep::Create),
+                        "existing window must never be recreated (draft loss): {phase:?}"
+                    );
+                }
+                assert!(
+                    matches!(steps.last(), Some(NewIssueStep::SetFocus) | Some(NewIssueStep::Create)),
+                    "hotkey must end with a perceivable result: {phase:?} -> {steps:?}"
+                );
+            }
+        }
+    }
+
+    /// 卡 6338c169 回归锚点：可见态只聚焦（连按热键不重建、不清空、不重复 show）。
+    #[test]
+    fn new_issue_visible_window_only_focuses() {
+        assert_eq!(
+            new_issue_steps(NewIssueWindowPhase::Visible, false),
+            vec![NewIssueStep::SetFocus]
+        );
+        assert_eq!(
+            new_issue_steps(NewIssueWindowPhase::Hidden, false),
+            vec![NewIssueStep::Show, NewIssueStep::Unminimize, NewIssueStep::SetFocus]
+        );
+        assert_eq!(
+            new_issue_steps(NewIssueWindowPhase::Absent, false),
+            vec![NewIssueStep::Create]
+        );
+    }
 
     #[test]
     fn same_shortcut_matches_saved_and_display_forms() {
