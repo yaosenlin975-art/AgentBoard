@@ -461,3 +461,13 @@ node scripts/desktop/test-installed-cli.mjs --run --sha256 <安装包哈希>
 # 探针：NSIS_MAX_STRLEN 与 ReadRegStr 超长值行为
 & "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe" /V2 .logs\nsis-cli-4-probe\probe-strlen.nsi
 ```
+
+## 坑 7：NSIS 覆盖安装不清旧 web dist 资源
+
+安装包只做「解包 + 覆盖写」，`bundle.resources` 里 `apps/web/dist` 的新载荷不含旧版本的 hash 资源，于是每装一版都在 `$INSTDIR\apps\web\dist\assets` 里多留一批上一版的 chunk。2026-12-13 实测：安装目录 108 文件 / 7.5 MB，当前载荷 25 文件，多出 83 个历史 chunk；`index.html` 与当前载荷逐字节一致（sha256 相同），入口只引用当版 `index-*.js`/`index-*.css`，旧 chunk 不被引用。
+
+风险不是崩溃而是掩盖版本偏移：服务端用 `express.static(webDist)` + SPA fallback 托管该目录，浏览器侧只要还缓存着旧 `index.html`，旧 chunk 仍在就能继续加载旧前端，`vite:preloadError` 的一次自动 reload 也就不会触发。清掉旧资源后同样场景变成 404 → 触发既有恢复逻辑 → 回到当前版本。
+
+修法：`desktop/src-tauri/windows/installer-hooks.nsh` 的 `NSIS_HOOK_PREINSTALL` 里，在 `AgentBoard_StopRunningInstance` 之后（因实例未退出而 Abort 时不留下没有前端的半装状态）、解包之前执行 `RMDir /r "$INSTDIR\apps\web\dist"`。钩子在 `installer.nsi` 中的位置由 `tauri.conf.json` 的 `bundle.windows.nsis.installerHooks` 决定，生成的 `Section Install` 里 PREINSTALL 位于 `File` 解包之前（`target/release/nsis/x64/installer.nsi` 可核对行号）。
+
+验收：`node --test scripts/desktop/nsis-web-dist.test.mjs`（用真实钩子编译最小安装器，对临时目录做覆盖安装，断言旧 chunk 清空、新产物完整、同级 `apps\server`/`cli` 不受影响）；`node tests/desktop/static-asserts.mjs` 的 A25 锁住「清理在停实例之后」与钩子接线。整包真机验收仍需按「判据 3」预置注册表安装目录。

@@ -423,6 +423,12 @@ Var AgentBoardStopArgs
 !macro NSIS_HOOK_PREINSTALL
   ReadRegStr $AgentBoardOldInstallDir SHCTX "${MANUPRODUCTKEY}" ""
   !insertmacro AgentBoard_StopRunningInstance
+  ; 30487c1f：覆盖安装不会删除旧版本留在 apps\web\dist 里的 hash 资源，逐版累积。
+  ; 解包前清掉整个 web dist，本次安装随后写回完整产物；同级 apps\server、cli 等不动。
+  ; 放在强行关闭运行实例之后：因实例未退出而 Abort 时不会留下没有前端的半装状态。
+  ${If} $INSTDIR != ""
+    RMDir /r "$INSTDIR\apps\web\dist"
+  ${EndIf}
   !insertmacro AgentBoard_DefaultAutostartSelection
 !macroend
 

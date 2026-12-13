@@ -30,6 +30,7 @@ const F = {
   cargoToml: 'desktop/src-tauri/Cargo.toml',
   capability: 'desktop/src-tauri/capabilities/decision-notifications.json',
   newIssueCapability: 'desktop/src-tauri/capabilities/new-issue-window.json',
+  nsisHooks: 'desktop/src-tauri/windows/installer-hooks.nsh',
   portable: 'scripts/package-portable.mjs',
   startCmd: 'scripts/portable/start.cmd',
   buildRs: 'desktop/src-tauri/build.rs',
@@ -501,6 +502,29 @@ const assertions = [
       return {
         ok: !evalsIntoMain && !dependsOnPage && opensOwnWindow,
         evidence: `eval 主窗 ${evalsIntoMain} / 依赖页面就绪 ${dependsOnPage} / 独立建窗 ${opensOwnWindow}`,
+      };
+    },
+  },
+  {
+    id: 'A25',
+    title: '覆盖安装先清旧 web dist 再解包（防旧 hash 资源累积，卡 30487c1f）',
+    expect: 'present',
+    file: F.nsisHooks,
+    check: (src) => {
+      const preinstall = src.match(/!macro NSIS_HOOK_PREINSTALL[\s\S]*?!macroend/)?.[0] ?? '';
+      if (preinstall === '') return { ok: false, evidence: '未找到 NSIS_HOOK_PREINSTALL' };
+      const stopAt = preinstall.indexOf('AgentBoard_StopRunningInstance');
+      const cleanAt = preinstall.search(/RMDir\s+\/r\s+"\$INSTDIR\\apps\\web\\dist"/);
+      let wired = false;
+      try {
+        const conf = JSON.parse(text(F.tauriConf) ?? '{}');
+        wired = conf?.bundle?.windows?.nsis?.installerHooks === './windows/installer-hooks.nsh';
+      } catch {
+        wired = false;
+      }
+      return {
+        ok: stopAt !== -1 && cleanAt !== -1 && stopAt < cleanAt && wired,
+        evidence: `停实例@${stopAt} / 清 web dist@${cleanAt} / 钩子接线 ${wired}`,
       };
     },
   },
