@@ -1,5 +1,6 @@
 /**
- * SettingsDialog 测试（issue 65898a1b）：打开拉取接口值回填、保存发 PATCH、
+ * SettingsDialog 测试（issue 65898a1b；32844d94 改自动保存）：打开拉取接口值回填、
+ * 无保存/取消按钮、防抖自动 PATCH（含合并/非法拦截/关闭前落盘/失败确认/卸载 flush）、
  * 服务端 400 展示错误且不关闭、主题三选项即时生效（html.dark + localStorage）并同步选中态。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,7 +57,7 @@ describe('SettingsDialog', () => {
     expect(screen.getByTestId('settings-db-path-hint')).toHaveTextContent('中心库路径与迁移见下方「数据存储」分区');
   });
 
-  it('保存发送 PATCH 请求体并静默关闭', async () => {
+  it('32844d94：无保存/取消按钮，改动防抖到期自动 PATCH（只含 port/maxConcurrentTurns）并给可见提示', async () => {
     let patched: unknown = null;
     server.use(
       http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
@@ -67,22 +68,79 @@ describe('SettingsDialog', () => {
     );
     const onClose = renderSettings();
     await screen.findByDisplayValue('9000');
+    expect(screen.queryByTestId('settings-save')).toBeNull();
+    expect(screen.queryByRole('button', { name: '取消' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
 
     await userEvent.clear(screen.getByTestId('settings-max-turns'));
     await userEvent.type(screen.getByTestId('settings-max-turns'), '1');
-    await userEvent.click(screen.getByTestId('settings-save'));
 
     await waitFor(() =>
       // SETTINGS-DB-DEDUP：保存体只含 port / maxConcurrentTurns，**不再带 dbPath**（路径唯一写入口是迁移端点）
       expect(patched).toEqual({ port: 9000, maxConcurrentTurns: 1 }),
-    );
+    { timeout: 2000 });
     expect(patched).not.toHaveProperty('dbPath');
-    // AUDIT-SETTINGS（F-12）：保存成功后不再静默关闭，而是给一次可见提示并说明生效时机
     expect(await screen.findByTestId('settings-saved')).toHaveTextContent('并发上限立即生效');
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('服务端 400 → 展示服务端错误信息且不关闭', async () => {
+  it('32844d94：防抖窗口内连续改动只发一次 PATCH，取最后一次值', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
+      http.patch('/api/settings', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...settingsPayload, maxConcurrentTurns: 7 });
+      }),
+    );
+    renderSettings();
+    const input = await screen.findByTestId('settings-max-turns');
+    await screen.findByDisplayValue('9000');
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.change(input, { target: { value: '7' } });
+    expect(bodies).toHaveLength(0);
+    await waitFor(() => expect(bodies).toHaveLength(1), { timeout: 2000 });
+    expect(bodies[0]).toEqual({ port: 9000, maxConcurrentTurns: 7 });
+  });
+
+  it.each(['0', '65536', 'abc'])('32844d94：非法端口 %s 本地拦截 —— 就地报错且不发 PATCH', async (value) => {
+    let calls = 0;
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
+      http.patch('/api/settings', () => {
+        calls += 1;
+        return HttpResponse.json(settingsPayload);
+      }),
+    );
+    renderSettings();
+    const portInput = await screen.findByTestId('settings-port');
+    await screen.findByDisplayValue('9000');
+    // type=number 下非数字会被输入框归一为空值，同样走本地拦截
+    fireEvent.change(portInput, { target: { value } });
+    expect(await screen.findByTestId('settings-error')).toHaveTextContent('端口必须为 1-65535 的整数');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(calls).toBe(0);
+  });
+
+  it('32844d94：并发上限非法（0）本地拦截 —— 就地报错且不发 PATCH', async () => {
+    let calls = 0;
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
+      http.patch('/api/settings', () => {
+        calls += 1;
+        return HttpResponse.json(settingsPayload);
+      }),
+    );
+    renderSettings();
+    const input = await screen.findByTestId('settings-max-turns');
+    await screen.findByDisplayValue('9000');
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(await screen.findByTestId('settings-error')).toHaveTextContent('并发上限必须为 ≥1 的整数');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(calls).toBe(0);
+  });
+
+  it('32844d94：服务端 400 → 展示服务端错误信息且不关闭', async () => {
     server.use(
       http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
       http.patch('/api/settings', () =>
@@ -95,12 +153,112 @@ describe('SettingsDialog', () => {
     const onClose = renderSettings();
     await screen.findByDisplayValue('9000');
 
-    await userEvent.clear(screen.getByTestId('settings-port'));
-    await userEvent.type(screen.getByTestId('settings-port'), '0');
-    await userEvent.click(screen.getByTestId('settings-save'));
+    fireEvent.change(screen.getByTestId('settings-port'), { target: { value: '9001' } });
 
-    expect(await screen.findByTestId('settings-error')).toHaveTextContent('端口必须为 1-65535 的整数');
+    await waitFor(() => expect(screen.getByTestId('settings-error')).toHaveTextContent('端口必须为 1-65535'), { timeout: 2000 });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('32844d94：防抖窗口内点关闭 → 先落盘成功才关（不丢改动）', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
+      http.patch('/api/settings', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...settingsPayload, port: 9100 });
+      }),
+    );
+    const onClose = renderSettings();
+    await screen.findByDisplayValue('9000');
+    fireEvent.change(screen.getByTestId('settings-port'), { target: { value: '9100' } });
+    expect(bodies).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(bodies).toEqual([{ port: 9100, maxConcurrentTurns: 2 }]), { timeout: 2000 });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('32844d94：关闭时落盘失败 → 不关闭、保留面板与错误提示（杜绝静默丢改动）', async () => {
+    let calls = 0;
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
+      http.patch('/api/settings', () => {
+        calls += 1;
+        return HttpResponse.json({ error: { code: 'IO_ERROR', message: '写入失败' } }, { status: 500 });
+      }),
+    );
+    const onClose = renderSettings();
+    await screen.findByDisplayValue('9000');
+    fireEvent.change(screen.getByTestId('settings-port'), { target: { value: '9100' } });
+
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(calls).toBe(1), { timeout: 2000 });
+    expect(await screen.findByTestId('settings-error')).toHaveTextContent('写入失败');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('settings-port')).toHaveValue(9100);
+  });
+
+  it('32844d94：保存失败后关闭要确认 —— 拒绝不关，同意才关', async () => {
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
+      http.patch('/api/settings', () => HttpResponse.json({ error: { code: 'IO_ERROR', message: '写入失败' } }, { status: 500 })),
+    );
+    const onClose = renderSettings();
+    await screen.findByDisplayValue('9000');
+    fireEvent.change(screen.getByTestId('settings-max-turns'), { target: { value: '5' } });
+    await waitFor(() => expect(screen.getByTestId('settings-error')).toHaveTextContent('写入失败'), { timeout: 2000 });
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    confirmSpy.mockRestore();
+  });
+
+  it('32844d94：卸载 flush —— 防抖窗口内卸载（抽屉 Esc/点外部）仍立即 PATCH', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json(settingsPayload)),
+      http.patch('/api/settings', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...settingsPayload, maxConcurrentTurns: 6 });
+      }),
+    );
+    renderSettings();
+    await screen.findByDisplayValue('9000');
+    fireEvent.change(screen.getByTestId('settings-max-turns'), { target: { value: '6' } });
+    expect(bodies).toHaveLength(0);
+    cleanup();
+    await waitFor(() => expect(bodies).toEqual([{ port: 9000, maxConcurrentTurns: 6 }]), { timeout: 2000 });
+  });
+
+  it('32844d94：确认丢弃非法值后重新打开 → 回填持久化值，不残留草稿', async () => {
+    server.use(http.get('/api/settings', () => HttpResponse.json(settingsPayload)));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onClose = vi.fn();
+    const tree = (open: boolean): React.ReactElement => (
+      <QueryClientProvider client={qc}>
+        <SettingsDialog open={open} onClose={onClose} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(true));
+    await screen.findByDisplayValue('9000');
+    fireEvent.change(screen.getByTestId('settings-port'), { target: { value: '0' } });
+    expect(await screen.findByTestId('settings-error')).toBeInTheDocument();
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    rerender(tree(false));
+    rerender(tree(true));
+
+    await waitFor(() => expect(screen.getByTestId('settings-port')).toHaveValue(9000));
+    expect(screen.queryByTestId('settings-error')).toBeNull();
+    confirmSpy.mockRestore();
   });
 
   it('主题三选项即时切换、写 localStorage 且选中态同步', async () => {
@@ -164,8 +322,8 @@ it('设置里不再混入账号管理内容（SETTINGS-CLEAN）：无 accounts-*
     expect(document.querySelectorAll('[data-testid^="accounts-"]').length).toBe(0);
     expect(screen.queryByTestId('accounts-one-click-checkin')).toBeNull();
     expect(screen.queryByTestId('accounts-import-local')).toBeNull();
-    // 设置自身内容仍在（不是靠整块卸载来「清理」）
-    expect(screen.getByTestId('settings-save')).toBeInTheDocument();
+    // 设置自身内容仍在（不是靠整块卸载来「清理」）；32844d94 后页脚无保存按钮，改断言服务字段
+    expect(screen.getByTestId('settings-port')).toBeInTheDocument();
     expect(screen.getByTestId('settings-version')).toBeInTheDocument();
   });
 

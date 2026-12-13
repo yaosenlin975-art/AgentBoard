@@ -1,11 +1,11 @@
 /**
  * 设置弹窗（设计 §7.1）：打开时拉取 GET /api/settings 展示真实持久化配置；
- * 保存 → PATCH /api/settings（端口 / DB 路径修改后需重启服务生效；并发上限即时生效）；
- * 主题三选项走 theme.ts setTheme：localStorage 持久化 + 即时切换。
+ * 32844d94：端口 / 并发上限改为自动保存（500ms 防抖 → PATCH /api/settings），不再有保存 / 取消按钮；
+ * 端口改动需重启服务生效，并发上限立即生效；主题三选项走 theme.ts setTheme（localStorage + 即时切换）。
  * 底部显示服务端版本（GET /api/version，不可达/加载中显示 ?）与前端版本。
  */
-import { useEffect, useState, type FormEvent } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { useServerVersion, WEB_VERSION } from '../../api/version';
 import { setTheme, useTheme, type Theme } from '../../theme';
@@ -36,6 +36,22 @@ interface Settings {
   /** SETTINGS-DB-DEDUP：响应仍带 dbPath（只读展示用），但保存体不再发送 */
   dbPath: string;
   maxConcurrentTurns: number;
+}
+
+/** 32844d94：自动保存防抖窗口，与详情描述编辑（DetailPanel DEBOUNCE_MS）同一节奏 */
+const AUTO_SAVE_MS = 500;
+
+/** 与服务端 patchSettingsSchema 同口径的本地校验：非法值不发请求，就地提示 */
+function validateServiceFields(port: string, maxTurns: string): string | null {
+  const portValue = Number(port);
+  if (port.trim() === '' || !Number.isInteger(portValue) || portValue < 1 || portValue > 65535) {
+    return '端口必须为 1-65535 的整数';
+  }
+  const turnsValue = Number(maxTurns);
+  if (maxTurns.trim() === '' || !Number.isInteger(turnsValue) || turnsValue < 1) {
+    return '并发上限必须为 ≥1 的整数';
+  }
+  return null;
 }
 
 const inputCls =
@@ -321,12 +337,15 @@ function CaptureShortcutSection() {
   );
 }
 
-export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boolean; onClose: () => void; /** S2c：drawer 内联渲染时不再自带 Modal 壳（标题由 DrawerPanel 提供） */ variant?: 'modal' | 'inline' }) {
+export type SettingsCloseGuard = () => Promise<boolean>;
+
+export function SettingsDialog({ open, onClose, variant = 'modal', registerCloseGuard }: { open: boolean; onClose: () => void; /** S2c：drawer 内联渲染时不再自带 Modal 壳（标题由 DrawerPanel 提供） */ variant?: 'modal' | 'inline'; registerCloseGuard?: (guard: SettingsCloseGuard | null) => void }) {
   const currentWorkspaceId = useAppStore((s) => s.workspaceId);
+  const queryClient = useQueryClient();
   const [port, setPort] = useState('');
   const [maxTurns, setMaxTurns] = useState('');
   const [error, setError] = useState<string | null>(null);
-  // AUDIT-SETTINGS：保存成功的一次可见提示（对话框保留，让用户看到「哪些改动何时生效」）
+  // 32844d94：自动保存状态行（自动保存中 / 已自动保存），让用户看到「哪些改动何时生效」
   const [saved, setSaved] = useState<string | null>(null);
   const [theme] = useTheme();
   const serverVersion = useServerVersion().data?.version;
@@ -337,66 +356,159 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
     enabled: open,
   });
 
-  // 接口值到达后回填表单（每次打开重新拉取，展示持久化值）
+  // 接口值到达后回填表单；本地已有改动时不覆盖（重取快照不得吃掉用户正在输入的值）
+  const syncedRef = useRef<Settings | null>(null);
   useEffect(() => {
     const data = settingsQuery.data;
-    if (data) {
-      setPort(String(data.port));
-      setMaxTurns(String(data.maxConcurrentTurns));
-      setError(null);
-    }
-  }, [settingsQuery.data]);
+    if (data === undefined) return;
+    const prev = syncedRef.current;
+    const untouched = prev === null
+      || (port === String(prev.port) && maxTurns === String(prev.maxConcurrentTurns));
+    syncedRef.current = data;
+    if (!untouched) return;
+    editedRef.current = false;
+    setPort(String(data.port));
+    setMaxTurns(String(data.maxConcurrentTurns));
+    setError(null);
+    // port/maxTurns 只作「是否被用户改过」的判据，不进依赖（否则每次输入都会被回填覆盖）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, settingsQuery.data]);
 
   const save = useMutation({
     // SETTINGS-DB-DEDUP：只发 port / maxConcurrentTurns，不发 dbPath（路径唯一写入口是迁移端点）
     mutationFn: (body: { port: number; maxConcurrentTurns: number }) => api.patch<Settings>('/api/settings', body),
-    // AUDIT-SETTINGS（F-12）：保存成功给一次可见提示，并说明生效时机；不再静默关闭，用户看完再手动关
-    onSuccess: () => {
+    onSuccess: (updated) => {
       setError(null);
-      setSaved('已保存：并发上限立即生效；端口改动需重启服务后生效。');
+      setSaved('已自动保存：并发上限立即生效；端口改动需重启服务后生效。');
+      // 写回缓存而非 invalidate：落后的重取快照会把刚保存的值覆盖回旧值（同 DetailPanel 口径）
+      queryClient.setQueryData(['settings'], updated);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : '保存失败'),
+    onError: (e) => {
+      setSaved(null);
+      setError(e instanceof Error ? e.message : '保存失败');
+    },
   });
+  const { mutateAsync } = save;
 
-  const submit = (e: FormEvent): void => {
-    e.preventDefault();
+  const pendingRef = useRef<{ port: number; maxConcurrentTurns: number } | null>(null);
+  /** 只有用户真正改过才参与校验与自动保存：首帧 data 到达时表单仍是初始 ''，不得据此报错 */
+  const editedRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flightRef = useRef<Promise<boolean> | null>(null);
+
+  /** 发出一次 PATCH（防抖到期、关闭前落盘、卸载 flush 共用同一条保存路径） */
+  const commit = useCallback((payload: { port: number; maxConcurrentTurns: number }): Promise<boolean> => {
+    setSaved('自动保存中…');
+    const flight = mutateAsync(payload).then(() => true, () => false);
+    flightRef.current = flight;
+    void flight.then(() => {
+      if (flightRef.current === flight) flightRef.current = null;
+    });
+    return flight;
+  }, [mutateAsync]);
+
+  /** 取出防抖窗口内待发的改动（取出即取消定时器，调用方负责发出） */
+  const takePending = useCallback((): { port: number; maxConcurrentTurns: number } | null => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const payload = pendingRef.current;
+    pendingRef.current = null;
+    return payload;
+  }, []);
+
+  // 输入停顿 AUTO_SAVE_MS 后自动落盘；非法值只就地提示，不发请求
+  useEffect(() => {
     const data = settingsQuery.data;
-    if (save.isPending || !data) return;
+    if (!open || data === undefined || !editedRef.current) return;
+    if (port === String(data.port) && maxTurns === String(data.maxConcurrentTurns)) {
+      // 改回已持久化值：无待发变更，旧校验错误一并清掉（保留「已自动保存」提示）
+      pendingRef.current = null;
+      setError(null);
+      return;
+    }
+    const problem = validateServiceFields(port, maxTurns);
+    if (problem !== null) {
+      pendingRef.current = null;
+      setSaved(null);
+      setError(problem);
+      return;
+    }
     setError(null);
-    // 输入为空/非数字时按当前输入直发，由服务端 zod 校验并返回 400 错误信息
-    save.mutate({ port: Number(port), maxConcurrentTurns: Number(maxTurns) });
-  };
+    pendingRef.current = { port: Number(port), maxConcurrentTurns: Number(maxTurns) };
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      const payload = pendingRef.current;
+      pendingRef.current = null;
+      if (payload !== null) void commit(payload);
+    }, AUTO_SAVE_MS);
+    return () => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [open, port, maxTurns, settingsQuery.data, commit]);
+
+  // 非正常卸载兜底 flush；正常 modal / 抽屉关闭先走下方门禁，takePending 避免重复 PATCH
+  useEffect(() => () => {
+    const payload = takePending();
+    if (payload !== null) void commit(payload);
+  }, [takePending, commit]);
+
+  // 关闭后清空本地草稿：下次打开从持久化值回填，不残留已被确认丢弃的非法输入
+  useEffect(() => {
+    if (open) return;
+    const payload = takePending();
+    if (payload !== null) void commit(payload);
+    syncedRef.current = null;
+    editedRef.current = false;
+    setPort('');
+    setMaxTurns('');
+    setError(null);
+    setSaved(null);
+  }, [open, takePending, commit]);
 
   const loaded = settingsQuery.data !== undefined;
-  // AUDIT-SETTINGS（F-12）：端口/并发有未保存改动时，关闭前确认一次，避免「改完直接点关闭」丢改动
-  const dirty = loaded
-    && settingsQuery.data !== undefined
-    && (port !== String(settingsQuery.data.port) || maxTurns !== String(settingsQuery.data.maxConcurrentTurns));
+  const canClose = useCallback(async (): Promise<boolean> => {
+    // modal 与真实 inline 抽屉共用落盘门禁；失败保留宿主与输入，下一次关闭再确认丢弃
+    const pending = takePending();
+    const flight = pending !== null ? commit(pending) : flightRef.current;
+    if (flight !== null) return flight;
+    return error === null || typeof window === 'undefined'
+      || window.confirm('端口 / 并发上限有无效或保存失败的修改，关闭会丢弃，确定关闭？');
+  }, [takePending, commit, error]);
+
+  useEffect(() => {
+    registerCloseGuard?.(canClose);
+    return () => registerCloseGuard?.(null);
+  }, [registerCloseGuard, canClose]);
+
   const requestClose = (): void => {
-    if (dirty && typeof window !== 'undefined' && !window.confirm('有未保存的修改（端口 / 并发上限），确定关闭？')) return;
-    onClose();
+    void canClose().then((ok) => { if (ok) onClose(); });
   };
 
   return (
     <Modal open={open} title="设置" onClose={requestClose} size="lg" scrollable variant={variant}>
-      <form onSubmit={submit} className="space-y-3">
-        {/* AUDIT-SETTINGS（F-12/V-08）：分组标注「需保存 / 即时生效」，让用户先知道改动何时生效 */}
+      <div className="space-y-3">
+        {/* 32844d94：服务与并发改为自动保存，标注只说生效时机，不再有保存按钮 */}
         <section data-testid="settings-section-server" aria-labelledby="settings-section-server-title" className="space-y-3">
           <h3 id="settings-section-server-title" className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ink-3">
             服务与并发
-            <span data-testid="settings-badge-save" className="rounded-full bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium normal-case text-ink-3">需保存</span>
+            <span data-testid="settings-badge-save" className="rounded-full bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium normal-case text-ink-3">自动保存</span>
           </h3>
           <label className="block text-sm">
             <span className="mb-1 flex items-center gap-2 text-ink-2">
               服务端口
-              <span data-testid="settings-effect-port" className="rounded-full bg-surface-raised px-1.5 py-0.5 text-[10px] text-ink-3">保存后需重启服务生效</span>
+              <span data-testid="settings-effect-port" className="rounded-full bg-surface-raised px-1.5 py-0.5 text-[10px] text-ink-3">自动保存，重启服务后生效</span>
             </span>
             <input
               data-testid="settings-port"
               aria-label="服务端口"
               type="number"
               value={port}
-              onChange={(e) => setPort(e.target.value)}
+              onChange={(e) => { editedRef.current = true; setPort(e.target.value); }}
               disabled={!loaded}
               className={inputCls}
             />
@@ -404,14 +516,14 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
           <label className="block text-sm">
             <span className="mb-1 flex items-center gap-2 text-ink-2">
               并发上限
-              <span data-testid="settings-effect-max-turns" className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">保存后立即生效</span>
+              <span data-testid="settings-effect-max-turns" className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">自动保存，立即生效</span>
             </span>
             <input
               data-testid="settings-max-turns"
               aria-label="并发上限"
               type="number"
               value={maxTurns}
-              onChange={(e) => setMaxTurns(e.target.value)}
+              onChange={(e) => { editedRef.current = true; setMaxTurns(e.target.value); }}
               disabled={!loaded}
               className={inputCls}
             />
@@ -463,32 +575,16 @@ export function SettingsDialog({ open, onClose, variant = 'modal' }: { open: boo
         {saved !== null && (
           <p role="status" data-testid="settings-saved" className="text-sm text-accent">{saved}</p>
         )}
-        {/* AUDIT-SETTINGS（F-12）：DB 路径已不在保存体内（SETTINGS-DB-DEDUP），文案只说端口与并发，
-            避免「DB 路径修改后需重启」这种已无对应输入的说法 */}
+        {/* 32844d94：自动保存后文案只说生效时机；DB 路径仍不在保存体内（SETTINGS-DB-DEDUP） */}
         <p data-testid="settings-save-hint" className="text-xs text-ink-3">
-          端口：保存后需重启服务生效；并发上限：保存后立即生效；主题：点击即时生效，无需保存。
+          端口与并发上限改动后自动保存；端口需重启服务生效，并发上限立即生效；主题点击即时生效。
         </p>
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end pt-2">
           <span data-testid="settings-version" className="mr-auto self-center text-xs text-ink-3">
             服务端 {serverVersion ?? '?'} · 前端 {WEB_VERSION}
           </span>
-          <button
-            type="button"
-            onClick={requestClose}
-            className="rounded border border-hairline bg-surface-card px-3 py-1.5 text-sm text-ink transition-colors duration-150 hover:bg-surface-raised motion-reduce:transition-none"
-          >
-            取消
-          </button>
-          <button
-            type="submit"
-            data-testid="settings-save"
-            disabled={!loaded || save.isPending}
-            className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink transition-colors duration-150 hover:border-accent hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
-          >
-            保存
-          </button>
         </div>
-      </form>
+      </div>
       {/* RETIRE-CHAT：智能体人设/专家包导入（PersonaSection）随 persona 域下线移除 */}
       {/* STATUS-3-UI：自定义状态增删（删除必须选迁移目标）；成功后失效状态字典与任务列表 */}
       <section data-testid="settings-statuses" className="mt-4 border-t border-hairline pt-3">

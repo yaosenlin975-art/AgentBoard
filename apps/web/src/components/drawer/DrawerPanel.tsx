@@ -18,7 +18,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavStore, type NavDrawer } from '../../state/navStore';
-import { SettingsDialog } from '../topbar/SettingsDialog';
+import { SettingsDialog, type SettingsCloseGuard } from '../topbar/SettingsDialog';
 import { computeDrawerAnchor, type DrawerAnchor } from '../../lib/drawerAnchor';
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../lib/overlayStack';
 
@@ -47,6 +47,21 @@ const TITLE: Record<NavDrawer, string> = { settings: '设置' };
 export function DrawerPanel() {
   const drawer = useNavStore((state) => state.drawer);
   const closeDrawer = useNavStore((state) => state.closeDrawer);
+  const closeGuardRef = useRef<SettingsCloseGuard | null>(null);
+  const closingRef = useRef(false);
+  const registerCloseGuard = useCallback((guard: SettingsCloseGuard | null): void => {
+    closeGuardRef.current = guard;
+  }, []);
+  const requestClose = useCallback((): void => {
+    // 四个真实退出入口共用子面板门禁，不在宿主复制保存逻辑；连击只等待同一次关闭
+    if (closingRef.current) return;
+    const guard = closeGuardRef.current;
+    if (guard === null) return; // 内容尚未就绪时禁止绕过门禁卸载
+    closingRef.current = true;
+    void guard().then((ok) => { if (ok) closeDrawer(); }).finally(() => {
+      closingRef.current = false;
+    });
+  }, [closeDrawer]);
   const squeeze = useSyncExternalStore(subscribeMedia, readSqueeze, () => true);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const open = drawer !== null;
@@ -110,7 +125,7 @@ export function DrawerPanel() {
       if (event.key !== 'Escape') return;
       if (!isTopOverlay(overlayToken)) return;
       event.stopPropagation();
-      closeDrawer();
+      requestClose();
     };
     // DRAWER-DISMISS：文档级「点外部关闭」。用捕获阶段 pointerdown 判定落点，
     // 避免 click 冒泡顺序导致「先关再开」（触发按钮的 onClick 会在 click 阶段重新打开）。
@@ -136,7 +151,7 @@ export function DrawerPanel() {
       const isRealTrigger = trigger !== null && trigger !== document.body && trigger !== document.documentElement;
       if (isRealTrigger && trigger.contains(target)) return;
       if (isNestedModalOpen()) return;
-      closeDrawer();
+      requestClose();
     };
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -145,7 +160,7 @@ export function DrawerPanel() {
       document.removeEventListener('pointerdown', onPointerDown, true);
       removeOverlay(overlayToken);
     };
-  }, [open, closeDrawer]);
+  }, [open, requestClose]);
 
   // S4：关闭后焦点回到触发元素（元素已卸载则放弃，不做隐式转移）
   useEffect(() => {
@@ -171,7 +186,7 @@ export function DrawerPanel() {
         <div
           data-testid="drawer-backdrop"
           data-state={open ? 'open' : 'closed'}
-          onClick={closeDrawer}
+          onClick={requestClose}
           aria-hidden="true"
           className={`absolute inset-0 z-30 bg-black/30 ab-transition transition-opacity duration-200 motion-reduce:transition-none ${open ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
         />
@@ -206,7 +221,7 @@ export function DrawerPanel() {
               type="button"
               data-testid="drawer-close"
               aria-label="关闭面板"
-              onClick={closeDrawer}
+              onClick={requestClose}
               className="rounded px-2 py-1 text-sm text-ink-3 hover:bg-surface-raised"
             >
               关闭
@@ -215,7 +230,7 @@ export function DrawerPanel() {
         </header>
         <div data-testid="drawer-body" className="min-h-0 flex-1 overflow-auto p-3">
           {/* 只在打开时挂载内容：避免面板关闭后仍跑查询/轮询 */}
-          {open && drawer === 'settings' && <SettingsDialog open onClose={closeDrawer} variant="inline" />}
+          {open && drawer === 'settings' && <SettingsDialog open onClose={closeDrawer} variant="inline" registerCloseGuard={registerCloseGuard} />}
         </div>
       </aside>
     </>

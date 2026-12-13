@@ -8,7 +8,7 @@
  * - Escape 关闭、点遮罩关闭都回到 `drawer=null`；关闭后不残留 body 滚动锁。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useNavStore } from '../state/navStore';
 import { DrawerPanel, DRAWER_SQUEEZE_MIN_WIDTH } from '../components/drawer/DrawerPanel';
@@ -99,7 +99,7 @@ describe('drawer 两态', () => {
     expect(document.body.style.overflow).toBe('');
   });
 
-  it('窄屏覆盖：data-mode=overlay、有遮罩、锁 body 滚动，关闭后解锁', () => {
+  it('窄屏覆盖：data-mode=overlay、有遮罩、锁 body 滚动，关闭后解锁', async () => {
     stubViewport(375);
     renderDrawer();
     act(() => useNavStore.getState().openDrawer('settings'));
@@ -110,24 +110,24 @@ describe('drawer 两态', () => {
     expect(document.body.style.overflow).toBe('hidden');
 
     fireEvent.click(screen.getByTestId('drawer-close'));
-    expect(useNavStore.getState().drawer).toBeNull();
+    await waitFor(() => expect(useNavStore.getState().drawer).toBeNull());
     expect(document.body.style.overflow).toBe('');
   });
 
-  it('Escape 与遮罩点击都能关闭；关闭态面板仍挂 DOM 但 aria-hidden 且不可交互', () => {
+  it('Escape 与遮罩点击都能关闭；关闭态面板仍挂 DOM 但 aria-hidden 且不可交互', async () => {
     stubViewport(375);
     renderDrawer();
     act(() => useNavStore.getState().openDrawer('settings'));
 
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(useNavStore.getState().drawer).toBeNull();
+    await waitFor(() => expect(useNavStore.getState().drawer).toBeNull());
     const panel = screen.getByTestId('drawer-panel');
     expect(panel.getAttribute('aria-hidden')).toBe('true');
     expect(panel.className).toContain('pointer-events-none');
 
     act(() => useNavStore.getState().openDrawer('settings'));
     fireEvent.click(screen.getByTestId('drawer-backdrop'));
-    expect(useNavStore.getState().drawer).toBeNull();
+    await waitFor(() => expect(useNavStore.getState().drawer).toBeNull());
   });
 
   it('账号抽屉已随 W2 移除：drawer 只剩 settings，标题栏无账号操作区', () => {
@@ -186,14 +186,14 @@ describe('点外部关闭（DRAWER-DISMISS）', () => {
     );
   };
 
-  it('anchored 模式（≥920px）点击面板外任意区域关闭', () => {
+  it('anchored 模式（≥920px）点击面板外任意区域关闭', async () => {
     stubViewport(1440);
     renderDrawer();
     act(() => useNavStore.getState().openDrawer('settings'));
     expect(useNavStore.getState().drawer).toBe('settings');
 
     fireEvent.pointerDown(document.body);
-    expect(useNavStore.getState().drawer).toBeNull();
+    await waitFor(() => expect(useNavStore.getState().drawer).toBeNull());
   });
 
   it('点击面板内部（含滚动区/内嵌确认框）不关闭', () => {
@@ -225,7 +225,7 @@ describe('点外部关闭（DRAWER-DISMISS）', () => {
     expect(useNavStore.getState().drawer).toBeNull();
   });
 
-  it('Esc 关闭并把焦点归还打开它的按钮', () => {
+  it('Esc 关闭并把焦点归还打开它的按钮', async () => {
     stubViewport(1440);
     renderWithTrigger();
     const trigger = screen.getByTestId('drawer-trigger');
@@ -233,7 +233,7 @@ describe('点外部关闭（DRAWER-DISMISS）', () => {
     trigger.focus();
     fireEvent.click(trigger);
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(useNavStore.getState().drawer).toBeNull();
+    await waitFor(() => expect(useNavStore.getState().drawer).toBeNull());
     expect(document.activeElement).toBe(trigger);
   });
 
@@ -256,7 +256,7 @@ describe('点外部关闭（DRAWER-DISMISS）', () => {
     }
   });
 
-  it('窄屏遮罩只走既有 click 一条关闭路径，不重复关闭', () => {
+  it('窄屏遮罩只走既有 click 一条关闭路径，不重复关闭', async () => {
     stubViewport(375);
     renderDrawer();
     act(() => useNavStore.getState().openDrawer('settings'));
@@ -267,6 +267,6 @@ describe('点外部关闭（DRAWER-DISMISS）', () => {
     expect(useNavStore.getState().drawer).toBe('settings');
 
     fireEvent.click(backdrop);
-    expect(useNavStore.getState().drawer).toBeNull();
+    await waitFor(() => expect(useNavStore.getState().drawer).toBeNull());
   });
 });
