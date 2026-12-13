@@ -165,7 +165,7 @@ export function HarnessMcpCards() {
                 <button
                   type="button"
                   data-testid={`harness-mcp-install-${t.id}`}
-                  disabled={pending}
+                  disabled={pending || entryMissing}
                   className={BUTTON_PRIMARY}
                   onClick={() => mutate.mutate({ id: t.id, action: 'install' })}
                 >

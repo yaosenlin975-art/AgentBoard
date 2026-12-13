@@ -802,6 +802,19 @@ describe('dsh（cordis profile 补丁：文本级追加 + 时间戳备份 + 原�
     expect(read(configPath.dsh())).toBe(ambiguous);
   });
 
+  it('MCP dist 入口缺失：拒绝写入已有 profile，状态提示先构建，不备份也不修改原文', async () => {
+    write(configPath.dsh(), original);
+    const missing = buildApp({ entryPath: join(home, 'missing-dist', 'index.js') });
+    const status = await request(missing).get('/api/system/mcp-targets');
+    expect(status.body.mcp.entry_missing).toBe(true);
+    expect(status.body.targets.find((target: { id: string }) => target.id === 'dsh').error).toContain('构建');
+    const res = await request(missing).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('MCP_ENTRY_MISSING');
+    expect(read(configPath.dsh())).toBe(original);
+    expect(backups()).toEqual([]);
+  });
+
   it('同名 id 重复、被引号包裹或搬到顶层：拒绝 install/uninstall，不重复追加也不误删', async () => {
     for (const text of [
       original + blockFor(PORT) + blockFor(PORT),

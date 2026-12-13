@@ -236,6 +236,25 @@ describe('HarnessMcpCards · DeepSeek Harness profile 卡片（96863651）', () 
     expect(screen.getByTestId('harness-mcp-uninstall-dsh')).toHaveTextContent('移除');
   });
 
+  it('MCP 入口缺失：显示先构建提示并禁用写入 profile，不发 install 请求', async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    server.use(
+      http.get('/api/system/mcp-targets', () => HttpResponse.json({
+        server_name: 'agentboard',
+        mcp: { entry_missing: true, entry_path: 'D:/repo/apps/mcp/dist/index.js' },
+        targets: [dshTarget],
+      })),
+      http.post('/api/system/mcp-targets/dsh/install', () => { posts += 1; return HttpResponse.json({}); }),
+    );
+    renderCards();
+    expect(await screen.findByTestId('settings-harness-entry-missing')).toHaveTextContent('请先构建 apps/mcp');
+    const button = screen.getByTestId('harness-mcp-install-dsh');
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(posts).toBe(0);
+  });
+
   it('非 cordis 目标：不显示片段与重启提示，按钮仍为「一键配置」', async () => {
     mockTargets();
     renderCards();
