@@ -1,9 +1,11 @@
 /**
  * MCP-HARNESS（卡 77d25bd6）：Harness MCP 快速配置——把 AgentBoard 的 MCP server
- * 一键写进本机各 Harness 客户端配置文件（pi / codex / deepseek / zcode / workbuddy / qoder / trae）。
+ * 一键写进本机各 Harness 客户端配置文件（pi / codex / deepseek / zcode / workbuddy / qoder / trae / dsh）。
  *
  * - 目标状态全部来自 GET /api/system/mcp-targets（前端不读文件）：error 非空 → 错误，
  *   !exists → 未安装配置文件，configured → 已配置，其余 → 未配置；
+ * - dsh（DeepSeek Harness）带 preview/requiresRestart：卡片展示将写入的 profile 补丁片段原文，
+ *   按钮文案「写入 profile」，并提示需自行重启宿主才挂载生效；成功文案回显完整备份路径；
  * - install/uninstall 用响应里的 target 就地替换缓存中对应卡片（不整表 refetch）；
  *   changed=false 说明幂等未落盘，同样给行内成功文案；
  * - 行内反馈只挂在单张卡片；设置弹窗禁 role=alert（SettingsDialog.test 断言无 alert），
@@ -22,6 +24,10 @@ export interface McpTargetStatus {
   exists: boolean;
   configured: boolean;
   error: string | null;
+  /** cordis 目标（DeepSeek Harness）：将写入的 profile 补丁片段原文 */
+  preview?: string;
+  /** cordis 目标：写入后需用户自行重启宿主才挂载生效 */
+  requiresRestart?: boolean;
 }
 
 interface McpTargetsResponse {
@@ -72,7 +78,7 @@ function badgeCls(state: TargetState): string {
 
 function successText(action: MutateAction['action'], data: McpMutateResponse): string {
   if (!data.changed) return action === 'install' ? '配置已是最新，无需改动' : '配置中本就无 agentboard 条目';
-  const backup = data.backup_path === null ? '' : `，备份：${truncateMiddle(data.backup_path)}`;
+  const backup = data.backup_path === null ? '' : `，备份：${data.backup_path}`;
   return `${action === 'install' ? '已写入' : '已移除'} agentboard 配置${backup}`;
 }
 
@@ -110,7 +116,7 @@ export function HarnessMcpCards() {
   return (
     <div data-testid="settings-harness-mcp" className="mt-3 border-t border-hairline pt-2">
       <h4 className="text-xs font-medium text-ink-2">Harness 快速配置</h4>
-      <p className="text-xs text-ink-3">把本机 MCP server 一键写进以下客户端配置（只动 agentboard 条目，首次写入前自动备份）。</p>
+      <p className="text-xs text-ink-3">把本机 MCP server 一键写进以下客户端配置（只动 agentboard 条目，写入前自动备份）。</p>
 
       {entryMissing && (
         <p data-testid="settings-harness-entry-missing" className="mt-1 text-xs text-amber-600 dark:text-amber-400">
@@ -140,6 +146,19 @@ export function HarnessMcpCards() {
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-ink">{t.label}</p>
                 <p className="truncate font-mono text-[11px] text-ink-3" title={t.configPath}>{truncateMiddle(t.configPath)}</p>
+                {typeof t.preview === 'string' && t.preview !== '' && (
+                  <pre
+                    data-testid={`harness-mcp-preview-${t.id}`}
+                    className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-2 p-1.5 font-mono text-[11px] leading-4 text-ink-2"
+                  >
+                    {t.preview}
+                  </pre>
+                )}
+                {t.requiresRestart === true && (
+                  <p data-testid={`harness-mcp-restart-${t.id}`} className="mt-1 text-[11px] text-ink-3">
+                    写入后需自行重启 {t.label} 才挂载生效（不会自动重启）。
+                  </p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <span data-testid={`harness-mcp-status-${t.id}`} className={badgeCls(state)}>{BADGE_TEXT[state]}</span>
@@ -150,7 +169,7 @@ export function HarnessMcpCards() {
                   className={BUTTON_PRIMARY}
                   onClick={() => mutate.mutate({ id: t.id, action: 'install' })}
                 >
-                  {pending && mutate.variables?.action === 'install' ? '写入中…' : t.configured ? '重新写入' : '一键配置'}
+                  {pending && mutate.variables?.action === 'install' ? '写入中…' : t.preview ? '写入 profile' : t.configured ? '重新写入' : '一键配置'}
                 </button>
                 {t.configured && (
                   <button

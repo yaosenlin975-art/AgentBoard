@@ -15,11 +15,19 @@
  * - workbuddy `~/.workbuddy/mcp.json`    JSON `{"mcpServers": {name: {type,command,args,env}}}`
  * - qoder    `~/.qoder-cn/settings.json` JSON 顶层 `mcpServers`（现有 stdio 条目不带 type，照此写）
  * - trae     `<应用数据目录>/Trae CN/User/mcp.json` JSON 顶层 `mcpServers`（同 qoder，不带 type）
+ * - dsh      `~/.dsh/profiles/desktop/cordis.patch.yml` cordis profile 补丁：追加独立的
+ *            `- insert:` 块，内含一条 `@deepseek-ai/dsh-mcp-client`（id `agentboard-mcp`，
+ *            transport stdio，command/args/env 指向本仓 MCP 入口）。**只文本级追加/替换本块**，
+ *            不重写其余任何行；写前留带时间戳备份，临时文件 + rename 原子写，失败回滚，
+ *            写后回读做结构级校验（原文前缀/非本块字节不变、既有 id 数量不变、本块与模板逐行一致）。
+ *            运行时不引入 YAML parser；原文件可能含宿主 !!js 标签，不声称对整份 YAML 做语义验证。
+ *            挂载生效需用户自行重启 DeepSeek Harness，服务端不重启、不代为验证。
  *
  * 写入约束：
  * - **幂等**：同名条目已存在则覆盖其键（其他条目、其他顶层键一律不动），重跑产物字节相同，
  *   此时返回 `changed: false` 且不再落盘。
  * - **备份**：首次写入前留 `<file>.bak-agentboard`；备份已存在则不覆盖，保留最原始的可回滚版本。
+ *   dsh 例外（用户拍板）：每次落盘前留 `<file>.bak-agentboard-<yyyyMMddHHmmss>`，同秒冲突追加 `-<n>`。
  * - **无新依赖**：JSON 走 `JSON.parse`/`JSON.stringify`，TOML 走文本级段落替换（不引 TOML parser）。
  * - **入口缺失**：`apps/mcp` 未构建时 GET 返回 `entry_missing` 提示，install 直接 400
  *   （MCP_ENTRY_MISSING），不写出指向不存在文件的空壳配置。
@@ -30,7 +38,7 @@
  * （口径同 GET /api/system/mcp-info：入口由 resolveMcpEntry 按仓库布局解析、端口取服务设置）。
  */
 import { Router } from 'express';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readSettings } from '../../config.js';
@@ -42,8 +50,8 @@ export const MCP_SERVER_NAME = 'agentboard';
 /** 写前备份后缀（`<file>.bak-agentboard`） */
 export const BACKUP_SUFFIX = '.bak-agentboard';
 
-export type McpTargetId = 'pi' | 'codex' | 'deepseek' | 'zcode' | 'workbuddy' | 'qoder' | 'trae';
-export type McpTargetFormat = 'json' | 'toml';
+export type McpTargetId = 'pi' | 'codex' | 'deepseek' | 'zcode' | 'workbuddy' | 'qoder' | 'trae' | 'dsh';
+export type McpTargetFormat = 'json' | 'toml' | 'cordis';
 
 interface TargetSpec {
   id: McpTargetId;
@@ -76,7 +84,12 @@ const TARGETS: TargetSpec[] = [
   { id: 'workbuddy', label: 'WorkBuddy', format: 'json', relPath: ['.workbuddy', 'mcp.json'], jsonPaths: [['mcpServers']] },
   { id: 'qoder', label: 'Qoder CN', format: 'json', relPath: ['.qoder-cn', 'settings.json'], jsonPaths: [['mcpServers']], stdioType: false },
   { id: 'trae', label: 'Trae CN', format: 'json', base: 'appdata', relPath: ['Trae CN', 'User', 'mcp.json'], jsonPaths: [['mcpServers']], stdioType: false },
+  { id: 'dsh', label: 'DeepSeek Harness', format: 'cordis', relPath: ['.dsh', 'profiles', 'desktop', 'cordis.patch.yml'] },
 ];
+
+/** dsh profile 补丁里本条目的固定 id 与插件名（照抄本机 magpie 的 dsh-mcp-client 行形态） */
+const DSH_ENTRY_ID = 'agentboard-mcp';
+const DSH_PLUGIN_NAME = '@deepseek-ai/dsh-mcp-client';
 
 /** server 入口（写进配置的 command/args/env 三件套） */
 export interface McpServerSpec {
@@ -95,6 +108,12 @@ export interface McpSetupRouterDeps {
   entryPath?: string;
   /** 端口覆盖（仅测试注入；生产读服务设置） */
   port?: number;
+  /** 时钟覆盖（仅测试注入；生产 new Date()，用于 dsh 带时间戳备份名） */
+  now?: () => Date;
+  /** rename 覆盖（仅测试注入失败路径；生产 fs.renameSync，临时文件 + rename 原子写） */
+  renameImpl?: (from: string, to: string) => void;
+  /** YAML 解析器（写后回读校验「可解析」；缺省只做结构级校验） */
+  parseYaml?: (text: string) => unknown;
 }
 
 export interface McpTargetStatus {
@@ -103,10 +122,14 @@ export interface McpTargetStatus {
   configPath: string;
   format: McpTargetFormat;
   exists: boolean;
-  /** 是否已有 agentboard 条目（JSON 看容器下的键，TOML 看 `[mcp_servers.agentboard]` 段） */
+  /** 是否已有 agentboard 条目（JSON 看容器下的键，TOML 看 `[mcp_servers.agentboard]` 段，cordis 看本块） */
   configured: boolean;
   /** 本目标自身的问题（读取/解析失败）或入口缺失提示；null = 正常 */
   error: string | null;
+  /** cordis 目标：将写入的补丁片段原文（UI 展示） */
+  preview?: string;
+  /** cordis 目标：写入后需用户自行重启宿主才挂载生效 */
+  requiresRestart?: boolean;
 }
 
 interface SetupContext {
@@ -115,6 +138,9 @@ interface SetupContext {
   entryPath: string;
   port: number;
   server: McpServerSpec;
+  now: () => Date;
+  renameImpl: (from: string, to: string) => void;
+  parseYaml?: (text: string) => unknown;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -203,6 +229,247 @@ function loadJsonObject(text: string, configPath: string): JsonObject {
     throw new ApiError(422, 'CONFIG_PARSE_ERROR', `${configPath} 顶层不是 JSON 对象，拒绝覆盖`);
   }
   return parsed;
+}
+
+// ---- cordis profile 补丁（dsh：文本级块追加/替换，原子写 + 失败回滚 + 回读校验） ----
+
+/** YAML 双引号标量：JSON.stringify 的转义是 YAML 双引号风格的子集，可直接用 */
+function yamlScalar(value: string): string {
+  return JSON.stringify(value);
+}
+
+/** 将写入的补丁块：独立 insert op + 单条 dsh-mcp-client（形态照抄本机 magpie 行），末尾带一个换行 */
+export function dshPatchBlock(server: McpServerSpec): string {
+  const lines = [
+    '- insert:',
+    `    - id: ${DSH_ENTRY_ID}`,
+    `      name: ${yamlScalar(DSH_PLUGIN_NAME)}`,
+    '      config:',
+    `        serverName: ${yamlScalar(MCP_SERVER_NAME)}`,
+    '        transport: "stdio"',
+    `        command: ${yamlScalar(server.command)}`,
+    `        args: [ ${server.args.map(yamlScalar).join(', ')} ]`,
+    '        env:',
+    ...Object.entries(server.env).map(([key, value]) => `          ${key}: ${yamlScalar(value)}`),
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+interface DshBlock {
+  /** 块首行（顶层 `- insert:`）在按 \n 切分数组中的下标 */
+  start: number;
+  /** 块尾（不含）：下一个顶层项下标，或数组长度 */
+  end: number;
+  lines: string[];
+}
+
+/** 定位本块：顶层 `- insert:` 且只含 id 为 agentboard-mcp 的一条；其他形态 422 拒绝改 */
+function findDshBlock(text: string, configPath: string): DshBlock | null {
+  const lines = text.split('\n');
+  const starts: number[] = [];
+  lines.forEach((line, index) => {
+    if (/^- /.test(line)) starts.push(index);
+  });
+  // 只认本工具生成的规范块；同名 id 被手工引用、搬到别处或重复时拒绝写，避免追加第二份/误删别人的块。
+  const ownedIds = lines.filter((line) => /^\s*(?:-\s+)?id:\s*(?:agentboard-mcp|"agentboard-mcp"|'agentboard-mcp')(?:\s+#.*)?\s*$/.test(line));
+  if (ownedIds.length > 1) {
+    throw new ApiError(422, 'CONFIG_SHAPE_CONFLICT', `${configPath} 中 ${DSH_ENTRY_ID} 重复，拒绝改动（请手工处理后重试）`);
+  }
+  for (let k = 0; k < starts.length; k += 1) {
+    const start = starts[k];
+    if (start === undefined) continue;
+    const end = k + 1 < starts.length ? starts[k + 1] ?? lines.length : lines.length;
+    const body = lines.slice(start, end);
+    const entries = body.filter((line) => /^\s*- id: /.test(line));
+    if (!entries.some((line) => new RegExp(`^\\s*- id: ${DSH_ENTRY_ID}\\s*$`).test(line))) continue;
+    if (!/^- insert:\s*$/.test(lines[start] ?? '') || entries.length !== 1) {
+      throw new ApiError(
+        422,
+        'CONFIG_SHAPE_CONFLICT',
+        `${configPath} 中 ${DSH_ENTRY_ID} 所在块不是独立的单条 insert，拒绝改动（请手工处理后重试）`,
+      );
+    }
+    return { start, end, lines: body };
+  }
+  if (ownedIds.length !== 0) {
+    throw new ApiError(422, 'CONFIG_SHAPE_CONFLICT', `${configPath} 中 ${DSH_ENTRY_ID} 不是本工具的独立 insert 块，拒绝改动`);
+  }
+  return null;
+}
+
+/** 块文本归一：去掉行尾 \r 与末尾空行，只比较内容 */
+function normalizeBlock(lines: string[]): string {
+  const trimmed = lines.map((line) => line.replace(/\r$/, ''));
+  while (trimmed.length > 0 && trimmed[trimmed.length - 1] === '') trimmed.pop();
+  return trimmed.join('\n');
+}
+
+/** 安装：无本块则追加到文件末尾（缺末尾换行先补一个）；有本块则只替换本块，其余行逐字节不动 */
+export function applyDshInstall(before: string | null, server: McpServerSpec, configPath: string): { after: string; changed: boolean } {
+  const text = before ?? '';
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const block = dshPatchBlock(server);
+  const blockText = eol === '\n' ? block : block.replace(/\n/g, '\r\n');
+  const found = findDshBlock(text, configPath);
+  if (found === null) {
+    const prefix = text === '' || text.endsWith('\n') ? text : `${text}\n`;
+    const after = prefix + blockText;
+    return { after, changed: after !== text };
+  }
+  if (normalizeBlock(found.lines) === normalizeBlock(block.split('\n'))) return { after: text, changed: false };
+  const lines = text.split('\n');
+  const blockLines = blockText.split('\n');
+  // 本块在文件末尾时，末尾空元素是块自己的收尾换行；在中间时不带，避免给下一块前塞空行
+  const replacement = found.end === lines.length ? blockLines : blockLines.slice(0, -1);
+  const after = [...lines.slice(0, found.start), ...replacement, ...lines.slice(found.end)].join('\n');
+  return { after, changed: after !== text };
+}
+
+/** 卸载：只删本块；本块在末尾时保留文件原有的收尾换行 */
+export function applyDshUninstall(text: string, configPath: string): { after: string; changed: boolean } {
+  const found = findDshBlock(text, configPath);
+  if (found === null) return { after: text, changed: false };
+  const lines = text.split('\n');
+  const rest = [...lines.slice(0, found.start), ...lines.slice(found.end)];
+  if (found.end === lines.length && rest.length > 0 && rest[rest.length - 1] !== '' && text.endsWith('\n')) rest.push('');
+  const after = rest.join('\n');
+  return { after, changed: after !== text };
+}
+
+/** 收集补丁里全部 id（顶层行与 insert 条目；含配置内同名键，取超集做保留校验） */
+function collectPatchIds(text: string): string[] {
+  const ids: string[] = [];
+  for (const raw of text.split('\n')) {
+    const match = /^\s*(?:- )?id:\s*(\S.*?)\s*$/.exec(raw.replace(/\r$/, ''));
+    if (match !== null && match[1] !== undefined) ids.push(match[1]);
+  }
+  return ids;
+}
+
+/** 回读校验：产物与预期逐字节一致、既有 id 全保留、本块 command/args/env 正确、YAML 可解析（若提供解析器） */
+function verifyDshWrite(
+  before: string | null,
+  after: string,
+  mode: 'install' | 'uninstall',
+  server: McpServerSpec,
+  configPath: string,
+  parseYaml?: (text: string) => unknown,
+): void {
+  const expected = mode === 'install'
+    ? applyDshInstall(before, server, configPath).after
+    : applyDshUninstall(before ?? '', configPath).after;
+  if (after !== expected) {
+    throw new ApiError(500, 'CONFIG_WRITE_VERIFY_FAILED', `${configPath} 回读内容与预期不一致`);
+  }
+  if (mode === 'install' && findDshBlock(before ?? '', configPath) === null && !after.startsWith(before ?? '')) {
+    throw new ApiError(500, 'CONFIG_WRITE_VERIFY_FAILED', `${configPath} 追加写入改变了原文前缀`);
+  }
+  const count = (ids: string[]): Map<string, number> => {
+    const map = new Map<string, number>();
+    for (const id of ids) {
+      if (id !== DSH_ENTRY_ID) map.set(id, (map.get(id) ?? 0) + 1);
+    }
+    return map;
+  };
+  const beforeCounts = count(collectPatchIds(before ?? ''));
+  const afterCounts = count(collectPatchIds(after));
+  for (const id of new Set([...beforeCounts.keys(), ...afterCounts.keys()])) {
+    if (afterCounts.get(id) !== beforeCounts.get(id)) {
+      throw new ApiError(500, 'CONFIG_WRITE_VERIFY_FAILED', `${configPath} 回读后既有 id 数量改变：${id}`);
+    }
+  }
+  const block = findDshBlock(after, configPath);
+  if (mode === 'install') {
+    if (block === null || normalizeBlock(block.lines) !== normalizeBlock(dshPatchBlock(server).split('\n'))) {
+      throw new ApiError(500, 'CONFIG_WRITE_VERIFY_FAILED', `${configPath} 回读后 ${DSH_ENTRY_ID} 的 command/args/env 与预期不符，已回滚`);
+    }
+  } else if (block !== null) {
+    throw new ApiError(500, 'CONFIG_WRITE_VERIFY_FAILED', `${configPath} 回读后 ${DSH_ENTRY_ID} 仍在，已回滚`);
+  }
+  if (parseYaml !== undefined) {
+    try {
+      parseYaml(after);
+    } catch (err) {
+      throw new ApiError(500, 'CONFIG_WRITE_VERIFY_FAILED', `${configPath} 回读 YAML 解析失败：${errorMessage(err)}，已回滚`);
+    }
+  }
+}
+
+function timestampOf(date: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+/** dsh 专用：每次落盘前留带时间戳备份；同秒冲突追加 -<n>，不覆盖已有备份 */
+function backupWithTimestamp(configPath: string, now: Date): string {
+  const base = `${configPath}.bak-agentboard-${timestampOf(now)}`;
+  let backupPath = base;
+  for (let n = 1; existsSync(backupPath); n += 1) backupPath = `${base}-${n}`;
+  copyFileSync(configPath, backupPath);
+  return backupPath;
+}
+
+/** 原子写：同目录临时文件 + rename；rename 失败清掉临时文件再抛 */
+function atomicWrite(configPath: string, text: string, renameImpl: (from: string, to: string) => void): void {
+  const tmp = `${configPath}.tmp-agentboard-${process.pid}`;
+  writeFileSync(tmp, text, 'utf8');
+  try {
+    renameImpl(tmp, configPath);
+  } catch (err) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // 临时文件清理失败不掩盖原错误
+    }
+    throw err;
+  }
+}
+
+/** 回滚：原文不存在则删掉新文件；存在则把原文原子写回 */
+function restoreOriginal(configPath: string, before: string | null, renameImpl: (from: string, to: string) => void): void {
+  if (before === null) {
+    rmSync(configPath, { force: true });
+    return;
+  }
+  atomicWrite(configPath, before, renameImpl);
+}
+
+function mutateDsh(spec: TargetSpec, ctx: SetupContext, mode: 'install' | 'uninstall'): MutateResult {
+  const configPath = configPathOf(spec, ctx);
+  const file = readTargetFile(configPath);
+  if (file.error !== null) throw new ApiError(422, 'CONFIG_READ_ERROR', file.error);
+  const before = file.text;
+  const { after, changed } = mode === 'install'
+    ? applyDshInstall(before, ctx.server, configPath)
+    : applyDshUninstall(before ?? '', configPath);
+  if (!changed) {
+    return { status: statusOf(spec, ctx), changed: false, backupPath: null, backupCreated: false };
+  }
+  verifyDshWrite(before, after, mode, ctx.server, configPath, ctx.parseYaml);
+  // 宿主进程（DeepSeek Harness）自己也写这个文件：落盘前再读一次，内容已变则放弃本次写入
+  const reread = readTargetFile(configPath);
+  if (reread.text !== before) {
+    throw new ApiError(409, 'CONFIG_CHANGED', `${configPath} 在写入前被其他进程修改，已放弃本次写入（请重试）`);
+  }
+  const backupPath = file.exists ? backupWithTimestamp(configPath, ctx.now()) : null;
+  try {
+    mkdirSync(dirname(configPath), { recursive: true });
+    atomicWrite(configPath, after, ctx.renameImpl);
+    verifyDshWrite(before, readFileSync(configPath, 'utf8'), mode, ctx.server, configPath, ctx.parseYaml);
+  } catch (err) {
+    try {
+      restoreOriginal(configPath, before, ctx.renameImpl);
+    } catch (rollbackErr) {
+      throw new ApiError(
+        500,
+        'CONFIG_ROLLBACK_FAILED',
+        `${configPath} 写入失败且回滚失败：${errorMessage(err)} / ${errorMessage(rollbackErr)}；备份：${backupPath ?? '无'}`,
+      );
+    }
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(500, 'CONFIG_WRITE_FAILED', `${configPath} 写入失败，已回滚：${errorMessage(err)}`);
+  }
+  return { status: { ...statusOf(spec, ctx), exists: true }, changed: true, backupPath, backupCreated: backupPath !== null };
 }
 
 // ---- TOML（文本级最小处理：只认段落头，不解析用户内容） ----
@@ -325,6 +592,7 @@ function readTargetFile(configPath: string): { exists: boolean; text: string | n
 }
 
 function isConfigured(spec: TargetSpec, text: string, configPath: string): boolean {
+  if (spec.format === 'cordis') return findDshBlock(text, configPath) !== null;
   if (spec.format === 'toml') {
     return text.split(/\r?\n/).some((line) => {
       const header = headerOf(line);
@@ -339,7 +607,13 @@ function isConfigured(spec: TargetSpec, text: string, configPath: string): boole
 
 function statusOf(spec: TargetSpec, ctx: SetupContext): McpTargetStatus {
   const configPath = configPathOf(spec, ctx);
-  const base = { id: spec.id, label: spec.label, configPath, format: spec.format };
+  const base = {
+    id: spec.id,
+    label: spec.label,
+    configPath,
+    format: spec.format,
+    ...(spec.format === 'cordis' ? { preview: dshPatchBlock(ctx.server), requiresRestart: true } : {}),
+  };
   const entryHint = existsSync(ctx.entryPath) ? null : entryMissingMessage(ctx.entryPath);
   const file = readTargetFile(configPath);
   if (file.text === null) {
@@ -369,6 +643,7 @@ function backupOnce(configPath: string): { backupPath: string; backupCreated: bo
 
 function installTarget(spec: TargetSpec, ctx: SetupContext): MutateResult {
   const configPath = configPathOf(spec, ctx);
+  if (spec.format === 'cordis') return mutateDsh(spec, ctx, 'install');
   const file = readTargetFile(configPath);
   if (file.error !== null) throw new ApiError(422, 'CONFIG_READ_ERROR', file.error);
   const before = file.text;
@@ -405,6 +680,7 @@ function installTarget(spec: TargetSpec, ctx: SetupContext): MutateResult {
 
 function uninstallTarget(spec: TargetSpec, ctx: SetupContext): MutateResult {
   const configPath = configPathOf(spec, ctx);
+  if (spec.format === 'cordis') return mutateDsh(spec, ctx, 'uninstall');
   const file = readTargetFile(configPath);
   if (file.error !== null) throw new ApiError(422, 'CONFIG_READ_ERROR', file.error);
   if (file.text === null) {
@@ -462,6 +738,9 @@ export function createMcpSetupRouter(deps: McpSetupRouterDeps = {}): Router {
       entryPath,
       port,
       server: buildServerSpec(port, entryPath),
+      now: deps.now ?? ((): Date => new Date()),
+      renameImpl: deps.renameImpl ?? renameSync,
+      parseYaml: deps.parseYaml,
     };
   };
 

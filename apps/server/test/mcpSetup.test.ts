@@ -9,13 +9,14 @@
  *
  * 全程只碰临时 home（不读写真实 ~/.pi、~/.codex 等）；端口/入口路径由 deps 注入。
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import express, { type Express } from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRouter, errorHandler } from '../src/api/routes.js';
+import type { McpSetupRouterDeps } from '../src/api/routes/mcpSetupRoutes.js';
 import { createApp } from '../src/index.js';
 import { AttachmentStore } from '../src/services/attachments.js';
 import { createTestDb, type TestDb } from './helpers.js';
@@ -37,6 +38,7 @@ const configPath = {
   workbuddy: (): string => join(home, '.workbuddy', 'mcp.json'),
   qoder: (): string => join(home, '.qoder-cn', 'settings.json'),
   trae: (): string => join(appData, 'Trae CN', 'User', 'mcp.json'),
+  dsh: (): string => join(home, '.dsh', 'profiles', 'desktop', 'cordis.patch.yml'),
 };
 
 /** 与写入口径一致的期望条目（JSON 目标） */
@@ -54,7 +56,7 @@ function write(path: string, content: string): void {
 }
 
 /** 用真实 createRouter 装配 app（含 /api 前缀与本卡新增路由），只注入临时 home/appData/entry/port */
-function buildApp(overrides: { homeDir?: string; appDataDir?: string; entryPath?: string } = {}): Express {
+function buildApp(overrides: Partial<McpSetupRouterDeps> = {}): Express {
   const built = express();
   built.use(express.json());
   built.use('/api', createRouter({
@@ -66,7 +68,10 @@ function buildApp(overrides: { homeDir?: string; appDataDir?: string; entryPath?
       homeDir: overrides.homeDir ?? home,
       appDataDir: overrides.appDataDir ?? appData,
       entryPath: overrides.entryPath ?? entry,
-      port: PORT,
+      port: overrides.port ?? PORT,
+      now: overrides.now,
+      renameImpl: overrides.renameImpl,
+      parseYaml: overrides.parseYaml,
     },
   }));
   built.use(errorHandler);
@@ -101,10 +106,10 @@ describe('GET /api/system/mcp-targets', () => {
     expect(res.body.mcp.env).toEqual({ AGENTBOARD_BASE_URL: BASE_URL });
 
     expect(res.body.targets.map((target: { id: string }) => target.id)).toEqual([
-      'pi', 'codex', 'deepseek', 'zcode', 'workbuddy', 'qoder', 'trae',
+      'pi', 'codex', 'deepseek', 'zcode', 'workbuddy', 'qoder', 'trae', 'dsh',
     ]);
     expect(res.body.targets.map((target: { label: string }) => target.label)).toEqual([
-      'Pi Desktop', 'Codex', 'Deepseek', 'ZCode', 'WorkBuddy', 'Qoder CN', 'Trae CN',
+      'Pi Desktop', 'Codex', 'Deepseek', 'ZCode', 'WorkBuddy', 'Qoder CN', 'Trae CN', 'DeepSeek Harness',
     ]);
     for (const target of res.body.targets) {
       expect(target.exists).toBe(false);
@@ -119,6 +124,7 @@ describe('GET /api/system/mcp-targets', () => {
       configPath.workbuddy(),
       configPath.qoder(),
       configPath.trae(),
+      configPath.dsh(),
     ]);
     expect(configPath.trae().startsWith(appData)).toBe(true);
   });
@@ -419,12 +425,12 @@ describe('codex（TOML 段落，文本级替换）', () => {
 });
 
 describe('真实 createApp 接线（RULE-3）', () => {
-  it('GET /api/system/mcp-targets 在真实 app 上返回 200 与全部 7 个目标', async () => {
+  it('GET /api/system/mcp-targets 在真实 app 上返回 200 与全部 8 个目标', async () => {
     const created = await createApp({ db: t.db, refreshClisOnBoot: false });
     const res = await request(created.app).get('/api/system/mcp-targets');
     expect(res.status).toBe(200);
     expect(res.body.targets.map((target: { id: string }) => target.id)).toEqual([
-      'pi', 'codex', 'deepseek', 'zcode', 'workbuddy', 'qoder', 'trae',
+      'pi', 'codex', 'deepseek', 'zcode', 'workbuddy', 'qoder', 'trae', 'dsh',
     ]);
     // 生产装配：路径基于真实 home / 应用数据目录动态解析，不硬编码
     for (const target of res.body.targets) {
@@ -592,6 +598,295 @@ describe('属性：任意 JSON 形状下 install/uninstall 只动 agentboard 条
         const withoutAgentboard = { ...root, mcpServers: Object.fromEntries(Object.entries(servers).filter(([name]) => name !== 'agentboard')) };
         expect(JSON.parse(read(target.path()))).toEqual(withoutAgentboard);
       }
+    }
+  }, 60_000);
+});
+
+describe('dsh（cordis profile 补丁：文本级追加 + 时间戳备份 + 原子写 + 回滚 + 回读校验）', () => {
+  const magpieBlock = [
+    '- insert:',
+    '    # magpie',
+    '    - id: magpie-mcp-magpie-memory',
+    '      name: "@deepseek-ai/dsh-mcp-client"',
+    '      config:',
+    '        serverName: "magpie-memory"',
+    '        transport: "stdio"',
+    '        command: "magpie"',
+    '        args: [ "mcp", "memory" ]',
+    '',
+  ].join('\n');
+  const head = '- id: ui-chat\n  name: "@deepseek-ai/dsh-ui-chat"\n\n';
+  const original = head + magpieBlock;
+  const blockFor = (port: number): string => [
+    '- insert:',
+    '    - id: agentboard-mcp',
+    '      name: "@deepseek-ai/dsh-mcp-client"',
+    '      config:',
+    '        serverName: "agentboard"',
+    '        transport: "stdio"',
+    '        command: "node"',
+    `        args: [ ${JSON.stringify(entry)} ]`,
+    '        env:',
+    `          AGENTBOARD_BASE_URL: ${JSON.stringify(`http://127.0.0.1:${port}`)}`,
+    '',
+  ].join('\n');
+  const clock = (seconds: number): Date => new Date(2026, 11, 13, 9, 30, seconds);
+  const backups = (): string[] => readdirSync(dirname(configPath.dsh()))
+    .filter((name) => name.startsWith('cordis.patch.yml.bak-agentboard-'))
+    .sort();
+  const idsOf = (text: string): string[] => text.split('\n')
+    .map((line) => /^\s*(?:- )?id:\s*(\S.*?)\s*$/.exec(line.replace(/\r$/, ''))?.[1])
+    .filter((id): id is string => id !== undefined);
+
+  it('install：追加独立 insert 块，既有行逐字节保留；备份带时间戳且等于写前原文；status 给 preview 与 requiresRestart', async () => {
+    write(configPath.dsh(), original);
+    const fixed = buildApp({ now: () => clock(5) });
+    const res = await request(fixed).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(200);
+    expect(res.body.changed).toBe(true);
+    expect(res.body.backup_path).toBe(`${configPath.dsh()}.bak-agentboard-20261213093005`);
+    expect(res.body.backup_created).toBe(true);
+    expect(read(configPath.dsh())).toBe(original + blockFor(PORT));
+    expect(read(res.body.backup_path)).toBe(original);
+
+    const status = await request(fixed).get('/api/system/mcp-targets');
+    const dsh = status.body.targets.find((target: { id: string }) => target.id === 'dsh');
+    expect(dsh.exists).toBe(true);
+    expect(dsh.configured).toBe(true);
+    expect(dsh.requiresRestart).toBe(true);
+    expect(dsh.preview).toBe(blockFor(PORT));
+  });
+
+  it('幂等：第二次 install changed=false、字节不变、不新增备份', async () => {
+    write(configPath.dsh(), original);
+    const fixed = buildApp({ now: () => clock(5) });
+    await request(fixed).post('/api/system/mcp-targets/dsh/install').send({});
+    const bytes = read(configPath.dsh());
+    const again = await request(fixed).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(again.status).toBe(200);
+    expect(again.body.changed).toBe(false);
+    expect(again.body.backup_path).toBeNull();
+    expect(read(configPath.dsh())).toBe(bytes);
+    expect(backups()).toEqual(['cordis.patch.yml.bak-agentboard-20261213093005']);
+  });
+
+  it('端口变化：只替换本块，其余行逐字节不动；新时间戳备份不覆盖旧备份', async () => {
+    write(configPath.dsh(), original);
+    const first = buildApp({ now: () => clock(5) });
+    await request(first).post('/api/system/mcp-targets/dsh/install').send({});
+    const second = buildApp({ port: PORT + 1, now: () => clock(6) });
+    const res = await request(second).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.body.changed).toBe(true);
+    expect(read(configPath.dsh())).toBe(original + blockFor(PORT + 1));
+    expect(backups()).toEqual([
+      'cordis.patch.yml.bak-agentboard-20261213093005',
+      'cordis.patch.yml.bak-agentboard-20261213093006',
+    ]);
+    expect(read(`${configPath.dsh()}.bak-agentboard-20261213093005`)).toBe(original);
+    expect(read(`${configPath.dsh()}.bak-agentboard-20261213093006`)).toBe(original + blockFor(PORT));
+  });
+
+  it('uninstall：只删本块并恢复写前原文字节；同样留时间戳备份；再删 removed=false 不落盘', async () => {
+    write(configPath.dsh(), original);
+    const fixed = buildApp({ now: () => clock(5) });
+    await request(fixed).post('/api/system/mcp-targets/dsh/install').send({});
+    const removed = await request(fixed).post('/api/system/mcp-targets/dsh/uninstall').send({});
+    expect(removed.status).toBe(200);
+    expect(removed.body.removed).toBe(true);
+    expect(read(configPath.dsh())).toBe(original);
+    expect(backups()).toHaveLength(2);
+    const again = await request(fixed).post('/api/system/mcp-targets/dsh/uninstall').send({});
+    expect(again.body.removed).toBe(false);
+    expect(read(configPath.dsh())).toBe(original);
+    expect(backups()).toHaveLength(2);
+  });
+
+  it('本块在文件中间：替换与删除都不动前后其他块', async () => {
+    const tail = '- id: preset-cordis\n  name: "@deepseek-ai/dsh-preset"\n';
+    write(configPath.dsh(), head + blockFor(PORT) + tail);
+    const second = buildApp({ port: PORT + 1, now: () => clock(7) });
+    const res = await request(second).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.body.changed).toBe(true);
+    expect(read(configPath.dsh())).toBe(head + blockFor(PORT + 1) + tail);
+    const removed = await request(second).post('/api/system/mcp-targets/dsh/uninstall').send({});
+    expect(removed.body.removed).toBe(true);
+    expect(read(configPath.dsh())).toBe(head + tail);
+  });
+
+  it('rename 首次失败、回滚成功：500 CONFIG_WRITE_FAILED，文件回滚到写前原文，临时文件不残留', async () => {
+    write(configPath.dsh(), original);
+    let calls = 0;
+    const broken = buildApp({
+      now: () => clock(8),
+      renameImpl: (from, to) => {
+        calls += 1;
+        if (calls === 1) throw new Error('EPERM: rename denied');
+        renameSync(from, to);
+      },
+    });
+    const res = await request(broken).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe('CONFIG_WRITE_FAILED');
+    expect(read(configPath.dsh())).toBe(original);
+    expect(readdirSync(dirname(configPath.dsh())).filter((name) => name.includes('.tmp-agentboard-'))).toEqual([]);
+  });
+
+  it('rename 持续失败：500 CONFIG_ROLLBACK_FAILED，错误信息带备份路径，原文件未被改动', async () => {
+    write(configPath.dsh(), original);
+    const broken = buildApp({
+      now: () => clock(8),
+      renameImpl: () => { throw new Error('EPERM: rename denied'); },
+    });
+    const res = await request(broken).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe('CONFIG_ROLLBACK_FAILED');
+    expect(String(res.body.error.message)).toContain('.bak-agentboard-20261213093008');
+    expect(read(configPath.dsh())).toBe(original);
+    expect(readdirSync(dirname(configPath.dsh())).filter((name) => name.includes('.tmp-agentboard-'))).toEqual([]);
+  });
+
+  it('rename 失败且原文件不存在：回滚后不留新文件', async () => {
+    const broken = buildApp({ renameImpl: () => { throw new Error('EPERM: rename denied'); } });
+    const res = await request(broken).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(500);
+    expect(existsSync(configPath.dsh())).toBe(false);
+    expect(readdirSync(dirname(configPath.dsh())).filter((name) => name.includes('.tmp-agentboard-'))).toEqual([]);
+  });
+
+  it('YAML 解析失败：写前校验即拒绝（500 CONFIG_WRITE_VERIFY_FAILED），文件不动、不留备份', async () => {
+    write(configPath.dsh(), original);
+    const broken = buildApp({ parseYaml: () => { throw new Error('bad yaml'); } });
+    const res = await request(broken).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe('CONFIG_WRITE_VERIFY_FAILED');
+    expect(read(configPath.dsh())).toBe(original);
+    expect(backups()).toEqual([]);
+  });
+
+  it('提供解析器时：写前与写后回读各解析一次，解析对象就是落盘文本', async () => {
+    write(configPath.dsh(), original);
+    const seen: string[] = [];
+    const parsed = buildApp({ now: () => clock(9), parseYaml: (text) => { seen.push(text); return {}; } });
+    const res = await request(parsed).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(200);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe(read(configPath.dsh()));
+    expect(seen[1]).toBe(original + blockFor(PORT));
+  });
+
+  it('写入前文件被其他进程改动：409 CONFIG_CHANGED，不落盘、不留备份', async () => {
+    write(configPath.dsh(), original);
+    const elsewhere = `${original}- id: added-by-host\n`;
+    // 校验阶段模拟宿主进程（DSH）并发改写同一文件：落盘前的再读必须发现并放弃
+    const racing = buildApp({
+      parseYaml: () => {
+        writeFileSync(configPath.dsh(), elsewhere);
+        return {};
+      },
+    });
+    const res = await request(racing).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('CONFIG_CHANGED');
+    expect(read(configPath.dsh())).toBe(elsewhere);
+    expect(backups()).toEqual([]);
+  });
+
+  it('形态冲突：agentboard-mcp 混在多条目 insert 块里 → install/uninstall 均 422 且文件不动', async () => {
+    const ambiguous = '- insert:\n    - id: other-mcp\n      name: x\n    - id: agentboard-mcp\n      name: y\n';
+    write(configPath.dsh(), ambiguous);
+    const install = await request(app).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(install.status).toBe(422);
+    expect(install.body.error.code).toBe('CONFIG_SHAPE_CONFLICT');
+    const uninstall = await request(app).post('/api/system/mcp-targets/dsh/uninstall').send({});
+    expect(uninstall.status).toBe(422);
+    expect(read(configPath.dsh())).toBe(ambiguous);
+  });
+
+  it('同名 id 重复、被引号包裹或搬到顶层：拒绝 install/uninstall，不重复追加也不误删', async () => {
+    for (const text of [
+      original + blockFor(PORT) + blockFor(PORT),
+      original + '- id: agentboard-mcp\n  name: other\n',
+      original + '- insert:\n    - id: "agentboard-mcp"\n      name: other\n',
+    ]) {
+      write(configPath.dsh(), text);
+      for (const action of ['install', 'uninstall']) {
+        const res = await request(app).post(`/api/system/mcp-targets/dsh/${action}`).send({});
+        expect(res.status).toBe(422);
+        expect(res.body.error.code).toBe('CONFIG_SHAPE_CONFLICT');
+        expect(read(configPath.dsh())).toBe(text);
+      }
+    }
+    expect(backups()).toEqual([]);
+  });
+
+  it('无文件：新建父目录写入本块、不留备份；uninstall 后文件为空', async () => {
+    const res = await request(app).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(200);
+    expect(res.body.backup_path).toBeNull();
+    expect(read(configPath.dsh())).toBe(blockFor(PORT));
+    const removed = await request(app).post('/api/system/mcp-targets/dsh/uninstall').send({});
+    expect(removed.body.removed).toBe(true);
+    expect(read(configPath.dsh())).toBe('');
+  });
+
+  it('CRLF 文件：本块按 CRLF 追加，其余行不动', async () => {
+    const crlf = original.replace(/\n/g, '\r\n');
+    write(configPath.dsh(), crlf);
+    const res = await request(app).post('/api/system/mcp-targets/dsh/install').send({});
+    expect(res.status).toBe(200);
+    expect(read(configPath.dsh())).toBe(crlf + blockFor(PORT).replace(/\n/g, '\r\n'));
+  });
+
+  it('属性：20 组随机补丁原文下只追加本块、既有 id 全保留、幂等、uninstall 字节还原', async () => {
+    function mulberry32(seed: number): () => number {
+      let state = seed >>> 0;
+      return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    let seed = 96863651;
+    for (let round = 0; round < 20; round += 1) {
+      seed += 1;
+      const rand = mulberry32(seed);
+      const chunks: string[] = [];
+      const expectedIds: string[] = [];
+      const items = 1 + Math.floor(rand() * 5);
+      for (let i = 0; i < items; i += 1) {
+        if (rand() < 0.5) {
+          const id = `row-${round}-${i}`;
+          expectedIds.push(id);
+          chunks.push(`- id: ${id}\n  name: "n${i}"\n  config:\n    k: "v${Math.floor(rand() * 100)}"\n`);
+        } else {
+          const id = `ins-${round}-${i}`;
+          expectedIds.push(id);
+          chunks.push(`- insert:\n    - id: ${id}\n      name: "@deepseek-ai/dsh-mcp-client"\n      config:\n        serverName: "s${i}"\n        transport: "stdio"\n        command: "node"\n        args: [ "x" ]\n`);
+        }
+      }
+      const text = chunks.join('\n');
+      write(configPath.dsh(), text);
+      const fixed = buildApp({ now: () => clock(10 + round) });
+      const installed = await request(fixed).post('/api/system/mcp-targets/dsh/install').send({});
+      expect(installed.status).toBe(200);
+      const afterInstall = read(configPath.dsh());
+      expect(afterInstall.startsWith(text)).toBe(true);
+      expect(afterInstall).toBe(text + blockFor(PORT));
+      for (const id of expectedIds) expect(idsOf(afterInstall)).toContain(id);
+      expect(idsOf(afterInstall).filter((id) => id === 'agentboard-mcp')).toHaveLength(1);
+
+      const again = await request(fixed).post('/api/system/mcp-targets/dsh/install').send({});
+      expect(again.body.changed).toBe(false);
+      expect(read(configPath.dsh())).toBe(afterInstall);
+
+      const removed = await request(fixed).post('/api/system/mcp-targets/dsh/uninstall').send({});
+      expect(removed.body.removed).toBe(true);
+      expect(read(configPath.dsh())).toBe(text);
+      expect(backups()).toHaveLength(2);
+      rmSync(configPath.dsh());
+      for (const name of backups()) rmSync(join(dirname(configPath.dsh()), name));
     }
   }, 60_000);
 });

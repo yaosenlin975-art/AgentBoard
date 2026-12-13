@@ -191,3 +191,73 @@ describe('HarnessMcpCards（MCP-HARNESS）', () => {
     expect(screen.queryByTestId('settings-harness-error')).toBeNull();
   });
 });
+
+describe('HarnessMcpCards · DeepSeek Harness profile 卡片（96863651）', () => {
+  const DSH_PREVIEW = [
+    '- insert:',
+    '    - id: agentboard-mcp',
+    '      name: "@deepseek-ai/dsh-mcp-client"',
+    '      config:',
+    '        serverName: "agentboard"',
+    '        transport: "stdio"',
+    '        command: "node"',
+    '        args: [ "D:/repo/apps/mcp/dist/index.js" ]',
+    '        env:',
+    '          AGENTBOARD_BASE_URL: "http://127.0.0.1:8787"',
+    '',
+  ].join('\n');
+  const dshTarget: TargetFixture = {
+    id: 'dsh',
+    label: 'DeepSeek Harness',
+    configPath: 'C:/Users/u/.dsh/profiles/desktop/cordis.patch.yml',
+    exists: true,
+    configured: false,
+    error: null,
+    preview: DSH_PREVIEW,
+    requiresRestart: true,
+  };
+
+  it('展示补丁片段原文、「写入 profile」按钮与重启提示；点击恰发一次 POST 并回显完整备份路径', async () => {
+    const user = userEvent.setup();
+    mockTargets([...BASE_TARGETS, dshTarget]);
+    const backupPath = `${dshTarget.configPath}.bak-agentboard-20261213093005`;
+    const install = mockMutate('install', { ...dshTarget, configured: true }, { backup_path: backupPath });
+    renderCards();
+
+    await screen.findByTestId('harness-mcp-card-dsh');
+    expect(screen.getByTestId('harness-mcp-preview-dsh').textContent).toBe(DSH_PREVIEW);
+    expect(screen.getByTestId('harness-mcp-restart-dsh').textContent).toContain('自行重启 DeepSeek Harness');
+    expect(screen.getByTestId('harness-mcp-install-dsh')).toHaveTextContent('写入 profile');
+
+    await user.click(screen.getByTestId('harness-mcp-install-dsh'));
+    await waitFor(() => expect(install.posts()).toBe(1));
+    await waitFor(() => expect(screen.getByTestId('harness-mcp-status-dsh')).toHaveTextContent('已配置'));
+    expect(screen.getByTestId('harness-mcp-feedback-dsh').textContent).toContain(backupPath);
+    expect(screen.getByTestId('harness-mcp-uninstall-dsh')).toHaveTextContent('移除');
+  });
+
+  it('非 cordis 目标：不显示片段与重启提示，按钮仍为「一键配置」', async () => {
+    mockTargets();
+    renderCards();
+    await screen.findByTestId('harness-mcp-card-pi');
+    expect(screen.queryByTestId('harness-mcp-preview-pi')).toBeNull();
+    expect(screen.queryByTestId('harness-mcp-restart-pi')).toBeNull();
+    expect(screen.getByTestId('harness-mcp-install-pi')).toHaveTextContent('一键配置');
+  });
+
+  it('dsh 写入失败：行内失败文案、无 alert、徽章保持未配置', async () => {
+    const user = userEvent.setup();
+    mockTargets([...BASE_TARGETS, dshTarget]);
+    server.use(
+      http.post('/api/system/mcp-targets/dsh/install', () =>
+        HttpResponse.json({ error: { code: 'CONFIG_WRITE_FAILED', message: '写入失败，已回滚' } }, { status: 500 }),
+      ),
+    );
+    renderCards();
+    await screen.findByTestId('harness-mcp-card-dsh');
+    await user.click(screen.getByTestId('harness-mcp-install-dsh'));
+    expect(await screen.findByTestId('harness-mcp-feedback-dsh')).toHaveTextContent('写入失败');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('harness-mcp-status-dsh')).toHaveTextContent('未配置');
+  });
+});
