@@ -10,6 +10,13 @@ dist/
 *.log
 .logs/
 .dsh/logs/
+
+# .agentboard 取证临时产物：卡评论归档（图片附件/结论）后即可清理，不进 git。
+# 规则落在根 .gitignore——.agentboard/.gitignore 由看板 shell 维护，kb done 会还原它。
+.agentboard/capture-*
+.agentboard/desktop-*
+.agentboard/newissue-*
+.agentboard/*.tmp.*
 apps/server/test/.fixture-*/
 apps/server/test/fixtures/.tmp-*
 gui-test-screenshots/
