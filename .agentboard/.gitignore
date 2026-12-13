@@ -5,3 +5,10 @@
 localize.json
 attachments/
 claims/
+
+# 取证临时产物：卡评论归档（图片附件/结论）后即可清理，不进 git。
+# 只锚定本目录顶层，避免误伤 Docs/ 下同名 .md。
+/capture-*
+/desktop-*
+/newissue-*
+*.tmp.*
