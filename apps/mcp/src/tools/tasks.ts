@@ -391,7 +391,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     const claimed = await api.mutate<Issue & { claim_fence: number }>('POST', `/issues/${encodeURIComponent(taskId)}/claim`, {
       workspace_id: workspaceId, agent_id: agentId, knowledge_enabled: false,
     }, request_id, 'TASK_CLAIMED');
-    startClaimHeartbeat(api, agentId, taskId);
+    startClaimHeartbeat(api, agentId, taskId, workspaceId);
     return claimed;
   }, false);
 
@@ -404,7 +404,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
   }).strict(), async ({ workspace_id, task_id, comments, request_id }) => {
     const { workspaceId, taskId, agentId } = await resolveTaskContext(config, api, workspace_id, task_id);
     const claimed = await claimForWork(api, config, workspaceId, taskId, request_id);
-    startClaimHeartbeat(api, agentId, taskId);
+    startClaimHeartbeat(api, agentId, taskId, workspaceId);
     // A post-claim read failure leaves the task claimed; return the error instead of fabricating a package.
     const task = await api.get<TaskPreview>(`/issues/${encodeURIComponent(taskId)}`, {
       workspace_id: workspaceId,

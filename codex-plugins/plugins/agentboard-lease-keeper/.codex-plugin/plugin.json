@@ -1,0 +1,23 @@
+{
+  "name": "agentboard-lease-keeper",
+  "version": "0.1.0",
+  "description": "AgentBoard 任务看板占用保活：会话期间用 kb heartbeat --watch 续租，会话结束优雅释放自己持有的占用。",
+  "author": { "name": "AgentBoard" },
+  "license": "MIT",
+  "keywords": ["agentboard", "kanban", "lease", "heartbeat"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "AgentBoard 租约保活",
+    "shortDescription": "会话期间续租看板占用，结束时释放",
+    "longDescription": "用 kb CLI 为本会话领取的任务持续发送占用心跳（租约 15 分钟），会话结束时优雅释放本进程续租过的占用；服务端另有「租约到期 + 15 分钟宽限期」的周期自动释放兜底。全部逻辑复用 kb CLI，插件只负责拉起与停止。",
+    "developerName": "AgentBoard",
+    "category": "Productivity",
+    "capabilities": ["Write"],
+    "defaultPrompt": [
+      "用 AgentBoard 看板领取任务并保持占用心跳",
+      "查看我当前占用的看板任务"
+    ],
+    "logo": "./assets/logo.png",
+    "composerIcon": "./assets/icon.png"
+  }
+}

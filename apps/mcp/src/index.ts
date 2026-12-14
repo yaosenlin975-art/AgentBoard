@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { AgentBoardApiClient } from './apiClient.js';
+import { installClaimReleaseOnExit } from './claimHeartbeats.js';
 import type { McpConfig } from './config.js';
 import { loadMcpConfig, prepareMcpConfig } from './config.js';
 import { registerTaskTools } from './tools/tasks.js';
@@ -34,9 +35,13 @@ const MCP_INSTRUCTIONS = [
   '使用 complete_task 时先写一条 create_changelog；有可复用结论时写 create_knowledge（新建必填 scope、domain（服务端词表）与各 ≥1 条 sources/evidence；category 可选，缺省归一 open）。没有用户可见变更时传 skip_changelog=true，否则服务端返回 400 CHANGELOG_ACK_REQUIRED。',
 ].join('\n');
 
-export function createTaskMcpServer(config: McpConfig, fetcher: typeof fetch = fetch): McpServer {
+export function createTaskMcpServer(
+  config: McpConfig,
+  fetcher: typeof fetch = fetch,
+  deps: { api?: AgentBoardApiClient } = {},
+): McpServer {
   const server = new McpServer({ name: 'agentboard', version: MCP_VERSION }, { instructions: MCP_INSTRUCTIONS });
-  const api = new AgentBoardApiClient(config, fetcher);
+  const api = deps.api ?? new AgentBoardApiClient(config, fetcher);
   registerTaskTools(server, config, api);
   registerBoardViewTools(server, config, api);
   registerDependencyTools(server, config, api);
@@ -50,7 +55,11 @@ export function createTaskMcpServer(config: McpConfig, fetcher: typeof fetch = f
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const config = await prepareMcpConfig(loadMcpConfig());
-    serveStdio(() => createTaskMcpServer(config));
+    // LEASE-EXPIRY：退出时释放本进程持有的占用（SIGINT/SIGTERM/stdin 关闭）；
+    // 强杀捕获不到，由服务端「租约到期 + 15 分钟宽限期」周期扫描兜底。
+    const api = new AgentBoardApiClient(config);
+    installClaimReleaseOnExit(api);
+    serveStdio(() => createTaskMcpServer(config, fetch, { api }));
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Invalid MCP configuration.'}\n`);
     process.exitCode = 1;

@@ -1,0 +1,12 @@
+{
+  "name": "agentboard-local",
+  "interface": { "displayName": "AgentBoard Local" },
+  "plugins": [
+    {
+      "name": "agentboard-lease-keeper",
+      "source": { "source": "local", "path": "./plugins/agentboard-lease-keeper" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

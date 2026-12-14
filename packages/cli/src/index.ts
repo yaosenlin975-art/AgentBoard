@@ -23,6 +23,7 @@ import { next, NEXT_DEFAULT_LIMIT } from './commands/next.js';
 import { stats } from './commands/stats.js';
 import { show } from './commands/show.js';
 import { claim } from './commands/claim.js';
+import { autoRenewOnCommand, heartbeat, HEARTBEAT_DEFAULT_INTERVAL_MS } from './commands/heartbeat.js';
 import { release, releaseIssue } from './commands/release.js';
 import { comment } from './commands/comment.js';
 import { accept } from './commands/accept.js';
@@ -442,6 +443,43 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 `)
     .action(async (id: string, opts: { knowledge?: boolean; knowledgeQuery?: string; requestId?: string; comments?: string }) =>
       claim(makeCtx(program, ctxIo), id, { ...opts, comments: parseCommentLimit(opts.comments) }));
+
+  // LEASE-EXPIRY：占用续租（心跳）+ --watch 退出释放；服务端周期扫描会在「租约到期 + 15 分钟宽限期」后自动释放
+  program
+    .command('heartbeat')
+    .description('给当前占用续租（心跳）；--watch 常驻续租，退出时释放本进程续租过的占用')
+    .argument('[issue-id]', '任务 id：完整 UUID，或 ≥8 位唯一前缀（与 --all 二选一）')
+    .option('--all', '对本机 .agentboard/claims 下当前身份的全部占用续租')
+    .option('--watch', '常驻循环续租，直到 Ctrl+C / SIGTERM')
+    .option('--interval <seconds>', `循环间隔秒（缺省 ${Math.round(HEARTBEAT_DEFAULT_INTERVAL_MS / 1000)} = 租约窗的一半）`)
+    .option('--no-release-on-exit', '--watch 退出时不释放占用（默认释放本进程成功续租过的占用）')
+    .option('--stop-file <path>', '--watch 的优雅停止文件：文件出现即退出并按退出释放收尾（跨进程停止用，Windows 无 SIGTERM）')
+    .option('--fence <n>', '显式占用代次（优先于本地 claim 文件）')
+    .addHelpText('after', `
+说明：
+  占用租约 15 分钟；服务端周期扫描在「租约到期 + 15 分钟宽限期」后自动释放（退回待规划、claim_fence+1）。
+  长任务请用 --watch 保活；退出释放只动本进程成功续租过的占用，且带 fence，占用已被别人接走时服务端 409 拒绝，不会误释放。
+示例：
+  kb heartbeat 0f6ba9ab
+  kb heartbeat --all
+  kb heartbeat --all --watch
+  kb heartbeat --all --watch --no-release-on-exit
+退出码：0 成功（含 --all 中个别占用续租失败，只告警）；2 单卡续租被拒（未被占用 / 非当前占用者 / STALE_FENCE）；1 参数错误或服务不可达
+`)
+    .action(async (id: string | undefined, opts: { all?: boolean; watch?: boolean; interval?: string; releaseOnExit?: boolean; fence?: string; stopFile?: string }) => {
+      const intervalSeconds = opts.interval === undefined ? undefined : Number(opts.interval);
+      if (intervalSeconds !== undefined && (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0)) {
+        throw new Error(`--interval 取值必须是正数秒（当前 ${opts.interval}）`);
+      }
+      return heartbeat(makeCtx(program, ctxIo), id, {
+        all: opts.all === true,
+        watch: opts.watch === true,
+        ...(intervalSeconds === undefined ? {} : { intervalSeconds }),
+        releaseOnExit: opts.releaseOnExit !== false,
+        ...(opts.fence === undefined ? {} : { fence: parseFence(opts.fence) }),
+        ...(opts.stopFile === undefined ? {} : { stopFile: opts.stopFile }),
+      });
+    });
 
   program
     .command('work')
@@ -1009,6 +1047,15 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 
   // DEC-4：决策命令组（ask / decisions / decision / answer / stop-check）
   registerDecisionCommands(program, ctxIo, makeCtx);
+
+  // LEASE-EXPIRY：带卡 id 的命令顺带续租（heartbeat 自身不重复发）；失败静默，不改原命令行为
+  program.hook('preAction', async (_thisCommand, actionCommand) => {
+    if (actionCommand.name() === 'heartbeat') return;
+    const first = actionCommand.args[0];
+    const ref = Array.isArray(first) ? first[0] : first;
+    if (typeof ref !== 'string') return;
+    await autoRenewOnCommand(makeCtx(program, ctxIo), ref);
+  });
 
   try {
     await program.parseAsync(argv);

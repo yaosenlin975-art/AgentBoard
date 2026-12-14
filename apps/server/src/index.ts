@@ -2,7 +2,7 @@
  * Task 9：服务装配与启动。
  *
  * createApp(deps)：supertest 测试注入临时库与 FakeAdapter；
- * main()：真实 bootstrap——initSchema → sweepExpiredLeases →
+ * main()：真实 bootstrap——initSchema → 租约过期周期扫描（listen 时启动即扫一轮）→
  * refreshClis → express 路由 + 静态托管 → listen。
  * RETIRE-CHAT：sessionManager/派发模板/awaiting sweeper 装配已下线（历史库表保留）。
  */
@@ -25,7 +25,6 @@ import { closeWorkspaceDbs, createWorkspaceDbRouting, isWorkspaceDbDisabled, typ
 import { recoverLocalizeGates } from './services/workspaceDbOps.js';
 import { acquireServerLock, describeLockHolder, releaseServerLock } from './services/serverLock.js';
 import { initSchema } from './db/schema.js';
-import { sweepExpiredLeases } from './services/claim.js';
 import { inspectIssueLabels } from './services/labelIntegrity.js';
 import { getCachedClis, refreshClis } from './services/cliDetect.js';
 import { createCliSnapshotReader } from './services/cliSnapshot.js';
@@ -35,6 +34,7 @@ import { createWsHub, type WsHub } from './ws/hub.js';
 import { startDecisionReminderTicker } from './services/decisionReminder.js';
 import { startDecisionGraceTicker } from './services/decisionGrace.js';
 import { startOrphanCleanup } from './services/orphanCleanup.js';
+import { startLeaseExpirySweep } from './services/leaseExpirySweep.js';
 import type { TaskQueue } from './services/taskQueue.js';
 import { SERVER_VERSION } from './version.js';
 import {
@@ -239,9 +239,9 @@ export async function main(): Promise<StartedServer> {
   const config = loadConfig();
   // SERVER-SINGLETON：单例锁**必须先于 openDb**——同一个 DB 被两个进程打开会互相踩 WAL：
   // 迁移是「先 PRAGMA table_info 再 ALTER」的非原子模式（db/schema.ts、db/migrations/*），
-  // 双开时两边都读到「列不存在」，后到者抛 duplicate column name；两边还会同时 sweepExpiredLeases
+  // 双开时两边都读到「列不存在」，后到者抛 duplicate column name；两边还会同时跑租约过期扫描
   // 互清对方刚写入的租约。锁只用 configDir / dbPath / port，不依赖 DB，可以安全前置。
-  // 锁覆盖的启动步骤：openDb → initSchema（全部迁移）→ sweepExpiredLeases
+  // 锁覆盖的启动步骤：openDb → initSchema（全部迁移）→ 租约过期扫描 ticker
   // → createApp → listen；被拒绝的后到进程不碰库、不清租约。
   // `POST /api/system/restart` 的接班进程带 AGENTBOARD_RESTART_FROM（前任 pid），
   // 允许受让「前任还活着但正在退出」的那把锁；普通 `server:ensure` 不带，仍然拒绝双开。
@@ -285,9 +285,9 @@ export async function main(): Promise<StartedServer> {
   mkdirSync(dirname(config.dbPath), { recursive: true });
   const db = openDb(config.dbPath);
   initSchema(db);
-  // BORROW-0.2：启动清租——上次进程异常退出遗留的占用租约统一过闸（只清占用、任务保留「进行中」、system 评论留痕）
-  const sweptLeases = sweepExpiredLeases(db);
-  if (sweptLeases > 0) appendServerLog(`启动清理过期占用租约：${sweptLeases} 个任务释放占用`);
+  // LEASE-EXPIRY：启动清租已由常驻 ticker 接管（startLeaseExpirySweep 启动即扫一轮，
+  // 覆盖中心库 + 全部已下沉工作区库；过期判定 = 租约到期 + 15 分钟宽限期，释放走 releaseRunning 内核）。
+  // 旧的 sweepExpiredLeases（只启动一次、只扫中心库、只清占用不动状态）不再被启动路径调用。
   // CR-5：labels 是 TEXT 无 JSON 约束，读取侧已按 [] 兜底；启动时只读体检一次，把脏行数与本卡 id 落日志，不改写数据
   const labelIntegrity = inspectIssueLabels(db);
   if (labelIntegrity.invalid.length > 0) {
@@ -321,6 +321,7 @@ export async function main(): Promise<StartedServer> {
   // （SERVER-SINGLETON 单例锁已提前到 openDb 之前；退出钩子与信号处理也随之上移）
 
   let stopOrphanCleanup: (() => void) | undefined;
+  let stopLeaseSweep: (() => void) | undefined;
   const { app, hub, attachments } = await createApp({
     db,
     workspaceRouting,
@@ -346,6 +347,7 @@ export async function main(): Promise<StartedServer> {
       }).ok,
       closeServer: () => new Promise<void>(resolve => {
         stopOrphanCleanup?.();
+        stopLeaseSweep?.();
         server.closeAllConnections();
         server.close(() => resolve());
       }),
@@ -379,6 +381,16 @@ export async function main(): Promise<StartedServer> {
   });
 
   const server = createServer(app);
+  // LEASE-EXPIRY：租约过期自动释放（周期扫描；启动即跑一轮，等价于原「启动清租」但覆盖全部库）
+  server.on('listening', () => {
+    stopLeaseSweep = startLeaseExpirySweep({
+      centerDb: db,
+      listWorkspaceDbs: workspaceRouting.listWorkspaceDbs,
+      broadcast: event => hub.broadcast(event),
+      log: appendServerLog,
+    });
+  });
+  server.on('close', () => stopLeaseSweep?.());
   if (config.orphanCleanupWorkspaceIds.length > 0) {
     server.on('listening', () => {
       stopOrphanCleanup = startOrphanCleanup({

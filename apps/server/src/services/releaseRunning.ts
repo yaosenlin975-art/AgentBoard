@@ -98,7 +98,19 @@ function expiredSkipReason(
 
 const ORPHAN_QUIET_MS = 30 * 60_000;
 
-type ReleaseMode = NonNullable<ReleaseRunningInput['mode']> | 'orphan';
+/**
+ * LEASE-EXPIRY：租约到期后的固定宽限期（15 分钟，**不做配置项**）。
+ * 判定口径：占用带租约（claim_lease_until 非空）且 `claim_lease_until + 宽限期 < now` 才算「死透了」。
+ * 宽限期内的心跳照常续租；宽限期一到由周期扫描自动释放，不等下一次重启。
+ */
+export const LEASE_EXPIRY_GRACE_MS = 15 * 60_000;
+
+type ReleaseMode = NonNullable<ReleaseRunningInput['mode']> | 'orphan' | 'lease-expired';
+
+interface RequeueOptions {
+  /** 仅 lease-expired 模式使用：租约到期后的宽限期（缺省 LEASE_EXPIRY_GRACE_MS） */
+  graceMs?: number;
+}
 
 export function releaseRunning(db: Db, workspaceId: string, input: ReleaseRunningInput = {}): ReleaseRunningResult {
   return requeueRunning(db, workspaceId, input.mode ?? 'expired', Date.now(), input);
@@ -108,21 +120,63 @@ export function releaseOrphanRunning(db: Db, workspaceId: string, now: number): 
   return requeueRunning(db, workspaceId, 'orphan', now).released;
 }
 
+/**
+ * LEASE-EXPIRY：单工作区的租约过期自动释放（周期扫描内核）。
+ *
+ * 与 mode='expired' 的差别（都是**为了不误释放**）：
+ * - 只动「带租约的占用」（claimed_by 非空 + claim_lease_until 非空）；无主卡、租约 NULL 的存量占用一律不碰；
+ * - 过期线 = 租约到期 + 宽限期（缺省 15 分钟），宽限期内不释放；
+ * - 沿用同一写回语义：回「待规划」、清占用/租约/心跳/会话/游标、`claim_fence+1`（旧代次立刻 STALE_FENCE）、
+ *   落一条 system 评论；**保留 `issue_git_baseline`**（原代次/接手者仍能按基线判断改动范围）；
+ * - grace/open 在途决策卡照旧跳过（DEC-2）。
+ */
+export function releaseExpiredLeases(
+  db: Db,
+  workspaceId: string,
+  now: number,
+  graceMs: number = LEASE_EXPIRY_GRACE_MS,
+): Issue[] {
+  return requeueRunning(db, workspaceId, 'lease-expired', now, {}, { graceMs }).released;
+}
+
+/**
+ * LEASE-EXPIRY：扫整个库（中心库 / 单个工作区库都用它）——按库内 workspace 行逐区走同一内核。
+ * 库不可用/无 workspace 表时返回空（调用方按库容错，不让一个坏库挡住其余库）。
+ */
+export function releaseExpiredLeasesInDb(db: Db, now: number, graceMs: number = LEASE_EXPIRY_GRACE_MS): Issue[] {
+  let workspaceIds: string[];
+  try {
+    workspaceIds = (db.prepare('SELECT id FROM workspace').all() as Array<{ id: string }>).map((row) => row.id);
+  } catch {
+    return [];
+  }
+  const released: Issue[] = [];
+  for (const workspaceId of workspaceIds) {
+    released.push(...releaseExpiredLeases(db, workspaceId, now, graceMs));
+  }
+  return released;
+}
+
 function requeueRunning(
   db: Db,
   workspaceId: string,
   mode: ReleaseMode,
   now: number,
   input: Omit<ReleaseRunningInput, 'mode'> = {},
+  options: RequeueOptions = {},
 ): ReleaseRunningResult {
   const dryRun = input.dry_run === true;
   const leaseColumn = hasColumn(db, 'issue', 'claim_lease_until');
   const heartbeatColumn = hasColumn(db, 'issue', 'last_heartbeat_at');
+  const graceMs = options.graceMs ?? LEASE_EXPIRY_GRACE_MS;
+  // 老库没有租约列：没有任何「带租约的占用」可判，直接零写入返回（不猜、不退化）
+  if (mode === 'lease-expired' && !leaseColumn) return { released: [], skipped: [] };
   const orphanFilter = mode === 'orphan' ? 'AND claimed_by IS NULL AND updated_at <= ?' : '';
+  const leaseExpiredFilter = mode === 'lease-expired' ? 'AND claimed_by IS NOT NULL AND claim_lease_until IS NOT NULL' : '';
   const selectSql = `SELECT id, claimed_by, claimed_at, claim_lease_until, last_heartbeat_at, claim_fence,
       (SELECT d.state FROM issue_decision d WHERE d.issue_id=issue.id AND d.state IN ('grace','open')
         ORDER BY d.created_at DESC, d.id DESC LIMIT 1) AS decision_state
-    FROM issue WHERE workspace_id=? AND status='进行中' ${orphanFilter} ORDER BY created_at, id`;
+    FROM issue WHERE workspace_id=? AND status='进行中' ${orphanFilter}${leaseExpiredFilter} ORDER BY created_at, id`;
 
   return db.transaction((): ReleaseRunningResult => {
     const params = mode === 'orphan' ? [workspaceId, now - ORPHAN_QUIET_MS] : [workspaceId];
@@ -160,6 +214,13 @@ function requeueRunning(
           continue;
         }
       }
+      if (mode === 'lease-expired') {
+        // 二次防线：SQL 已只选带租约的占用；这里按「到期 + 宽限期」严格判定（等于边界不算过期）
+        if (row.claim_lease_until === null || row.claim_lease_until + graceMs >= now) {
+          skipped.push({ id: row.id, reason: 'LEASE_ACTIVE' });
+          continue;
+        }
+      }
       if (!dryRun) {
         const setLease = leaseColumn ? 'claim_lease_until=NULL, ' : '';
         const setHeartbeat = heartbeatColumn ? 'last_heartbeat_at=NULL, ' : '';
@@ -173,9 +234,12 @@ function requeueRunning(
         if (changed.changes !== 1) throw new ConflictError(`批量退回冲突：任务 ${row.id} 状态已变化，整批回滚`);
         const content = mode === 'orphan'
           ? '定时清理：无主进行中任务静默满 30 分钟，自动退回待规划'
+          : mode === 'lease-expired'
+            ? `占用租约过期超过宽限期（租约到期后 ${Math.round(graceMs / 60000)} 分钟仍无心跳），系统自动释放并退回待规划（原占用者=${row.claimed_by ?? '无'}，静默=${silentMinutes(row, now)}分钟）`
           : auditLine(row, mode, now);
         addComment(db, { issue_id: row.id, author: 'system', content });
-        dropIssueGitBaseline(db, row.id);
+        // LEASE-EXPIRY：自动释放**保留基线**（其余模式沿用「退回即基线作废」）
+        if (mode !== 'lease-expired') dropIssueGitBaseline(db, row.id);
       }
       released.push(getIssue(db, row.id)!);
     }
