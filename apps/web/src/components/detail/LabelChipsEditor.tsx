@@ -2,7 +2,8 @@
  * F-07：标签 chips 编辑器（替代「逗号分隔」输入框）。
  * - 已有标签渲染成 chip（与任务卡 chips 同一视觉），每枚可点 × 删除；
  * - 输入框回车/中英文逗号成 chip，自动 trim + 去重（大小写不同视为不同标签）；
- * - 联想 = workspace 已有标签（datalist），空输入按 Backspace 删最后一枚。
+ * - 卡 57ff6b09：workspace 已有标签做成显式下拉（datalist 在 WebView2 下选不中，已移除），点选即成 chip；
+ *   空输入按 Backspace 删最后一枚。
  */
 import { useState, type KeyboardEvent } from 'react';
 
@@ -64,7 +65,6 @@ export function LabelChipsEditor({
         <input
           data-testid="labels-input"
           aria-label="新增标签"
-          list="label-suggestions"
           value={input}
           placeholder={labels.length === 0 ? '输入标签后回车' : '继续添加…'}
           onChange={(event) => setInput(event.target.value)}
@@ -73,11 +73,22 @@ export function LabelChipsEditor({
           className="min-w-24 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-ink outline-none focus-visible:outline-2 focus-visible:outline-accent"
         />
       </div>
-      <datalist id="label-suggestions">
-        {suggestions.map((label) => (
-          <option key={label} value={label} />
-        ))}
-      </datalist>
+      {suggestions.some((label) => !labels.includes(label)) && (
+        <select
+          data-testid="labels-select"
+          aria-label="选择已有标签"
+          value=""
+          onChange={(event) => {
+            if (event.target.value !== '') add(event.target.value);
+          }}
+          className="w-full rounded border border-hairline bg-surface-raised px-1 py-0.5 text-xs text-ink-2"
+        >
+          <option value="">选择已有标签…</option>
+          {suggestions.filter((label) => !labels.includes(label)).map((label) => (
+            <option key={label} value={label}>{label}</option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }
