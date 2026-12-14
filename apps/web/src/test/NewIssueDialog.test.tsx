@@ -167,24 +167,70 @@ describe('新建任务附图', () => {
     // tag 里是文件名 + 类型 + 状态 + ×，不是缩略图卡片
     expect(tag.textContent).toContain('dropped.png');
     expect(tag.querySelector('img')).toBeNull();
-    fireEvent.click(within(tag).getByRole('button', { name: /移除图片/ }));
+    fireEvent.click(within(tag).getByRole('button', { name: /移除附件/ }));
     expect(within(tags).getAllByRole('listitem')).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('非法格式与超限：给出与评论一致的拒绝文案，且不上传', async () => {
+  // 卡 13ceb8e0：附件支持扩到 txt / json / xlsx 等任意类型（与聊天 CHAT-ATTACH-ANY 同口径）；gif 也按附件接受
+  it('非图片附件：接受为 tag、不写正文，提交带附件 id', async () => {
     setupHandlers();
-    renderDialog();
+    const { onClose } = renderDialog();
 
     dropImage(pngFile('bad.gif', 'image/gif'));
-    expect(await screen.findByTestId('new-issue-error')).toHaveTextContent('仅支持 PNG、JPEG 和 WebP 图片');
-    expect(uploads).toHaveLength(0);
+    dropImage(new File([new TextEncoder().encode('hello')], 'notes.txt', { type: 'text/plain' }));
+    dropImage(new File([PNG], 'table.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    await waitFor(() => expect(uploads).toHaveLength(3));
+    expect(uploads[1]).toMatchObject({ contentType: 'text/plain', workspaceId: 'ws-1' });
+    await waitFor(() => expect(screen.getAllByText('已上传')).toHaveLength(3));
+
+    const tags = screen.getByTestId('new-issue-image-tags');
+    const txtTag = within(tags).getAllByRole('listitem')[1]!;
+    expect(txtTag.textContent).toContain('notes.txt');
+    expect(txtTag.textContent).toContain('TXT');
+    // 非图片不写正文
+    expect((screen.getByTestId('new-issue-description') as HTMLTextAreaElement).value).not.toContain('notes.txt');
+
+    await userEvent.type(screen.getByTestId('new-issue-title'), '附件任务');
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body.attachment_ids).toEqual(['att-1', 'att-2', 'att-3']);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('附件超限：单文件 > 10 MiB 拒绝且不上传', async () => {
+    setupHandlers();
+    renderDialog();
 
     const huge = pngFile('huge.png');
     Object.defineProperty(huge, 'size', { value: 10 * 1024 * 1024 + 1 });
     dropImage(huge);
-    expect(await screen.findByTestId('new-issue-error')).toHaveTextContent('单张图片不能超过 10 MiB');
+    expect(await screen.findByTestId('new-issue-error')).toHaveTextContent('单个附件不能超过 10 MiB');
     expect(uploads).toHaveLength(0);
+  });
+
+  // 卡 cda77ae0 回归：非图片附件换目标工作区同样重传且不丢
+  it('切换目标工作区：非图片附件重传到新工作区且不丢', async () => {
+    setupHandlers();
+    // 本 describe 未注册工作区列表 handler，这里补上以供切换下拉使用
+    server.use(http.get('/api/workspaces', () => HttpResponse.json([
+      { id: 'ws-1', name: '当前空间', path: 'D:/a', created_at: 1 },
+      { id: 'ws-2', name: '其他空间', path: 'D:/b', created_at: 2 },
+    ])));
+    renderDialog();
+
+    dropImage(new File([new TextEncoder().encode('{"a":1}')], 'data.json', { type: 'application/json' }));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]!.workspaceId).toBe('ws-1');
+    // 等工作区列表加载完成再切换，避免与上传竞态
+    await screen.findByText('其他空间');
+
+    await userEvent.selectOptions(screen.getByTestId('new-issue-workspace'), 'ws-2');
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    expect(uploads[1]!.workspaceId).toBe('ws-2');
+    expect(screen.getAllByTestId(/new-issue-image-\d+/)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText('已上传')).toBeInTheDocument());
+    expect((screen.getByTestId('new-issue-description') as HTMLTextAreaElement).value).toBe('');
   });
 
   it('创建失败保留标题、描述与图片草稿；重试复用同一幂等键只提交一次成功', async () => {
@@ -224,7 +270,7 @@ describe('新建任务附图', () => {
     await waitFor(() => expect(uploads).toHaveLength(1));
     await userEvent.type(screen.getByTestId('new-issue-title'), '删除草稿');
     await userEvent.type(screen.getByTestId('new-issue-description'), '正文与验收');
-    await userEvent.click(screen.getByRole('button', { name: '移除图片 shot.png' }));
+    await userEvent.click(screen.getByRole('button', { name: '移除附件 shot.png' }));
     expect(screen.queryByText('已上传')).toBeNull();
     // IMG-IN-BODY：草稿图已删，正文不能留下指向未绑定附件的引用
     expect((screen.getByTestId('new-issue-description') as HTMLTextAreaElement).value).toBe('正文与验收');
@@ -452,13 +498,15 @@ describe('目标工作区（06cfe2c9）', () => {
     expect(description.value).not.toContain('/api/workspaces/ws-1/');
   });
 
-  it('标签 chips 编辑器：输入回车添加、已有标签联想、提交带 labels 数组', async () => {
+  // 卡 57ff6b09：已有标签做成显式下拉（数据源与看板同一查询），点选即成 chip
+  it('标签 chips 编辑器：输入回车添加、已有标签下拉可选、提交带 labels 数组', async () => {
     setupHandlers();
+    server.use(
+      http.get('/api/issues', () => HttpResponse.json([
+        { id: 'i1', labels: ['前端', '性能'], workspace_id: 'ws-1', title: 't', description: '', priority: '中', status: '待规划', sort_order: 0, parent_issue_id: null, claimed_by: null, claimed_at: null, session_id: null, comment_count: 0, created_at: 1, updated_at: 1 },
+      ])),
+    );
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    // Seed workspace issues so suggestions are available
-    qc.setQueryData(['issues', 'ws-1'], [
-      { id: 'i1', labels: ['前端', '性能'], workspace_id: 'ws-1', title: 't', description: '', priority: '中', status: '待规划', sort_order: 0, parent_issue_id: null, claimed_by: null, claimed_at: null, session_id: null, comment_count: 0, created_at: 1, updated_at: 1 },
-    ]);
     render(
       <QueryClientProvider client={qc}>
         <NewIssueDialog open workspaceId="ws-1" onClose={vi.fn()} />
@@ -470,17 +518,16 @@ describe('目标工作区（06cfe2c9）', () => {
     await userEvent.type(input, '后端{Enter}');
     expect(screen.getByTestId('label-chip-后端')).toBeInTheDocument();
 
-    // Suggestions datalist contains existing labels
-    const datalist = document.querySelector('#label-suggestions');
-    expect(datalist).not.toBeNull();
-    const options = Array.from(datalist!.querySelectorAll('option')).map((o) => o.value);
-    expect(options).toContain('前端');
-    expect(options).toContain('性能');
+    // 已有标签下拉：选择「前端」成 chip；已选中的不再出现在下拉里
+    const select = await screen.findByLabelText('选择已有标签');
+    await userEvent.selectOptions(select, '前端');
+    expect(screen.getByTestId('label-chip-前端')).toBeInTheDocument();
+    expect(within(select).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['', '性能']);
 
     // Fill title and submit
     await userEvent.type(screen.getByLabelText('标题'), 'test-labels');
     await userEvent.click(screen.getByTestId('new-issue-submit'));
     await waitFor(() => expect(issueCalls).toHaveLength(1));
-    expect(issueCalls[0]!.body.labels).toEqual(['后端']);
+    expect(issueCalls[0]!.body.labels).toEqual(['后端', '前端']);
   });
 });

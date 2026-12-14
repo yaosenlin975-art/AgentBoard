@@ -27,8 +27,8 @@ export interface AttachmentUploadResult {
   id: string;
   workspace_id: string;
   file_name: string;
-  mime_type: 'image/png' | 'image/jpeg' | 'image/webp';
-  /** D7：服务端返回附件类别（web 上传通道仍只发图片）；可选以兼容旧快照/测试夹具 */
+  mime_type: string;
+  /** D7：服务端返回附件类别（新建任务与聊天通道均可发任意文件）；可选以兼容旧快照/测试夹具 */
   kind?: 'image' | 'file';
   size_bytes: number;
   status: 'staged';

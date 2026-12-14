@@ -1,10 +1,10 @@
 /**
  * 新建 issue 弹窗（§7.6 + NEW-ISSUE-IMAGE + SMART-CREATE-UI）：
- * 标题 / 描述 / 优先级 / 标签 / 图片草稿 → POST /api/issues；底部可在「手动创建 / 智能创建」间切换，
+ * 标题 / 描述 / 优先级 / 标签 / 附件草稿（图片 + txt/json/xlsx 等任意文件）→ POST /api/issues；底部可在「手动创建 / 智能创建」间切换，
  * 切换不丢已填内容。智能创建调 POST /api/issues/draft（不落库）生成**可编辑草稿**，用户确认后才落库；
  * 失败（502/422/504/503）回退手动表单并保留需求原文与已选字段，错误码转中文；
  * warnings 以清单展示不吞掉。取消生成会 abort 请求，不按失败回退。
- * 图片三条入口（选择、拖拽、粘贴）共用同一 pending 上传与预览流程；提交只传 `attachment_ids`。
+ * 附件粘贴 / 拖拽共用同一 pending 上传流程；图片另写正文引用，提交只传 `attachment_ids`。
  */
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,9 +12,10 @@ import type { Priority, Workspace } from '@agentboard/shared';
 import { api, type AttachmentUploadResult } from '../../api/client';
 import { useClis } from '../../api/clis';
 import { createIssue, dispatchIssue } from '../../api/endpoints';
+import { useWorkspaceLabels } from '../../api/workspaceLabels';
 import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
 import { useToast } from '../../lib/toast';
-import { MAX_DRAFT_IMAGES, MAX_IMAGE_BYTES, collectDraftImages, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, replaceImageMarkdown, type ImageMimeType } from '../../lib/imageDraft';
+import { MAX_DRAFT_ATTACHMENTS, MAX_ATTACHMENT_BYTES, collectDraftAttachments, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, replaceImageMarkdown, isImageMime } from '../../lib/imageDraft';
 import {
   ADAPTER_LABEL,
   DRAFT_ADAPTERS,
@@ -29,7 +30,6 @@ import { DraftCardsEditor, useDraftCards } from '../../lib/draftCards';
 import { NewIssueSurface } from '../newIssue/NewIssueSurface';
 import { BUTTON_SECONDARY } from '../ui/buttonStyles';
 import { LabelChipsEditor } from '../detail/LabelChipsEditor';
-import type { Issue } from '@agentboard/shared';
 
 const inputCls =
   'w-full rounded border border-hairline bg-surface-card px-2 py-1.5 text-sm text-ink outline-none transition-colors duration-150 focus:border-accent motion-reduce:transition-none';
@@ -60,16 +60,23 @@ function isBlankDescription(text: string): boolean {
 interface PendingImage {
   localId: number;
   file: File;
-  mimeType: ImageMimeType;
+  mimeType: string;
   status: 'uploading' | 'ready' | 'error';
   attachmentId?: string;
-  /** IMG-IN-BODY：上传成功后写进正文的那段 markdown；移除草稿图片时按它精确回删 */
+  /** IMG-IN-BODY：上传成功后写进正文的那段 markdown（仅图片）；移除草稿附件时按它精确回删 */
   markdown?: string;
   error?: string;
 }
 
 function fileSize(size: number): string {
   return size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+/** 附件 tag 的类型徽标：图片按具体格式，其他文件按扩展名大写，无扩展名归为「文件」 */
+function attachmentBadge(mime: string, fileName: string): string {
+  if (isImageMime(mime)) return mime === 'image/png' ? 'PNG' : mime === 'image/webp' ? 'WebP' : '图片';
+  const extension = fileName.split('.').at(-1)?.toLowerCase();
+  return extension !== undefined && extension !== '' ? extension.toUpperCase() : '文件';
 }
 
 type CreateMode = 'manual' | 'smart';
@@ -102,7 +109,8 @@ export function NewIssueDialog({
   const targetWorkspace = targetWorkspaceId;
   const activeWorkspace = useRef(targetWorkspace);
   activeWorkspace.current = targetWorkspace;
-  const labelSuggestions = [...new Set((queryClient.getQueryData<Issue[]>(['issues', targetWorkspace]) ?? []).flatMap((issue) => issue.labels))];
+  // 卡 57ff6b09：标签建议与看板共用同一查询（PERF-6），跟随目标工作区，WS 失效自动刷新
+  const labelSuggestions = useWorkspaceLabels(targetWorkspace === '' ? null : targetWorkspace);
   const { data: workspaces, isPending: workspaceLoading, isError: workspaceError, refetch: retryWorkspaces } = useQuery({
     queryKey: WORKSPACES_KEY,
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
@@ -240,7 +248,7 @@ export function NewIssueDialog({
       .then((result: AttachmentUploadResult) => {
         if (!imagesRef.current.some((image) => image.localId === item.localId) || activeWorkspace.current !== originWorkspace) return;
         patchImage(item.localId, { status: 'ready', attachmentId: result.id, error: undefined });
-        insertImageIntoDescription(item, result.id);
+        if (isImageMime(item.mimeType)) insertImageIntoDescription(item, result.id);
       })
       .catch((e: unknown) => {
         patchImage(item.localId, { status: 'error', error: e instanceof Error ? e.message : '上传失败' });
@@ -252,7 +260,7 @@ export function NewIssueDialog({
       setError('请等待工作区加载完成后再添加图片');
       return;
     }
-    const { accepted, rejection } = collectDraftImages(files, imagesRef.current.length, MAX_DRAFT_IMAGES);
+    const { accepted, rejection } = collectDraftAttachments(files, imagesRef.current.length, MAX_DRAFT_ATTACHMENTS);
     if (accepted.length > 0) {
       const created = accepted.map(({ file, mimeType }) => ({
         localId: ++nextLocalId.current,
@@ -271,7 +279,7 @@ export function NewIssueDialog({
   /**
    * 卡 76a00094：切换目标工作区不丢附件。
    * staged 附件绑在旧工作区（提交时服务端按 attachment_ids 校验空间），不能跨空间沿用；
-   * 因此换空间时把每张图重新上传到新工作区，并把正文里的引用改到新地址，标签全程保持可见。
+   * 因此换空间时把每个附件重新上传到新工作区（图片另改写正文引用），标签全程保持可见。
    */
   const rebindImage = (item: PendingImage, workspace: string): void => {
     const previous = item.markdown;
@@ -280,6 +288,11 @@ export function NewIssueDialog({
       .uploadAttachment(workspace, item.file, item.mimeType)
       .then((result: AttachmentUploadResult) => {
         if (activeWorkspace.current !== workspace) return;
+        // 非图片附件只重传绑定、不写正文；图片把正文引用改到新工作区地址
+        if (!isImageMime(item.mimeType)) {
+          patchImage(item.localId, { status: 'ready', attachmentId: result.id, markdown: undefined, error: undefined });
+          return;
+        }
         const markdown = imageMarkdown(item.file.name, `/api/workspaces/${workspace}/attachments/${result.id}`);
         descriptionRef.current = replaceImageMarkdown(descriptionRef.current, previous ?? '', markdown);
         setDescription(descriptionRef.current);
@@ -707,21 +720,21 @@ export function NewIssueDialog({
           </>
         )}
 
-        {/* 图片草稿：粘贴 / 拖拽两入口共用同一上传与预览流程（SMART-CREATE-IMG：去掉「添加图片」按钮，
-            图片以 tag/附件条呈现，可逐条删除） */}
+        {/* 附件草稿：粘贴 / 拖拽两入口共用同一上传流程（SMART-CREATE-IMG：去掉「添加图片」按钮，
+            附件以 tag 条呈现，可逐条删除；卡 13ceb8e0 扩到 txt/json/xlsx 等任意类型文件） */}
         <div
           data-testid="new-issue-dropzone"
-          aria-label="新建任务图片草稿"
+          aria-label="新建任务附件草稿"
           className="space-y-2 rounded-lg border border-hairline bg-surface-card p-2"
           onDragOver={(event) => event.preventDefault()}
           onDrop={onDrop}
         >
           <p className="text-xs text-ink-3">
-            在需求框粘贴或拖入图片（PNG / JPEG / WebP，单张 ≤ {fileSize(MAX_IMAGE_BYTES)}，最多 {MAX_DRAFT_IMAGES} 张）
+            在需求框粘贴或拖入附件（图片 PNG / JPEG / WebP，txt / json / xlsx 等任意文件均可；单个 ≤ {fileSize(MAX_ATTACHMENT_BYTES)}，最多 {MAX_DRAFT_ATTACHMENTS} 个）
           </p>
 
           {images.length > 0 && (
-            <ul aria-label="待创建任务的图片" data-testid="new-issue-image-tags" className="flex flex-wrap items-center gap-1.5">
+            <ul aria-label="待创建任务的附件" data-testid="new-issue-image-tags" className="flex flex-wrap items-center gap-1.5">
               {images.map((item) => (
                 <li
                   key={item.localId}
@@ -731,7 +744,7 @@ export function NewIssueDialog({
                     item.status === 'error' ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300' : 'border-hairline bg-surface-raised text-ink-2'
                   }`}
                 >
-                  <span aria-hidden className="text-[10px] text-ink-3">{item.mimeType === 'image/png' ? 'PNG' : item.mimeType === 'image/webp' ? 'WebP' : 'JPEG'}</span>
+                  <span aria-hidden className="text-[10px] text-ink-3">{attachmentBadge(item.mimeType, item.file.name)}</span>
                   <span className="max-w-[12rem] truncate">{item.file.name}</span>
                   <span className="text-ink-3" data-testid={`new-issue-image-status-${item.localId}`}>
                     {item.status === 'uploading' ? '上传中…' : item.status === 'ready' ? '已上传' : '上传失败'}
@@ -749,7 +762,7 @@ export function NewIssueDialog({
                   <button
                     type="button"
                     data-testid={`new-issue-image-remove-${item.localId}`}
-                    aria-label={`移除图片 ${item.file.name}`}
+                    aria-label={`移除附件 ${item.file.name}`}
                     disabled={item.status === 'uploading'}
                     onClick={() => removeImage(item)}
                     className="rounded px-1 leading-none text-ink-3 hover:bg-surface-card hover:text-ink disabled:opacity-40"
