@@ -1,0 +1,308 @@
+---
+id: 7e4090bc-82fc-4c17-8ee6-2dc2b4d7bc98
+slug: homepage-daily-goal
+title: "「今日目标」设计：替换我的重点、浮窗置顶、本机存储"
+revision: 1
+scope: workspace
+workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
+status: active
+domain: knowledge
+category: design
+landed: proposed
+sources:
+  - source_id: design-daily-goal
+    source_type: file
+    locator: Docs/design-daily-goal.md
+    captured_at: 1797299364088
+    content_hash: 50a852f835c612841824e683e57b69315619194c1c1f9c9d3b0b5989ce003359
+evidence:
+  - source_id: design-daily-goal
+    locator: Docs/design-daily-goal.md
+content_hash: a565d3c4d431bbd8a18e334fc1057d6cb3995a5b9eaeabf8da53c61c6be92743
+expires_at: null
+created_at: 1797299364273
+updated_at: 1797299364273
+created_by: lead-goal-03d176fa
+updated_by: lead-goal-03d176fa
+change_note: ""
+---
+
+# 设计文档：主页「今日目标」（Daily Goal）
+
+状态：已批准（approved），待实施。本文档只做设计，不含实现。
+上游决策：用户在 grill 访谈中已拍板的 7 条决策为硬约束，本文不得更改；带「默认」标注的条目为派工建议，用户未否决即采用。
+
+## 1. 意图
+
+主页原「我的重点」位置改为「今日目标」：用户手输的当日方向清单，一行一条、可勾选、跨日自动延续；数据只存本机。同时彻底移除「我的重点」整条链路（前端组件、服务端五端点、数据表、文档、测试）。
+
+## 2. 代码事实（已核实）
+
+| 事实 | 位置 |
+| --- | --- |
+| 「我的重点」服务端服务 | apps/server/src/services/homeFocus.ts（listHomeFocus / addHomeFocus / removeHomeFocus / reorderHomeFocus / listHomeFocusCandidates） |
+| 五端点路由 | apps/server/src/api/homeFocusRoutes.ts，挂载于 apps/server/src/api/routes.ts:354（`/api/home/focus`，在 `/issues/:id` 之前） |
+| 数据表迁移 | apps/server/src/db/migrations/homeFocus.ts（表 user_focus_issue + 索引），schema.ts:230 调用 |
+| shared 类型 | packages/shared/src/types.ts:241-263（HomeFocusItem / HomeFocusCandidate） |
+| 前端查询键与 WS 失效 | apps/web/src/api/homeFocusKeys.ts；apps/web/src/api/ws.ts:44 在 issue.changed 时失效 |
+| 主页组件 | apps/web/src/components/home/HomeFocusSections.tsx：同一文件含「待决策」（106-123 行，保留）与「我的重点」（125-157 行起，移除）两部分；HomeView.tsx:257 挂载 |
+| 服务端测试 | apps/server/test/homeFocus.test.ts（259 行，全文件删除） |
+| 前端测试 | apps/web/src/test/homeView.test.tsx 中 focus 相关 msw handler 与用例（65-66、236-237、450-463、508 行附近） |
+| 浮窗 | apps/web/src/components/taskWidget/TaskWidgetWindow.tsx：`/task-widget` 独立路由（main.tsx:34、76），收起态 28px 圆环（main.rs:1723 TASK_WIDGET_RING_SIZE），展开态按工作区分组（287-300 行） |
+| 浮窗窗口创建 | desktop/src-tauri/src/main.rs:1711-1738 |
+| 身份模型 | apps/server/src/services/permission.ts:39-55：无 `X-AgentBoard-Actor` 头即 `user`，服务端无法区分用户与 agent |
+| localStorage 纯函数先例 | apps/web/src/lib/displayOptions.ts（注入 storage 参数 + parse 纯函数 + 隐私模式降级）、commentDraft.ts、planningSort.ts:72-78 |
+| 测试框架 | web：Vitest + jsdom + @testing-library + msw（apps/web/vitest.config.ts）；server：Vitest + supertest + 真库（homeFocus.test.ts 头注） |
+| 日期工具先例 | planningSort.ts:85-99 dueTimestamp 按 `YYYY-MM-DD` 正则 + 本地时区合成 |
+
+## 3. 目标 / 非目标 / 反目标
+
+### 目标
+1. 主页「今日目标」区：手输文本，回车新增一行，纵向列表，每条带勾选框；不与任务（issue）联动，不从任务中选。
+2. 数据只存浏览器 localStorage，不进服务端；不提供任何 CLI / MCP / HTTP 入口。
+3. 未完成条目自动出现在每一天的视图（含今天）；勾选状态与文字修改对「所有日期」同步生效（同一份条目数据）。
+4. 勾选完成后，之后的新日期不再带入；历史日期仍显示该条（已完成态）。
+5. 写入日期早于查看日期且未勾选的条目，保持写入顺序，行尾显示红色「超时」标签。
+6. 任意一天都能补记与修改；提供独立回看页按日期查看/补记。
+7. 「我的重点」彻底移除：组件区、`/api/home/focus` 五端点、user_focus_issue 表迁移、Docs/api.md 第 3A 节、相关前后端测试、shared 类型、WS 失效链。
+
+### 非目标
+- 不做跨设备/跨 origin 同步（浏览器版与桌面版 WebView 各存各的，互不同步——不同 origin 天然隔离）。
+- 不做多用户/多身份（本机单份；桌面浮窗与主窗口同 origin，共享同一份）。
+- 不做服务端存储、导入导出、CLI、提醒推送。
+- 「待决策」区不做任何改动（同文件内保留）。
+
+### 反目标（明确不做且要防止的）
+- 不把今日目标写入 issue 表或任何服务端表。
+- 不因本功能新增任何 REST 路由、WS 事件或定时器服务端进程。
+- 不引入新依赖（日期处理用原生 Date + 手写 YYYY-MM-DD 格式化，与 planningSort.ts 同口径）。
+
+## 4. 约束
+
+- 决策 1-7 为硬约束；与它们冲突的设计选项一律淘汰。
+- 前端栈：React 19 + TypeScript + Tailwind class（沿用现有 home/taskWidget 组件风格与 data-testid 惯例）。
+- 测试：web 用 Vitest（jsdom）；纯函数模块必须可在无 DOM 环境测试（storage 与「今天」均可注入）。
+- localStorage 不可用（隐私模式）：降级为内存态仅本次会话生效（沿用 decisionsScope.ts / planningSort.ts 先例）。
+- 「待决策」区代码与 homeView.test.tsx 既有非 focus 用例不得破坏。
+
+## 5. 方案对比
+
+| 方案 | 做法 | 满足决策 | 取舍 | 结论 |
+| --- | --- | --- | --- | --- |
+| A. localStorage 单表 + 派生日期视图（推荐） | 条目列表整体存一个 key；「某天显示哪些条目」是从条目数据派生的纯函数，不落盘 | 1-7 全部满足 | 勾选/改文字天然对所有日期同步（只改条目本身）；无服务端改动；换日零迁移成本。代价：数据只在本机（正是决策 2 的要求） | **采用** |
+| B. 服务端 SQLite 表 + API | 新表 daily_goal_entry + CRUD 端点，前端走 fetch | 违反决策 2（不进服务端）；服务端无法区分用户与 agent（permission.ts:39 无头即 `user`），会把 agent 写入的目标混进用户清单 | 需要新增端点、迁移、身份语义讨论；完全被决策 2 排除 | 淘汰（仅作对比） |
+| C. localStorage 按日期分桶 | key 形如 `dailyGoals.2026-12-15`，每天一份条目数组 | 决策 3「多天共用同一条，勾选/改文字同步所有日期」需在勾选时写多个桶，桶间一致性靠约定，极易漂移；「删除后所有日期不再显示」需遍历所有桶 | 写放大 + 一致性风险；不满足决策 3 | 淘汰 |
+
+结论：方案 A。唯一存的是「条目事实」（文本、创建日期、完成状态），日期视图与超时标签全部派生，不做任何按日期冗余存储。
+
+## 6. 接口与数据结构
+
+### 6.1 存储 key
+
+```
+agentboard.home.dailyGoals.v1
+```
+
+值结构（JSON）：
+
+```ts
+/** 单条今日目标 */
+interface DailyGoalEntry {
+  id: string;              // crypto.randomUUID()
+  text: string;            // 用户输入；trim 后非空才入库
+  createdDate: string;     // 'YYYY-MM-DD' 本机日期；补记时可设为过去日期
+  createdOrder: number;    // 全局单调递增（写入时 max+1），同日内的写入顺序
+  done: boolean | null;    // null 与 false 同义（未完成）；序列化时统一写 false，读取时把 null 归一 false
+  doneDate: string | null; // 勾选日期 'YYYY-MM-DD'；取消勾选时清回 null
+}
+
+interface DailyGoalStore {
+  version: 1;
+  nextOrder: number;       // 下一个 createdOrder 取值；缺失时按现有 max+1 重建
+  entries: DailyGoalEntry[];
+}
+```
+
+说明：派工建议的模型 `{ id, text, createdDate, done, doneDate }` 缺少排序字段，而决策 5 要求「保持写入顺序」，故补充 `createdOrder`。`done: boolean|null` 保留 null 以兼容建议模型，但读写两侧都归一为 boolean 语义。
+
+### 6.2 纯函数模块 apps/web/src/lib/dailyGoal.ts
+
+日期来源可注入（`today` 参数），保证单测不依赖真实时钟：
+
+```ts
+/** 本机时区 YYYY-MM-DD（与 planningSort.dueTimestamp 同口径，用 getFullYear/getMonth/getDate） */
+export function localDateStr(now: Date): string;
+
+/** 解析存储值；非法/损坏 JSON、version 不符 → 空库（与 parseDisplayOptions 同口径） */
+export function parseDailyGoalStore(raw: string | null): DailyGoalStore;
+
+/** 日期视图：某天 d 应显示的条目（过滤 + 排序），纯函数 */
+export function entriesForDate(entries: readonly DailyGoalEntry[], d: string): DailyGoalEntry[];
+
+/** 超时判定，纯函数 */
+export function isOverdue(entry: DailyGoalEntry, d: string): boolean;
+
+/** 新增（trim 空串不入库，返回原 store）；默认 viewDate=写入日期 */
+export function addEntry(store: DailyGoalStore, text: string, viewDate: string): DailyGoalStore;
+
+/** 改文字（所有日期同步——只改条目本身） */
+export function setEntryText(store: DailyGoalStore, id: string, text: string): DailyGoalStore;
+
+/** 勾选/取消：doneDate 一律取操作时的视图日期（见 §7 默认 D2） */
+export function toggleEntryDone(store: DailyGoalStore, id: string, viewDate: string): DailyGoalStore;
+
+/** 删除：所有日期不再显示（条目整体消失） */
+export function removeEntry(store: DailyGoalStore, id: string): DailyGoalStore;
+
+/** React hook：返回 today 字符串并跨零点自动切换（60s tick + visibilitychange 时重取） */
+export function useLocalToday(): string;
+
+/** storage 读写封装（注入 Storage | null；null=隐私模式降级为内存态） */
+export function readDailyGoals(storage: Storage | null): DailyGoalStore;
+export function writeDailyGoals(storage: Storage | null, store: DailyGoalStore): void;
+```
+
+组件侧（主页区、浮窗、回看页）只调用以上函数，不各自实现日期逻辑。
+
+### 6.3 无服务端接口
+
+不新增任何端点、WS 事件、CLI 命令、MCP 工具。浮窗与主窗口同 origin，直接共享同一 localStorage key。
+
+## 7. 跨日与超时规则（形式化定义）
+
+记号：`D` = 'YYYY-MM-DD' 字符串全集（字典序即时间序）；`E` = 条目集合；`today` = 本机时区当日。
+
+**视图定义**（派生，不落盘）：
+
+```
+V(d) = { e ∈ E | e.createdDate ≤ d ∧ (e.done = false ∨ e.doneDate ≥ d) }
+排序：按 (createdDate, createdOrder, id) 升序
+```
+
+**超时定义**：
+
+```
+overdue(e, d) ⟺ d > e.createdDate ∧ e.done = false
+```
+
+超时条目行尾显示红色「超时」标签；超时仅是展示态，不改变任何存储数据。
+
+**状态转移**：
+
+```
+toggleEntryDone(e, d):
+  e.done = false → (done=true,  doneDate=d)
+  e.done = true  → (done=false, doneDate=null)
+```
+
+**不变量**：
+
+- I1：`done = true → doneDate ≠ null ∧ doneDate ≥ createdDate`（勾选日期不可能早于写入日期；addEntry/toggle 保证）。
+- I2：`∀ d > doneDate：e ∉ V(d)`（勾选完成后新日期不带入——决策 4）。
+- I3：`∀ d：doneDate ≤ d < today 时 e ∈ V(d) 且呈已完成态`（历史日期仍显示已完成——决策 3/6）。
+- I4：`∀ e ∈ V(today)：e.done = false ⇒ e ∈ V(d) 对所有 d ≥ e.createdDate`（未完成自动延续到今天——决策 3）。
+- I5：`text/createdDate 修改只发生在条目上，V(d) 全部随之同步`（多天共用同一条——决策 3）。
+
+**换日规则**：主页、浮窗、回看页各自以 `useLocalToday()` 取本机日期；60s tick + 页面重新可见时重取，跨零点后视图自动切到新日期，无需刷新或服务端参与。
+
+### 默认设计（用户未否决即采用）
+
+- **D1**：今天无目标时，主页与浮窗仍显示「今日目标」标题与空状态文案；浮窗收起态圆环不变（圆环只统计已领取任务，与本功能无关）。
+- **D2（已定稿）**：doneDate 取「操作时的视图日期」：在回看页补记并勾选 2026-12-10 的条目，doneDate=2026-12-10；在主页操作则 doneDate=今天。使「补记某天已完成」语义自洽（I1 成立）。
+- **D3**：回车新增、空行（trim 后）不保存；输入框常驻列表底部。
+- **D4**：回看页为独立路由 `/daily-goal`（主窗口内，带日期切换：前一天/后一天/日期选择器），入口放在主页「今日目标」区标题旁；未来日期禁止选择（只能看 ≤ today）。
+- **D5**：浏览器版与桌面版各存各的（不同 origin），不提示、不同步。
+- **D6（已定稿）**：旧「我的重点」数据不迁移为今日目标条目，也不备份：该功能从未使用，直接删表（见 §11.1）。
+
+## 8. 形式化规则的单测用例清单
+
+模块：`apps/web/src/test/dailyGoal.test.ts`（纯函数，注入 today/storage）。每条对应上节规则：
+
+| # | 用例 | 验证的规则 |
+| --- | --- | --- |
+| U1 | V(today) 含所有 done=false 且 createdDate≤today 的条目 | I4，决策 3 延续 |
+| U2 | done=true、doneDate=昨天：今天不显示；昨天及更早历史日显示且为已完成态 | I2+I3，决策 4 |
+| U3 | doneDate=今天：今天仍显示（已完成），明天起不显示 | I2 边界 |
+| U4 | 勾选后再取消勾选（toggle 回 false）：今天及以后重新显示 | 状态转移 |
+| U5 | 改文字后，构造三个不同 viewDate 的 V(d)，文本一致 | I5，决策 3 同步 |
+| U6 | createdDate=2026-12-10、viewDate=2026-12-15、done=false → isOverdue=true | 超时定义 |
+| U7 | 同一条目 viewDate=createdDate → isOverdue=false（当日不超时） | 超时边界 |
+| U8 | done=true 的条目永不超时（任意 d） | 超时定义合取 done=false |
+| U9 | 排序：跨日按 createdDate 升序，同日按 createdOrder 升序，与写入顺序一致 | V(d) 排序，决策 5 |
+| U10 | addEntry 空串/全空白 → 返回原 store（不新增） | D3 |
+| U11 | removeEntry 后任意 V(d) 均不含该条目 | 决策「删除后所有日期不再显示」 |
+| U12 | 补记：addEntry(createdDate=过去日) → 该过去日及之后的 V(d) 都含它，过去日之前不含 | V(d) 过滤，决策 6 |
+| U13 | doneDate 取传入 viewDate：回看页勾选历史条目，doneDate=历史日（I1：doneDate≥createdDate） | D2 |
+| U14 | parseDailyGoalStore：损坏 JSON / version 不符 / 非 null done → 空库或归一 false | 存储健壮性 |
+| U15 | localDateStr 在时区偏移下产生本机日期（构造 UTC 20:00 = 本地次日 04:00 的 Date 断言） | localDateStr |
+| U16 | readDailyGoals storage 抛错/null → 空库不抛异常 | 隐私模式降级 |
+
+组件测试（既有框架追加）：
+- homeView.test.tsx：今日目标区的手输→回车→出现条目→勾选→出现已完成态；msw 移除 focus handler。
+- taskWidget.test.tsx：展开态含「今日目标」标题、空状态、列表项；收起态圆环计数不受影响。
+- 回看页测试：日期切换后显示对应 V(d)；勾选历史条目 doneDate=历史日。
+
+## 9. UI 改动点
+
+| 区域 | 改动 |
+| --- | --- |
+| 主页 | HomeFocusSections.tsx 拆分：「待决策」区原样保留（106-123 行）；「我的重点」区（125 行起）替换为「今日目标」区：标题旁「回看」入口（指向 `/daily-goal`）、今日列表（勾选框 + 文本 + 超时标签）、底部输入框。空状态显示占位文案。 |
+| 浮窗 | TaskWidgetWindow.tsx 展开态顶部（任务分组之前）加「今日目标」区：标题 + 空状态 + 只读程度条目（勾选可操作，新增入口可选；默认在浮窗可勾选、可新增）。收起态圆环不变。 |
+| 回看页 | 新组件 + 路由 `/daily-goal`（main.tsx Routes 追加，无需独立桌面窗口）。日期 ≤ today；显示 V(d) 与超时标签；可补记（createdDate=所看日期）、可改文字、可勾选。 |
+
+## 10. 移除「我的重点」清单
+
+| 文件 | 动作 |
+| --- | --- |
+| apps/web/src/components/home/HomeFocusSections.tsx | 「我的重点」区删除，文件保留「待决策」区（建议同时把文件改名为更准确的范围或拆分组件，随实施卡决定） |
+| apps/web/src/api/homeFocusKeys.ts | 删除 |
+| apps/web/src/api/ws.ts | 删除 HOME_FOCUS_EVENT_KEYS import 与 44 行展开 |
+| apps/web/src/test/homeView.test.tsx | 删除 focus 相关 handler 与用例，保留其余 |
+| apps/server/src/services/homeFocus.ts | 删除 |
+| apps/server/src/api/homeFocusRoutes.ts | 删除 |
+| apps/server/src/api/routes.ts | 删除 22 行 import 与 353-358 行挂载（挂载点在 /issues/:id 之前，删除后顺序约束随之消失，需确认无其他依赖此顺序的注释） |
+| apps/server/src/db/migrations/homeFocus.ts | 删除 |
+| apps/server/src/db/schema.ts | 删除 70 行 import 与 230 行 migrateHomeFocus(db) 调用；在原位置新增一次性 drop 迁移（删 user_focus_issue 表 + 索引，见 §11.1） |
+| packages/shared/src/types.ts | 删除 HomeFocusItem / HomeFocusCandidate（241-263 行） |
+| apps/server/test/homeFocus.test.ts | 删除 |
+| Docs/api.md | 删除第 3A 节（183-195 行）；其中「GET /api/decisions 的 DecisionListItem 另含 issue_system_id」一句是决策队列事实，若仅被 3A 引用则并入 decisions 章节后删 3A |
+
+依赖顺序：shared 类型被前端 homeFocusKeys/HomeFocusSections 引用 → 前端移除卡先完成，服务端移除卡才能删类型（否则 build 挂）。
+
+## 11. 回滚方案
+
+### 11.1 user_focus_issue 删除迁移
+
+- **删除迁移（实施服务端移除卡时）**：删除 schema.ts 的 import 与 migrateHomeFocus(db) 调用；按迁移框架既有惯例在原位置新增一次性 drop（删 user_focus_issue 表 + ix_user_focus_issue_user 索引），与既有迁移并列、幂等。
+- **验证**：以真实库启动一次：既有库（含旧表）启动后表与索引已删、无报错；全新空库启动建表流程正常、无报错。结果写卡评论。
+- **localStorage 回滚**：今日目标数据不进服务端，回滚即恢复旧前端代码；key `agentboard.home.dailyGoals.v1` 残留在浏览器中无害（旧代码不读）。如需清理由用户手动清 localStorage，不做自动删除。
+
+### 11.2 回滚边界
+
+- 本设计无 schema 变更、无新端点：回滚只需 revert 前端/服务端移除提交；旧数据不保留（用户已确认该功能从未使用，可接受），无备份与恢复步骤。
+
+## 12. 拆卡建议（供 lead 建卡，本设计不建卡）
+
+依赖图：卡1 → {卡2, 卡3, 卡4}（并行，文件不重叠）→ 卡5（依赖卡2，因 shared 类型与 ws.ts 由卡2 清空后才可删）。
+
+| 卡 | 标题 | 可写路径 | 验收命令 | 不做什么 |
+| --- | --- | --- | --- | --- |
+| 1 | 本机存储模块与纯函数 | apps/web/src/lib/dailyGoal.ts、apps/web/src/test/dailyGoal.test.ts | `pnpm --filter @agentboard/web exec vitest run src/test/dailyGoal.test.ts`；`pnpm --filter @agentboard/web exec tsc --noEmit` | 不写任何 UI；不动其他文件；不接组件 |
+| 2 | 主页「今日目标」区 + 前端移除「我的重点」 | apps/web/src/components/home/**、apps/web/src/api/homeFocusKeys.ts、apps/web/src/api/ws.ts、apps/web/src/test/homeView.test.tsx | `pnpm --filter @agentboard/web exec vitest run src/test/homeView.test.tsx`；`pnpm --filter @agentboard/web exec tsc --noEmit` | 不动 shared 类型（留待卡5）；不动浮窗与回看页；不删服务端文件 |
+| 3 | 浮窗「今日目标」区 | apps/web/src/components/taskWidget/TaskWidgetWindow.tsx、apps/web/src/test/taskWidget.test.tsx | `pnpm --filter @agentboard/web exec vitest run src/test/taskWidget.test.tsx` | 不动收起态圆环逻辑与 main.rs；不实现回看入口 |
+| 4 | 回看页 | 新组件目录（建议 apps/web/src/components/dailyGoal/）、apps/web/src/main.tsx（仅追加路由）、新测试文件 | 新测试文件 vitest run；`pnpm --filter @agentboard/web exec tsc --noEmit` | 不动主页与浮窗文件；main.tsx 只追加不重构 |
+| 5 | 服务端移除「我的重点」 | apps/server/src/services/homeFocus.ts、apps/server/src/api/homeFocusRoutes.ts、apps/server/src/db/migrations/homeFocus.ts、apps/server/src/db/schema.ts、apps/server/src/api/routes.ts、packages/shared/src/types.ts、apps/server/test/homeFocus.test.ts、Docs/api.md | `pnpm --filter @agentboard/server exec vitest run test/homeFocus` 应为 0 用例（文件已删）后跑 `pnpm --filter @agentboard/server test`；`pnpm build`；真实库启动验证既有库表已删、新库正常、无报错 | 不做其他迁移；api.md 只删 3A 节 |
+
+串行说明：卡2 先于卡5（shared 类型引用清空）；卡3、卡4 与卡2 无文件交集可并行；卡1 是卡2/3/4 的前置。
+
+## 13. 未决问题（报 lead，由 lead 决定是否问用户）
+
+1. **doneDate 语义——已定稿（2026-12-15 用户批准）**：记操作时的视图日期，即「记所看的那天」（见 D2）。
+2. **旧「我的重点」数据——已定稿（2026-12-15 用户批准）**：不迁移、不备份，直接删表（见 D6、§11.1）。
+3. **回看页挂载方式（默认 D4：独立路由 /daily-goal）**：备选为主窗口 nav view（沿用 useNavStore），省一个路由但挤进现有视图枚举。仅影响实现位置，不影响验收。
+4. **浮窗是否允许新增条目（默认允许）**：备选只读+勾选，新增只在主页做。影响浮窗展开态高度与交互密度。
+
+---
+
+定稿记录：用户 2026-12-15 批准本设计；doneDate=所看那天；旧「我的重点」数据不迁移不备份，直接删表。
+
