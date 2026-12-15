@@ -17,7 +17,10 @@ import type { Issue, Workspace, WorkspaceStatus } from '@agentboard/shared';
 import { api } from '../../api/client';
 import { listIssues } from '../../api/endpoints';
 import { useWsEvents } from '../../api/useWsEvents';
+import { entriesForDate, useLocalToday } from '../../lib/dailyGoal';
 import { fallbackStatuses, statusesKey } from '../../lib/workspaceStatuses';
+import { DailyGoalList } from '../dailyGoal/DailyGoalList';
+import { useDailyGoals } from '../dailyGoal/useDailyGoals';
 import './taskWidget.css';
 
 const IDLE_MS = 1500;
@@ -46,6 +49,9 @@ function invokeWidget(command: string, args: Record<string, unknown>): void {
 
 export function TaskWidgetWindow() {
   useWsEvents();
+  const today = useLocalToday();
+  const dailyGoals = useDailyGoals(today);
+  const goalCount = entriesForDate(dailyGoals.store.entries, today).length;
   const workspacesQuery = useQuery({
     queryKey: ['workspaces'],
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
@@ -285,6 +291,29 @@ export function TaskWidgetWindow() {
           </svg>
         </button>
         <div ref={content} className="grid gap-3 p-3" data-testid="task-widget-content">
+          <section
+            data-testid="task-widget-daily-goal"
+            aria-label="今日目标"
+            className="select-text rounded-xl border border-hairline bg-surface-card p-3"
+          >
+            <header className="mb-2 flex items-center gap-2">
+              <h2 data-tauri-drag-region="deep" className="m-0 shrink-0 text-xs font-semibold text-ink">今日目标</h2>
+              <span
+                data-testid="task-widget-daily-goal-count"
+                className="shrink-0 rounded-full bg-surface-raised px-1.5 py-0.5 text-[11px] text-ink-2"
+              >
+                {goalCount}
+              </span>
+            </header>
+            <DailyGoalList
+              entries={dailyGoals.store.entries}
+              viewDate={today}
+              onAdd={(text) => dailyGoals.add(text, today)}
+              onToggle={(id) => dailyGoals.toggle(id, today)}
+              onEditText={dailyGoals.setText}
+              onRemove={dailyGoals.remove}
+            />
+          </section>
           {isLoading && count === 0 && <p role="status" className="m-0 py-3 text-center text-ink-3">正在加载任务…</p>}
           {!isLoading && count === 0 && <p data-tauri-drag-region="deep" className="m-0 py-3 text-center text-[13px] text-ink-3">暂无已领取的进行中任务</p>}
           {groups.map(({ workspace, issues }) => (

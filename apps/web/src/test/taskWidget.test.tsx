@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import type { Issue, Workspace, WorkspaceStatus } from '@agentboard/shared';
 import { TaskWidgetWindow } from '../components/taskWidget/TaskWidgetWindow';
+import { DAILY_GOALS_STORAGE_KEY, type DailyGoalEntry } from '../lib/dailyGoal';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -44,6 +45,25 @@ function issue(input: Partial<Issue> & Pick<Issue, 'id' | 'workspace_id' | 'titl
 }
 
 let issues: Issue[];
+
+function dailyGoal(id: string, overrides: Partial<DailyGoalEntry> = {}): DailyGoalEntry {
+  return {
+    id,
+    text: `目标 ${id}`,
+    createdDate: '2026-12-15',
+    createdOrder: 1,
+    done: false,
+    doneDate: null,
+    ...overrides,
+  };
+}
+
+function writeDailyGoals(entries: DailyGoalEntry[]): void {
+  localStorage.setItem(
+    DAILY_GOALS_STORAGE_KEY,
+    JSON.stringify({ version: 1, nextOrder: entries.length + 1, entries }),
+  );
+}
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -494,5 +514,127 @@ describe('TaskWidgetWindow', () => {
     fireEvent.pointerDown(ring, { button: 2, pointerId: 1 });
     act(() => vi.advanceTimersByTime(500));
     expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+  });
+
+  it('展开面板最顶部是今日目标：零任务时仍显示，且目标不计入收起圆环', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    issues = [];
+    writeDailyGoals([
+      dailyGoal('g1', { text: '写周报' }),
+      dailyGoal('g2', { text: '复盘', createdOrder: 2 }),
+    ]);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('0'));
+    expect(screen.getByTestId('task-widget-summary')).toHaveTextContent('0 项已领取的进行中任务');
+    expect(screen.getByTestId('task-widget-ring-outline')).toHaveAttribute('data-complete', 'true');
+
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    const content = screen.getByTestId('task-widget-content');
+    const goalSection = within(content).getByTestId('task-widget-daily-goal');
+    expect(content.firstElementChild).toBe(goalSection);
+    expect(within(goalSection).getByText('今日目标')).toBeInTheDocument();
+    expect(within(goalSection).getByTestId('task-widget-daily-goal-count')).toHaveTextContent('2');
+    expect(within(goalSection).getByTestId('daily-goal-text-g1')).toHaveValue('写周报');
+    expect(within(goalSection).getByTestId('daily-goal-text-g2')).toHaveValue('复盘');
+    expect(goalSection).toHaveClass('select-text');
+    expect(await within(content).findByText('暂无已领取的进行中任务')).toBeInTheDocument();
+    expect(within(content).queryAllByTestId('task-widget-group')).toHaveLength(0);
+    expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('0');
+  });
+
+  it('今日目标位于工作区分组之前，任务圆环仍只统计已领取的进行中任务', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    writeDailyGoals([dailyGoal('g1', { text: '浮窗目标' })]);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const content = screen.getByTestId('task-widget-content');
+    const goalSection = within(content).getByTestId('task-widget-daily-goal');
+    expect(content.firstElementChild).toBe(goalSection);
+    const groups = await within(content).findAllByTestId('task-widget-group');
+    expect(groups).toHaveLength(2);
+    expect(goalSection.compareDocumentPosition(groups[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(goalSection).queryByText('已领取任务')).toBeNull();
+    expect(within(goalSection).getByTestId('daily-goal-text-g1')).toHaveValue('浮窗目标');
+    expect(within(content).getByText('已领取任务')).toBeInTheDocument();
+    expect(within(content).getByText('另一个工作区任务')).toBeInTheDocument();
+    expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('task-widget-summary')).toHaveTextContent('2 项已领取的进行中任务');
+  });
+
+  it('浮窗内可新增、勾选、编辑、删除今日目标，并立即写入本机存储', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const goalSection = within(screen.getByTestId('task-widget-content')).getByTestId('task-widget-daily-goal');
+    expect(within(goalSection).getByTestId('daily-goal-empty')).toBeInTheDocument();
+    const input = within(goalSection).getByTestId('daily-goal-add-input');
+    fireEvent.change(input, { target: { value: '  完成验收  ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(within(goalSection).getByTestId('task-widget-daily-goal-count')).toHaveTextContent('1');
+
+    let saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
+    expect(saved.entries).toHaveLength(1);
+    expect(saved.entries[0]).toMatchObject({ text: '完成验收', createdDate: '2026-12-15', done: false });
+    const id = saved.entries[0]!.id;
+
+    fireEvent.click(within(goalSection).getByTestId(`daily-goal-toggle-${id}`));
+    saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
+    expect(saved.entries[0]).toMatchObject({ done: true, doneDate: '2026-12-15' });
+
+    const text = within(goalSection).getByTestId(`daily-goal-text-${id}`);
+    fireEvent.change(text, { target: { value: '完成最终验收' } });
+    fireEvent.blur(text);
+    saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
+    expect(saved.entries[0]!.text).toBe('完成最终验收');
+
+    fireEvent.click(within(goalSection).getByTestId(`daily-goal-remove-${id}`));
+    saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
+    expect(saved.entries).toHaveLength(0);
+    expect(within(goalSection).getByTestId('daily-goal-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
+  });
+
+  it('另一窗口写入目标后派发 storage 事件：浮窗重读列表，超时标签与主页一致，圆环不变', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    writeDailyGoals([dailyGoal('old', { createdDate: '2026-12-10', text: '过期目标' })]);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const goalSection = within(screen.getByTestId('task-widget-content')).getByTestId('task-widget-daily-goal');
+    expect(within(goalSection).getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
+    expect(within(goalSection).getByTestId('daily-goal-overdue-old')).toHaveClass('text-red-600');
+
+    // 模拟主窗写入：storage 已是新值，浮窗侧只会收到 storage 事件。
+    writeDailyGoals([
+      dailyGoal('old', { createdDate: '2026-12-10', text: '外部更新目标' }),
+      dailyGoal('today', { text: '外部新增目标', createdOrder: 2 }),
+    ]);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: DAILY_GOALS_STORAGE_KEY }));
+    });
+    expect(within(goalSection).getByTestId('daily-goal-text-old')).toHaveValue('外部更新目标');
+    expect(within(goalSection).getByTestId('daily-goal-text-today')).toHaveValue('外部新增目标');
+    expect(within(goalSection).getByTestId('task-widget-daily-goal-count')).toHaveTextContent('2');
+    expect(within(goalSection).getByTestId('daily-goal-overdue-old')).toHaveClass('text-red-600');
+
+    writeDailyGoals([
+      dailyGoal('old', { createdDate: '2026-12-10', text: '外部更新目标', done: true, doneDate: '2026-12-15' }),
+      dailyGoal('today', { text: '外部新增目标', createdOrder: 2 }),
+    ]);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: DAILY_GOALS_STORAGE_KEY }));
+    });
+    await waitFor(() => expect(within(goalSection).getByTestId('daily-goal-toggle-old')).toBeChecked());
+    expect(within(goalSection).queryByTestId('daily-goal-overdue-old')).not.toBeInTheDocument();
+    expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
   });
 });
