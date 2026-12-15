@@ -19,7 +19,6 @@ import { createSystemMiscRouter } from './routes/systemMiscRoutes.js';
 import { createMcpSetupRouter, type McpSetupRouterDeps } from './routes/mcpSetupRoutes.js';
 import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
 import { createDecisionRouter } from './decisionRoutes.js';
-import { createHomeFocusRouter } from './homeFocusRoutes.js';
 import type { DraftRunner } from '../services/smartCreateDraft.js';
 import type { ReadCliSnapshot } from '../services/cliSnapshot.js';
 import { createTaskQueue, type TaskQueue } from '../services/taskQueue.js';
@@ -350,13 +349,6 @@ export function createRouter(deps: RouterDeps): Router {
     locateIssueDb: (issueId) => locateIssueRouted(issueId)?.db ?? null,
     locateDecisionDb,
   }));
-  // HOME-FOCUS：跨区个人重点（焦点关系在中心库，任务投影按实体定位；必须在 /issues/:id 之前挂载）
-  router.use('/home/focus', createHomeFocusRouter({
-    db,
-    dbForWorkspace,
-    locateIssue: (issueId) => locateIssueRouted(issueId),
-  }));
-
   // ---- issues 域（CR-10a 自本文件纯搬迁到 routes/issueRoutes.ts）----
   // 挂载点保持在决策路由之后（DEC-WIRE 顺序不变）；域内相对顺序不变：
   // draft 先于 /issues/:id 中间件（'draft' 不被当成卡 id），/issues/counts 先于 GET /issues/:id。

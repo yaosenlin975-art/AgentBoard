@@ -25,10 +25,6 @@ export const server = setupServer(
   http.get('/api/decisions/:id', () =>
     HttpResponse.json({ error: { code: 'NOT_FOUND', message: '决策不存在' } }, { status: 404 }),
   ),
-  // HOME-FOCUS（卡 014e3dc3）：首页个人重点/候选默认空（HomeFocusSections 挂在首页即会拉取；
-  // AppNav/App/appNewIssueShortcut 等全树测试未单独覆盖时靠这两条兜底，避免 MSW unhandled 抖动）
-  http.get('/api/home/focus', () => HttpResponse.json({ items: [] })),
-  http.get('/api/home/focus/candidates', () => HttpResponse.json({ items: [] })),
   // P1-C 人设列表：默认空（设置页人设区会拉；各测试按需覆盖）
   http.get('/api/personas', () => HttpResponse.json([])),
   http.get('/api/clis', () =>

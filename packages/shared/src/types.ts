@@ -237,30 +237,6 @@ export interface IssueTreeItem extends Issue {
   descendant_count: number;
   descendants_closed_count: number;
 }
-/** HOME-FOCUS：首页跨区个人重点（服务端按调用者过滤后的投影） */
-export interface HomeFocusItem {
-  issue_id: string;
-  workspace_id: string;
-  workspace_name: string;
-  title: string;
-  status: string;
-  system_id: string | null;
-  system_name: string | null;
-  priority: Priority;
-  sort_order: number;
-  created_at: number;
-}
-/** HOME-FOCUS：可加入重点的候选任务（非关闭/废弃，调用者可访问的活跃区） */
-export interface HomeFocusCandidate {
-  issue_id: string;
-  workspace_id: string;
-  workspace_name: string;
-  title: string;
-  status: string;
-  system_id: string | null;
-  system_name: string | null;
-  priority: Priority;
-}
 export interface IssueTreePage {
   items: IssueTreeItem[];
   ancestors: Issue[];

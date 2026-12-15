@@ -66,8 +66,8 @@ import { migrateAgentRun } from './migrations/agentRun.js';
 // P1-5（卡 ae77b31b）：评论线程列 + run 触发/追评列（纯加列，幂等；依赖 issue_comment/agent_run 已建）
 import { migrateCommentTrigger } from './migrations/commentTrigger.js';
 import { migrateRunSupplement } from './migrations/runSupplement.js';
-// HOME-FOCUS（卡 014e3dc3）：跨工作区个人重点（纯追加；放 runSupplement 之后）
-import { migrateHomeFocus } from './migrations/homeFocus.js';
+// HOME-FOCUS 下线（卡 26116446）：一次性删除 user_focus_issue 表与索引（幂等）
+import { migrateDropHomeFocus } from './migrations/dropHomeFocus.js';
 import { migrateChatSession } from './migrations/chatSession.js';
 
 /**
@@ -226,8 +226,8 @@ export function initSchema(db: Db): void {
   migrateCommentTrigger(db);
   // P1-7（卡 77a8bc15）：run 补充输入回执表 + agent_run.supplement_capability（纯加表/加列，幂等；须在 agentRun 之后）
   migrateRunSupplement(db);
-  // HOME-FOCUS（卡 014e3dc3）：个人重点关系（纯追加新表；无跨库 FK，读侧定位解析）
-  migrateHomeFocus(db);
+  // HOME-FOCUS 下线（卡 26116446）：一次性 drop（删 user_focus_issue 表与 ix_user_focus_issue_user 索引，幂等）
+  migrateDropHomeFocus(db);
   // chat 私聊域（卡 3699c9e5）：chat_session/chat_run 表 + message.run_id（纯加表/加列，幂等）
   migrateChatSession(db);
   // One transactional guard covers edits, comments, claims and session recovery paths.

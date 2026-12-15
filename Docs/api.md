@@ -180,20 +180,6 @@
 
 CLI：`kb workspace-db snapshot center-export` / `center-validate`（不带 `<workspace>`，退出码 0 成功、1 校验/脱敏失败）。
 
-## 3A. 首页个人重点（`/api/home/focus`，homeFocusRoutes.ts，HOME-FOCUS）
-
-用户键为 `X-AgentBoard-Actor` 解析出的 actor（缺省 `user`）；存储键 `(user_key, issue_id)` 唯一，只存排序不改 `issue.priority`。列表/候选只投影调用者当前可访问的活跃工作区，关闭/废弃状态或成员关系移除后静默退出。
-
-| 方法 路径 | 请求 | 响应 | 错误 |
-| --- | --- | --- | --- |
-| `GET /api/home/focus` | — | `{ items: HomeFocusItem[] }`；`HomeFocusItem = { issue_id, workspace_id, workspace_name, title, status, system_id, system_name, priority, sort_order, created_at }` | 401 非法 actor |
-| `GET /api/home/focus/candidates` | — | `{ items: HomeFocusCandidate[] }`；字段同上（无 `sort_order/created_at`），每区最多 200 条 | 401 非法 actor |
-| `POST /api/home/focus` | body：`issue_id` | 201 `{ item: HomeFocusItem }`；重复添加幂等返回现值，新项排在当前用户列表末尾 | 400 `VALIDATION_ERROR`；401 非法 actor；404 `NOT_FOUND`；403 `WORKSPACE_FORBIDDEN`；409 `FOCUS_ISSUE_CLOSED`（done/deprecated） |
-| `DELETE /api/home/focus/:issueId` | — | `{ issue_id }`；只删当前用户自己的键 | 404 `NOT_FOUND` |
-| `PUT /api/home/focus/order` | body：`issue_ids: string[]` | `{ items: HomeFocusItem[] }`；传全部现值按给定序排；缺漏项按原相对顺序追加到末尾 | 400 `VALIDATION_ERROR` |
-
-`GET /api/decisions` 的 `DecisionListItem` 另含 `issue_system_id`，首页用它把阻塞当前系统的决策排前；回答/撤回仍走第 20 节既有端点，`/api/home/focus` 不提供回答入口。
-
 ## 4. system
 
 | 方法 路径 | 请求 | 响应 | 错误 | 源 |
