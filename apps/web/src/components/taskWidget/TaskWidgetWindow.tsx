@@ -246,7 +246,12 @@ export function TaskWidgetWindow() {
           setExpanded(true);
         }}
       >
-        <span aria-hidden="true" className="task-widget-ring-outline" />
+        <span
+          aria-hidden="true"
+          className="task-widget-ring-outline"
+          data-testid="task-widget-ring-outline"
+          data-complete={count === 0 ? 'true' : 'false'}
+        />
         <span data-testid="task-widget-compact-count">{count}</span>
       </button>
       <section

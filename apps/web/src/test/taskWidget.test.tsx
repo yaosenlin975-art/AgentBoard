@@ -123,6 +123,22 @@ describe('TaskWidgetWindow', () => {
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
   });
 
+  it('卡 9f7c3218：进行中任务为 0 时圆环补齐且停止旋转', async () => {
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    expect(screen.getByTestId('task-widget-ring-outline')).toHaveAttribute('data-complete', 'false');
+    const rule = widgetCss.match(/\.task-widget-ring-outline\[data-complete='true'\]\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(rule).toContain('border-right-color: var(--ab-accent);');
+    expect(rule).toContain('animation: none;');
+
+    issues = issues.map((entry) => ({ ...entry, claimed_by: null }));
+    for (const entry of issues) {
+      FakeWebSocket.instances[0]?.emit({ type: 'issue.changed', issue: entry });
+    }
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('0'));
+    expect(screen.getByTestId('task-widget-ring-outline')).toHaveAttribute('data-complete', 'true');
+  });
+
   it('shows only started, claimed issues grouped by workspace and opens original target', async () => {
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));

@@ -50,6 +50,12 @@
   animation: task-widget-spin 1.6s linear infinite;
 }
 
+/* 卡 9f7c3218：进行中任务为 0 时不留缺口、不旋转，显示完整圆环 */
+.task-widget-ring-outline[data-complete='true'] {
+  border-right-color: var(--ab-accent);
+  animation: none;
+}
+
 .task-widget-panel {
   position: absolute;
   inset: 0 auto 0 0;
