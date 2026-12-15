@@ -530,4 +530,35 @@ describe('目标工作区（06cfe2c9）', () => {
     await waitFor(() => expect(issueCalls).toHaveLength(1));
     expect(issueCalls[0]!.body.labels).toEqual(['后端', '前端']);
   });
+
+  // 卡 20f09476：输入关键词联想已有标签，Enter 落选中的建议
+  it('标签输入按关键词联想已有标签，Enter 选中第一条', async () => {
+    setupHandlers();
+    server.use(
+      http.get('/api/issues', () => HttpResponse.json([
+        { id: 'i1', labels: ['前端', '前端构建', '性能'], workspace_id: 'ws-1', title: 't', description: '', priority: '中', status: '待规划', sort_order: 0, parent_issue_id: null, claimed_by: null, claimed_at: null, session_id: null, comment_count: 0, created_at: 1, updated_at: 1 },
+      ])),
+    );
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <NewIssueDialog open workspaceId="ws-1" onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    const input = screen.getByTestId('labels-input');
+    await userEvent.type(input, '前端');
+    expect(await screen.findByTestId('label-suggestions')).toBeInTheDocument();
+    expect(screen.getByTestId('label-suggestion-前端')).toBeInTheDocument();
+    expect(screen.getByTestId('label-suggestion-前端构建')).toBeInTheDocument();
+    expect(screen.queryByTestId('label-suggestion-性能')).toBeNull();
+
+    await userEvent.type(input, '{Enter}');
+    expect(screen.getByTestId('label-chip-前端')).toBeInTheDocument();
+    expect(screen.queryByTestId('label-suggestion-前端')).toBeNull();
+
+    // 已选中的不再联想；↑/↓ 后 Enter 落高亮项
+    await userEvent.type(input, '前端{ArrowDown}{Enter}');
+    expect(screen.getByTestId('label-chip-前端构建')).toBeInTheDocument();
+  });
 });
