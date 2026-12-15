@@ -188,6 +188,27 @@ export interface ShortcutEventDetail {
   action: ShortcutAction;
 }
 
+export const SHORTCUT_ACTIONS: readonly ShortcutAction[] = Object.keys(
+  DEFAULT_BINDINGS,
+) as ShortcutAction[];
+
+export function isShortcutAction(value: unknown): value is ShortcutAction {
+  return typeof value === 'string' && (SHORTCUT_ACTIONS as readonly string[]).includes(value);
+}
+
+/**
+ * 单个动作的分发：窗口内 keydown 与壳侧全局热键（卡 3cbba66f）共用这一条路径。
+ * 视图动作直接写 navStore，其余派发 SHORTCUT_EVENT 交给 Board / App / 各面板消费。
+ */
+export function dispatchShortcut(action: ShortcutAction): void {
+  const view = ACTION_VIEW[action];
+  if (view !== undefined) {
+    useNavStore.getState().setView(view);
+    return;
+  }
+  window.dispatchEvent(new CustomEvent<ShortcutEventDetail>(SHORTCUT_EVENT, { detail: { action } }));
+}
+
 /**
  * App 级全局快捷键 hook（App.tsx 挂载一次）：
  * - 非输入焦点才响应（isEditableTarget）；忽略 event.repeat；
@@ -230,12 +251,7 @@ export function useShortcuts(
         if (onDispatch !== undefined) {
           onDispatch(action);
         } else {
-          const view = ACTION_VIEW[action];
-          if (view !== undefined) {
-            useNavStore.getState().setView(view);
-          } else {
-            window.dispatchEvent(new CustomEvent<ShortcutEventDetail>(SHORTCUT_EVENT, { detail: { action } }));
-          }
+          dispatchShortcut(action);
         }
       }
     },

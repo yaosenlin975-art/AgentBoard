@@ -1,0 +1,8 @@
+# 卡 3cbba66f：应用内组合快捷键的壳侧全局注册 ACL。
+# 主窗把「带 Ctrl / Alt / Cmd 的绑定」同步过来，壳侧注册成系统热键；命中后回派
+# agentboard:shell-shortcut 事件（事件由壳 eval 派发，不走命令）。
+
+[[permission]]
+identifier = "allow-app-shortcuts-sync"
+description = "允许主窗把带修饰键的应用组合键同步为壳侧全局热键（窗口非前置也能唤起）"
+commands.allow = ["app_shortcuts_sync"]

@@ -306,4 +306,32 @@ describe('设置页快捷键段（录制 / 冲突 / 恢复默认）', () => {
     expect(screen.getByTestId('shortcut-edit-new-issue')).toHaveTextContent('N');
     expect(loadBindings()).toEqual(DEFAULT_BINDINGS);
   });
+
+  it('改键后立刻同步壳侧全局注册，被拒的组合键在设置页点名（卡 3cbba66f）', async () => {
+    const invoke = vi.fn(async (command: string) =>
+      command === 'app_shortcuts_sync'
+        ? {
+            registered: ['ctrl+u'],
+            failed: [{ action: 'chat', accelerator: 'ctrl+j', reason: '系统拒绝注册：hotkey in use' }],
+          }
+        : undefined,
+    );
+    (window as unknown as { __TAURI_INTERNALS__?: { invoke: typeof invoke } }).__TAURI_INTERNALS__ = { invoke };
+    try {
+      renderSettings();
+      fireEvent.click(screen.getByTestId('shortcut-edit-new-issue'));
+      fireEvent.keyDown(screen.getByTestId('shortcut-recording-new-issue'), { key: 'u', ctrlKey: true });
+
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('app_shortcuts_sync', {
+          entries: expect.arrayContaining([{ action: 'new-issue', accelerator: 'ctrl+u' }]),
+        }),
+      );
+      const failed = await screen.findByTestId('settings-shortcut-shell-failed');
+      expect(failed).toHaveTextContent('会话浮窗');
+      expect(failed).toHaveTextContent('hotkey in use');
+    } finally {
+      delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    }
+  });
 });

@@ -14,7 +14,8 @@ import { OnboardingTour } from './components/onboarding';
 import { ViewErrorBoundary } from './components/shell/ViewErrorBoundary';
 import { useRestartStore } from './state/restartStore';
 import { useAllWorkspaces } from './components/workspace/WorkspaceList';
-import { loadBindings, useShortcuts } from './lib/shortcuts';
+import { dispatchShortcut, isShortcutAction, loadBindings, useShortcuts } from './lib/shortcuts';
+import { SHELL_SHORTCUT_EVENT, syncGlobalShortcuts } from './lib/globalShortcutBridge';
 import { CommandPalette } from './components/shell/CommandPalette';
 import { ShortcutsHelpDialog } from './components/shell/ShortcutsHelpDialog';
 import { SmartCreatePanel } from './components/topbar/SmartCreatePanel';
@@ -76,6 +77,16 @@ export default function App() {
   }, [deepLink, setView]);
   // C5 全局快捷键：非输入焦点时响应（n 新建 / / 搜索 / 1..6 切视图）；绑定表每次 keydown 现读 localStorage
   useShortcuts(loadBindings);
+  // 3cbba66f：带修饰键的组合键在壳侧注册为全局热键，窗口非前置时由壳把动作派回来
+  useEffect(() => {
+    void syncGlobalShortcuts();
+    const onShellShortcut = (event: Event): void => {
+      const action = (event as CustomEvent<{ action?: unknown }>).detail?.action;
+      if (isShortcutAction(action)) dispatchShortcut(action);
+    };
+    window.addEventListener(SHELL_SHORTCUT_EVENT, onShellShortcut);
+    return () => window.removeEventListener(SHELL_SHORTCUT_EVENT, onShellShortcut);
+  }, []);
   const { data: workspaces } = useAllWorkspaces(true);
   const current = (workspaces ?? []).find((w) => w.id === workspaceId) ?? null;
   const archived = current?.archived_at != null;

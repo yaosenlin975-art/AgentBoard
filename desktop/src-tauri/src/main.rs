@@ -14,6 +14,7 @@
 // debug 保留控制台，排障时 stdout/stderr 可见。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_shortcut;
 mod autostart;
 mod board_shortcut;
 mod capture;
@@ -1994,6 +1995,10 @@ fn main() {
                         } else if same_shortcut(shortcut, &board_shortcut::load()) {
                             diagnostics::info(format!("board 热键触发：{shortcut}"));
                             open_board(app);
+                        } else if let Some(action) = app_shortcut::match_action(shortcut) {
+                            // 3cbba66f：带修饰键的应用组合键（窗口非前置时也走这里）
+                            diagnostics::info(format!("应用组合键触发：{shortcut} → {action}"));
+                            app_shortcut::dispatch(app, &action);
                         } else {
                             diagnostics::info(format!("capture 热键触发：{shortcut}"));
                             capture::start(app);
@@ -2026,6 +2031,8 @@ fn main() {
             new_issue_shortcut::new_issue_set_shortcut,
             board_shortcut::board_get_shortcut,
             board_shortcut::board_set_shortcut,
+            // 3cbba66f：带修饰键的应用组合键同步为壳侧全局热键（窗口非前置也能唤起）。
+            app_shortcut::app_shortcuts_sync,
             // capture-5：浮窗探活 OCR 引擎，available=false 时禁用识别入口。
             ocr::ocr_available,
             // e05c2e90：浮窗挂载后取走建窗竞态期间缓存的 OCR 结果。

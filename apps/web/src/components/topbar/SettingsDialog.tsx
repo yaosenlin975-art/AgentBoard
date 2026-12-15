@@ -25,9 +25,14 @@ import {
   loadBindings,
   saveBindings,
   sameBinding,
+  isShortcutAction,
   type Binding,
   type ShortcutAction,
 } from '../../lib/shortcuts';
+import {
+  syncGlobalShortcuts,
+  type GlobalShortcutFailure,
+} from '../../lib/globalShortcutBridge';
 import { readCaptureShortcut, setCaptureShortcut, triggerCapture } from '../../lib/captureBridge';
 import { useAppStore } from '../../state/appStore';
 
@@ -126,6 +131,8 @@ function ShortcutsSection() {
   const [bindings, setBindings] = useState(loadBindings);
   const [recording, setRecording] = useState<ShortcutAction | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 3cbba66f：改键后壳侧全局注册的失败清单（这些键在窗口非前置时不会响应）
+  const [shellIssues, setShellIssues] = useState<GlobalShortcutFailure[]>([]);
 
   const startRecording = (action: ShortcutAction): void => {
     setRecording(action);
@@ -134,6 +141,11 @@ function ShortcutsSection() {
   const cancelRecording = (): void => {
     setRecording(null);
     setMessage(null);
+  };
+
+  /** 把绑定表同步到壳侧全局热键；浏览器里返回 null（这些键只在窗口前置时生效） */
+  const syncShell = (next: Record<ShortcutAction, Binding>): void => {
+    void syncGlobalShortcuts(next).then((report) => setShellIssues(report?.failed ?? []));
   };
   const applyBinding = (action: ShortcutAction, binding: Binding): void => {
     if (!hasModifier(binding)) {
@@ -149,6 +161,7 @@ function ShortcutsSection() {
     const next = { ...bindings, [action]: binding };
     saveBindings(next);
     setBindings(next);
+    syncShell(next);
     setRecording(null);
     setMessage(null);
   };
@@ -170,6 +183,7 @@ function ShortcutsSection() {
   const restoreDefaults = (): void => {
     saveBindings(DEFAULT_BINDINGS);
     setBindings({ ...DEFAULT_BINDINGS });
+    syncShell(DEFAULT_BINDINGS);
     setRecording(null);
     setMessage(null);
   };
@@ -225,7 +239,24 @@ function ShortcutsSection() {
       >
         恢复默认
       </button>
-      <p className="mt-1 text-xs text-ink-3">快捷键保存在本浏览器；自定义组合键需带 Ctrl / Alt / Cmd 修饰键。</p>
+      <p className="mt-1 text-xs text-ink-3">
+        快捷键保存在本浏览器，窗口前置时由页面响应；带 Ctrl / Alt / Cmd 的组合键同时注册为桌面全局热键（窗口非前置也能唤起），裸键只在窗口前置时生效。
+      </p>
+      {shellIssues.length > 0 && (
+        <ul
+          role="alert"
+          data-testid="settings-shortcut-shell-failed"
+          className="mt-2 space-y-1 text-xs text-red-600 dark:text-red-400"
+        >
+          {shellIssues.map((failure) => (
+            <li key={`${failure.action}-${failure.accelerator}`}>
+              窗口非前置时不会响应「
+              {isShortcutAction(failure.action) ? ACTION_LABEL[failure.action] : failure.action}
+              」({failure.accelerator})：{failure.reason}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
