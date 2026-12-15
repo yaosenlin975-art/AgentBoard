@@ -23,15 +23,13 @@ const issue: Issue = {
 };
 
 describe('eventToQueryKeys', () => {
-  it('issue.changed → issues+workspace、counts 前缀、issue+id、依赖前缀与个人重点', () => {
+  it('issue.changed → issues+workspace、counts 前缀、issue+id、依赖前缀', () => {
     const event: WsEvent = { type: 'issue.changed', issue };
     expect(eventToQueryKeys(event)).toEqual([
       ['issues', 'ws-1'],
       ['issues', 'counts'],
       ['issue', 'i-1'],
       ['dependencies'],
-      ['home', 'focus'],
-      ['home', 'focus', 'candidates'],
     ]);
   });
 
@@ -146,7 +144,7 @@ describe('connectWs 失效去重（PERF-8）', () => {
     dispose();
   });
 
-  it('issue.changed 冻结 issues 列表时，个人重点仍进入失效链', () => {
+  it('issue.changed 冻结 issues 列表时，依赖前缀仍进入失效链', () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue(undefined as never);
     const release = freezeIssueCache(qc, 'ws-1');
@@ -155,8 +153,7 @@ describe('connectWs 失效去重（PERF-8）', () => {
 
     const keys = invalidatedKeys(spy.mock.calls);
     expect(keys).not.toContain(JSON.stringify(['issues', 'ws-1']));
-    expect(keys).toContain(JSON.stringify(['home', 'focus']));
-    expect(keys).toContain(JSON.stringify(['home', 'focus', 'candidates']));
+    expect(keys).toContain(JSON.stringify(['dependencies']));
     dispose();
     release();
   });

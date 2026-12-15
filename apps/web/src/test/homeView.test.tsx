@@ -6,15 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http, delay } from 'msw';
-import type { HomeFocusCandidate, HomeFocusItem, Issue, Workspace, WorkspaceSystemSummary } from '@agentboard/shared';
+import type { Issue, Workspace, WorkspaceSystemSummary } from '@agentboard/shared';
 import type { DecisionListItemDto } from '../components/decisions/types';
 import { HomeView } from '../components/home/HomeView';
 import { Board } from '../components/board/Board';
 import { useAppStore } from '../state/appStore';
 import { useNavStore } from '../state/navStore';
+import { DAILY_GOALS_STORAGE_KEY, type DailyGoalEntry } from '../lib/dailyGoal';
 import { readStatusFilter, writeStatusFilter } from '../lib/displayOptions';
 import { server } from './server';
-import { connectWs } from '../api/ws';
 
 const wsA: Workspace = { id: 'ws-a', name: '工作区甲', path: '/a', created_at: 1, sort_order: 1 };
 const wsB: Workspace = { id: 'ws-b', name: '工作区乙', path: '/b', created_at: 2, sort_order: 2 };
@@ -62,9 +62,26 @@ function useFixtures(workspaces: Workspace[] = [wsA, wsB, wsArchived], items: Wo
       counts: { grace: 0, open: 0, stale_open: 0, answered_recent: 0 },
     })),
     http.get('/api/workspaces/:id/statuses', () => HttpResponse.json([])),
-    http.get('/api/home/focus', () => HttpResponse.json({ items: [] })),
-    http.get('/api/home/focus/candidates', () => HttpResponse.json({ items: [] })),
   );
+}
+
+function seedDailyGoals(entries: DailyGoalEntry[]): void {
+  localStorage.setItem(
+    DAILY_GOALS_STORAGE_KEY,
+    JSON.stringify({ version: 1, nextOrder: entries.length + 1, entries }),
+  );
+}
+
+function dailyGoal(id: string, overrides: Partial<DailyGoalEntry> = {}): DailyGoalEntry {
+  return {
+    id,
+    text: `目标 ${id}`,
+    createdDate: '2026-12-15',
+    createdOrder: 1,
+    done: false,
+    doneDate: null,
+    ...overrides,
+  };
 }
 
 function makeIssue(id: string, title: string, status: string, parentId: string | null = null, systemId: string | null = null, blockedByOpenCount = 0): Issue {
@@ -233,8 +250,6 @@ describe('HOME-01 首页总览', () => {
     server.use(
       http.get('/api/workspaces', () => HttpResponse.json([wsA])),
       http.get('/api/systems/summary', () => HttpResponse.json({ items: [current] })),
-      http.get('/api/home/focus', () => HttpResponse.json({ items: [] })),
-      http.get('/api/home/focus/candidates', () => HttpResponse.json({ items: [] })),
       http.get('/api/decisions', () => HttpResponse.json({ decisions: [], counts: { grace: 0, open: 0, stale_open: 0, answered_recent: 0 } })),
     );
     const { unmount } = renderWithQuery(<HomeView />);
@@ -405,7 +420,7 @@ describe('HOME-SYS-PANEL 当前系统面板折叠与滚动（卡 bf605592）', (
   });
 });
 
-describe('HOME-FOCUS 首页待决策与重点', () => {
+describe('HOME 首页待决策与今日目标', () => {
   it('① 跨区待决策常驻展示；阻塞当前系统者排前；点击深链到待决策，不提供回答入口', async () => {
     useFixtures();
     server.use(http.get('/api/decisions', () => HttpResponse.json({
@@ -436,91 +451,69 @@ describe('HOME-FOCUS 首页待决策与重点', () => {
     focusDecision.mockRestore();
   });
 
-  it('② 重点可添加、上移、移除；修改走专用接口且不改任务 priority', async () => {
-    useFixtures();
-    let focus: HomeFocusItem[] = [
-      { issue_id: 'i1', workspace_id: 'ws-a', workspace_name: '工作区甲', title: '重点一', status: '进行中', system_id: 'sys-a', system_name: '系统甲', priority: '中', sort_order: 1, created_at: 1 },
-      { issue_id: 'i2', workspace_id: 'ws-a', workspace_name: '工作区甲', title: '重点二', status: '待规划', system_id: null, system_name: null, priority: '中', sort_order: 2, created_at: 2 },
-    ];
-    let candidate: HomeFocusCandidate = { issue_id: 'i3', workspace_id: 'ws-b', workspace_name: '工作区乙', title: '候选卡', status: '待规划', system_id: null, system_name: null, priority: '高' };
-    let posted: unknown = null;
-    let removedId = '';
-    let order: string[] = [];
-    server.use(
-      http.get('/api/home/focus', () => HttpResponse.json({ items: focus })),
-      http.get('/api/home/focus/candidates', () => HttpResponse.json({ items: [candidate] })),
-      http.post('/api/home/focus', async ({ request }) => {
-        posted = await request.json();
-        focus = [...focus, { ...candidate, sort_order: focus.length + 1, created_at: 3 }];
-        return HttpResponse.json({ item: focus.at(-1) }, { status: 201 });
-      }),
-      http.put('/api/home/focus/order', async ({ request }) => {
-        const body = await request.json() as { issue_ids: string[] };
-        order = body.issue_ids;
-        focus = body.issue_ids.map((issueId) => focus.find((item) => item.issue_id === issueId)!);
-        return HttpResponse.json({ items: focus });
-      }),
-      http.delete('/api/home/focus/:issueId', ({ params }) => {
-        removedId = String(params.issueId);
-        focus = focus.filter((item) => item.issue_id !== removedId);
-        return HttpResponse.json({ issue_id: removedId });
-      }),
-    );
-    renderWithQuery(<HomeView />);
-
-    await screen.findByTestId('home-focus-item-i1');
-    expect(screen.getByTestId('home-focus-count')).toHaveTextContent('2');
-
-    fireEvent.click(screen.getByTestId('home-focus-up-i2'));
-    await waitFor(() => expect(order).toEqual(['i2', 'i1']));
-    await waitFor(() => expect(within(screen.getByTestId('home-focus-list')).getAllByTestId(/^home-focus-item-/)[0]).toHaveAttribute('data-testid', 'home-focus-item-i2'));
-
-    fireEvent.change(screen.getByTestId('home-focus-add-select'), { target: { value: 'i3' } });
-    await waitFor(() => expect(posted).toEqual({ issue_id: 'i3' }));
-    await waitFor(() => expect(screen.getByTestId('home-focus-item-i3')).toBeInTheDocument());
-
-    fireEvent.click(screen.getByTestId('home-focus-remove-i1'));
-    await waitFor(() => expect(removedId).toBe('i1'));
-    await waitFor(() => expect(screen.queryByTestId('home-focus-item-i1')).not.toBeInTheDocument());
-    expect(screen.getByTestId('home-focus-count')).toHaveTextContent('2');
-  });
-
-  it('③ 我的重点标题与计数不被添加重点控件挤压', async () => {
+  it('② 今日目标可新增、勾选、编辑、删除；写入本机存储，不走服务端', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
     useFixtures();
     renderWithQuery(<HomeView />);
-    await screen.findByTestId('home-focus-empty');
+    await screen.findByTestId('home-daily-goal');
+    expect(screen.getByTestId('daily-goal-empty')).toBeInTheDocument();
 
-    const section = screen.getByTestId('home-focus');
-    expect(within(section).getByText('我的重点')).toHaveClass('shrink-0');
-    expect(screen.getByTestId('home-focus-count')).toHaveClass('shrink-0');
+    const input = screen.getByTestId('daily-goal-add-input');
+    fireEvent.change(input, { target: { value: '  写周报  ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByTestId('home-daily-goal-count')).toHaveTextContent('1');
+
+    const rows = within(screen.getByTestId('daily-goal-list')).getAllByTestId(/^daily-goal-item-/);
+    expect(rows).toHaveLength(1);
+    const id = rows[0]!.getAttribute('data-testid')!.replace('daily-goal-item-', '');
+    expect(screen.getByTestId(`daily-goal-text-${id}`)).toHaveValue('写周报');
+    expect(JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!).entries[0]).toMatchObject({
+      text: '写周报', createdDate: '2026-12-15', done: false,
+    });
+
+    fireEvent.click(screen.getByTestId(`daily-goal-toggle-${id}`));
+    expect(JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!).entries[0]).toMatchObject({ done: true, doneDate: '2026-12-15' });
+
+    const text = screen.getByTestId(`daily-goal-text-${id}`);
+    fireEvent.change(text, { target: { value: '写完周报' } });
+    fireEvent.blur(text);
+    expect(JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!).entries[0].text).toBe('写完周报');
+
+    fireEvent.click(screen.getByTestId(`daily-goal-remove-${id}`));
+    expect(screen.getByTestId('daily-goal-empty')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!).entries).toHaveLength(0);
   });
 
-  it('③ issue.changed 走中央 WS 失效链后重点重读并退出', async () => {
-    class FakeWebSocket {
-      static instances: FakeWebSocket[] = [];
-      onmessage: ((ev: { data: string }) => void) | null = null;
-      close(): void { /* no-op */ }
-      constructor() { FakeWebSocket.instances.push(this); }
-    }
-    vi.stubGlobal('WebSocket', FakeWebSocket);
+  it('③ 今日目标标题与计数不被「查看全部」挤压；超期标签出现、完成日之后不再显示', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    seedDailyGoals([
+      dailyGoal('old', { createdDate: '2026-12-10', text: '过期未完成' }),
+      dailyGoal('done', { createdDate: '2026-12-10', done: true, doneDate: '2026-12-14', text: '昨天完成' }),
+      dailyGoal('future', { createdDate: '2026-12-16', text: '未来日期' }),
+    ]);
     useFixtures();
-    let focus = [{ issue_id: 'i1', workspace_id: 'ws-a', workspace_name: '工作区甲', title: '重点一', status: '进行中', system_id: 'sys-a', system_name: '系统甲', priority: '中' as const, sort_order: 1, created_at: 1, updated_at: 1 }];
-    server.use(http.get('/api/home/focus', () => HttpResponse.json({ items: focus })));
-    const view = renderWithQuery(<HomeView />);
-    await screen.findByTestId('home-focus-item-i1');
+    renderWithQuery(<HomeView />);
+    await screen.findByTestId('home-daily-goal');
 
-    focus = [];
-    try {
-      const dispose = connectWs({ queryClient: view.qc });
-      FakeWebSocket.instances[0]?.onmessage?.({
-        data: JSON.stringify({ type: 'issue.changed', issue: makeIssue('i1', '重点一', '已关闭') }),
-      });
-      await waitFor(() => expect(screen.queryByTestId('home-focus-item-i1')).not.toBeInTheDocument());
-      expect(screen.getByTestId('home-focus-empty')).toBeInTheDocument();
-      dispose();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const section = screen.getByTestId('home-daily-goal');
+    expect(within(section).getByText('今日目标')).toHaveClass('shrink-0');
+    expect(screen.getByTestId('home-daily-goal-count')).toHaveClass('shrink-0');
+    expect(screen.getByTestId('home-daily-goal-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('home-daily-goal-view-all')).toHaveAttribute('href', '/daily-goal');
+    expect(screen.getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
+    expect(screen.queryByTestId('daily-goal-item-done')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('daily-goal-item-future')).not.toBeInTheDocument();
+  });
+
+  it('④ 移除「我的重点」后，首页只渲染待决策与今日目标，不请求 focus API', async () => {
+    useFixtures();
+    renderWithQuery(<HomeView />);
+    await screen.findByTestId('home-view');
+    expect(screen.queryByTestId('home-focus')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-daily-goal')).toBeInTheDocument();
+    expect(screen.getByTestId('home-decisions')).toBeInTheDocument();
   });
 });
 

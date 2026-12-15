@@ -5,7 +5,6 @@
 import type { ServerWsEvent } from '@agentboard/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import type { WsStatus } from '../state/appStore';
-import { HOME_FOCUS_EVENT_KEYS } from './homeFocusKeys';
 import { isIssueListFrozen, patchServerEvent, refreshIssueList } from './ws-updaters';
 
 export const RECONNECT_MS = 2000;
@@ -40,8 +39,6 @@ export function eventToQueryKeys(event: ServerWsEvent): unknown[][] {
         ['issue', event.issue.id],
         // 依赖区（blocker 状态、被阻塞者增减）按前缀失效；不新增 WS 事件类型（设计 §17 末条）
         ['dependencies'],
-        // 个人重点由服务端按 issue 状态/归属重读；关闭、废弃、失权都会从列表退出。
-        ...HOME_FOCUS_EVENT_KEYS,
       ];
     case 'issue.deleted':
       return [
