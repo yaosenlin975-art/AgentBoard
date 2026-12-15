@@ -2,26 +2,26 @@
 id: 7e4090bc-82fc-4c17-8ee6-2dc2b4d7bc98
 slug: homepage-daily-goal
 title: "「今日目标」设计：替换我的重点、浮窗置顶、本机存储"
-revision: 2
+revision: 3
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: knowledge
 category: design
-landed: proposed
+landed: landed
 sources:
   - source_id: design-daily-goal
     source_type: file
     locator: Docs/design-daily-goal.md
-    captured_at: 1797299660201
-    content_hash: 20c1d8b93a5ee1ba0b6542aa728285a040e8b8e68c672dad2402d696b54a85fc
+    captured_at: 1797344457842
+    content_hash: ddac2b27e8cf6e047f358ef21a28c6ac2a5e09ec10b28ad81a0b820e62bd1130
 evidence:
   - source_id: design-daily-goal
     locator: Docs/design-daily-goal.md
-content_hash: 1423e6d501ec549f986bb946ae2d265fa4adea9e41f492d28a79061a0ac2302c
+content_hash: 4f2337d911cdea4b0bdb83e13d465b5d625312f0d5f0e9ded4241a9e4581ec3c
 expires_at: null
 created_at: 1797299364273
-updated_at: 1797299673747
+updated_at: 1797344457873
 created_by: lead-goal-03d176fa
 updated_by: lead-goal-03d176fa
 change_note: ""
@@ -29,7 +29,7 @@ change_note: ""
 
 # 设计文档：主页「今日目标」（Daily Goal）
 
-状态：已批准（approved），待实施。本文档只做设计，不含实现。
+状态：已实施（landed，2026-12-15）。设计与实现的差异见文末「落地记录」。
 上游决策：用户在 grill 访谈中已拍板的 7 条决策为硬约束，本文不得更改；带「默认」标注的条目为派工建议，用户未否决即采用。
 
 ## 1. 意图
@@ -246,7 +246,7 @@ toggleEntryDone(e, d):
 
 | 区域 | 改动 |
 | --- | --- |
-| 主页 | HomeFocusSections.tsx 拆分：「待决策」区原样保留（106-123 行）；「我的重点」区（125 行起）替换为「今日目标」区：标题旁「回看」入口（指向 `/daily-goal`）、今日列表（勾选框 + 文本 + 超时标签）、底部输入框。空状态显示占位文案。 |
+| 主页 | HomeFocusSections.tsx 拆分为 HomeDecisionSections.tsx（「待决策」区原样保留，含未选工作区时的排序提示）与 HomeDailyGoalSection.tsx（替换「我的重点」区）：标题旁「回看」入口（指向 `/daily-goal`）、今日列表（勾选框 + 文本 + 超时标签）、底部输入框。空状态显示占位文案。两区同处一行两列栅格，今日目标在左、待决策在右（2026-12-15 用户定稿）。 |
 | 浮窗 | TaskWidgetWindow.tsx 展开态顶部（任务分组之前）加「今日目标」区：标题 + 空状态 + 只读程度条目（勾选可操作，新增入口可选；默认在浮窗可勾选、可新增）。收起态圆环不变。 |
 | 回看页 | 新组件 + 路由 `/daily-goal`（main.tsx Routes 追加，无需独立桌面窗口）。日期 ≤ today；显示 V(d) 与超时标签；可补记（createdDate=所看日期）、可改文字、可勾选。 |
 
@@ -306,4 +306,17 @@ toggleEntryDone(e, d):
 
 定稿记录：用户 2026-12-15 批准本设计；doneDate=所看那天；旧「我的重点」数据不迁移不备份，直接删表。
 定稿记录：2026-12-15 用户豁免本批卡「端到端 100x/整库减半」，验收按双绿+反向断言，父卡收尾核对净减码。
+定稿记录：2026-12-15 用户定稿主页两区顺序为今日目标在左、待决策在右（保持实现现状）。
+定稿记录：2026-12-15 用户豁免本批「端到端 100x / 整库减半」字面指标，实际有效行变化按实测口径记录为净增，不按净减汇报。
 
+## 14. 落地记录（2026-12-15）
+
+实现提交：deb36d4（本机存储与纯函数）、6eccf66（主页区）、c2f9a8c（浮窗）、1495c85（回看页）、0818dc4（回看页上限今天）、71db799（服务端移除）、eeac3d3（待决策区还原）、ea9f9dd3（写失败与双窗并发）、c56bbf96（组词回车与跨零点）。
+
+与设计的差异：
+- 主页两区顺序定为今日目标在左、待决策在右（用户 2026-12-15 定稿），设计原文只写「原位置」。
+- 「待决策」区由 HomeFocusSections.tsx 拆为 HomeDecisionSections.tsx，未选工作区时的排序提示与旧实现一致保留。
+- 写路径在原设计之外增加了三层防护：writeDailyGoals 返回落盘结果、写失败转内存态、支持 Web Locks 时按存储 key 串行读-改-写。原因是真实浏览器复现出写失败被 focus 重读抹掉、双窗延迟事件互相覆盖两类丢数据。
+- 回看页选中日期记录「选中时的今天」，选中当天时跨零点跟随新日期。
+
+验收口径：web 全量 180 文件 1755 例全过；隔离 Edge 真实浏览器 17 项全过；丢数据反例 F1/F2 旧版失败、新版通过；桌面壳隔离实跑主窗与浮窗渲染正常。未验证：桌面端浮窗内新增后主窗同步。
