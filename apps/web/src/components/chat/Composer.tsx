@@ -7,11 +7,12 @@
  *   浮层打开时 ↑/↓/Enter 归浮层，Esc 关闭；无候选时 Enter 回落为发送；
  * - 轮次进行中显示停止按钮，停止后未产出的输入由服务端退款（refunded=true）回填输入框。
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { postChatMessage, stopChatRun } from '../../api/chat';
 import { listIssues } from '../../api/endpoints';
 import { api } from '../../api/client';
+import type { AttachmentUploadResult } from '../../api/client';
 import { resolveKnowledgeScope } from '../../lib/knowledgeScope';
 import type { ChatLiveState } from '../../api/ws-updaters';
 
@@ -87,6 +88,10 @@ const MENU_LIMIT = 6;
 export function Composer({ workspaceId, sessionId, disabled }: { workspaceId: string; sessionId: string; disabled?: boolean }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  /** 卡 78654cab：粘贴图片上传后的附件 id，随消息一起投递给适配器 */
+  const [imageIds, setImageIds] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [caret, setCaret] = useState(0);
   /** Esc 显式关闭浮层；输入一变即恢复（dismissed 只表达「不想看到」这一次） */
@@ -188,15 +193,56 @@ export function Composer({ workspaceId, sessionId, disabled }: { workspaceId: st
 
   const send = async (): Promise<void> => {
     const content = composeMessageContent(textRef.current, files.map((file) => file.name));
-    if (content === '' || sending) return;
+    if (content === '' || sending || uploading) return;
     setSending(true);
     try {
-      await postChatMessage(workspaceId, sessionId, content);
+      await postChatMessage(workspaceId, sessionId, content, { attachmentIds: imageIds });
       setText('');
       setFiles([]);
+      setImageIds([]);
     } finally {
       setSending(false);
     }
+  };
+
+  /** 粘贴图片：上传后在光标处插入 markdown 图片 tag，保持文字/图片顺序 */
+  const insertImages = async (incoming: File[]): Promise<void> => {
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const tags: string[] = [];
+      const ids: string[] = [];
+      for (const file of incoming) {
+        const uploaded = await api.uploadAttachment(
+          workspaceId,
+          file,
+          file.type as AttachmentUploadResult['mime_type'],
+        );
+        tags.push(`![${file.name === '' ? '图片' : file.name}](${uploaded.download_url})`);
+        ids.push(uploaded.id);
+      }
+      const element = textareaRef.current;
+      const start = element?.selectionStart ?? textRef.current.length;
+      const end = element?.selectionEnd ?? start;
+      const block = tags.join('\n');
+      pendingCaretRef.current = start + block.length;
+      setText(textRef.current.slice(0, start) + block + textRef.current.slice(end));
+      setImageIds((prev) => [...prev, ...ids]);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : '图片上传失败');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const onPaste = (event: ReactClipboardEvent<HTMLTextAreaElement>): void => {
+    const pasted = Array.from(event.clipboardData?.items ?? [])
+      .filter((item) => item.kind === 'file' && (item.type === 'image/png' || item.type === 'image/jpeg' || item.type === 'image/webp'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    if (pasted.length === 0) return;
+    event.preventDefault();
+    void insertImages(pasted);
   };
 
   const stop = async (): Promise<void> => {
@@ -288,6 +334,11 @@ export function Composer({ workspaceId, sessionId, disabled }: { workspaceId: st
           ))}
         </div>
       )}
+      {uploadError !== null && (
+        <p role="alert" data-testid="chat-upload-error" className="mb-1.5 text-caption12 text-red-600">
+          {uploadError}
+        </p>
+      )}
       <div className="flex items-end gap-2">
         <button
           type="button"
@@ -328,6 +379,7 @@ export function Composer({ workspaceId, sessionId, disabled }: { workspaceId: st
           }}
           onKeyUp={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
           onClick={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+          onPaste={onPaste}
           onKeyDown={(event) => {
             const el = event.currentTarget;
             const hit = dismissed ? null : detectTrigger(textRef.current, el.selectionStart ?? caret);

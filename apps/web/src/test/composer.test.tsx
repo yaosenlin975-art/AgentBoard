@@ -264,3 +264,41 @@ describe('composer / 浮层（卡 f57aac5a ⑥）', () => {
     expect(input.value).toBe('/deploy-web ');
   });
 });
+
+describe('卡 78654cab：粘贴图片完整投递', () => {
+  it('粘贴图片 → 上传 → 光标处插入 markdown tag；发送带 attachment_ids 与原文 content', async () => {
+    const posts = mockSends();
+    server.use(
+      http.post('/api/workspaces/ws-1/attachments', async () => HttpResponse.json({
+        id: 'att-img-1', workspace_id: WS, file_name: '截图.png', mime_type: 'image/png', kind: 'image',
+        size_bytes: 10, status: 'staged', expires_at: Date.now() + 86_400_000,
+        download_url: '/api/workspaces/ws-1/attachments/att-img-1',
+      })),
+    );
+    const input = renderComposer();
+    await userEvent.type(input, '先看这张图');
+    const imageFile = new File([new Uint8Array([0x89, 0x50])], '截图.png', { type: 'image/png' });
+    fireEvent.paste(input, { clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => imageFile }] } });
+    await waitFor(() => expect(input.value).toBe('先看这张图![截图.png](/api/workspaces/ws-1/attachments/att-img-1)'));
+
+    fireEvent.click(screen.getByTestId('chat-send'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ workspace_id: WS, attachment_ids: ['att-img-1'] });
+    expect((posts[0]!.content ?? '').startsWith('先看这张图![截图.png](/api/workspaces/ws-1/attachments/att-img-1')).toBe(true);
+  });
+
+  it('上传失败显示错误提示且文本不变；纯文本粘贴不触发上传', async () => {
+    server.use(
+      http.post('/api/workspaces/ws-1/attachments', () => HttpResponse.json(
+        { error: { code: 'ATTACHMENT_INVALID_IMAGE', message: '图片格式与文件签名不匹配' } }, { status: 400 },
+      )),
+    );
+    const input = renderComposer();
+    const imageFile = new File([new Uint8Array([1])], 'x.png', { type: 'image/png' });
+    fireEvent.paste(input, { clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => imageFile }] } });
+    expect(await screen.findByTestId('chat-upload-error')).toHaveTextContent('图片格式与文件签名不匹配');
+    expect(input.value).toBe('');
+    fireEvent.paste(input, { clipboardData: { items: [{ kind: 'string', type: 'text/plain' }] } });
+    expect(screen.getByTestId('chat-upload-error')).toHaveTextContent('图片格式与文件签名不匹配');
+  });
+});

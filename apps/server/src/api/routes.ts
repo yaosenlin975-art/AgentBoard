@@ -387,6 +387,7 @@ export function createRouter(deps: RouterDeps): Router {
     getAdapter,
     requireWorkspaceRow,
     dbForWorkspace,
+    attachments,
   }));
 
   // ---- settings 域（CR-10d 自本文件纯搬迁到 routes/settingsRoutes.ts）----
@@ -468,4 +469,3 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
 export const apiNotFound: RequestHandler = (req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: `接口不存在: ${req.method} ${req.path}` } });
 };
-

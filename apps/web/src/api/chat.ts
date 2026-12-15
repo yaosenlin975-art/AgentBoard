@@ -45,8 +45,20 @@ export async function getChatMessages(workspaceId: string, sessionId: string): P
 }
 
 /** 发消息入队一轮 run；服务端同会话串行，忙时 409。返回 run_id 供共享 key/停止引用 */
-export function postChatMessage(workspaceId: string, sessionId: string, content: string, model?: string | null): Promise<{ run_id: string }> {
-  return api.post<{ run_id: string }>(`/api/chat/sessions/${sessionId}/messages`, { workspace_id: workspaceId, content, ...(model ? { model } : {}) });
+export function postChatMessage(
+  workspaceId: string,
+  sessionId: string,
+  content: string,
+  options?: { model?: string | null; attachmentIds?: readonly string[] },
+): Promise<{ run_id: string }> {
+  return api.post<{ run_id: string }>(`/api/chat/sessions/${sessionId}/messages`, {
+    workspace_id: workspaceId,
+    content,
+    ...(options?.model ? { model: options.model } : {}),
+    ...(options?.attachmentIds !== undefined && options.attachmentIds.length > 0
+      ? { attachment_ids: [...options.attachmentIds] }
+      : {}),
+  });
 }
 
 /** 停止进行中的 run；未产出回复时 refunded=true 且 content 回填本轮输入 */

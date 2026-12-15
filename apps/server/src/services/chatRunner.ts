@@ -13,6 +13,7 @@
  *   （回放走 REST 消息列表）。
  */
 import { randomUUID } from 'node:crypto';
+import { bindAttachmentsToSession } from '../db/repos/attachment.js';
 import type { TurnHandle, TurnResult, UnifiedEvent } from '@agentboard/adapters';
 import type { ServerWsEvent, TaskEventMessage } from '@agentboard/shared';
 import type { Db } from '../db/connection.js';
@@ -42,6 +43,16 @@ export interface ChatStartInput {
   cli: string;
   model?: string;
   cwd: string;
+  /** 卡 78654cab：本轮携带的图片附件（已由路由校验并绑定到工作区） */
+  attachments?: ChatImageAttachment[];
+}
+
+export type ChatImageMime = 'image/png' | 'image/jpeg' | 'image/webp';
+
+export interface ChatImageAttachment {
+  id: string;
+  path: string;
+  mimeType: ChatImageMime;
 }
 
 interface ChatEntry {
@@ -102,7 +113,10 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
         input.rdb.prepare(
           `INSERT INTO session (id, workspace_id, issue_id, cli, model, status, created_at) VALUES (?, ?, NULL, ?, ?, '运行中', ?)`,
         ).run(entry.sessionId, input.workspaceId, input.cli, input.model ?? null, now);
-        input.rdb.prepare(`UPDATE chat_session SET session_id = ? WHERE id = ?`).run(entry.sessionId, input.chatSessionId);
+      input.rdb.prepare(`UPDATE chat_session SET session_id = ? WHERE id = ?`).run(entry.sessionId, input.chatSessionId);
+      }
+      if (input.attachments !== undefined && input.attachments.length > 0) {
+        bindAttachmentsToSession(input.rdb, input.workspaceId, entry.sessionId, input.attachments.map((item) => item.id), now);
       }
       input.rdb.prepare(
         `INSERT INTO chat_run (id, chat_session_id, prompt, status, created_at) VALUES (?, ?, ?, 'queued', ?)`,
@@ -129,6 +143,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
         prompt: input.prompt,
         model: input.model,
         adapterSessionId,
+        attachments: input.attachments?.map(({ path, mimeType }) => ({ path, mimeType })),
       });
     } catch (err) {
       finalize(entry, { exitCode: 1, adapterSessionId: null }, err instanceof Error ? err.message : String(err));

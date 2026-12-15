@@ -16,6 +16,8 @@ import type { Db } from '../../db/connection.js';
 import { ApiError, ConflictError, NotFoundError, ValidationError } from '../../errors.js';
 import { getCachedClis } from '../../services/cliDetect.js';
 import { createChatRunner, type ChatRunner } from '../../services/chatRunner.js';
+import { getWorkspaceAttachment } from '../../db/repos/attachment.js';
+import type { AttachmentStore } from '../../services/attachments.js';
 import { zhZodIssue } from '../zod.js';
 
 export interface ChatRouterDeps {
@@ -26,6 +28,8 @@ export interface ChatRouterDeps {
   /** 未知工作区 404；归档 409 */
   requireWorkspaceRow: (workspaceId: string) => { id: string; path: string; dbMode: string };
   dbForWorkspace: (workspaceId: string) => Db;
+  /** 卡 78654cab：聊天图片附件的文件路径解析 */
+  attachments: AttachmentStore;
 }
 
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -91,6 +95,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     workspace_id: z.string().min(1),
     content: z.string().min(1).max(8_000),
     model: z.string().min(1).optional(),
+    attachment_ids: z.array(z.string().min(1)).max(5).optional(),
   });
   const stopSchema = z.object({ workspace_id: z.string().min(1) });
   /** 卡 30827ee1/f57aac5a：会话 meta 局部更新（重命名/归档/置顶/换模型）；部分更新语义，全空 400 */
@@ -196,6 +201,16 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       ).get(chat.id) as { n: number };
       if (busy.n > 0) throw new ConflictError('上一轮对话还在进行，请等待完成或停止后再发送');
       const cwd = requireCwd(deps, workspaceId);
+      const imageMimes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+      const attachments = (body.attachment_ids ?? []).map((id) => {
+        const row = getWorkspaceAttachment(rdb, workspaceId, id);
+        if (!imageMimes.has(row.mime_type)) throw new ValidationError('聊天只支持图片附件（PNG/JPEG/WebP）');
+        return {
+          id: row.id,
+          path: deps.attachments.workspacePath(workspaceId, row.id),
+          mimeType: row.mime_type as 'image/png' | 'image/jpeg' | 'image/webp',
+        };
+      });
       const { runId } = runner.start({
         rdb,
         chatSessionId: chat.id,
@@ -204,6 +219,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         cli: chat.agent_cli,
         model: body.model ?? chat.model ?? undefined,
         cwd,
+        attachments,
       });
       res.status(201).json({ run_id: runId });
     })().catch(next);

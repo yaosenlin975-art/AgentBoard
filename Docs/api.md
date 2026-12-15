@@ -71,7 +71,7 @@
 | 方法 路径 | 请求 | 响应 | 错误 | 源 |
 | --- | --- | --- | --- | --- |
 | `POST /api/workspaces/:workspaceId/attachments` | raw bytes；`Content-Type: image/png\|image/jpeg\|image/webp`；可选 `X-File-Name`（仅保存清理后的文件名） | 201 `{ id, workspace_id, file_name, mime_type, size_bytes, status: 'staged', expires_at, download_url }`；响应不含存储键或路径 | 404 工作空间不存在；400 `ATTACHMENT_INVALID_IMAGE`；413 `ATTACHMENT_TOO_LARGE` / `ATTACHMENT_QUOTA_EXCEEDED` | routes.ts |
-| `GET /api/workspaces/:workspaceId/attachments/:attachmentId` | — | staged 图片原始字节；仅同 Workspace 且暂存未过期时可读取 | 404 图片/工作空间不存在；410 `ATTACHMENT_EXPIRED` | routes.ts |
+| `GET /api/workspaces/:workspaceId/attachments/:attachmentId` | — | staged / attached 附件原始字节；同 Workspace 且 staged 未过期时可读取（聊天消息 markdown URL 绑定会话后仍可显示，78654cab） | 404 图片/工作空间不存在；410 `ATTACHMENT_EXPIRED` | routes.ts |
 | `GET /api/issues/:id/attachments/:attachmentId` | — | attached 图片原始字节；附件必须关联此 Issue 的评论 | 404 任务或图片不存在 | routes.ts |
 
 ### 工作区库下沉（STORE-2a/3a，`/api/workspaces/:id/db*`，类型 `packages/shared/src/workspaceLocalize.ts`）
@@ -1089,3 +1089,7 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 ## 24. 智能体人设 personas —— 已下线（f339eb31）
 
 `/api/personas*`、`/api/cli-capabilities`、`services/personaDraft.ts` / `personaInjection.ts` 与 `PATCH /api/sessions/:id` 的 persona 注入四字段已移除（404）。`personas` 表与迁移保留作历史数据；任务卡智能创建（`DraftRunner` / `POST /api/issues/draft`）不受影响，仍在线。
+
+## 25. chat 私聊域图片附件（78654cab）
+
+`POST /api/chat/sessions/:id/messages` body 在 `workspace_id` / `content`（≤8 000 字符）/ `model` 之外接受 `attachment_ids?: string[]`（≤5，本工作区 staged 附件且 MIME 为 `image/png|jpeg|webp`，否则 400；未知 id 404、过期 410、已绑定 409）。消息 content 中的 markdown 图片 tag（`![名称](download_url)`）保持文字/图片顺序并按既有 markdown 渲染；服务端把附件按 `session_attachment.position` 绑定到会话（staged→attached，暂存清理不再回收），并把 `{path, mimeType}` 传给适配器 `runTurn({ attachments })` 投递图片字节；适配器不支持图片输入时按其既有断言报错，错误照常落库。chatRoutes.ts / chatRunner.ts。

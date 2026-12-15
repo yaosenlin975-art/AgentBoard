@@ -141,6 +141,45 @@ describe('chat 私聊域 REST', () => {
     expect(run.status).toBe('cancelled');
   });
 });
+
+describe('卡 78654cab：聊天图片附件完整投递', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 7)]);
+
+  async function uploadImage(): Promise<{ id: string; download_url: string }> {
+    const res = await request(app).post(`/api/workspaces/${ws}/attachments`)
+      .set('Content-Type', 'image/png').set('X-File-Name', 'screenshot.png').send(PNG);
+    expect(res.status).toBe(201);
+    return res.body;
+  }
+
+  it('attachment_ids → runner 收到图片附件并绑定会话（staged→attached）', async () => {
+    const { body: chat } = await createSession();
+    const att = await uploadImage();
+    const sent = await request(app).post(`/api/chat/sessions/${chat.id}/messages`)
+      .send({ workspace_id: ws, content: `看图 ![截图.png](${att.download_url})`, attachment_ids: [att.id] });
+    expect(sent.status).toBe(201);
+    await settle();
+    expect(adapter.calls[0]!.attachments).toEqual([{ path: expect.stringContaining('attachments'), mimeType: 'image/png' }]);
+    const bound = t.db.prepare('SELECT attachment_id, position FROM session_attachment ORDER BY position').all() as Array<{ attachment_id: string }>;
+    expect(bound.map((row) => row.attachment_id)).toEqual([att.id]);
+    const row = t.db.prepare('SELECT status FROM attachment WHERE id = ?').get(att.id) as { status: string };
+    expect(row.status).toBe('attached');
+  });
+
+  it('非图片附件 400、未知附件 id 404，均不起轮', async () => {
+    const { body: chat } = await createSession();
+    const file = await request(app).post(`/api/workspaces/${ws}/attachments`)
+      .set('Content-Type', 'text/plain').set('X-File-Name', 'a.txt').send(Buffer.from('hello'));
+    expect(file.status).toBe(201);
+    const rejected = await request(app).post(`/api/chat/sessions/${chat.id}/messages`)
+      .send({ workspace_id: ws, content: 'x', attachment_ids: [file.body.id] });
+    expect(rejected.status).toBe(400);
+    const missing = await request(app).post(`/api/chat/sessions/${chat.id}/messages`)
+      .send({ workspace_id: ws, content: 'x', attachment_ids: ['no-such-id'] });
+    expect(missing.status).toBe(404);
+    expect(adapter.calls).toHaveLength(0);
+  });
+});
 /**
  * 卡 77d1a6b5：左栏会话抽屉数据面。
  * 1) GET /api/chat/sessions/all——跨工作区聚合（每工作区库各查一份），created_at 倒序；
