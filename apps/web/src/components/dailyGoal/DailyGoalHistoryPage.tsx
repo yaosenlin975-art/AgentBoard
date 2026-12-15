@@ -1,0 +1,113 @@
+/**
+ * 今日目标回看页（/daily-goal）：按日期查看、补记、修改、勾选与删除。
+ * 复用 DailyGoalList 与 useDailyGoals；新增与勾选的写入日期一律取当前选中日期。
+ */
+import { useState } from 'react';
+import { entriesForDate, useLocalToday } from '../../lib/dailyGoal';
+import { DailyGoalList } from './DailyGoalList';
+import { useDailyGoals } from './useDailyGoals';
+
+function shiftDate(date: string, days: number): string {
+  const [year, month, day] = date.split('-').map(Number);
+  if (!year || !month || !day) return date;
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+const STEP_BUTTON_CLASS =
+  'shrink-0 rounded border border-hairline px-2 py-1 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent';
+
+export function DailyGoalHistoryPage() {
+  const today = useLocalToday();
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const viewDate = pickedDate ?? today;
+  const { store, add, setText, toggle, remove } = useDailyGoals(viewDate);
+  const count = entriesForDate(store.entries, viewDate).length;
+
+  return (
+    <div data-testid="daily-goal-history-page" className="min-h-screen bg-surface-page text-ink">
+      <main className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-6 sm:px-6">
+        <header className="flex flex-wrap items-center gap-2">
+          <h1 className="m-0 text-base font-semibold text-ink">今日目标回看</h1>
+          <a
+            href="/"
+            data-testid="daily-goal-history-back"
+            className="ml-auto shrink-0 text-xs text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            返回主页
+          </a>
+        </header>
+        <section
+          aria-label="按日期回看今日目标"
+          className="rounded-xl border border-hairline bg-surface-card p-3"
+        >
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 className="m-0 shrink-0 text-sm font-semibold text-ink">选择日期</h2>
+            <span
+              data-testid="daily-goal-history-count"
+              className="shrink-0 rounded-full bg-surface-raised px-1.5 py-0.5 text-[11px] text-ink-2"
+            >
+              {count}
+            </span>
+            {viewDate === today && (
+              <span
+                data-testid="daily-goal-history-today"
+                className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent"
+              >
+                今天
+              </span>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="daily-goal-history-prev"
+                aria-label="前一天"
+                className={STEP_BUTTON_CLASS}
+                onClick={() => setPickedDate(shiftDate(viewDate, -1))}
+              >
+                前一天
+              </button>
+              <input
+                type="date"
+                data-testid="daily-goal-history-date"
+                aria-label="查看日期"
+                value={viewDate}
+                onChange={(event) => {
+                  if (event.target.value !== '') setPickedDate(event.target.value);
+                }}
+                className="rounded border border-hairline bg-surface-card px-1.5 py-1 text-xs text-ink focus-visible:outline-2 focus-visible:outline-accent"
+              />
+              <button
+                type="button"
+                data-testid="daily-goal-history-next"
+                aria-label="后一天"
+                className={STEP_BUTTON_CLASS}
+                onClick={() => setPickedDate(shiftDate(viewDate, 1))}
+              >
+                后一天
+              </button>
+              {viewDate !== today && (
+                <button
+                  type="button"
+                  data-testid="daily-goal-history-reset"
+                  className={STEP_BUTTON_CLASS}
+                  onClick={() => setPickedDate(null)}
+                >
+                  回到今天
+                </button>
+              )}
+            </div>
+          </div>
+          <DailyGoalList
+            entries={store.entries}
+            viewDate={viewDate}
+            onAdd={(text) => add(text, viewDate)}
+            onToggle={(id) => toggle(id, viewDate)}
+            onEditText={setText}
+            onRemove={remove}
+            emptyText={`${viewDate} 没有目标`}
+          />
+        </section>
+      </main>
+    </div>
+  );
+}
