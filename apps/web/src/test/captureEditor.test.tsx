@@ -160,7 +160,8 @@ describe('回归属性：选区指针同步与落笔选中（ea74a4c5）', () =>
     view.unmount();
   });
 
-  it.each(['pen', 'ellipse', 'rect', 'arrow', 'text'])('%s 落笔立即选中并回到选择工具', (tool) => {
+  // 卡 35636ebe：涂鸦/框选/箭头/文字落成后留在当前工具，方便连续标注（不再自动回选择工具）。
+  it.each(['pen', 'ellipse', 'rect', 'arrow', 'text'])('%s 落笔后留在当前工具', (tool) => {
     renderEditor();
     fireEvent.click(screen.getByTestId(`capture-tool-${tool}`));
     if (tool === 'text') {
@@ -168,8 +169,20 @@ describe('回归属性：选区指针同步与落笔选中（ea74a4c5）', () =>
       fireEvent.change(screen.getByTestId('capture-editor-text-input'), { target: { value: 'text' } });
       fireEvent.keyDown(screen.getByTestId('capture-editor-text-input'), { key: 'Enter' });
     } else dragOnCanvas([100, 100], [200, 200]);
-    expect(screen.getByTestId('capture-selection-box')).toBeInTheDocument();
+    expect(screen.getByTestId(`capture-tool-${tool}`)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('capture-tool-select')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('画笔连续绘制两次不用重点工具；主动点选择工具仍能切回光标', () => {
+    renderEditor();
+    fireEvent.click(screen.getByTestId('capture-tool-pen'));
+    dragOnCanvas([60, 60], [120, 120]);
+    expect(screen.getByTestId('capture-tool-pen')).toHaveAttribute('aria-pressed', 'true');
+    dragOnCanvas([140, 140], [200, 200]);
+    expect(context.calls.filter((c) => c.startsWith('lineTo')).length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByTestId('capture-tool-select'));
     expect(screen.getByTestId('capture-tool-select')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('capture-tool-pen')).toHaveAttribute('aria-pressed', 'false');
   });
 });
 
@@ -294,8 +307,7 @@ describe('文字工具（第 4 条）', () => {
     fireEvent.blur(screen.getByTestId('capture-editor-text-input'));
     expect(annotationCalls()).toContain('fillText 失焦提交 300,320 #ef4444');
 
-    // 卡 ea74a4c5：落成后自动回到选择工具，再画文字需重新点文字工具。
-    fireEvent.click(screen.getByTestId('capture-tool-text'));
+    // 卡 35636ebe：落成后仍停在文字工具，无需再点一次（重复点击也保持文字工具）。
     pointer(canvas(), 'pointerDown', 400, 400);
     fireEvent.change(screen.getByTestId('capture-editor-text-input'), { target: { value: '   ' } });
     fireEvent.keyDown(screen.getByTestId('capture-editor-text-input'), { key: 'Enter' });
@@ -319,7 +331,8 @@ describe('选中与调整（第 3 条）', () => {
   function drawRect() {
     fireEvent.click(screen.getByTestId('capture-tool-rect'));
     dragOnCanvas([100, 100], [200, 200]);
-    // 卡 ea74a4c5：落笔即选中并自动回到选择工具，无需再点选择按钮。
+    // 卡 35636ebe：落成后停在框选工具，要选中/拖动标注需显式点选择工具。
+    fireEvent.click(screen.getByTestId('capture-tool-select'));
   }
 
   it('选择工具点中标注出现选中浮层，点空白取消选中', () => {

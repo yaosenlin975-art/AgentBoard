@@ -259,7 +259,7 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
       }
       if (draft === null) return;
       editor.add(draft);
-      setTool(null);
+      // 卡 35636ebe：落成后留在当前涂鸦工具，方便连续标注；切工具仍由工具栏显式操作。
       setDraft(null);
       return;
     }
@@ -280,8 +280,7 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
         lineWidth: stroke,
         fontSize: Math.max(12, Math.round(TEXT_SIZE_CSS / (scaleX || 1))),
       });
-      // 卡 ea74a4c5：文字与拖拽工具同口径——落成即选中并回到选择工具。
-      setTool(null);
+      // 卡 35636ebe：文字落成也留在文字工具（与画笔/框选同口径），不再自动回选择工具。
     }
     setEditing(null);
   };
