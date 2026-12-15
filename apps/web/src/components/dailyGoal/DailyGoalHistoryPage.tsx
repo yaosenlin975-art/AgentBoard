@@ -13,13 +13,18 @@ function shiftDate(date: string, days: number): string {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
+/** 回看页只能看 ≤ 今天：任何入口传入的未来日期都夹紧到今天。 */
+function clampToToday(date: string, today: string): string {
+  return date > today ? today : date;
+}
+
 const STEP_BUTTON_CLASS =
-  'shrink-0 rounded border border-hairline px-2 py-1 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent';
+  'shrink-0 rounded border border-hairline px-2 py-1 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50';
 
 export function DailyGoalHistoryPage() {
   const today = useLocalToday();
   const [pickedDate, setPickedDate] = useState<string | null>(null);
-  const viewDate = pickedDate ?? today;
+  const viewDate = pickedDate === null ? today : clampToToday(pickedDate, today);
   const { store, add, setText, toggle, remove } = useDailyGoals(viewDate);
   const count = entriesForDate(store.entries, viewDate).length;
 
@@ -62,7 +67,7 @@ export function DailyGoalHistoryPage() {
                 data-testid="daily-goal-history-prev"
                 aria-label="前一天"
                 className={STEP_BUTTON_CLASS}
-                onClick={() => setPickedDate(shiftDate(viewDate, -1))}
+                onClick={() => setPickedDate(clampToToday(shiftDate(viewDate, -1), today))}
               >
                 前一天
               </button>
@@ -71,8 +76,9 @@ export function DailyGoalHistoryPage() {
                 data-testid="daily-goal-history-date"
                 aria-label="查看日期"
                 value={viewDate}
+                max={today}
                 onChange={(event) => {
-                  if (event.target.value !== '') setPickedDate(event.target.value);
+                  if (event.target.value !== '') setPickedDate(clampToToday(event.target.value, today));
                 }}
                 className="rounded border border-hairline bg-surface-card px-1.5 py-1 text-xs text-ink focus-visible:outline-2 focus-visible:outline-accent"
               />
@@ -81,7 +87,10 @@ export function DailyGoalHistoryPage() {
                 data-testid="daily-goal-history-next"
                 aria-label="后一天"
                 className={STEP_BUTTON_CLASS}
-                onClick={() => setPickedDate(shiftDate(viewDate, 1))}
+                disabled={viewDate >= today}
+                onClick={() => {
+                  if (viewDate < today) setPickedDate(shiftDate(viewDate, 1));
+                }}
               >
                 后一天
               </button>

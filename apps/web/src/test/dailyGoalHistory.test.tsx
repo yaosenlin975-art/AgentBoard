@@ -1,5 +1,5 @@
 /**
- * 今日目标回看页（/daily-goal）：日期选择、按日期补记/勾选/改字/删除与主页入口可达。
+ * 今日目标回看页（/daily-goal）：日期选择（上限今天）、按日期补记/勾选/改字/删除与主页入口可达。
  * 日期通过系统时间注入；存储走 jsdom localStorage，与真实页面同一路径。
  */
 import { readFileSync } from 'node:fs';
@@ -164,44 +164,81 @@ describe('DailyGoalHistoryPage（回看页）', () => {
     expect(screen.queryByTestId('daily-goal-item-old')).not.toBeInTheDocument();
   });
 
-  it('前一天/后一天可跨年切换，可选未来日期补记，回到今天恢复默认视图', () => {
+  it('日期上限为今天：max=今天，选中今天时后一天禁用，直接输入未来日期被夹紧到今天', () => {
     render(<DailyGoalHistoryPage />);
+    const dateInput = screen.getByTestId('daily-goal-history-date');
+    const next = screen.getByTestId('daily-goal-history-next');
+
+    expect(dateInput).toHaveAttribute('max', TODAY);
+    expect(next).toBeDisabled();
+    fireEvent.click(next);
+    expect(dateInput).toHaveValue(TODAY);
+
+    // 从今天直接改输入到未来：夹紧到今天，仍处于今天视图。
+    pickDate('2026-12-16');
+    expect(dateInput).toHaveValue(TODAY);
+    expect(screen.getByTestId('daily-goal-history-today')).toHaveTextContent('今天');
+    expect(next).toBeDisabled();
+    expect(screen.queryByTestId('daily-goal-history-reset')).not.toBeInTheDocument();
+
+    // 从过去日期直接改输入到未来：同样夹紧到今天，不能借输入框进入未来。
+    pickDate('2026-12-10');
+    expect(dateInput).toHaveValue('2026-12-10');
+    expect(next).toBeEnabled();
+    pickDate('2027-01-01');
+    expect(dateInput).toHaveValue(TODAY);
+    expect(screen.getByTestId('daily-goal-history-today')).toHaveTextContent('今天');
+    expect(next).toBeDisabled();
+    expect(stored().entries).toEqual([]);
+  });
+
+  it('过去日期可跨年切换并补记，后一天最多到今天就禁用，回到今天恢复默认视图', () => {
+    render(<DailyGoalHistoryPage />);
+    const dateInput = screen.getByTestId('daily-goal-history-date');
+    const next = screen.getByTestId('daily-goal-history-next');
 
     fireEvent.click(screen.getByTestId('daily-goal-history-prev'));
-    expect(screen.getByTestId('daily-goal-history-date')).toHaveValue('2026-12-14');
+    expect(dateInput).toHaveValue('2026-12-14');
+    expect(next).toBeEnabled();
     addGoal('昨天补记');
 
-    pickDate('2026-12-31');
-    fireEvent.click(screen.getByTestId('daily-goal-history-next'));
-    expect(screen.getByTestId('daily-goal-history-date')).toHaveValue('2027-01-01');
-    addGoal('跨年计划');
+    // 跨年回退：2026-01-01 的前一天是 2025-12-31，仍可补记到所看日期。
+    pickDate('2026-01-01');
+    fireEvent.click(screen.getByTestId('daily-goal-history-prev'));
+    expect(dateInput).toHaveValue('2025-12-31');
+    addGoal('跨年补记');
+    expect(screen.getAllByTestId(/^daily-goal-item-/)).toHaveLength(1);
 
-    // 未来日期视图：当天补记不超时，之前未完成的条目延续并超时。
-    const futureRows = screen.getAllByTestId(/^daily-goal-item-/);
-    expect(futureRows).toHaveLength(2);
-    const crossYearId = rowIdForText('跨年计划');
+    fireEvent.click(next);
+    expect(dateInput).toHaveValue('2026-01-01');
+    fireEvent.click(screen.getByTestId('daily-goal-history-reset'));
+    expect(dateInput).toHaveValue(TODAY);
+    expect(screen.getByTestId('daily-goal-history-today')).toHaveTextContent('今天');
+    expect(screen.queryByTestId('daily-goal-history-reset')).not.toBeInTheDocument();
+
+    const crossYearId = rowIdForText('跨年补记');
     const yesterdayId = rowIdForText('昨天补记');
     expect(crossYearId).not.toBeNull();
     expect(yesterdayId).not.toBeNull();
-    expect(screen.getByTestId(`daily-goal-item-${crossYearId}`)).toHaveAttribute('data-overdue', 'false');
+    expect(screen.getByTestId(`daily-goal-item-${crossYearId}`)).toHaveAttribute('data-overdue', 'true');
     expect(screen.getByTestId(`daily-goal-item-${yesterdayId}`)).toHaveAttribute('data-overdue', 'true');
+    expect(screen.getByTestId(`daily-goal-overdue-${crossYearId}`)).toHaveTextContent('超时');
 
     const dates = stored().entries.map((entry) => [entry.text, entry.createdDate]);
     expect(dates).toEqual([
       ['昨天补记', '2026-12-14'],
-      ['跨年计划', '2027-01-01'],
+      ['跨年补记', '2025-12-31'],
     ]);
 
+    // 从昨天点后一天到今天就禁用，再点也不能越过今天。
     fireEvent.click(screen.getByTestId('daily-goal-history-prev'));
-    expect(screen.getByTestId('daily-goal-history-date')).toHaveValue('2026-12-31');
-
-    fireEvent.click(screen.getByTestId('daily-goal-history-reset'));
-    expect(screen.getByTestId('daily-goal-history-date')).toHaveValue(TODAY);
-    expect(screen.getByTestId('daily-goal-history-today')).toHaveTextContent('今天');
-    expect(screen.queryByTestId('daily-goal-history-reset')).not.toBeInTheDocument();
-    expect(screen.getAllByTestId(/^daily-goal-item-/)).toHaveLength(1);
-    expect(screen.getByTestId(`daily-goal-item-${yesterdayId}`)).toHaveAttribute('data-overdue', 'true');
-    expect(rowIdForText('跨年计划')).toBeNull();
+    expect(dateInput).toHaveValue('2026-12-14');
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    expect(dateInput).toHaveValue(TODAY);
+    expect(next).toBeDisabled();
+    fireEvent.click(next);
+    expect(dateInput).toHaveValue(TODAY);
   });
 
   it('主页「查看全部」指向 /daily-goal，main.tsx 注册独立路由且页面在 /daily-goal 可达', () => {
