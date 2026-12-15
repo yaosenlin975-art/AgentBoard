@@ -112,7 +112,7 @@ export function NewIssueWindow() {
           <NewIssueDialog open standalone workspaceId={workspaceId ?? ''} onClose={onClose}
             workspaceReady={workspaceId !== null && workspaceId !== ''}
             parentIssueId={request.parentIssueId} parentIssueTitle={request.parentIssueTitle}
-            initialMode={request.mode} allowDispatch={request.allowDispatch} />
+            initialMode={request.mode} allowDispatch={request.allowDispatch} crossWindowToast allowCreateAnother />
         )}
       </main>
     </ToastProvider>

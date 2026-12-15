@@ -14,7 +14,7 @@ import { useClis } from '../../api/clis';
 import { createIssue, dispatchIssue } from '../../api/endpoints';
 import { useWorkspaceLabels } from '../../api/workspaceLabels';
 import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
-import { useToast } from '../../lib/toast';
+import { postToastToOtherWindows, useToast } from '../../lib/toast';
 import { MAX_DRAFT_ATTACHMENTS, MAX_ATTACHMENT_BYTES, collectDraftAttachments, filesFromClipboard, filesFromDataTransfer, imageMarkdown, insertImageMarkdown, removeImageMarkdown, replaceImageMarkdown, isImageMime } from '../../lib/imageDraft';
 import {
   ADAPTER_LABEL,
@@ -95,12 +95,22 @@ export interface NewIssueDialogProps {
   initialImage?: File | null;
   extraFields?: ReactNode;
   allowDispatch?: boolean;
+  /**
+   * 卡 140e1928：本表单挂在会被销毁的窗口（/new-issue 浮窗）时，成功提示改投主窗展示，
+   * 否则 toast 会随窗口一起消失。浏览器 Modal 内保持窗口内自弹。
+   */
+  crossWindowToast?: boolean;
+  /**
+   * 卡 5c4ed94a：给可复用的浮窗加「创建并继续」——提交成功后清空表单但保留窗口与目标工作区，
+   * 便于连续录入多张卡；缺省只保留常规单个提交按钮。
+   */
+  allowCreateAnother?: boolean;
 }
 
 export function NewIssueDialog({
   open, workspaceId, workspaceReady = true, parentIssueId = null, parentIssueTitle, onClose,
   standalone = false, closeOnEscape = true, initialMode = 'manual', initialDescription = '',
-  initialImage = null, extraFields, allowDispatch = false,
+  initialImage = null, extraFields, allowDispatch = false, crossWindowToast = false, allowCreateAnother = false,
 }: NewIssueDialogProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -149,6 +159,9 @@ export function NewIssueDialog({
   const cancelRef = useRef(false);
   // ---- MULTI-DRAFT（6a59ef60）：多条需求 → 多张可编辑卡，逐张取消/创建（共享实现见 lib/draftCards） ----
   const dispatchRequested = useRef(false);
+  /** 卡 5c4ed94a：「创建并继续」把本次提交标记为留窗，成功分支据此不关窗、只清表。 */
+  const keepOpenRef = useRef(false);
+  const titleElRef = useRef<HTMLInputElement | null>(null);
   const draftCards = useDraftCards({
     workspaceId: targetWorkspace,
     priority: draftPriority === '' ? priority : draftPriority,
@@ -368,8 +381,14 @@ export function NewIssueDialog({
     onSuccess: async (_issue, variables) => {
       await queryClient.invalidateQueries({ queryKey: ['issues', targetWorkspace] });
       // 卡 f85793f0：手动建单成功 toast；variables.title 是重置前的用户输入。
-      toast.success(`「${truncateTitle(variables.title)}」任务创建完成`);
+      // 卡 140e1928：浮窗分支改投主窗，避免提示跟着销毁的浮窗一起消失。
+      // 卡 5c4ed94a：本次提交来自「创建并继续」→ 成功分支只清表、不关窗。
+      const keepOpen = keepOpenRef.current;
+      keepOpenRef.current = false;
+      const created = `「${truncateTitle(variables.title)}」任务创建完成`;
       await queryClient.invalidateQueries({ queryKey: ['issues', workspaceId] });
+      if (crossWindowToast) postToastToOtherWindows(created);
+      else toast.success(created);
       setTitle('');
       setDescription('');
       setPriority('中');
@@ -381,9 +400,17 @@ export function NewIssueDialog({
       clearImages();
       draftKeyRef.current = crypto.randomUUID();
       setError(null);
+      if (keepOpen) {
+        titleElRef.current?.focus();
+        return;
+      }
       onClose();
     },
-    onError: (e) => setError(e instanceof Error ? e.message : '创建失败'),
+    onError: (e) => {
+      // 卡 5c4ed94a：失败保留输入，也不把下一次常规提交误判成「创建并继续」。
+      keepOpenRef.current = false;
+      setError(e instanceof Error ? e.message : '创建失败');
+    },
   });
 
   /** 当前所选执行方式在本机是否可用（按 /api/clis 实时判断；列表未回来时不判不可用） */
@@ -522,6 +549,7 @@ export function NewIssueDialog({
       <label className="block text-sm">
         <span className="mb-1 block text-neutral-600 dark:text-neutral-300">标题</span>
         <input
+          ref={titleElRef}
           data-testid="new-issue-title"
           aria-label="标题"
           value={title}
@@ -858,6 +886,18 @@ export function NewIssueDialog({
                 className="rounded bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink ab-transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 创建任务
+              </button>
+            )}
+            {mode === 'manual' && allowCreateAnother && (
+              <button
+                type="submit"
+                data-testid="new-issue-create-another"
+                onClick={() => { keepOpenRef.current = true; }}
+                disabled={!targetWorkspace || !canSubmit}
+                title={submitDisabledReason ?? '创建后不关闭浮窗，继续录下一张'}
+                className={BUTTON_SECONDARY}
+              >
+                创建并继续
               </button>
             )}
             {mode === 'manual' && submitDisabledReason !== null && (
