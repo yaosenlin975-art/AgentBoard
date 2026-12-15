@@ -2,7 +2,7 @@
  * 待决策区范围（PERM-2 / P5）：当前工作区 vs 所有可访问工作区。
  *
  * 与知识库范围、形态/主题等设置**独立持久化**（不同 localStorage 键），互不影响。
- * 非法/损坏值一律回落「当前工作区」，避免把无效范围带进 UI 或请求。
+ * 非法/损坏值一律回落默认范围「所有工作区」（卡 fa4eb05c），避免把无效范围带进 UI 或请求。
  * 纯逻辑 + 存储读写，不依赖 React；storage 可注入便于单测。
  *
  * DEC-BADGE：待决策列表与侧栏徽标必须共用同一份范围，所以这里额外提供
@@ -28,14 +28,14 @@ export function isDecisionsScope(value: unknown): value is DecisionsScope {
   return value === 'workspace' || value === 'all';
 }
 
-/** 读取记忆范围：无记录 / 非法值 / 存储不可用 → workspace */
+/** 读取记忆范围：无记录 / 非法值 / 存储不可用 → all（默认「所有工作区」，卡 fa4eb05c） */
 export function resolveDecisionsScope(storage: ReadStorage | null = browserStorage()): DecisionsScope {
-  if (storage === null) return 'workspace';
+  if (storage === null) return 'all';
   try {
     const raw = storage.getItem(DECISIONS_SCOPE_KEY);
-    return isDecisionsScope(raw) ? raw : 'workspace';
+    return isDecisionsScope(raw) ? raw : 'all';
   } catch {
-    return 'workspace';
+    return 'all';
   }
 }
 
@@ -65,12 +65,12 @@ export function readDecisionsScopeSnapshot(): DecisionsScope {
   if (storage !== null) {
     try {
       const raw = storage.getItem(DECISIONS_SCOPE_KEY);
-      return isDecisionsScope(raw) ? raw : 'workspace';
+      if (isDecisionsScope(raw)) return raw;
     } catch {
       // 读失败 → 落到会话内兜底
     }
   }
-  return memoryScope ?? 'workspace';
+  return memoryScope ?? 'all';
 }
 
 /** 订阅范围变更（列表与侧栏徽标共用，禁止各自维护一份） */

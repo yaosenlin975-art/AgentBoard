@@ -908,6 +908,13 @@ describe('P8 三处互跳', () => {
 });
 
 describe('P5 跨区范围', () => {
+  /**
+   * 默认范围已改为「所有工作区」（卡 fa4eb05c）：本组里验证「本区口径」的用例显式持久化 workspace，
+   * 默认值本身由「默认『所有工作区』」用例覆盖。
+   */
+  beforeEach(() => {
+    localStorage.setItem(DECISIONS_SCOPE_KEY, 'workspace');
+  });
   const CAPS_ALL = {
     can_answer: true,
     can_revise: true,
@@ -953,7 +960,21 @@ describe('P5 跨区范围', () => {
 
   const activeCall = (calls: string[]) => calls.find((query) => !query.includes('state=answered')) ?? '';
 
-  it('默认当前工作区：请求带 workspace_id 且不带 scope；本区卡不显示工作区 chip', async () => {
+  it('默认「所有工作区」：无持久化值时状态为 all、请求 scope=accessible 且不带 workspace_id', async () => {
+    localStorage.removeItem(DECISIONS_SCOPE_KEY);
+    const calls: string[] = [];
+    server.use(scopedHandler(calls, [homeItem], [homeItem, crossItem]));
+    renderWithQuery(<DecisionsView />);
+    await screen.findByTestId('decision-item-p5-cross');
+
+    expect(screen.getByTestId('decisions-scope')).toHaveValue('all');
+    const query = activeCall(calls);
+    expect(query).toContain('scope=accessible');
+    expect(query).not.toContain('workspace_id=');
+    expect(screen.getByTestId('decision-workspace-p5-cross')).toHaveTextContent('设计区');
+  });
+
+  it('显式「当前工作区」被保留：请求带 workspace_id 且不带 scope；本区卡不显示工作区 chip', async () => {
     const calls: string[] = [];
     server.use(scopedHandler(calls, [homeItem], [homeItem, crossItem]));
     renderWithQuery(<DecisionsView />);
@@ -1033,19 +1054,22 @@ describe('P5 跨区范围', () => {
     expect(screen.getByTestId('decisions-empty').textContent).not.toContain('其它工作区');
   });
 
-  it('范围独立持久化：非法值回落、写入专用 key、知识库 key 不受影响', async () => {
+  it('范围独立持久化：非法值回落「所有工作区」、写入专用 key、知识库 key 不受影响', async () => {
     localStorage.setItem(KNOWLEDGE_SCOPE_KEY, 'last-visited');
     localStorage.setItem(DECISIONS_SCOPE_KEY, 'bogus');
     const calls: string[] = [];
     server.use(scopedHandler(calls, [homeItem], [homeItem, crossItem]));
     renderWithQuery(<DecisionsView />);
-    await screen.findByTestId('decision-item-p5-home');
-
-    expect(screen.getByTestId('decisions-scope')).toHaveValue('workspace');
-    fireEvent.change(screen.getByTestId('decisions-scope'), { target: { value: 'all' } });
     await screen.findByTestId('decision-item-p5-cross');
 
-    expect(localStorage.getItem(DECISIONS_SCOPE_KEY)).toBe('all');
+    // 损坏值不写回存储，只在读取时回落默认范围
+    expect(screen.getByTestId('decisions-scope')).toHaveValue('all');
+    expect(activeCall(calls)).toContain('scope=accessible');
+
+    fireEvent.change(screen.getByTestId('decisions-scope'), { target: { value: 'workspace' } });
+    await screen.findByTestId('decision-item-p5-home');
+
+    expect(localStorage.getItem(DECISIONS_SCOPE_KEY)).toBe('workspace');
     expect(localStorage.getItem(KNOWLEDGE_SCOPE_KEY)).toBe('last-visited');
   });
 
@@ -1149,19 +1173,20 @@ describe('P5 跨区范围', () => {
     },
   );
 
-  it('读取/写入纯函数：无记录与非法值回落 workspace，storage 不可用不抛错', () => {
+  it('读取/写入纯函数：无记录、非法值与 storage 不可用均回落「所有工作区」，写入不抛错', () => {
     const store = new Map<string, string>();
     const read = { getItem: (key: string) => store.get(key) ?? null };
     const write = { setItem: (key: string, value: string) => void store.set(key, value) };
 
-    expect(resolveDecisionsScope(read)).toBe('workspace');
-    persistDecisionsScope('all', write);
-    expect(store.get(DECISIONS_SCOPE_KEY)).toBe('all');
+    // 卡 fa4eb05c：无显式范围时默认跨区，而不是本区
     expect(resolveDecisionsScope(read)).toBe('all');
+    persistDecisionsScope('workspace', write);
+    expect(store.get(DECISIONS_SCOPE_KEY)).toBe('workspace');
+    expect(resolveDecisionsScope(read)).toBe('workspace');
 
     store.set(DECISIONS_SCOPE_KEY, 'everything');
-    expect(resolveDecisionsScope(read)).toBe('workspace');
-    expect(resolveDecisionsScope(null)).toBe('workspace');
+    expect(resolveDecisionsScope(read)).toBe('all');
+    expect(resolveDecisionsScope(null)).toBe('all');
     expect(() => persistDecisionsScope('all', null)).not.toThrow();
   });
 
