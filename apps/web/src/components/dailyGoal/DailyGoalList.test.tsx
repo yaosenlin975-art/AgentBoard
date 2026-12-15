@@ -2,7 +2,7 @@
  * 今日目标共享列表与 hook：主页、浮窗、回看页复用的展示和本机状态。
  * 覆盖 §7 视图过滤/超时/写入日期规则，以及 storage/focus/visibilitychange 重读与隐私模式降级。
  */
-import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DAILY_GOALS_STORAGE_KEY,
@@ -201,5 +201,148 @@ describe('useDailyGoals（共享状态 hook）', () => {
     storage.setItem(DAILY_GOALS_STORAGE_KEY, JSON.stringify(seeded));
     act(() => { fireEvent(window, new StorageEvent('storage', { key: DAILY_GOALS_STORAGE_KEY })); });
     expect(result.current.store.entries.map((item) => item.text)).toEqual(['B']);
+  });
+
+  it('写入失败后降级内存态：focus 与 storage 重读都不覆盖已输入目标', () => {
+    const storage = memoryStorage(store([entry('seed')]));
+    vi.spyOn(storage, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded');
+    });
+    const { result } = renderHook(() => useDailyGoals(VIEW, storage));
+    act(() => result.current.add('失败后保留'));
+    expect(result.current.store.entries.map((item) => item.text)).toEqual(['目标 seed', '失败后保留']);
+
+    act(() => { fireEvent.focus(window); });
+    expect(result.current.store.entries.map((item) => item.text)).toEqual(['目标 seed', '失败后保留']);
+
+    act(() => { fireEvent(window, new StorageEvent('storage', { key: DAILY_GOALS_STORAGE_KEY })); });
+    expect(result.current.store.entries.map((item) => item.text)).toEqual(['目标 seed', '失败后保留']);
+
+    act(() => { fireEvent(document, new Event('visibilitychange')); });
+    expect(result.current.store.entries.map((item) => item.text)).toEqual(['目标 seed', '失败后保留']);
+  });
+
+  it('getItem 抛错时保留已知内存条目，且不写空库覆盖成功落盘的数据', () => {
+    const storage = memoryStorage(store([entry('seed')]));
+    const { result } = renderHook(() => useDailyGoals(VIEW, storage));
+    expect(result.current.store.entries.map((item) => item.id)).toEqual(['seed']);
+    const writesBefore = storage.writes;
+    vi.spyOn(storage, 'getItem').mockImplementation(() => {
+      throw new Error('storage denied');
+    });
+
+    act(() => { fireEvent.focus(window); });
+    expect(result.current.store.entries.map((item) => item.id)).toEqual(['seed']);
+    act(() => result.current.add('读失败后新增'));
+    expect(result.current.store.entries.map((item) => item.id)).toEqual(['seed', expect.any(String)]);
+    expect(result.current.store.entries.map((item) => item.text)).toContain('读失败后新增');
+    expect(storage.writes).toBe(writesBefore);
+  });
+
+  it('两个实例并发写入后两条都在：后写以存储当前值为基准', () => {
+    const storage = memoryStorage(store([]));
+    const first = renderHook(() => useDailyGoals(VIEW, storage));
+    const second = renderHook(() => useDailyGoals(VIEW, storage));
+    act(() => first.result.current.add('主窗目标'));
+    act(() => second.result.current.add('浮窗目标'));
+
+    expect(parseDailyGoalStore(storage.getItem(DAILY_GOALS_STORAGE_KEY)).entries.map((item) => item.text))
+      .toEqual(['主窗目标', '浮窗目标']);
+    expect(second.result.current.store.entries.map((item) => item.text)).toEqual(['主窗目标', '浮窗目标']);
+
+    act(() => { fireEvent(window, new StorageEvent('storage', { key: DAILY_GOALS_STORAGE_KEY })); });
+    expect(first.result.current.store.entries.map((item) => item.text)).toEqual(['主窗目标', '浮窗目标']);
+  });
+
+  it.each(['add', 'setText', 'toggle', 'remove'] as const)(
+    '%s 以存储当前值为基准，不覆盖另一窗口新增的条目',
+    (operation) => {
+      const storage = memoryStorage(store([entry('mine')]));
+      const { result } = renderHook(() => useDailyGoals(VIEW, storage));
+      storage.setItem(
+        DAILY_GOALS_STORAGE_KEY,
+        JSON.stringify(store([entry('mine'), entry('other')])),
+      );
+      act(() => {
+        if (operation === 'add') result.current.add('新增');
+        if (operation === 'setText') result.current.setText('mine', '改后文字');
+        if (operation === 'toggle') result.current.toggle('mine');
+        if (operation === 'remove') result.current.remove('mine');
+      });
+
+      const saved = parseDailyGoalStore(storage.getItem(DAILY_GOALS_STORAGE_KEY));
+      expect(saved.entries.map((item) => item.id)).toContain('other');
+      const mine = saved.entries.find((item) => item.id === 'mine');
+      if (operation === 'remove') {
+        expect(mine).toBeUndefined();
+        expect(saved.entries.map((item) => item.id)).toEqual(['other']);
+      } else if (operation === 'setText') {
+        expect(mine).toMatchObject({ text: '改后文字' });
+      } else if (operation === 'toggle') {
+        expect(mine).toMatchObject({ done: true });
+      } else {
+        expect(mine).toMatchObject({ text: '目标 mine' });
+      }
+      if (operation === 'add') expect(saved.entries.map((item) => item.text)).toContain('新增');
+    },
+  );
+
+  it('属性：两个实例交替执行多步增改勾删，存储始终保留双方成功写入的条目', () => {
+    const storage = memoryStorage(store([]));
+    const first = renderHook(() => useDailyGoals(VIEW, storage));
+    const second = renderHook(() => useDailyGoals(VIEW, storage));
+    const add = (hook: typeof first, text: string) => act(() => hook.result.current.add(text));
+    add(first, 'A1');
+    add(second, 'B1');
+    add(first, 'A2');
+    add(second, 'B2');
+    add(first, 'A3');
+    add(second, 'B3');
+
+    let saved = parseDailyGoalStore(storage.getItem(DAILY_GOALS_STORAGE_KEY));
+    expect(saved.entries.map((item) => item.text)).toEqual(['A1', 'B1', 'A2', 'B2', 'A3', 'B3']);
+    const idOf = (text: string) => saved.entries.find((item) => item.text === text)!.id;
+
+    act(() => second.result.current.setText(idOf('A3'), 'A3 改'));
+    act(() => second.result.current.toggle(idOf('B1')));
+    act(() => second.result.current.remove(idOf('A1')));
+
+    saved = parseDailyGoalStore(storage.getItem(DAILY_GOALS_STORAGE_KEY));
+    expect(saved.entries.map((item) => item.text)).toEqual(['B1', 'A2', 'B2', 'A3 改', 'B3']);
+    expect(saved.entries.find((item) => item.text === 'B1')).toMatchObject({ done: true, doneDate: VIEW });
+    expect(saved.entries.map((item) => item.text)).not.toContain('A1');
+  });
+
+  it('支持 Web Locks 时按同源同 key 串行完整读改写，两个实例同时写入不丢条目', async () => {
+    let tail = Promise.resolve();
+    const lockNames: string[] = [];
+    const locks = {
+      request(name: string, callback: () => unknown) {
+        lockNames.push(name);
+        const run = tail.then(callback);
+        tail = run.then(() => undefined, () => undefined);
+        return run;
+      },
+    };
+    const original = Object.getOwnPropertyDescriptor(navigator, 'locks');
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+    try {
+      const storage = memoryStorage(store([]));
+      const first = renderHook(() => useDailyGoals(VIEW, storage));
+      const second = renderHook(() => useDailyGoals(VIEW, storage));
+      act(() => first.result.current.add('主窗目标'));
+      act(() => second.result.current.add('浮窗目标'));
+
+      await waitFor(() => {
+        expect(parseDailyGoalStore(storage.getItem(DAILY_GOALS_STORAGE_KEY)).entries.map((item) => item.text))
+          .toEqual(['主窗目标', '浮窗目标']);
+      });
+      expect(lockNames.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(lockNames)).toEqual(new Set([DAILY_GOALS_STORAGE_KEY]));
+      expect(second.result.current.store.entries.map((item) => item.text)).toEqual(['主窗目标', '浮窗目标']);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'locks', original);
+      else Reflect.deleteProperty(navigator, 'locks');
+    }
   });
 });

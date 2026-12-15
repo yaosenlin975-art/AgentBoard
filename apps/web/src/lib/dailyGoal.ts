@@ -5,7 +5,7 @@
  * - 视图 V(d)（§7）：createdDate ≤ d ∧ (done=false ∨ doneDate ≥ d)，按 (createdDate, createdOrder, id) 升序。
  * - 超时 overdue(e,d) ⟺ d > createdDate ∧ done=false；仅展示态，不改存储。
  * - doneDate 一律取操作时的视图日期（§7 D2）；历史日期仍显示已完成条目（doneDate 当日含），
- *   完成日之后不再带入（修订：原 §7 I3 与视图公式冲突，按公式与 U2 执行）。
+ *   完成日之后不再带入。
  * - done 的布尔与 null 语义归一：序列化统一写 false，读取把 null 归一 false。
  */
 import { useEffect, useState } from 'react';
@@ -175,10 +175,11 @@ export function readDailyGoals(storage: Storage | null): DailyGoalStore {
   }
 }
 
-/** storage 写入；storage=null 时静默跳过（内存态由调用方持有）。 */
-export function writeDailyGoals(storage: Storage | null, store: DailyGoalStore): void {
+/** storage 写入；返回是否落盘（storage=null 或抛错 → false，不抛出）。 */
+export function writeDailyGoals(storage: Storage | null, store: DailyGoalStore): boolean {
   try {
-    storage?.setItem(
+    if (storage === null) return false;
+    storage.setItem(
       DAILY_GOALS_STORAGE_KEY,
       JSON.stringify({
         version: 1,
@@ -186,7 +187,8 @@ export function writeDailyGoals(storage: Storage | null, store: DailyGoalStore):
         entries: store.entries.map((entry) => ({ ...entry, done: entry.done === true, doneDate: entry.done === true ? entry.doneDate : null })),
       }),
     );
+    return true;
   } catch {
-    // 隐私模式 / 配额异常：内存态继续生效，不抛出。
+    return false;
   }
 }

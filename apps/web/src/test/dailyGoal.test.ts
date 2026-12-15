@@ -185,10 +185,10 @@ describe('解析与存储健壮性（隐私模式降级）', () => {
     expect(readDailyGoals(null)).toEqual({ version: 1, nextOrder: 1, entries: [] });
     const throwingSet = { setItem: () => { throw new Error('quota'); } } as unknown as Storage;
     const s = storeOf([entry({ id: 'x', createdDate: '2026-12-15', createdOrder: 1, done: true, doneDate: '2026-12-15' })]);
-    expect(() => writeDailyGoals(null, s)).not.toThrow();
-    expect(() => writeDailyGoals(throwingSet, s)).not.toThrow();
+    expect(writeDailyGoals(null, s)).toBe(false);
+    expect(writeDailyGoals(throwingSet, s)).toBe(false);
     localStorage.clear();
-    writeDailyGoals(window.localStorage, s);
+    expect(writeDailyGoals(window.localStorage, s)).toBe(true);
     expect(window.localStorage.getItem(DAILY_GOALS_STORAGE_KEY)).not.toBeNull();
     expect(readDailyGoals(window.localStorage)).toEqual(s);
   });

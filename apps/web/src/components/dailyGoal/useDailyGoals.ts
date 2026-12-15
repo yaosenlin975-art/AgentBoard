@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DAILY_GOALS_STORAGE_KEY,
   addEntry,
+  parseDailyGoalStore,
   readDailyGoals,
   removeEntry,
   setEntryText,
@@ -32,6 +33,15 @@ function browserStorage(): Storage | null {
   }
 }
 
+/** 读取当前存储；getItem 抛错返回 null，区别于「合法的空库」。 */
+function readCurrent(storage: Storage): DailyGoalStore | null {
+  try {
+    return parseDailyGoalStore(storage.getItem(DAILY_GOALS_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * @param viewDate 当前操作日期（主页/浮窗传今天，回看页传选中日期）。
  * @param storage 可注入测试；undefined 取浏览器 storage，null 表示隐私模式内存态。
@@ -40,13 +50,24 @@ export function useDailyGoals(viewDate: string, storage?: Storage | null): UseDa
   const detected = useMemo(() => (storage === undefined ? browserStorage() : storage), [storage]);
   const [store, setStore] = useState<DailyGoalStore>(() => (detected === null ? readDailyGoals(null) : readDailyGoals(detected)));
   const storeRef = useRef(store);
+  const memoryOnlyRef = useRef(false);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
 
-  const reread = useCallback((): void => {
-    // 隐私模式没有跨实例存储，重读不得清掉本实例内存态。
-    const next = detected === null ? storeRef.current : readDailyGoals(detected);
+  const apply = useCallback((next: DailyGoalStore): void => {
     storeRef.current = next;
     setStore(next);
-  }, [detected]);
+  }, []);
+
+  const reread = useCallback((): void => {
+    // 隐私模式或已降级内存态时，存储不再是权威来源。
+    if (detected === null || memoryOnlyRef.current) return;
+    const next = readCurrent(detected);
+    if (next === null) {
+      memoryOnlyRef.current = true;
+      return;
+    }
+    apply(next);
+  }, [apply, detected]);
 
   useEffect(() => {
     reread();
@@ -63,14 +84,44 @@ export function useDailyGoals(viewDate: string, storage?: Storage | null): UseDa
     };
   }, [reread]);
 
+  const execute = useCallback(
+    (mutate: (current: DailyGoalStore) => DailyGoalStore): void => {
+      if (detected === null || memoryOnlyRef.current) {
+        apply(mutate(storeRef.current));
+        return;
+      }
+      const current = readCurrent(detected);
+      if (current === null) {
+        memoryOnlyRef.current = true;
+        apply(mutate(storeRef.current));
+        return;
+      }
+      const next = mutate(current);
+      apply(next);
+      if (!writeDailyGoals(detected, next)) memoryOnlyRef.current = true;
+    },
+    [apply, detected],
+  );
+
   const commit = useCallback(
     (mutate: (current: DailyGoalStore) => DailyGoalStore): void => {
-      const next = mutate(storeRef.current);
-      storeRef.current = next;
-      setStore(next);
-      writeDailyGoals(detected, next);
+      const locks = detected === null ? undefined : globalThis.navigator?.locks;
+      if (!locks) {
+        execute(mutate);
+        return;
+      }
+      // 支持 Web Locks 时按同源同 key 串行完整读改写。
+      // 旧环境无 Web Locks 时退回同步读改写：能避免连续旧快照覆盖，但不保证两个浏览器线程同时读写。
+      queueRef.current = queueRef.current.then(async () => {
+        try {
+          await locks.request(DAILY_GOALS_STORAGE_KEY, () => execute(mutate));
+        } catch {
+          memoryOnlyRef.current = true;
+          execute(mutate);
+        }
+      });
     },
-    [detected],
+    [detected, execute],
   );
 
   const add = useCallback(
