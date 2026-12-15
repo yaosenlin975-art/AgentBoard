@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated_at": "2026-12-14T07:29:17.183Z",
+ "generated_at": "2026-12-15T01:04:25.237Z",
  "files": {
   "agent-skill-context-budget.md": {
    "mtimeMs": 1795945844773.0544,
@@ -57,6 +57,10 @@
   "chat-domain-plan.md": {
    "mtimeMs": 1796307677578.3494,
    "size": 4320
+  },
+  "chat-image-delivery.md": {
+   "mtimeMs": 1797296665232.6338,
+   "size": 4177
   },
   "claim-occupancy-correctness.md": {
    "mtimeMs": 1797233357180.5918,
@@ -998,6 +1002,77 @@
     "change_note": ""
    },
    "body_md": "## 适用症状\n看板状态列计数小于侧栏计数，直接 GET /api/issues 与 GET /api/issues/counts 一致。列表和标签栏共用 ['issues', workspaceId]。\n\n## 重要更正：实机原现象不等于缓存陈旧\n2026-12-13 00:55 的新包实测：真实列表缓存190卡、状态17/3/34均与服务端一致，但列仍0/0/32。原因是持久化状态筛选select.value=待验收，且该筛选按叶子口径排除了2张父卡。清除筛选立即17/3/34。待规划由历史16变17是现场新增卡，不是计数错误。筛选隐蔽性另见9e208dee-8730-41d6-9fd7-05813dd7a8d7，尚未修复。下述对账补强真实有效，但不能宣称其解决原现象全部根因。\n\n## 缓存自愈缺口链\n- main.tsx 全局 staleTime: Infinity；列表旧快照在重挂载后仍可持续。\n- ws.ts 的 400ms 失效去重与拖拽冻结可跳过列表重取；writeIssue upsert 只修复已收到的新建帧，不修复漏帧。\n- 修复前首次 WS 成功不失效，首连失败空窗也没有补偿；冻结 release 只回放已收到的 issue.changed。\n- WorkspaceList.tsx 的 countsQuery 无 refetchInterval。原页关于“counts 独立15s轮询”的结论不成立；15s 原本仅轮询 workspaces 元信息。\n\n## 已落地的数据流\n- Board 挂 useBoardReconciliation：当前 workspace 的轻量 counts 每15s刷新，queryKey 为 ['issues','counts',[workspaceId]]。\n- 订阅 counts 网络 fetch-success；排除 WS 手工 setQueryData 投影。比较完整未筛选列表状态直方图（含子卡、关闭态和所有返回状态）。\n- 不相等时 refreshIssueList 取消旧列表请求并精确 invalidate ['issues',workspaceId]；并发修复合并，绕过 WS 的400ms去重。\n- 每次 WS open 补取已缓存列表，涵盖首次成功及重连；冻结期间跳过补取，最终 release 总是补取。\n- release 引用计数且每个 release 闭包幂等；拖拽取消、PATCH失败、卸载均走现有 release 接线。\n- workspaceLabels 不建第二份缓存，列表追平后标签 observer 同步更新。\n\n## 不变量与边界\n- 只有权威网络 counts 可以触发对账。WS 的 counts 投影不作为完整性证据。\n- 比较原始完整列表，不比较折叠、筛选或列可见性后的 UI 数量。\n- counts 相等只能证明状态数量相等，不能证明相同数量的卡内容、标签或身份相同。WS open 和冻结 release 补偿不依赖 counts 差异。\n- 新鲜度保证条件：Board已挂载、应用前台、网络成功、counts与列表读取期间数据能收敛；15s是轮询调度周期，不是断网/后台下的硬性延迟上限。\n\n## 验证入口\n- boardReconciliation.test.tsx：陈旧0/0/32与新鲜16/3/34、标签共享缓存、15s定时器接线、WS投影排除、取消及PATCH失败释放。\n- 生成属性：枚举255种四状态直方图，排列不影响相等性，漏任意首卡必须不相等。\n- ws.test.ts：首次成功、首连失败后重试成功及重连恢复。\n- 保留 wsUpdaters、dragSettle、boardCreateRefresh、boardColumnVisibility 回归。\n\n## 未验证项\n2026-12-13 已以0.1.0+2612130045/c46f737重建安装；清除筛选后三列与侧栏17/3/34一致。00:57:46真实QueryClient内存注入0/0/32，00:58:00轻量counts触发完整issues重取，14.35秒后恢复17/3/34，无服务端写入或reload，证据见fff59b91评论265e0b08。源码dist25个当前文件全部与安装同名文件一致，实际加载index-LaWahkMf.js；另63个历史hash资源滞留，整树不一致，另见30487c1f。\n\n尚未逐条真机执行WS重连和拖拽失败；不能以单测替代实机。默认高并发全量时截图属性测试曾5s超时，限定2 workers后全量通过。\n"
+  },
+  {
+   "fileName": "chat-image-delivery.md",
+   "meta": {
+    "id": "9c64d64d-2e13-4bcf-8418-cf28dc920ba5",
+    "slug": "chat-image-delivery",
+    "title": "聊天图片完整投递（78654cab）",
+    "revision": 2,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "chat",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "file:chatRoutes",
+      "source_type": "file",
+      "locator": "apps/server/src/api/routes/chatRoutes.ts",
+      "captured_at": 1797296272141,
+      "content_hash": "016de32936b5e6c033e82c53074f35c84f3f3cf3daeb2723f4fb329c12381fd1"
+     },
+     {
+      "source_id": "file:chatRunner",
+      "source_type": "file",
+      "locator": "apps/server/src/services/chatRunner.ts",
+      "captured_at": 1797296272142,
+      "content_hash": "1b18ebb3c96c650af0e078b26060dc7ae8c35a23bf2163196d3ebcc294968e57"
+     },
+     {
+      "source_id": "file:composer",
+      "source_type": "file",
+      "locator": "apps/web/src/components/chat/Composer.tsx",
+      "captured_at": 1797296272142,
+      "content_hash": "0c049b347a0b7d3f314ae6d46ff775945578729bc5aec639e0b61555dc6fb5df"
+     },
+     {
+      "source_id": "file:adapters-types",
+      "source_type": "file",
+      "locator": "packages/adapters/src/types.ts",
+      "captured_at": 1797296272142,
+      "content_hash": "e72138b08f4c5d6d5c5ce485b2705924c7d6f5de33d8315f3a634c9d9836dec3"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "file:chatRoutes",
+      "locator": "apps/server/src/api/routes/chatRoutes.ts:190-207"
+     },
+     {
+      "source_id": "file:chatRunner",
+      "locator": "apps/server/src/services/chatRunner.ts:37-56"
+     },
+     {
+      "source_id": "file:composer",
+      "locator": "apps/web/src/components/chat/Composer.tsx:206-246"
+     },
+     {
+      "source_id": "file:adapters-types",
+      "locator": "packages/adapters/src/types.ts:55-62"
+     }
+    ],
+    "content_hash": "755f0654d36e1f883d273966aa0e227ec17d6e90ca71e42b464c0f0604966879",
+    "expires_at": null,
+    "created_at": 1797296272151,
+    "updated_at": 1797296665229,
+    "created_by": "swing-w1",
+    "updated_by": "swing-w1",
+    "change_note": ""
+   },
+   "body_md": "# 聊天图片完整投递（卡 78654cab）\n\n## 目标\n聊天窗口支持直接粘贴图片；输入框在光标处插入 markdown 图片 tag，文字与图片按插入顺序保持；发送后图片字节经附件通道交给适配器，agent 能看到图片内容。\n\n## 数据流\n1. 上传：Composer 捕获 textarea paste，命中 image/png|jpeg|webp 时 preventDefault 并逐张 `POST /api/workspaces/:ws/attachments`（既有接口，10 MiB、签名校验、staged 24h）。\n2. 插入 tag：上传成功后在光标处插入 `![文件名](download_url)`，多张按上传顺序以换行连接，光标落在 tag 末尾；失败显示 `chat-upload-error`，文本不变，上传中禁止发送。\n3. 发送：`POST /api/chat/sessions/:id/messages` body 增 `attachment_ids?: string[]`（≤5）；content 保持 markdown tag 原文，渲染端按既有 markdown 图片规则按序显示（workspace 附件读接口 staged/attached 均可读）。\n4. 服务端校验：逐 id `getWorkspaceAttachment(rdb, ws, id)`（404/410 原样），MIME 必须是三图片 MIME，否则 400。\n5. 绑定：runner.start 事务内按 session 解析后 `bindAttachmentsToSession`（staged→attached，session_attachment.position 保序），staged 清理不再回收已发图片。\n6. 投递：launch 把 `{path, mimeType}` 传给 `adapter.runTurn({ attachments })`（TurnInput.attachments 既有字段，png/jpeg/webp）；适配器不支持图片时按其既有断言报错，错误消息照常落库。\n\n## 边界\n- 粘贴纯文本不走上传分支，默认粘贴行为不变；chip 附件（非粘贴）维持「文件名并入正文」现状。\n- attachment_ids 空省略时不传字段；非图片、跨工作区、过期、重复绑定分别 400/404/410/409。\n\n## 验收\n1. web 测试：粘贴图片 → 调上传接口 → 输入框出现 markdown tag 且位置=光标；发送 POST 含 attachment_ids 与含 tag 的 content。\n2. server 测试：上传图片后带 attachment_ids 发消息 → FakeAdapter.runTurn 收到 attachments（path+mimeType）；session_attachment 绑定且 position 保序；非图片附件 400。\n3. 不粘贴图片的既有行为回归不变（composer/chatRoutes 既有用例全绿）。\n\n## 范围\napps/server/src/api/routes/chatRoutes.ts、apps/server/src/services/chatRunner.ts、apps/server/src/api/routes.ts、apps/web/src/api/chat.ts、apps/web/src/components/chat/Composer.tsx、Docs/api.md。\n"
   },
   {
    "fileName": "claim-occupancy-correctness.md",
