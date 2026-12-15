@@ -116,6 +116,33 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(input).toHaveValue('');
   });
 
+  it('卡 c139b5de：中文输入法组词的回车不新增，也不提交编辑', () => {
+    const onAdd = vi.fn();
+    const onEditText = vi.fn();
+    renderList([entry('c', { text: '原文' })], { onAdd, onEditText });
+
+    // 组词态回车：只确认候选词，输入框保留焦点与文本
+    const addInput = screen.getByTestId('daily-goal-add-input');
+    fireEvent.change(addInput, { target: { value: '写' } });
+    fireEvent.keyDown(addInput, { key: 'Enter', isComposing: true });
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(addInput).toHaveValue('写');
+
+    const text = screen.getByTestId('daily-goal-text-c');
+    text.focus();
+    fireEvent.change(text, { target: { value: '写周报' } });
+    fireEvent.keyDown(text, { key: 'Enter', isComposing: true });
+    expect(onEditText).not.toHaveBeenCalled();
+    expect(text).toHaveFocus();
+    expect(text).toHaveValue('写周报');
+
+    // 组词结束后的回车仍是原来的提交口径
+    fireEvent.keyDown(text, { key: 'Enter', isComposing: false });
+    expect(onEditText).toHaveBeenCalledExactlyOnceWith('c', '写周报');
+    fireEvent.keyDown(addInput, { key: 'Enter', isComposing: false });
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith('写');
+  });
+
   it('勾选、编辑（回车或失焦提交）、删除均走回调；空编辑不改', () => {
     const onToggle = vi.fn();
     const onEditText = vi.fn();

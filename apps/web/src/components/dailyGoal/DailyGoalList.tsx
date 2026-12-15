@@ -62,6 +62,8 @@ function DailyGoalRow({
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
+          // 卡 c139b5de：中文输入法组词确认的回车不算提交（与 TitleInlineEditor 等既有口径一致）
+          if (event.nativeEvent.isComposing) return;
           if (event.key === 'Enter') event.currentTarget.blur();
           if (event.key === 'Escape') {
             setDraft(entry.text);
@@ -131,10 +133,11 @@ export function DailyGoalList({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              add();
-            }
+            if (event.key !== 'Enter') return;
+            // 卡 c139b5de：组词确认的回车不新增（否则会落下半截目标）
+            if (event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            add();
           }}
           placeholder="输入今日目标，回车添加"
           className="min-w-0 flex-1 rounded border border-hairline bg-surface px-2 py-1 text-xs text-ink focus-visible:outline-2 focus-visible:outline-accent"

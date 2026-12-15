@@ -21,10 +21,22 @@ function clampToToday(date: string, today: string): string {
 const STEP_BUTTON_CLASS =
   'shrink-0 rounded border border-hairline px-2 py-1 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50';
 
+/**
+ * 卡 c139b5de：选中日期要连同「选中时的今天」一起记。
+ * 用户选的正是选中当天的日期时，跨零点后 viewDate 跟随新的今天；
+ * 选的是历史日期则继续按 clampToToday 钉住那一天。
+ */
+interface PickedDate {
+  date: string;
+  todayAtPick: string;
+}
+
 export function DailyGoalHistoryPage() {
   const today = useLocalToday();
-  const [pickedDate, setPickedDate] = useState<string | null>(null);
-  const viewDate = pickedDate === null ? today : clampToToday(pickedDate, today);
+  const [picked, setPicked] = useState<PickedDate | null>(null);
+  const viewDate =
+    picked === null || picked.date === picked.todayAtPick ? today : clampToToday(picked.date, today);
+  const pick = (date: string): void => setPicked({ date, todayAtPick: today });
   const { store, add, setText, toggle, remove } = useDailyGoals(viewDate);
   const count = entriesForDate(store.entries, viewDate).length;
 
@@ -67,7 +79,7 @@ export function DailyGoalHistoryPage() {
                 data-testid="daily-goal-history-prev"
                 aria-label="前一天"
                 className={STEP_BUTTON_CLASS}
-                onClick={() => setPickedDate(clampToToday(shiftDate(viewDate, -1), today))}
+                onClick={() => pick(clampToToday(shiftDate(viewDate, -1), today))}
               >
                 前一天
               </button>
@@ -78,7 +90,7 @@ export function DailyGoalHistoryPage() {
                 value={viewDate}
                 max={today}
                 onChange={(event) => {
-                  if (event.target.value !== '') setPickedDate(clampToToday(event.target.value, today));
+                  if (event.target.value !== '') pick(clampToToday(event.target.value, today));
                 }}
                 className="rounded border border-hairline bg-surface-card px-1.5 py-1 text-xs text-ink focus-visible:outline-2 focus-visible:outline-accent"
               />
@@ -89,7 +101,7 @@ export function DailyGoalHistoryPage() {
                 className={STEP_BUTTON_CLASS}
                 disabled={viewDate >= today}
                 onClick={() => {
-                  if (viewDate < today) setPickedDate(shiftDate(viewDate, 1));
+                  if (viewDate < today) pick(clampToToday(shiftDate(viewDate, 1), today));
                 }}
               >
                 后一天
@@ -99,7 +111,7 @@ export function DailyGoalHistoryPage() {
                   type="button"
                   data-testid="daily-goal-history-reset"
                   className={STEP_BUTTON_CLASS}
-                  onClick={() => setPickedDate(null)}
+                  onClick={() => setPicked(null)}
                 >
                   回到今天
                 </button>

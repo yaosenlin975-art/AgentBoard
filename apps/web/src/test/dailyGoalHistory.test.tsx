@@ -2,7 +2,7 @@
  * 今日目标回看页（/daily-goal）：日期选择（上限今天）、按日期补记/勾选/改字/删除与主页入口可达。
  * 日期通过系统时间注入；存储走 jsdom localStorage，与真实页面同一路径。
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -235,6 +235,38 @@ describe('DailyGoalHistoryPage（回看页）', () => {
     expect(next).toBeDisabled();
     fireEvent.click(next);
     expect(dateInput).toHaveValue(TODAY);
+  });
+
+  it('卡 c139b5de：选中「今天」后跨零点，回看页跟随到新的一天', () => {
+    render(<DailyGoalHistoryPage />);
+    const dateInput = screen.getByTestId('daily-goal-history-date');
+    // 用户显式把日期选成当天（此时记下 todayAtPick=2026-12-15）
+    pickDate(TODAY);
+    expect(dateInput).toHaveValue(TODAY);
+
+    vi.setSystemTime(new Date('2026-12-16T00:05:00'));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(dateInput).toHaveValue('2026-12-16');
+    expect(screen.getByTestId('daily-goal-history-today')).toHaveTextContent('今天');
+    expect(screen.queryByTestId('daily-goal-history-reset')).not.toBeInTheDocument();
+  });
+
+  it('卡 c139b5de：选中历史日期跨零点仍钉住那一天，不跟随', () => {
+    render(<DailyGoalHistoryPage />);
+    const dateInput = screen.getByTestId('daily-goal-history-date');
+    pickDate('2026-12-14');
+    expect(dateInput).toHaveValue('2026-12-14');
+
+    vi.setSystemTime(new Date('2026-12-16T00:05:00'));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(dateInput).toHaveValue('2026-12-14');
+    expect(screen.getByTestId('daily-goal-history-reset')).toBeInTheDocument();
   });
 
   it('主页「回看」指向 /daily-goal，页面在 /daily-goal 可达', () => {
