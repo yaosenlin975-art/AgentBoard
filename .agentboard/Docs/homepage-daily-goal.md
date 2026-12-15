@@ -2,7 +2,7 @@
 id: 7e4090bc-82fc-4c17-8ee6-2dc2b4d7bc98
 slug: homepage-daily-goal
 title: "「今日目标」设计：替换我的重点、浮窗置顶、本机存储"
-revision: 1
+revision: 2
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -13,15 +13,15 @@ sources:
   - source_id: design-daily-goal
     source_type: file
     locator: Docs/design-daily-goal.md
-    captured_at: 1797299364088
-    content_hash: 50a852f835c612841824e683e57b69315619194c1c1f9c9d3b0b5989ce003359
+    captured_at: 1797299660201
+    content_hash: 20c1d8b93a5ee1ba0b6542aa728285a040e8b8e68c672dad2402d696b54a85fc
 evidence:
   - source_id: design-daily-goal
     locator: Docs/design-daily-goal.md
-content_hash: a565d3c4d431bbd8a18e334fc1057d6cb3995a5b9eaeabf8da53c61c6be92743
+content_hash: 1423e6d501ec549f986bb946ae2d265fa4adea9e41f492d28a79061a0ac2302c
 expires_at: null
 created_at: 1797299364273
-updated_at: 1797299364273
+updated_at: 1797299673747
 created_by: lead-goal-03d176fa
 updated_by: lead-goal-03d176fa
 change_note: ""
@@ -199,7 +199,7 @@ toggleEntryDone(e, d):
 
 - I1：`done = true → doneDate ≠ null ∧ doneDate ≥ createdDate`（勾选日期不可能早于写入日期；addEntry/toggle 保证）。
 - I2：`∀ d > doneDate：e ∉ V(d)`（勾选完成后新日期不带入——决策 4）。
-- I3：`∀ d：doneDate ≤ d < today 时 e ∈ V(d) 且呈已完成态`（历史日期仍显示已完成——决策 3/6）。
+- I3：`∀ d：createdDate ≤ d ≤ doneDate 时 e ∈ V(d) 且呈已完成态；d > doneDate 时不显示`（已完成条目只在写入日至完成日（含）显示，完成日之后不再显示——决策 4/6）。
 - I4：`∀ e ∈ V(today)：e.done = false ⇒ e ∈ V(d) 对所有 d ≥ e.createdDate`（未完成自动延续到今天——决策 3）。
 - I5：`text/createdDate 修改只发生在条目上，V(d) 全部随之同步`（多天共用同一条——决策 3）。
 
@@ -305,4 +305,5 @@ toggleEntryDone(e, d):
 ---
 
 定稿记录：用户 2026-12-15 批准本设计；doneDate=所看那天；旧「我的重点」数据不迁移不备份，直接删表。
+定稿记录：2026-12-15 用户豁免本批卡「端到端 100x/整库减半」，验收按双绿+反向断言，父卡收尾核对净减码。
 

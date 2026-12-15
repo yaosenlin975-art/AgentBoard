@@ -170,7 +170,7 @@ toggleEntryDone(e, d):
 
 - I1：`done = true → doneDate ≠ null ∧ doneDate ≥ createdDate`（勾选日期不可能早于写入日期；addEntry/toggle 保证）。
 - I2：`∀ d > doneDate：e ∉ V(d)`（勾选完成后新日期不带入——决策 4）。
-- I3：`∀ d：doneDate ≤ d < today 时 e ∈ V(d) 且呈已完成态`（历史日期仍显示已完成——决策 3/6）。
+- I3：`∀ d：createdDate ≤ d ≤ doneDate 时 e ∈ V(d) 且呈已完成态；d > doneDate 时不显示`（已完成条目只在写入日至完成日（含）显示，完成日之后不再显示——决策 4/6）。
 - I4：`∀ e ∈ V(today)：e.done = false ⇒ e ∈ V(d) 对所有 d ≥ e.createdDate`（未完成自动延续到今天——决策 3）。
 - I5：`text/createdDate 修改只发生在条目上，V(d) 全部随之同步`（多天共用同一条——决策 3）。
 
@@ -276,3 +276,4 @@ toggleEntryDone(e, d):
 ---
 
 定稿记录：用户 2026-12-15 批准本设计；doneDate=所看那天；旧「我的重点」数据不迁移不备份，直接删表。
+定稿记录：2026-12-15 用户豁免本批卡「端到端 100x/整库减半」，验收按双绿+反向断言，父卡收尾核对净减码。
