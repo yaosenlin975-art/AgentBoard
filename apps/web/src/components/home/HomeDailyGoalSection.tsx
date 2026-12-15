@@ -20,7 +20,7 @@ export function HomeDailyGoalSection() {
           data-testid="home-daily-goal-view-all"
           className="ml-auto shrink-0 text-xs text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
         >
-          查看全部
+          回看
         </a>
       </div>
       <DailyGoalList

@@ -126,7 +126,7 @@ export interface DecisionListItem extends DecisionRow {
   issue_status: string;
   /** 由 issue join 派生（DEC-V4-API-LIST）：队列排序用 */
   issue_priority: Priority;
-  /** HOME-FOCUS：issue 所属系统 id；首页把当前系统的决策排前 */
+  /** 首页待决策排序用：issue 所属系统 id；首页把当前系统的决策排前 */
   issue_system_id?: string | null;
   /** PERM-2：跨区视图展示用（ws join 派生） */
   workspace_name: string;

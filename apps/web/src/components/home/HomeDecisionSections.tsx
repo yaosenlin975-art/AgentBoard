@@ -1,5 +1,5 @@
 /**
- * 首页常驻「待决策」区：原样保留 HOME-FOCUS 的待决策逻辑与展示。
+ * 首页常驻「待决策」区：跨工作区展示待决策列表。
  * 本组件不回答、不撤回，只做跨区常驻展示和「阻塞当前系统优先」的前端排序。
  */
 import { useNavStore } from '../../state/navStore';
@@ -45,7 +45,7 @@ function DecisionRow({ decision, currentSystemId }: { decision: DecisionListItem
   );
 }
 
-export function HomeDecisionSections({ summary }: SectionProps) {
+export function HomeDecisionSections({ activeWorkspaceId, summary }: SectionProps) {
   const decisions = useDecisionLists(null, 'all');
   const sortedDecisions = decisions.active
     .filter((decision) => decision.state === 'grace' || decision.state === 'open')
@@ -69,6 +69,9 @@ export function HomeDecisionSections({ summary }: SectionProps) {
             <DecisionRow key={decision.id} decision={decision} currentSystemId={summary?.current_system_id ?? null} />
           ))}
         </ul>
+      )}
+      {activeWorkspaceId === null && (
+        <p className="mt-2 text-xs text-ink-3">选择工作区后，阻塞当前系统的决策会排在前面。</p>
       )}
     </section>
   );

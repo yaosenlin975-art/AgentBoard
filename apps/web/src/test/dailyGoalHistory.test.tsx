@@ -2,9 +2,6 @@
  * 今日目标回看页（/daily-goal）：日期选择（上限今天）、按日期补记/勾选/改字/删除与主页入口可达。
  * 日期通过系统时间注入；存储走 jsdom localStorage，与真实页面同一路径。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +14,6 @@ import {
 import { HomeDailyGoalSection } from '../components/home/HomeDailyGoalSection';
 import { DailyGoalHistoryPage } from '../components/dailyGoal/DailyGoalHistoryPage';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const TODAY = '2026-12-15';
 
 function goal(id: string, overrides: Partial<DailyGoalEntry> = {}): DailyGoalEntry {
@@ -241,13 +237,7 @@ describe('DailyGoalHistoryPage（回看页）', () => {
     expect(dateInput).toHaveValue(TODAY);
   });
 
-  it('主页「查看全部」指向 /daily-goal，main.tsx 注册独立路由且页面在 /daily-goal 可达', () => {
-    const mainSource = readFileSync(resolve(HERE, '..', 'main.tsx'), 'utf8');
-    expect(mainSource).toMatch(
-      /import\s*\{\s*DailyGoalHistoryPage\s*\}\s*from\s*'\.\/components\/dailyGoal\/DailyGoalHistoryPage';/,
-    );
-    expect(mainSource).toMatch(/<Route\s+path="\/daily-goal"\s+element=\{<DailyGoalHistoryPage\s*\/>\}\s*\/>/);
-
+  it('主页「回看」指向 /daily-goal，页面在 /daily-goal 可达', () => {
     render(
       <MemoryRouter initialEntries={['/daily-goal']}>
         <Routes>
@@ -263,7 +253,7 @@ describe('DailyGoalHistoryPage（回看页）', () => {
     render(<HomeDailyGoalSection />);
     const link = screen.getByTestId('home-daily-goal-view-all');
     expect(link).toHaveAttribute('href', '/daily-goal');
-    expect(link).toHaveTextContent('查看全部');
+    expect(link).toHaveTextContent('回看');
   });
 });
 

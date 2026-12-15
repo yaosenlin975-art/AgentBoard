@@ -61,7 +61,7 @@ export interface DecisionListItemDto {
   capabilities?: DecisionCapabilities;
   /** 服务端 join issue 派生（DEC-V4-API-LIST）：队列排序用 */
   issue_priority: '低' | '中' | '高';
-  /** HOME-FOCUS：issue 所属系统 id；旧服务端缺省 */
+  /** 首页待决策排序用：issue 所属系统 id；旧服务端缺省 */
   issue_system_id?: string | null;
   /**
    * DEC-V4-UNDO：最近一次回答/修订的可撤销截止（毫秒，服务端时钟）。
@@ -134,4 +134,3 @@ export interface ExtendDecisionResponse {
   extension_count: number;
   max_extend_seconds: number;
 }
-

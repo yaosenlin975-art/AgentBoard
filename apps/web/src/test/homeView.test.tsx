@@ -445,6 +445,7 @@ describe('HOME 首页待决策与今日目标', () => {
     expect(rows[1]).toHaveAttribute('data-testid', 'home-decision-dec-other');
     expect(screen.getByTestId('home-decision-count')).toHaveTextContent('2');
     expect(screen.queryByTestId('home-decision-answer-dec-current')).not.toBeInTheDocument();
+    expect(screen.queryByText('选择工作区后，阻塞当前系统的决策会排在前面。')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('home-decision-dec-current'));
     expect(focusDecision).toHaveBeenCalledWith('dec-current');
@@ -485,7 +486,7 @@ describe('HOME 首页待决策与今日目标', () => {
     expect(JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!).entries).toHaveLength(0);
   });
 
-  it('③ 今日目标标题与计数不被「查看全部」挤压；超期标签出现、完成日之后不再显示', async () => {
+  it('③ 今日目标标题与计数不被「回看」挤压；超期标签出现、完成日之后不再显示', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-15T10:00:00'));
     seedDailyGoals([
@@ -502,6 +503,7 @@ describe('HOME 首页待决策与今日目标', () => {
     expect(screen.getByTestId('home-daily-goal-count')).toHaveClass('shrink-0');
     expect(screen.getByTestId('home-daily-goal-count')).toHaveTextContent('1');
     expect(screen.getByTestId('home-daily-goal-view-all')).toHaveAttribute('href', '/daily-goal');
+    expect(screen.getByTestId('home-daily-goal-view-all')).toHaveTextContent('回看');
     expect(screen.getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
     expect(screen.queryByTestId('daily-goal-item-done')).not.toBeInTheDocument();
     expect(screen.queryByTestId('daily-goal-item-future')).not.toBeInTheDocument();
@@ -514,6 +516,16 @@ describe('HOME 首页待决策与今日目标', () => {
     expect(screen.queryByTestId('home-focus')).not.toBeInTheDocument();
     expect(screen.getByTestId('home-daily-goal')).toBeInTheDocument();
     expect(screen.getByTestId('home-decisions')).toBeInTheDocument();
+  });
+
+  it('⑤ 未选工作区时在待决策列表后提示排序规则', async () => {
+    useFixtures([], []);
+    renderWithQuery(<HomeView />);
+
+    const section = await screen.findByTestId('home-decisions');
+    const hint = screen.getByText('选择工作区后，阻塞当前系统的决策会排在前面。');
+    expect(section).toContainElement(hint);
+    expect(section.lastElementChild).toBe(hint);
   });
 });
 
