@@ -93,11 +93,21 @@ struct TaskWidgetGeometry {
 struct TaskWidgetPreferences {
     geometry: Option<TaskWidgetGeometry>,
 }
+/// 卡 254d1479：展开详情前的圆环位置。贴边展开时位置会被夹紧到工作区内，
+/// 收起必须按展开前的位置还原，否则圆环会漂到夹紧后的位置。
+#[derive(Clone, Debug)]
+struct TaskWidgetAnchor {
+    monitor_name: Option<String>,
+    x: f64,
+    y: f64,
+}
 
 struct TaskWidgetStore {
     path: PathBuf,
     preferences: Mutex<TaskWidgetPreferences>,
     creation: Mutex<()>,
+    /// 展开态期间记住的圆环位置；收起时取走并还原
+    compact_anchor: Mutex<Option<TaskWidgetAnchor>>,
 }
 
 impl TaskWidgetStore {
@@ -110,6 +120,7 @@ impl TaskWidgetStore {
             path,
             preferences: Mutex::new(preferences),
             creation: Mutex::new(()),
+            compact_anchor: Mutex::new(None),
         }
     }
 }
@@ -1794,20 +1805,47 @@ fn sync_task_widget_visibility(app: &AppHandle) {
 }
 
 #[tauri::command]
-fn set_widget_compact(window: WebviewWindow, compact: bool, height: Option<u32>) -> Result<(), String> {
+fn set_widget_compact(
+    app: AppHandle,
+    window: WebviewWindow,
+    compact: bool,
+    height: Option<u32>,
+) -> Result<(), String> {
     if window.label() != TASK_WIDGET_WINDOW || !cfg!(target_os = "windows") {
         return Err("只能调整 Windows 任务浮窗的尺寸".to_string());
     }
     let mut geometry = capture_task_widget_geometry(&window)
         .ok_or_else(|| "任务浮窗当前位置不可用".to_string())?;
+    let store = &app.state::<ShellState>().task_widget;
     if compact {
-        geometry.width = TASK_WIDGET_RING_SIZE;
-        geometry.height = TASK_WIDGET_RING_SIZE;
+        // 卡 254d1479：展开时贴边会被夹紧移位，收起必须按展开前的位置还原，否则圆环会漂走。
+        if let Some(anchor) = store.compact_anchor.lock().unwrap().take() {
+            restore_ring_geometry(&mut geometry, &anchor);
+        }
     } else {
+        let mut anchor = store.compact_anchor.lock().unwrap();
+        if anchor.is_none() {
+            *anchor = Some(TaskWidgetAnchor {
+                monitor_name: geometry.monitor_name.clone(),
+                x: geometry.x,
+                y: geometry.y,
+            });
+        }
         geometry.width = TASK_WIDGET_EXPANDED_WIDTH;
         geometry.height = f64::from(height.unwrap_or(420)).clamp(1.0, TASK_WIDGET_MAX_HEIGHT);
     }
     set_task_widget_geometry(&window, &geometry)
+}
+
+/// 卡 254d1479：把展开态几何还原成展开前的圆环位置与尺寸。
+fn restore_ring_geometry(geometry: &mut TaskWidgetGeometry, anchor: &TaskWidgetAnchor) {
+    geometry.x = anchor.x;
+    geometry.y = anchor.y;
+    geometry.width = TASK_WIDGET_RING_SIZE;
+    geometry.height = TASK_WIDGET_RING_SIZE;
+    if anchor.monitor_name.is_some() {
+        geometry.monitor_name = anchor.monitor_name.clone();
+    }
 }
 
 #[tauri::command]
@@ -2271,8 +2309,9 @@ mod tests {
         fit_task_widget_geometry, new_issue_steps, open_decision_count, platform_id,
         platform_init_script, poll_until, review_issue_count, same_shortcut, service_menu_label,
         shell_init_script, task_widget_fit_area, wake_steps, window_chrome, NewIssueStep,
-        NewIssueWindowPhase, NewIssueRequest, new_issue_url, TaskWidgetGeometry, TaskWidgetWorkArea, WakeStep, WindowPhase,
-        BOARD_VIEW_JS,
+        NewIssueWindowPhase, NewIssueRequest, new_issue_url, restore_ring_geometry, TaskWidgetAnchor,
+        TaskWidgetGeometry, TaskWidgetWorkArea, WakeStep, WindowPhase,
+        BOARD_VIEW_JS, TASK_WIDGET_EXPANDED_WIDTH, TASK_WIDGET_RING_SIZE,
     };
 
     /// 卡 6338c169 属性回归：new-issue 浮窗动作表的三条不变量，对全部
@@ -2430,6 +2469,51 @@ mod tests {
         assert_eq!((size.width, size.height), (760, 840));
         assert_eq!(position.x as u32 + 786, work_area.width);
         assert_eq!(position.y as u32 + 855, work_area.height);
+    }
+
+    #[test]
+    fn task_widget_ring_returns_to_its_place_after_edge_expansion() {
+        // 卡 254d1479：圆环贴右下角时展开会被夹紧左移，收起必须回到原位置。
+        let area = TaskWidgetWorkArea {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        };
+        let ring = TaskWidgetGeometry {
+            monitor_name: Some("primary".to_string()),
+            x: 1880.0,
+            y: 1040.0,
+            width: TASK_WIDGET_RING_SIZE,
+            height: TASK_WIDGET_RING_SIZE,
+        };
+        let (ring_position, ring_size) = fit_task_widget_geometry(&ring, area);
+        assert_eq!((ring_position.x, ring_position.y), (1880, 1040));
+        assert_eq!((ring_size.width, ring_size.height), (28, 28));
+
+        let mut expanded = ring.clone();
+        expanded.width = TASK_WIDGET_EXPANDED_WIDTH;
+        expanded.height = 420.0;
+        let (expanded_position, _) = fit_task_widget_geometry(&expanded, area);
+        assert!(
+            expanded_position.x < ring_position.x,
+            "贴边展开应先被夹紧移入工作区"
+        );
+
+        let anchor = TaskWidgetAnchor {
+            monitor_name: ring.monitor_name.clone(),
+            x: ring.x,
+            y: ring.y,
+        };
+        restore_ring_geometry(&mut expanded, &anchor);
+        let (restored_position, restored_size) = fit_task_widget_geometry(&expanded, area);
+        assert_eq!(
+            (restored_position.x, restored_position.y),
+            (ring_position.x, ring_position.y)
+        );
+        assert_eq!((restored_size.width, restored_size.height), (28, 28));
+        assert_eq!(expanded.monitor_name.as_deref(), Some("primary"));
     }
 
     #[test]
