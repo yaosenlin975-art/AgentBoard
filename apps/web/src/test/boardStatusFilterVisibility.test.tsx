@@ -8,7 +8,7 @@ import { Board } from '../components/board/Board';
 import { useAppStore } from '../state/appStore';
 import { useNavStore } from '../state/navStore';
 import { usePanelStore } from '../state/panelStore';
-import { readStatusFilter, writeStatusFilter } from '../lib/displayOptions';
+import { readDisplayOptions, readStatusFilter, resetStaleBoardFilters, writeDisplayOptions, writeStatusFilter } from '../lib/displayOptions';
 import { server } from './server';
 
 function issue(id: string, status: IssueStatus, parent: string | null = null): Issue {
@@ -78,5 +78,35 @@ describe('持久化状态筛选可见性（9e208dee）', () => {
     fireEvent.click(screen.getByRole('button', { name: '清除状态筛选' }));
     expect(screen.getByTestId('board-search')).toHaveValue('run-');
     expect(screen.queryByTestId('board-status-filter-banner')).not.toBeInTheDocument();
+  });
+});
+
+describe('首次进入看板清除上个会话的筛选（e7dab705）', () => {
+  it('上个会话残留的状态筛选在冷启动后被清掉：全量可见、无提示横幅、持久值归零', async () => {
+    writeStatusFilter('待验收');
+    resetStaleBoardFilters();
+    expect(readStatusFilter()).toBeNull();
+    mount();
+    await waitFor(() => counts('17', '3', '34'));
+    expect(screen.queryByTestId('board-status-filter-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('board-status-filter')).toHaveValue('');
+  });
+
+  it('同一次会话内用户自己选的筛选仍照常保留（清过之后再设，不重复清）', async () => {
+    resetStaleBoardFilters();
+    writeStatusFilter('待验收');
+    const first = mount();
+    await waitFor(() => counts('0', '0', '32'));
+    first.unmount();
+    expect(readStatusFilter()).toBe('待验收');
+    mount();
+    await waitFor(() => counts('0', '0', '32'));
+    expect(screen.getByTestId('board-status-filter-banner')).toHaveTextContent('当前状态筛选：待验收');
+  });
+
+  it('密度/分组偏好不受清除影响', () => {
+    writeDisplayOptions({ density: 'compact', grouping: 'label' });
+    resetStaleBoardFilters();
+    expect(readDisplayOptions()).toEqual({ density: 'compact', grouping: 'label' });
   });
 });

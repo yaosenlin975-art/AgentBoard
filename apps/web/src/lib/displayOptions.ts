@@ -48,6 +48,15 @@ export function writeStatusFilter(value: string | null, storage: Pick<Storage, '
   else storage?.setItem(STATUS_FILTER_KEY, value);
 }
 
+/**
+ * 卡 e7dab705：首次进入任务看板不再继承上个会话的筛选条件。
+ * 只清「状态过滤」（首页圆环带来的临时过滤）；密度/分组是用户偏好，保留。
+ * 由主窗冷启动调用一次：同一次会话内首页圆环 → 看板、看板内切换筛选照常沿用。
+ */
+export function resetStaleBoardFilters(storage: Pick<Storage, 'removeItem'> | null = globalThis.localStorage ?? null): void {
+  storage?.removeItem(STATUS_FILTER_KEY);
+}
+
 export function readDisplayOptions(storage: Pick<Storage, 'getItem'> | null = globalThis.localStorage ?? null, key: string = STORAGE_KEY): DisplayOptions {
   return parseDisplayOptions(storage?.getItem(key) ?? null);
 }

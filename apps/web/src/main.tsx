@@ -11,6 +11,7 @@ import { fetchInstanceId, installErrorReporting } from './lib/errorReporting';
 import { WEB_VERSION } from './api/version';
 import { initTheme } from './theme';
 import { TaskWidgetWindow } from './components/taskWidget/TaskWidgetWindow';
+import { resetStaleBoardFilters } from './lib/displayOptions';
 import { CaptureWindow } from './components/capture/CaptureWindow';
 import { NewIssueWindow } from './components/newIssue/NewIssueWindow';
 import { DailyGoalHistoryPage } from './components/dailyGoal/DailyGoalHistoryPage';
@@ -31,6 +32,12 @@ installClientErrorHooks();
 installErrorReporting({ resolveInstanceId: fetchInstanceId, appVersion: WEB_VERSION });
 
 initTheme();
+
+// 卡 e7dab705：主窗冷启动清掉上个会话残留的看板筛选。浮窗（/capture、/new-issue、/task-widget）
+// 与主窗同源共用 localStorage，若也清会误清主窗本次会话里刚设的筛选，所以只让主窗执行。
+if (!['/capture', '/new-issue', '/task-widget'].includes(window.location.pathname)) {
+  resetStaleBoardFilters();
+}
 
 if (window.location.pathname === '/task-widget') {
   document.documentElement.style.backgroundColor = 'transparent';
