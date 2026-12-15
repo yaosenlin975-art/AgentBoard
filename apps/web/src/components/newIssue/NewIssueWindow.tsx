@@ -14,6 +14,7 @@ import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
 import { useAppStore } from '../../state/appStore';
 import { ToastProvider } from '../../lib/toast';
 import { NewIssueDialog } from '../topbar/NewIssueDialog';
+import { startWindowDrag } from '../../lib/windowDrag';
 
 interface TauriInternals {
   invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -71,6 +72,7 @@ export function NewIssueWindow() {
         className="h-full w-full overflow-auto bg-surface-page text-ink"
       >
         {request.parentIssueId !== null && (workspaceId === null || workspaceId === '') && <div
+          onPointerDown={startWindowDrag}
           data-tauri-drag-region="deep"
           className="flex h-8 shrink-0 items-center justify-between bg-surface-raised px-3 select-none"
         >

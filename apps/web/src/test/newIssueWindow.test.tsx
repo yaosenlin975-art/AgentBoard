@@ -46,6 +46,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.history.replaceState({}, '', '/');
   delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   vi.restoreAllMocks();
 });
@@ -181,13 +182,38 @@ describe('NewIssueWindow', () => {
     expect(screen.getByTestId('new-issue-description')).toHaveClass('flex-1');
   });
 
-  // 卡 7101591f：窗口无系统边框，拖动全靠页面自绘标题栏；壳侧 drag.js 只在带
-  // data-tauri-drag-region 的元素上发起 start_dragging，属性丢失即「无法拖动」。
-  it('标题栏带 data-tauri-drag-region="deep"（整条标题栏可拖动，按钮不被抢）', async () => {
+  // 卡 95f9fcc5：data-tauri-drag-region 只认事件目标自身，标题栏空白区按不动；
+  // 显式 start_dragging 才是可验证的拖动路径，控件与右键不得触发。
+  it('标题栏空白处按下左键显式调用 start_dragging', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
     const header = screen.getByRole('region', { name: '新建任务' }).querySelector('header');
-    expect(header).toHaveAttribute('data-tauri-drag-region', 'deep');
-    expect(header?.querySelector('[data-testid="new-issue-window-close"]')).not.toHaveAttribute('data-tauri-drag-region');
+    expect(header).not.toBeNull();
+    fireEvent.pointerDown(header!, { button: 0 });
+    expect(invokeMock).toHaveBeenCalledWith('plugin:window|start_dragging');
+  });
+
+  it('标题栏内关闭按钮按下不触发拖动', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    fireEvent.pointerDown(screen.getByTestId('new-issue-window-close'), { button: 0 });
+    expect(invokeMock).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+  });
+
+  it('标题栏右键不触发拖动', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    const header = screen.getByRole('region', { name: '新建任务' }).querySelector('header');
+    fireEvent.pointerDown(header!, { button: 2 });
+    expect(invokeMock).not.toHaveBeenCalledWith('plugin:window|start_dragging');
+  });
+
+  it('子任务加载态自绘标题栏同样可拖动', async () => {
+    window.history.replaceState({}, '', '/?parent=issue-1');
+    renderWindow();
+    const bar = screen.getByText('AgentBoard 新建任务').closest('div');
+    expect(bar).not.toBeNull();
+    fireEvent.pointerDown(bar!, { button: 0 });
+    expect(invokeMock).toHaveBeenCalledWith('plugin:window|start_dragging');
   });
 });
