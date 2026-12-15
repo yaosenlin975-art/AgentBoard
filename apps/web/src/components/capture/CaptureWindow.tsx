@@ -10,6 +10,7 @@ import { isEditableTarget } from '../shell/useSidebarShortcut';
 import { NewIssueDialog } from '../topbar/NewIssueDialog';
 import { CaptureAnnotator } from './CaptureAnnotator';
 import { CaptureEditor } from './CaptureEditor';
+import { useAppStore } from '../../state/appStore';
 
 function screenshotFile(dataUrl: string | null): File | null {
   if (!dataUrl) return null;
@@ -23,6 +24,7 @@ function screenshotFile(dataUrl: string | null): File | null {
 
 export function CaptureWindow() {
   const [requirement, setRequirement] = useState('');
+  const persistedWorkspaceId = useAppStore((s) => s.workspaceId);
   const [imagePath, setImagePath] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ocrAvailable, setOcrAvailable] = useState<boolean | null>(null);
@@ -92,7 +94,7 @@ export function CaptureWindow() {
     onCancel={cancelEditor} />;
 
   return <ToastProvider><main data-testid="capture-window" aria-label="截图捕获浮窗" className="h-full w-full overflow-auto bg-surface-page text-ink">
-    <NewIssueDialog open standalone closeOnEscape={false} workspaceId="" onClose={invokeCaptureClose} initialDescription={requirement} initialImage={initialImage}
+    <NewIssueDialog open standalone closeOnEscape={false} workspaceId={persistedWorkspaceId ?? ''} onClose={invokeCaptureClose} initialDescription={requirement} initialImage={initialImage} crossWindowToast
       extraFields={<div className="space-y-2">
         {annotating && imagePath && annotatorSize && <CaptureAnnotator imageSrc={imagePath} width={annotatorSize.width} height={annotatorSize.height}
     onExport={(png) => { setImagePath(png); setAnnotating(false); setNotice('已应用标注'); }} onCancel={() => setAnnotating(false)} />}

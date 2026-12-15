@@ -7,6 +7,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CaptureWindow } from '../components/capture/CaptureWindow';
+import { useAppStore } from '../state/appStore';
+import { TOAST_CHANNEL_KEY } from '../lib/toast';
 import { server } from './server';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
@@ -248,5 +250,29 @@ describe('capture 工具栏', () => {
     await waitFor(() => expect(screen.getByTestId('new-issue-description')).toBeInTheDocument());
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(invokeMock).not.toHaveBeenCalledWith('capture_close');
+  });
+});
+
+describe('卡 c03ed895：截图表单与新建任务浮窗同一套', () => {
+  it('共用 NewIssueSurface 壳：标题「新建任务」与关闭按钮一致，默认工作区取持久化选中', async () => {
+    useAppStore.setState({ workspaceId: 'ws-2' });
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    // 同一套壳：section aria-label + 关闭按钮；截图特有内容只作为额外字段追加
+    expect(screen.getByRole('region', { name: '新建任务' })).toBeInTheDocument();
+    expect(screen.getByTestId('new-issue-window-close')).toBeInTheDocument();
+    // 默认工作区与浮窗同源（appStore 持久化选中），不再强制空白重选
+    await waitFor(() => expect(screen.getByTestId('new-issue-workspace')).toHaveValue('ws-2'));
+  });
+
+  it('截图建单成功：提示投主窗（不在会关闭的截图窗里自弹）', async () => {
+    server.use(http.post('/api/issues', () => HttpResponse.json({ id: 'new-1', title: '识别标题', labels: [] }, { status: 201 })));
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByTestId('new-issue-workspace'), 'ws-1');
+    await userEvent.type(screen.getByTestId('new-issue-title'), '截图任务');
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(TOAST_CHANNEL_KEY) ?? 'null')).toMatchObject({ message: '「截图任务」任务创建完成' }));
+    expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
   });
 });
