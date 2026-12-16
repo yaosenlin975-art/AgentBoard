@@ -8,7 +8,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useQueryClient } from '@tanstack/react-query';
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Issue } from '@agentboard/shared';
 import { useAppStore } from '../../state/appStore';
 import { columnDroppableId } from '../../lib/dnd';
@@ -20,6 +20,16 @@ import { IssueCard } from './IssueCard';
 import { IssueCardTreeExtras } from './IssueCardTreeExtras';
 import { EmptyState } from '../ui/EmptyState';
 import { Skeleton } from '../ui/Skeleton';
+
+/**
+ * PERF（看板 1335 卡）：一次把整列几千个 useSortable 卡片挂进 DOM 会产生 2s+ 长任务。
+ * 首屏只挂一小段，底部哨兵进入滚动视口（留出 400px 预取）后再按批追加。
+ * 已挂载的卡片不再卸载：拖拽/缩进/选择/详情高亮的行为完全不变，只是挂载时机分散到多帧。
+ * jsdom 无 IntersectionObserver（也不做布局）：直接全量渲染，既有测试语义不变。
+ */
+const INITIAL_MOUNTED_CARDS = 24;
+const MOUNT_CHUNK_CARDS = 48;
+const CAN_INCREMENTAL_MOUNT = typeof IntersectionObserver !== 'undefined';
 
 /** CR2-6：memo 化 —— 只有本列 issues / 选择态 / 显示偏好变化时才重渲 */
 export const Column = memo(function Column({
@@ -99,6 +109,37 @@ export const Column = memo(function Column({
     return result;
   }, [issues, allIssues, status, leafOnly]);
 
+  // 可见集合真的变了（搜索/标签/状态过滤）才重置挂载量；单卡更新不抖回第一屏。
+  const visibleSignature = useMemo(() => displayIssues.map((issue) => issue.id).join('|'), [displayIssues]);
+  const initialMountCount = CAN_INCREMENTAL_MOUNT ? INITIAL_MOUNTED_CARDS : displayIssues.length;
+  // 追加挂载时避免把所有已挂卡片的 treeExtras 重建一遍（IssueCard.memo 因此失效，逐批重渲全列）。
+  const extrasCache = useRef(new Map<string, { deps: readonly unknown[]; node: ReactNode }>());
+  const [mountState, setMountState] = useState(() => ({ signature: visibleSignature, count: initialMountCount }));
+  if (mountState.signature !== visibleSignature) {
+    // React 官方的「props 变化时调整 state」写法：本轮渲染作废，立即以新 state 重渲。
+    setMountState({ signature: visibleSignature, count: initialMountCount });
+    extrasCache.current.clear();
+  }
+  const mountCount = mountState.signature === visibleSignature ? mountState.count : initialMountCount;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const loadMore = useCallback(() => {
+    setMountState((prev) => prev.signature === visibleSignature
+      ? { signature: prev.signature, count: Math.min(prev.count + MOUNT_CHUNK_CARDS, displayIssues.length) }
+      : prev);
+  }, [visibleSignature, displayIssues.length]);
+  useEffect(() => {
+    if (!CAN_INCREMENTAL_MOUNT || mountCount >= displayIssues.length) return;
+    const root = scrollRef.current;
+    const sentinel = sentinelRef.current;
+    if (root === null || sentinel === null) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMore();
+    }, { root, rootMargin: '400px 0px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loadMore, mountCount, displayIssues.length]);
+
   const groups = groupIssuesForDisplay(displayIssues, grouping);
   // 选择态列头整列 toggle（BOARD-SEL-1）：只统计本列 id；空列不渲染（沿用空列隐藏附加控件的惯例）
   const columnIds = issues.map((issue) => issue.id);
@@ -112,6 +153,31 @@ export const Column = memo(function Column({
 
   const renderNode = (node: (ReturnType<typeof buildColumnTreeNodes>)[number]) => {
     const collapsed = collapsedIds.has(node.issue.id);
+    const deps = [node.issue, allIssues, collapsed, node.descendantTotal, node.descendantClosed, onCreateChild] as const;
+    const cached = extrasCache.current.get(node.issue.id);
+    let treeExtras = cached?.node;
+    if (cached === undefined || deps.some((dep, index) => dep !== cached.deps[index])) {
+      treeExtras = (
+        <IssueCardTreeExtras
+          issue={node.issue}
+          allIssues={allIssues}
+          hasChildren={node.descendantTotal > 0}
+          expanded={!collapsed}
+          onToggleExpand={() =>
+            setCollapsedIds((previous) => {
+              const next = new Set(previous);
+              if (next.has(node.issue.id)) next.delete(node.issue.id);
+              else next.add(node.issue.id);
+              return next;
+            })
+          }
+          descendantTotal={node.descendantTotal}
+          descendantClosed={node.descendantClosed}
+          onCreateChild={onCreateChild}
+        />
+      );
+      extrasCache.current.set(node.issue.id, { deps, node: treeExtras });
+    }
     return (
       <div key={node.issue.id} style={{ marginLeft: (node.depth - 1) * 12 }}>
         <IssueCard
@@ -122,25 +188,7 @@ export const Column = memo(function Column({
           onToggleSelect={onToggleSelect}
           depth={node.depth}
           reparentTarget={reparentTargetId === node.issue.id}
-          treeExtras={
-            <IssueCardTreeExtras
-              issue={node.issue}
-              allIssues={allIssues}
-              hasChildren={node.descendantTotal > 0}
-              expanded={!collapsed}
-              onToggleExpand={() =>
-                setCollapsedIds((previous) => {
-                  const next = new Set(previous);
-                  if (next.has(node.issue.id)) next.delete(node.issue.id);
-                  else next.add(node.issue.id);
-                  return next;
-                })
-              }
-              descendantTotal={node.descendantTotal}
-              descendantClosed={node.descendantClosed}
-              onCreateChild={onCreateChild}
-            />
-          }
+          treeExtras={treeExtras}
         />
       </div>
     );
@@ -170,7 +218,11 @@ export const Column = memo(function Column({
           descendantClosed,
         };
       });
-      return { ids: flat.map((node) => node.issue.id), content: flat.map(renderNode) };
+      return {
+        ids: flat.map((node) => node.issue.id),
+        content: flat.slice(0, mountCount).map(renderNode),
+        hasMore: flat.length > mountCount,
+      };
     }
     const nodes = buildColumnTreeNodes(allIssues, source, (candidate) =>
       isClosed(candidate, statuses.byName.get(candidate)?.kind), treeIndex,
@@ -178,11 +230,16 @@ export const Column = memo(function Column({
     const visible = nodes.filter((node) =>
       !getIssueAncestors(treeIndex, node.issue.id).some((ancestor) => collapsedIds.has(ancestor.id)),
     );
-    return { ids: visible.map((node) => node.issue.id), content: visible.map(renderNode) };
+    return {
+      ids: visible.map((node) => node.issue.id),
+      content: visible.slice(0, mountCount).map(renderNode),
+      hasMore: visible.length > mountCount,
+    };
   };
 
   const tree = renderTree(displayIssues);
   const groupTrees = groups?.map((group) => ({ group, tree: renderTree(group.issues) })) ?? null;
+  const hasMoreCards = tree.hasMore || (groupTrees?.some(({ tree: item }) => item.hasMore) ?? false);
 
   return (
     <section
@@ -253,7 +310,10 @@ export const Column = memo(function Column({
         </div>
       </header>
       <div
-        ref={setNodeRef}
+        ref={(node) => {
+          setNodeRef(node);
+          scrollRef.current = node;
+        }}
         className={`m-2 flex min-h-24 flex-1 flex-col ${density === 'compact' ? 'gap-1' : 'gap-2'} overflow-y-auto rounded-lg p-1 transition-colors ${
           isOver ? 'bg-accent-soft' : ''
         }`}
@@ -303,6 +363,14 @@ export const Column = memo(function Column({
               </>
             )}
           </>
+        )}
+        {hasMoreCards && (
+          <div
+            ref={sentinelRef}
+            data-testid={`column-load-more-${status}`}
+            aria-hidden="true"
+            className="h-4 shrink-0"
+          />
         )}
       </div>
     </section>
