@@ -1,6 +1,6 @@
 # 设计文档：主页「今日目标」（Daily Goal）
 
-状态：已实施（landed，2026-12-15）。设计与实现的差异见文末「落地记录」。
+状态：已实施（landed，2026-12-15）；2026-12-16 事故后主存储迁至本机 SQLite，修订见 §15。设计与实现的差异见文末「落地记录」。
 上游决策：用户在 grill 访谈中已拍板的 7 条决策为硬约束，本文不得更改；带「默认」标注的条目为派工建议，用户未否决即采用。
 
 ## 1. 意图
@@ -291,3 +291,16 @@ toggleEntryDone(e, d):
 - 回看页选中日期记录「选中时的今天」，选中当天时跨零点跟随新日期。
 
 验收口径：web 全量 180 文件 1755 例全过；隔离 Edge 真实浏览器 17 项全过；丢数据反例 F1/F2 旧版失败、新版通过；桌面壳隔离实跑主窗与浮窗渲染正常。未验证：桌面端浮窗内新增后主窗同步。
+
+## 15. 落地记录（2026-12-16 事故修订：服务端 SQLite 主存储）
+
+背景：2026-12-16 事故根因是 WebView2 LocalStorage LevelDB 损坏，导致今日目标数据丢失。原设计只写浏览器 localStorage，服务端无接口，LevelDB 损坏后没有第二份数据。
+
+修订：
+
+- 主存储改为本机 SQLite `%APPDATA%\AgentBoard\agentboard.db`（表 `daily_goal_store`，单行 id=1，payload 为 DailyGoalStore 原样 JSON，updated_at 为服务端毫秒时间戳）。数据仍只在本机，不上云。
+- REST 接口：`GET /api/daily-goals` 返回 `{store, updatedAt}`，空库为 null/null；`PUT /api/daily-goals` body `{store}` 返回 `{store, updatedAt}`。非法结构、version 非 1、日期格式错、未知字段、entries 超 2000、text 超 2000 一律 400 VALIDATION_ERROR。
+- localStorage 降级为缓存/迁移来源：前端仍读 key `agentboard.home.dailyGoals.v1` 作为离线缓存与旧数据迁移来源，服务端 SQLite 是权威。
+- 服务端实现：zod schema 与路由在 `apps/server/src/api/routes/dailyGoalRoutes.ts`，repo 在 `apps/server/src/db/repos/dailyGoal.ts`，幂等迁移 `apps/server/src/db/migrations/dailyGoal.ts` 在 `schema.ts` 末尾注册。
+- 验收：`apps/server/test/dailyGoals.test.ts` 11 例（含跨连接关闭重开同一路径的落盘用例），真实 createRouter + 真库 HTTP；`pnpm --filter @agentboard/server run build` 通过（实测退出码 0）。
+- 已知平台限制：全局 `express.json` 上限 100kb（`apps/server/src/index.ts:155`），体积超过该上限的合法 2000 条 store 会先被 413 拦截，路由级 parser 拿不到 body（与 KBIMP-1B 注释同一机制）。要兑现 2000 条上限，需在 `index.ts` 为 `/api/daily-goals` 单独放宽请求体上限；该文件不在本卡可写清单内，作为遗留风险上报。

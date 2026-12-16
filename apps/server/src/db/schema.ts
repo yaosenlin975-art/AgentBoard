@@ -17,6 +17,7 @@ import { migrateIssueGitBaseline, pruneIssueGitBaselines } from './migrations/is
 import { migrateAccountPlatforms } from './migrations/accountPlatforms.js';
 import { migrateCheckinPlatforms } from './migrations/checkinPlatforms.js';
 import { migrateAddAccount } from './migrations/addAccount.js';
+import { migrateDailyGoal } from './migrations/dailyGoal.js';
 
 import { migrateIssueDependency } from './migrations/issueDependency.js';
 import { migrateIssueStatusModel } from './migrations/issueStatusModel.js';
@@ -232,6 +233,8 @@ export function initSchema(db: Db): void {
   migrateChatSession(db);
   // One transactional guard covers edits, comments, claims and session recovery paths.
   createIssueMonotonicTimeTrigger(db);
+  // DAILY-GOAL-SRV（bf48da5a）：今日目标单行 store 表（纯追加，无依赖，放在 initSchema 末尾）
+  migrateDailyGoal(db);
 }
 
 /** CREATE TABLE IF NOT EXISTS 不改已有表：缺列则 ALTER TABLE ADD COLUMN 补齐 */

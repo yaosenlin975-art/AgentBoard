@@ -1079,3 +1079,18 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 ## 25. chat 私聊域图片附件（78654cab）
 
 `POST /api/chat/sessions/:id/messages` body 在 `workspace_id` / `content`（≤8 000 字符）/ `model` 之外接受 `attachment_ids?: string[]`（≤5，本工作区 staged 附件且 MIME 为 `image/png|jpeg|webp`，否则 400；未知 id 404、过期 410、已绑定 409）。消息 content 中的 markdown 图片 tag（`![名称](download_url)`）保持文字/图片顺序并按既有 markdown 渲染；服务端把附件按 `session_attachment.position` 绑定到会话（staged→attached，暂存清理不再回收），并把 `{path, mimeType}` 传给适配器 `runTurn({ attachments })` 投递图片字节；适配器不支持图片输入时按其既有断言报错，错误照常落库。chatRoutes.ts / chatRunner.ts。
+
+## 26. 今日目标（daily goals，bf48da5a）
+
+主存储为本机 SQLite `%APPDATA%\AgentBoard\agentboard.db` 的 `daily_goal_store` 单行表（id=1，payload 为 DailyGoalStore 原样 JSON，updated_at 为服务端毫秒时间戳）。数据只在本机。localStorage（key `agentboard.home.dailyGoals.v1`）降级为缓存/迁移来源，服务端 SQLite 是权威。
+
+- `GET /api/daily-goals` → 200 `{ "store": DailyGoalStore | null, "updatedAt": number | null }`；表中无记录时 `store=null, updatedAt=null`。
+- `PUT /api/daily-goals` body `{ "store": DailyGoalStore }` → 200 `{ "store": DailyGoalStore, "updatedAt": number }`；单行 upsert，事务内写入，updatedAt 取服务端 `Date.now()`。
+
+`DailyGoalStore = { version: 1, nextOrder: integer >= 1, entries: DailyGoalEntry[] }`
+
+`DailyGoalEntry = { id: non-empty string, text: string（≤2000 字符）, createdDate: YYYY-MM-DD, createdOrder: finite number, done: boolean, doneDate: YYYY-MM-DD | null }`
+
+校验：非法结构、version 非 1、日期格式错、未知字段（store 与 entry 两层都严格）、entries 超 2000、text 超 2000 一律 400 `VALIDATION_ERROR`。请求体不是合法 JSON 时由全局错误处理返回 400 `INVALID_JSON`。
+
+请求体上限：全局 `express.json` 为 100kb（`apps/server/src/index.ts:155`），体积超过该上限的合法 2000 条 store 会被 413 拦截；要兑现 2000 条上限需在该路径单独放宽请求体上限，见 `Docs/design-daily-goal.md` §15。

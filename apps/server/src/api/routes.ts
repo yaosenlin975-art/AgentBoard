@@ -15,6 +15,7 @@ import { createChatRouter } from './routes/chatRoutes.js';
 import { createIssueRouter } from './routes/issueRoutes.js';
 import { createWorkspaceRouter } from './routes/workspaceRoutes.js';
 import { createSettingsRouter } from './routes/settingsRoutes.js';
+import { createDailyGoalRouter } from './routes/dailyGoalRoutes.js';
 import { createSystemMiscRouter } from './routes/systemMiscRoutes.js';
 import { createMcpSetupRouter, type McpSetupRouterDeps } from './routes/mcpSetupRoutes.js';
 import { createVoiceRouter, type VoiceRouterOptions } from './voiceRoutes.js';
@@ -392,6 +393,8 @@ export function createRouter(deps: RouterDeps): Router {
     ...(deps.restart === undefined ? {} : { restart: deps.restart }),
     ...(deps.skillsSync === undefined ? {} : { skillsSync: deps.skillsSync }),
   }));
+  // DAILY-GOAL-SRV（bf48da5a）：今日目标主存储 REST（真实库；非法入参 400 VALIDATION_ERROR）
+  router.use('/daily-goals', createDailyGoalRouter(db));
 
   // ---- sessions / personas / teams / expert-packages 域已下线（RETIRE-CHAT）----
   // 专属 API、启动恢复与 WS 投递全部移除；历史库表与读写兼容保留（migrations 不动）。
