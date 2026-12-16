@@ -6,8 +6,16 @@ import { HttpResponse, http } from 'msw';
 import type { Issue, Workspace, WorkspaceStatus } from '@agentboard/shared';
 import { TaskWidgetWindow } from '../components/taskWidget/TaskWidgetWindow';
 import { DAILY_GOALS_STORAGE_KEY, type DailyGoalEntry } from '../lib/dailyGoal';
+import type { PomodoroSession } from '../lib/pomodoro';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// 卡 de597d29：通知出口由 usePomodoro 的相位推进驱动，这里只验证任务浮窗把它接到了 otherWindow 面。
+vi.mock('../components/pomodoro/notifyPhase', () => ({
+  consumePomodoroNotice: vi.fn(() => true),
+}));
+
+import { consumePomodoroNotice } from '../components/pomodoro/notifyPhase';
 
 const widgetCss = readFileSync(join(__dirname, '../components/taskWidget/taskWidget.css'), 'utf8');
 import { server } from './server';
@@ -532,7 +540,9 @@ describe('TaskWidgetWindow', () => {
     fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
     const content = screen.getByTestId('task-widget-content');
     const goalSection = within(content).getByTestId('task-widget-daily-goal');
-    expect(content.firstElementChild).toBe(goalSection);
+    // 卡 de597d29：番茄条占内容区首位，今日目标紧随其后。
+    expect(content.firstElementChild).toBe(within(content).getByTestId('pomodoro-strip'));
+    expect(within(content).getByTestId('pomodoro-strip').nextElementSibling).toBe(goalSection);
     expect(within(goalSection).getByText('今日目标')).toBeInTheDocument();
     expect(within(goalSection).getByTestId('task-widget-daily-goal-count')).toHaveTextContent('2');
     expect(within(goalSection).getByTestId('daily-goal-text-g1')).toHaveValue('写周报');
@@ -553,7 +563,7 @@ describe('TaskWidgetWindow', () => {
 
     const content = screen.getByTestId('task-widget-content');
     const goalSection = within(content).getByTestId('task-widget-daily-goal');
-    expect(content.firstElementChild).toBe(goalSection);
+    expect(within(content).getByTestId('pomodoro-strip').nextElementSibling).toBe(goalSection);
     const groups = await within(content).findAllByTestId('task-widget-group');
     expect(groups).toHaveLength(2);
     expect(goalSection.compareDocumentPosition(groups[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -636,5 +646,361 @@ describe('TaskWidgetWindow', () => {
     await waitFor(() => expect(within(goalSection).getByTestId('daily-goal-toggle-old')).toBeChecked());
     expect(within(goalSection).queryByTestId('daily-goal-overdue-old')).not.toBeInTheDocument();
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
+  });
+});
+
+describe('卡 de597d29：任务浮窗番茄钟胶囊与展开态番茄条', () => {
+  const POMODORO_KEY = 'agentboard.home.pomodoro.v1';
+  const SETTINGS = { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, roundsPerLongBreak: 4 };
+
+  function writePomodoroSession(overrides: Partial<PomodoroSession> = {}): PomodoroSession {
+    const now = Date.now();
+    const durationMs = 25 * 60_000;
+    const session: PomodoroSession = {
+      id: 'p-1',
+      goalId: 'g1',
+      goalText: '写周报',
+      round: 1,
+      phase: 'focus',
+      status: 'running',
+      durationMs,
+      phaseStartedAt: now,
+      phaseEndsAt: now + durationMs,
+      remainingMs: durationMs,
+      startedAt: now,
+      notifiedFor: null,
+      ...overrides,
+    };
+    localStorage.setItem(POMODORO_KEY, JSON.stringify({
+      version: 1,
+      settings: SETTINGS,
+      session,
+      focusCounts: {},
+      lastCompletedAt: null,
+    }));
+    return session;
+  }
+
+  function readPomodoroStore(): {
+    session: PomodoroSession | null;
+    focusCounts: Record<string, Record<string, number>>;
+  } {
+    return JSON.parse(localStorage.getItem(POMODORO_KEY) ?? '{}');
+  }
+
+  // usePomodoro 写路径在无 Web Locks 的环境走 Promise 链，断言前把微任务冲干净。
+  async function flushWrites(): Promise<void> {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  function startPomodoroTest(overrides: Partial<PomodoroSession> = {}): void {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    writePomodoroSession(overrides);
+  }
+
+  it('番茄钟进行中：收起态渲染胶囊替代圆环，圆环按钮不并存', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    expect(screen.getByTestId('task-widget')).toHaveAttribute('data-compact-mode', 'pill');
+
+    const expand = screen.getByTestId('task-widget-expand');
+    expect(expand).toHaveClass('task-widget-pill-open');
+    expect(expand).not.toHaveClass('task-widget-ring');
+    expect(screen.queryByTestId('task-widget-ring-outline')?.closest('.task-widget-ring')).toBeNull();
+    // 胶囊按钮内不能再嵌套按钮：HTML 非法，且会吞掉手势。
+    expect(expand.querySelector('button')).toBeNull();
+    expect(screen.getByTestId('task-widget-pill-hold')).toBeInTheDocument();
+    expect(screen.getByTestId('task-widget-pill-badge')).toHaveTextContent('第1轮');
+
+    const timer = document.getElementById('pill-timer');
+    expect(timer).not.toBeNull();
+    expect(timer).toHaveTextContent('25:00');
+
+    // 隐藏尺子只用于测宽：对辅助技术不可见、不含可交互控件。
+    const ruler = document.getElementById('pill-ruler');
+    expect(ruler).toHaveAttribute('aria-hidden', 'true');
+    expect(ruler?.querySelector('button, input, select')).toBeNull();
+  });
+
+  it('胶囊宽度按自然宽测量并夹到 [132,240]，只把 pillWidth 传给原生', async () => {
+    startPomodoroTest();
+    let natural = 188.4;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const width = this.id === 'pill-ruler' ? natural : 0;
+      return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+
+    const { unmount } = renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    expect(invoke).toHaveBeenCalledWith('set_widget_compact', { compact: true, height: 28, pillWidth: 190 });
+
+    const cases: [number, number][] = [[182.4, 184], [400, 240], [50, 132]];
+    for (const [input, expected] of cases) {
+      natural = input;
+      unmount();
+      renderWidget();
+      await waitFor(() =>
+        expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: true, height: 28, pillWidth: expected }),
+      );
+    }
+
+    const widths = invoke.mock.calls
+      .filter(([command]) => command === 'set_widget_compact')
+      .map(([, args]) => (args as { pillWidth?: number }).pillWidth)
+      .filter((value): value is number => value !== undefined);
+    expect(widths.length).toBeGreaterThan(0);
+    for (const width of widths) {
+      expect(Number.isInteger(width)).toBe(true);
+      expect(width).toBeGreaterThanOrEqual(132);
+      expect(width).toBeLessThanOrEqual(240);
+    }
+  });
+
+  it('无番茄会话时保持圆环模式，set_widget_compact 不带 pillWidth', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    expect(screen.getByTestId('task-widget')).toHaveAttribute('data-compact-mode', 'ring');
+    expect(document.getElementById('pill-ruler')).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    const compactCalls = invoke.mock.calls.filter(([command]) => command === 'set_widget_compact');
+    expect(compactCalls.length).toBeGreaterThan(0);
+    for (const [, args] of compactCalls) expect(args).not.toHaveProperty('pillWidth');
+  });
+
+  it('胶囊倒计时短按（<250ms）暂停，再短按继续', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+
+    fireEvent.pointerDown(timer, { button: 0, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(120);
+    });
+    fireEvent.pointerUp(timer, { button: 0, pointerId: 1 });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('paused');
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-badge')).toHaveTextContent('暂停'));
+
+    fireEvent.pointerDown(timer, { button: 0, pointerId: 2 });
+    await act(async () => {
+      vi.advanceTimersByTime(60);
+    });
+    fireEvent.pointerUp(timer, { button: 0, pointerId: 2 });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-badge')).toHaveTextContent('第1轮'));
+  });
+
+  it('胶囊长按 180ms 进入长按态，3 秒直接停止且不弹确认、不涨番茄数', async () => {
+    startPomodoroTest();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+
+    fireEvent.pointerDown(timer, { button: 0, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    const pill = screen.getByTestId('task-widget-pill-hold').parentElement!;
+    expect(pill).toHaveClass('is-holding');
+    expect(Number(pill.style.getPropertyValue('--hold'))).toBeGreaterThan(0);
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+    await flushWrites();
+    expect(readPomodoroStore().session).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(readPomodoroStore().focusCounts).toEqual({});
+    await waitFor(() => expect(screen.getByTestId('task-widget')).toHaveAttribute('data-compact-mode', 'ring'));
+  });
+
+  it('胶囊按住 500ms 后松开：取消长按，不暂停也不停止', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+
+    fireEvent.pointerDown(timer, { button: 0, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    const pill = screen.getByTestId('task-widget-pill-hold').parentElement!;
+    expect(pill).toHaveClass('is-holding');
+    fireEvent.pointerUp(timer, { button: 0, pointerId: 1 });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+    expect(pill).not.toHaveClass('is-holding');
+    expect(pill.style.getPropertyValue('--hold')).toBe('0');
+  });
+
+  it('pointercancel 与 Esc 都取消长按，3 秒后不会停止', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+    const pill = screen.getByTestId('task-widget-pill-hold').parentElement!;
+
+    fireEvent.pointerDown(timer, { button: 0, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(pill).toHaveClass('is-holding');
+    fireEvent.pointerCancel(timer, { pointerId: 1 });
+    expect(pill).not.toHaveClass('is-holding');
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+
+    fireEvent.pointerDown(timer, { button: 0, pointerId: 2 });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(pill).toHaveClass('is-holding');
+    fireEvent.keyDown(timer, { key: 'Escape' });
+    expect(pill).not.toHaveClass('is-holding');
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+  });
+
+  it('胶囊倒计时键盘激活（detail=0）切换暂停/继续，鼠标 click 不重复切换', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+
+    // 鼠标 click 由 pointerup 处理，单独的 click 不再切换。
+    fireEvent.click(timer, { detail: 1 });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+
+    fireEvent.click(timer, { detail: 0 });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('paused');
+
+    fireEvent.click(timer, { detail: 0 });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+  });
+
+  it('awaiting 相位：胶囊显示非交互「休息结束」，无 pill-timer，手势不生效', async () => {
+    const now = Date.now();
+    startPomodoroTest({
+      phase: 'shortBreak',
+      status: 'awaiting',
+      phaseEndsAt: null,
+      remainingMs: 0,
+      durationMs: 5 * 60_000,
+      phaseStartedAt: now,
+    });
+    renderWidget();
+    const countdown = await screen.findByTestId('task-widget-pill-countdown');
+    expect(countdown).toHaveTextContent('休息结束');
+    expect(countdown.tagName).toBe('SPAN');
+    expect(document.getElementById('pill-timer')).toBeNull();
+    expect(screen.getByTestId('task-widget-pill-badge')).toHaveTextContent('待开始');
+
+    fireEvent.pointerDown(countdown, { button: 0, pointerId: 1 });
+    await act(async () => {
+      vi.advanceTimersByTime(3200);
+    });
+    expect(countdown.parentElement).not.toHaveClass('is-holding');
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('awaiting');
+  });
+
+  it('展开态番茄条：显示目标与倒计时，暂停/继续可用，停止按钮在专注相位二次确认', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const strip = screen.getByTestId('pomodoro-strip');
+    expect(within(strip).getByTestId('pomodoro-strip-goal')).toHaveTextContent('写周报');
+    expect(strip).toHaveTextContent('25:00');
+    expect(within(strip).getByTestId('pomodoro-strip-pause')).toHaveTextContent('暂停');
+
+    fireEvent.click(within(strip).getByTestId('pomodoro-strip-pause'));
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('paused');
+    expect(within(strip).getByTestId('pomodoro-strip-pause')).toHaveTextContent('继续');
+    fireEvent.click(within(strip).getByTestId('pomodoro-strip-pause'));
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(within(strip).getByTestId('pomodoro-strip-stop'));
+    await flushWrites();
+    expect(confirm).toHaveBeenCalledWith('结束本次专注？');
+    expect(readPomodoroStore().session?.status).toBe('running');
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(within(strip).getByTestId('pomodoro-strip-stop'));
+    await flushWrites();
+    expect(readPomodoroStore().session).toBeNull();
+  });
+
+  it('展开态番茄条：无会话时从今日目标选择并开始专注', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    writeDailyGoals([
+      dailyGoal('g1', { text: '写周报' }),
+      dailyGoal('g2', { text: '已完成目标', done: true, doneDate: '2026-12-15' }),
+    ]);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const strip = screen.getByTestId('pomodoro-strip');
+    const select = within(strip).getByTestId('pomodoro-strip-goal');
+    expect(within(select).getByRole('option', { name: '写周报' })).toBeInTheDocument();
+    expect(within(select).queryByRole('option', { name: '已完成目标' })).toBeNull();
+    const start = within(strip).getByTestId('pomodoro-strip-start');
+    expect(start).toBeDisabled();
+
+    fireEvent.change(select, { target: { value: 'g1' } });
+    expect(start).toBeEnabled();
+    fireEvent.click(start);
+    await flushWrites();
+    expect(readPomodoroStore().session).toMatchObject({ goalId: 'g1', goalText: '写周报', status: 'running', phase: 'focus' });
+    await waitFor(() => expect(screen.getByTestId('task-widget')).toHaveAttribute('data-compact-mode', 'pill'));
+  });
+
+  it('相位推进时把通知交给 consumePomodoroNotice 的 otherWindow 面', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    const now = Date.now();
+    writePomodoroSession({ phaseStartedAt: now - 1000, phaseEndsAt: now + 250, remainingMs: 250 });
+    const consume = vi.mocked(consumePomodoroNotice);
+    consume.mockClear();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(consume).toHaveBeenCalled());
+    const [view, ctx] = consume.mock.calls[0]!;
+    expect(view?.notice.kind).toBe('focusEnded');
+    expect(ctx).toEqual({ settings: SETTINGS, sessionId: 'p-1', surface: 'otherWindow' });
   });
 });

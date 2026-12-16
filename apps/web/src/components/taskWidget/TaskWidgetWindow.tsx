@@ -10,6 +10,8 @@
  * 拖拽：圆环左键移动 4 CSS px 或长按 350ms 进入原生窗口拖动。
  * 拖动后的 click 被吞掉不展开；短按仍是普通单击展开。
  * pointerup / pointercancel / lostpointercapture 清理待拖拽状态。
+ *
+ * 卡 de597d29：番茄钟活动时收起态切换为胶囊（设计 §9.3），展开态顶部加番茄条（§9.4）。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -18,9 +20,12 @@ import { api } from '../../api/client';
 import { listIssues } from '../../api/endpoints';
 import { useWsEvents } from '../../api/useWsEvents';
 import { entriesForDate, useLocalToday } from '../../lib/dailyGoal';
+import { pillWidthFor, type PomodoroSession } from '../../lib/pomodoro';
 import { fallbackStatuses, statusesKey } from '../../lib/workspaceStatuses';
 import { DailyGoalList } from '../dailyGoal/DailyGoalList';
 import { useDailyGoals } from '../dailyGoal/useDailyGoals';
+import { consumePomodoroNotice } from '../pomodoro/notifyPhase';
+import { usePomodoro } from '../pomodoro/usePomodoro';
 import './taskWidget.css';
 
 const IDLE_MS = 1500;
@@ -29,6 +34,17 @@ const MAX_HEIGHT = 700;
 /** 卡 4e9b92ea：长按判定阈值——按住超过此时长进入窗口拖动，松手不展开。 */
 const LONG_PRESS_MS = 350;
 const DRAG_DISTANCE = 4;
+
+/** 卡 de597d29：胶囊倒计时手势（与首页圆环同一套规则，设计 §9.1 / §9.3）。 */
+const CLICK_MAX_MS = 250;
+const HOLD_VISIBLE_AFTER = 180;
+const LONG_PRESS_STOP_MS = 3000;
+const PILL_HEIGHT = 28;
+const PILL_HOLD_TICK_MS = 20;
+const PILL_HOLD_RAMP_MS = LONG_PRESS_STOP_MS - HOLD_VISIBLE_AFTER;
+
+/** 同一时刻只允许一个活动长按（模块级单活动控制）。 */
+let activePillHold: symbol | null = null;
 
 interface WidgetGroup {
   workspace: Workspace;
@@ -39,6 +55,16 @@ interface TauriInternals {
   invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
 }
 
+interface PillPress {
+  pointerId: number;
+  token: symbol;
+  startedAt: number;
+  holding: boolean;
+  holdTimer: number | null;
+  stopTimer: number | null;
+  holdInterval: number | null;
+}
+
 function invokeWidget(command: string, args: Record<string, unknown>): void {
   const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
   if (!internals) return;
@@ -47,11 +73,23 @@ function invokeWidget(command: string, args: Record<string, unknown>): void {
   });
 }
 
+function pillBadgeText(session: PomodoroSession | null): string {
+  if (session === null) return '';
+  if (session.status === 'awaiting') return '待开始';
+  if (session.status === 'paused') return '暂停';
+  if (session.phase === 'focus') return `第${session.round}轮`;
+  return session.phase === 'shortBreak' ? '短休' : '长休';
+}
+
 export function TaskWidgetWindow() {
   useWsEvents();
   const today = useLocalToday();
   const dailyGoals = useDailyGoals(today);
   const goalCount = entriesForDate(dailyGoals.store.entries, today).length;
+  const pomodoro = usePomodoro();
+  const session = pomodoro.session;
+  const pomodoroActive = session !== null;
+  const pillBadge = pillBadgeText(session);
   const workspacesQuery = useQuery({
     queryKey: ['workspaces'],
     queryFn: () => api.get<Workspace[]>('/api/workspaces'),
@@ -82,14 +120,21 @@ export function TaskWidgetWindow() {
   const [expanded, setExpanded] = useState(false);
   const [inside, setInside] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
+  const [stripGoalId, setStripGoalId] = useState('');
+  const [pillHolding, setPillHolding] = useState(false);
+  const pill = useRef<HTMLDivElement>(null);
   const focusPanel = useRef(false);
   const ring = useRef<HTMLButtonElement>(null);
+  const pillOpen = useRef<HTMLButtonElement>(null);
+  const pillRuler = useRef<HTMLDivElement>(null);
+  const pillWidthRef = useRef<number | null>(null);
+  const pillPress = useRef<PillPress | null>(null);
   const panel = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   // dragging 保留到 click，避免原生拖动结束后误展开。
+  const dragging = useRef(false);
   const pressTimer = useRef<number | null>(null);
   const press = useRef<{ pointerId: number; x: number; y: number } | null>(null);
-  const dragging = useRef(false);
 
   const clearPress = (): void => {
     press.current = null;
@@ -132,6 +177,93 @@ export function TaskWidgetWindow() {
 
   useEffect(() => clearPress, []);
 
+  const measurePillWidth = (): number | null => {
+    const ruler = pillRuler.current;
+    if (!ruler) return null;
+    const natural = ruler.getBoundingClientRect().width;
+    if (!natural) return null;
+    return pillWidthFor(natural);
+  };
+
+  // 长按进度条每 20ms 变一次：直接写 CSS 变量，避免整窗 50Hz 重渲染。
+  const setHoldProgress = (value: number): void => {
+    pill.current?.style.setProperty('--hold', String(value));
+  };
+
+  const finishPillPress = (): void => {
+    const active = pillPress.current;
+    if (!active) return;
+    if (active.holdTimer !== null) window.clearTimeout(active.holdTimer);
+    if (active.stopTimer !== null) window.clearTimeout(active.stopTimer);
+    if (active.holdInterval !== null) window.clearInterval(active.holdInterval);
+    if (activePillHold === active.token) activePillHold = null;
+    pillPress.current = null;
+    setPillHolding(false);
+    setHoldProgress(0);
+  };
+
+  const togglePomodoro = (): void => {
+    if (pomodoro.status === 'running') pomodoro.pause();
+    else if (pomodoro.status === 'paused') pomodoro.resume();
+  };
+
+  const startPillPress = (pointerId: number): void => {
+    if (pillPress.current !== null || activePillHold !== null) return;
+    if (pomodoro.status !== 'running' && pomodoro.status !== 'paused') return;
+    const token = Symbol('pill-hold');
+    activePillHold = token;
+    const active: PillPress = {
+      pointerId,
+      token,
+      startedAt: Date.now(),
+      holding: false,
+      holdTimer: null,
+      stopTimer: null,
+      holdInterval: null,
+    };
+    pillPress.current = active;
+    active.holdTimer = window.setTimeout(() => {
+      if (pillPress.current !== active) return;
+      active.holding = true;
+      setPillHolding(true);
+      setHoldProgress(0);
+      let elapsed = 0;
+      active.holdInterval = window.setInterval(() => {
+        if (pillPress.current !== active) return;
+        elapsed += PILL_HOLD_TICK_MS;
+        setHoldProgress(Math.min(1, elapsed / PILL_HOLD_RAMP_MS));
+      }, PILL_HOLD_TICK_MS);
+    }, HOLD_VISIBLE_AFTER);
+    active.stopTimer = window.setTimeout(() => {
+      if (pillPress.current !== active) return;
+      finishPillPress();
+      pomodoro.stop();
+    }, LONG_PRESS_STOP_MS);
+  };
+
+  const onPillTimerPointerDown = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    if (event.button !== 0) return;
+    startPillPress(event.pointerId);
+    if (pillPress.current !== null) event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const onPillTimerPointerUp = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    const active = pillPress.current;
+    if (active === null || active.pointerId !== event.pointerId) return;
+    const elapsed = Date.now() - active.startedAt;
+    const wasHolding = active.holding;
+    finishPillPress();
+    if (wasHolding || elapsed >= CLICK_MAX_MS) return;
+    togglePomodoro();
+  };
+
+  const onPillTimerCancel = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    if (pillPress.current?.pointerId !== event.pointerId) return;
+    finishPillPress();
+  };
+
+  useEffect(() => finishPillPress, []);
+
   const groups = useMemo<WidgetGroup[]>(() => workspaces.flatMap((workspace, index) => {
     const returnedStatuses = statusQueries[index]?.data;
     const statuses = returnedStatuses && returnedStatuses.length > 0
@@ -149,6 +281,28 @@ export function TaskWidgetWindow() {
     || statusQueries.some((query) => query.isPending);
   const hasError = workspacesQuery.isError || issueQueries.some((query) => query.isError)
     || statusQueries.some((query) => query.isError);
+  const visibleGoals = entriesForDate(dailyGoals.store.entries, today).filter((entry) => !entry.done);
+  const stripGoal = visibleGoals.find((entry) => entry.id === stripGoalId) ?? null;
+
+  // 卡 de597d29：任务浮窗先推进相位时按 §11.1 发通知 / 跨窗 toast（otherWindow 面）。
+  useEffect(() => {
+    if (session === null || pomodoro.notice === null) return;
+    void consumePomodoroNotice(pomodoro.notice, {
+      settings: pomodoro.settings,
+      sessionId: session.id,
+      surface: 'otherWindow',
+    });
+  }, [session, pomodoro.notice, pomodoro.settings]);
+
+  // 卡 de597d29：胶囊自然宽 → 原生窗口宽度（仅番茄钟模式且收起态）。
+  useLayoutEffect(() => {
+    if (!pomodoroActive || expanded) return;
+    const width = measurePillWidth();
+    if (width === null) return;
+    pillWidthRef.current = width;
+    invokeWidget('set_widget_compact', { compact: true, height: PILL_HEIGHT, pillWidth: width });
+  // tabular-nums 下倒计时每秒变化不改变自然宽，故不依赖 countdown，避免每秒重复调原生命令。
+  }, [pomodoroActive, expanded, session?.goalText, pomodoro.status, pillBadge]);
 
   useLayoutEffect(() => {
     if (!expanded || !content.current) return;
@@ -181,31 +335,96 @@ export function TaskWidgetWindow() {
 
   useEffect(() => {
     if (expanded) return;
-    const resize = () => invokeWidget('set_widget_compact', { compact: true });
+    const resize = () => {
+      if (!pomodoroActive) {
+        invokeWidget('set_widget_compact', { compact: true });
+        return;
+      }
+      const width = measurePillWidth();
+      if (width !== null) pillWidthRef.current = width;
+      invokeWidget('set_widget_compact', {
+        compact: true,
+        height: PILL_HEIGHT,
+        pillWidth: pillWidthRef.current ?? pillWidthFor(0),
+      });
+    };
     const timer = window.setTimeout(resize, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : MOTION_MS);
     return () => window.clearTimeout(timer);
-  }, [expanded]);
+  }, [expanded, pomodoroActive]);
 
   useEffect(() => {
     const reset = () => {
       setInside(false);
       setKeyboard(false);
       setExpanded(false);
-      invokeWidget('set_widget_compact', { compact: true });
+      if (!pomodoroActive) {
+        invokeWidget('set_widget_compact', { compact: true });
+        return;
+      }
+      const width = measurePillWidth();
+      if (width !== null) pillWidthRef.current = width;
+      invokeWidget('set_widget_compact', {
+        compact: true,
+        height: PILL_HEIGHT,
+        pillWidth: pillWidthRef.current ?? pillWidthFor(0),
+      });
     };
     window.addEventListener('agentboard:task-widget-hidden', reset);
     return () => window.removeEventListener('agentboard:task-widget-hidden', reset);
-  }, []);
+  }, [pomodoroActive]);
 
   const openIssue = (issue: Issue): void => {
     invokeWidget('open_widget_issue', { workspaceId: issue.workspace_id, issueId: issue.id });
   };
+
+  const onExpandClick = (event: React.MouseEvent<HTMLButtonElement>): void => {
+    // 卡 4e9b92ea：长按拖动松手后的 click 吞掉，不展开。
+    if (dragging.current) {
+      dragging.current = false;
+      return;
+    }
+    // 鼠标单击（detail > 0）只展开；键盘 Enter/Space 合成的 click（detail === 0）才进入键盘态。
+    if (event.detail > 0) {
+      setKeyboard(false);
+      setExpanded(true);
+      return;
+    }
+    focusPanel.current = true;
+    setKeyboard(true);
+    setExpanded(true);
+  };
+
+  const onStripStop = (): void => {
+    // 胶囊 / 首页圆环长按 3 秒不弹确认；展开态停止按钮保留二次确认（focus 相位才问）。
+    if (pomodoro.phase === 'focus' && !window.confirm('结束本次专注？')) return;
+    pomodoro.stop();
+  };
+
+  const pillIcon = pillHolding
+    ? (
+      <svg viewBox="0 0 24 24" className="size-3" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="6" width="12" height="12" rx="2" />
+      </svg>
+    )
+    : pomodoro.isPaused
+      ? (
+        <svg viewBox="0 0 24 24" className="size-3" fill="currentColor" aria-hidden="true">
+          <path d="M8 5l11 7-11 7z" />
+        </svg>
+      )
+      : (
+        <svg viewBox="0 0 24 24" className="size-3" fill="currentColor" aria-hidden="true">
+          <rect x="6" y="5" width="4" height="14" rx="1" />
+          <rect x="14" y="5" width="4" height="14" rx="1" />
+        </svg>
+      );
 
   return (
     <main
       aria-label="AgentBoard 任务浮窗"
       data-testid="task-widget"
       data-expanded={expanded}
+      data-compact-mode={pomodoroActive ? 'pill' : 'ring'}
       className="task-widget relative h-full w-full overflow-hidden text-ink select-none"
       onPointerEnter={() => setInside(true)}
       onPointerLeave={() => setInside(false)}
@@ -214,52 +433,121 @@ export function TaskWidgetWindow() {
         const restoreFocus = keyboard;
         setKeyboard(false);
         setExpanded(false);
-        if (restoreFocus) window.requestAnimationFrame(() => ring.current?.focus());
+        if (restoreFocus) window.requestAnimationFrame(() => (ring.current ?? pillOpen.current)?.focus());
       }}
     >
       <div className="task-widget-frame" aria-hidden="true" />
       <span id="task-widget-summary" data-testid="task-widget-summary" className="sr-only">
         {`${count} 项已领取的进行中任务`}
       </span>
-      <button
-        ref={ring}
-        type="button"
-        data-testid="task-widget-expand"
-        inert={expanded}
-        aria-label="单击展开任务浮窗，按住拖动"
-        aria-describedby="task-widget-summary"
-        title="单击展开任务浮窗，按住拖动"
-        className="task-widget-ring text-xs font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
-        onPointerDown={onRingPointerDown}
-        onPointerMove={onRingPointerMove}
-        onPointerUp={onRingPointerEnd}
-        onPointerCancel={onRingPointerEnd}
-        onLostPointerCapture={onRingPointerEnd}
-        onClick={(event) => {
-          // 卡 4e9b92ea：长按拖动松手后的 click 吞掉，不展开。
-          if (dragging.current) {
-            dragging.current = false;
-            return;
-          }
-          // 鼠标单击（detail > 0）只展开；键盘 Enter/Space 合成的 click（detail === 0）才进入键盘态。
-          if (event.detail > 0) {
-            setKeyboard(false);
-            setExpanded(true);
-            return;
-          }
-          focusPanel.current = true;
-          setKeyboard(true);
-          setExpanded(true);
-        }}
-      >
-        <span
+      {session !== null ? (
+        <div
+          ref={pill}
+          className={`task-widget-pill${pillHolding ? ' is-holding' : ''}`}
+          inert={expanded}
+        >
+          <span className="task-widget-pill-hold" data-testid="task-widget-pill-hold" aria-hidden="true" />
+          <button
+            ref={pillOpen}
+            type="button"
+            data-testid="task-widget-expand"
+            aria-label="单击展开任务浮窗，按住拖动"
+            aria-describedby="task-widget-summary"
+            title="单击展开任务浮窗，按住拖动"
+            className="task-widget-pill-open text-xs font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
+            onPointerDown={onRingPointerDown}
+            onPointerMove={onRingPointerMove}
+            onPointerUp={onRingPointerEnd}
+            onPointerCancel={onRingPointerEnd}
+            onLostPointerCapture={onRingPointerEnd}
+            onClick={onExpandClick}
+          >
+            <span
+              aria-hidden="true"
+              className="task-widget-ring-outline"
+              data-testid="task-widget-ring-outline"
+              data-complete={count === 0 ? 'true' : 'false'}
+            />
+            <span data-testid="task-widget-compact-count">{count}</span>
+            <span
+              data-testid="task-widget-pill-goal"
+              className="task-widget-pill-goal"
+              title={session.goalText}
+            >
+              {session.goalText}
+            </span>
+          </button>
+          {session.status === 'awaiting' ? (
+            <span data-testid="task-widget-pill-countdown" className="task-widget-pill-time">
+              休息结束
+            </span>
+          ) : (
+            <button
+              id="pill-timer"
+              type="button"
+              data-testid="task-widget-pill-countdown"
+              aria-label="单击暂停或继续计时，长按 3 秒停止"
+              className="task-widget-pill-timer"
+              onPointerDown={onPillTimerPointerDown}
+              onPointerUp={onPillTimerPointerUp}
+              onPointerCancel={onPillTimerCancel}
+              onLostPointerCapture={onPillTimerCancel}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') finishPillPress();
+              }}
+              onBlur={() => finishPillPress()}
+              onClick={(event) => {
+                // 鼠标 click（detail > 0）已在 pointerup 处理；键盘 Space/Enter 的合成 click 才在这里切换一次。
+                if (event.detail === 0) togglePomodoro();
+              }}
+            >
+              <span className="task-widget-pill-time">{pomodoro.countdown}</span>
+              <span className="task-widget-pill-icon" aria-hidden="true">{pillIcon}</span>
+            </button>
+          )}
+          <span data-testid="task-widget-pill-badge" className="task-widget-pill-badge">{pillBadge}</span>
+        </div>
+      ) : (
+        <button
+          ref={ring}
+          type="button"
+          data-testid="task-widget-expand"
+          inert={expanded}
+          aria-label="单击展开任务浮窗，按住拖动"
+          aria-describedby="task-widget-summary"
+          title="单击展开任务浮窗，按住拖动"
+          className="task-widget-ring text-xs font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
+          onPointerDown={onRingPointerDown}
+          onPointerMove={onRingPointerMove}
+          onPointerUp={onRingPointerEnd}
+          onPointerCancel={onRingPointerEnd}
+          onLostPointerCapture={onRingPointerEnd}
+          onClick={onExpandClick}
+        >
+          <span
+            aria-hidden="true"
+            className="task-widget-ring-outline"
+            data-testid="task-widget-ring-outline"
+            data-complete={count === 0 ? 'true' : 'false'}
+          />
+          <span data-testid="task-widget-compact-count">{count}</span>
+        </button>
+      )}
+      {session !== null && (
+        <div
+          ref={pillRuler}
+          id="pill-ruler"
           aria-hidden="true"
-          className="task-widget-ring-outline"
-          data-testid="task-widget-ring-outline"
-          data-complete={count === 0 ? 'true' : 'false'}
-        />
-        <span data-testid="task-widget-compact-count">{count}</span>
-      </button>
+          className="task-widget-pill task-widget-pill-ruler"
+        >
+          <span className="task-widget-pill-ring" />
+          <span className="task-widget-pill-goal">{session.goalText}</span>
+          <span className="task-widget-pill-time">
+            {session.status === 'awaiting' ? '休息结束' : pomodoro.countdown}
+          </span>
+          <span className="task-widget-pill-badge">{pillBadge}</span>
+        </div>
+      )}
       <section
         ref={panel}
         className="task-widget-panel"
@@ -291,6 +579,66 @@ export function TaskWidgetWindow() {
           </svg>
         </button>
         <div ref={content} className="grid gap-3 p-3" data-testid="task-widget-content">
+          <section
+            data-testid="pomodoro-strip"
+            aria-label="番茄钟"
+            className="pomodoro-strip select-text"
+          >
+            {session !== null ? (
+              <>
+                <span data-testid="pomodoro-strip-goal" className="pomodoro-strip-goal" title={session.goalText}>
+                  {session.goalText}
+                </span>
+                <span className="pomodoro-strip-time">{pomodoro.countdown}</span>
+                <span className="pomodoro-strip-round">{pillBadge}</span>
+                {session.status !== 'awaiting' && (
+                  <button
+                    type="button"
+                    data-testid="pomodoro-strip-pause"
+                    className="pomodoro-strip-button"
+                    onClick={togglePomodoro}
+                  >
+                    {pomodoro.isPaused ? '继续' : '暂停'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="pomodoro-strip-stop"
+                  className="pomodoro-strip-button"
+                  onClick={onStripStop}
+                >
+                  停止
+                </button>
+              </>
+            ) : (
+              <>
+                <select
+                  data-testid="pomodoro-strip-goal"
+                  aria-label="选择专注目标"
+                  className="pomodoro-strip-select"
+                  value={stripGoal === null ? '' : stripGoal.id}
+                  onChange={(event) => setStripGoalId(event.target.value)}
+                >
+                  <option value="">未选择</option>
+                  {visibleGoals.map((entry) => (
+                    <option key={entry.id} value={entry.id}>{entry.text}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  data-testid="pomodoro-strip-start"
+                  className="pomodoro-strip-button"
+                  disabled={stripGoal === null}
+                  onClick={() => {
+                    if (stripGoal === null) return;
+                    pomodoro.startFocus({ id: stripGoal.id, text: stripGoal.text, done: stripGoal.done });
+                  }}
+                >
+                  开始专注
+                </button>
+              </>
+            )}
+          </section>
           <section
             data-testid="task-widget-daily-goal"
             aria-label="今日目标"

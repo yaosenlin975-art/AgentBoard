@@ -89,3 +89,218 @@
   .task-widget { --widget-motion: 0ms; }
   .task-widget-ring-outline { animation: none; }
 }
+
+/* 卡 de597d29：番茄钟胶囊（设计 §9.3）。收起态替代圆环，宽度由原生窗口按内容收窄。 */
+.task-widget-pill {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ab-page);
+  pointer-events: auto;
+  transition: opacity var(--widget-motion) ease;
+}
+
+.task-widget[data-expanded='true'] .task-widget-pill {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.task-widget-pill-open {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.task-widget-pill-goal {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 胶囊内的圆环缩到 22px，与数字叠放（数字绝对定位居中在环上）。 */
+.task-widget-pill .task-widget-ring-outline {
+  position: static;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 3px;
+}
+
+.task-widget-pill-open .task-widget-compact-count {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.task-widget-pill-hold {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ab-del) 32%, transparent);
+  transform: scaleX(var(--hold, 0));
+  transform-origin: left center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.task-widget-pill.is-holding .task-widget-pill-hold {
+  opacity: 1;
+}
+
+.task-widget-pill-timer {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.task-widget-pill-time {
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--widget-motion) ease;
+}
+
+.task-widget-pill-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--widget-motion) ease;
+}
+
+/* 悬停 / 聚焦 / 长按中：倒计时让位给暂停·继续·停止图标，同一时间只显示一个语义。 */
+.task-widget-pill-timer:hover .task-widget-pill-time,
+.task-widget-pill-timer:focus-visible .task-widget-pill-time,
+.task-widget-pill.is-holding .task-widget-pill-time {
+  opacity: 0;
+}
+
+.task-widget-pill-timer:hover .task-widget-pill-icon,
+.task-widget-pill-timer:focus-visible .task-widget-pill-icon,
+.task-widget-pill.is-holding .task-widget-pill-icon {
+  opacity: 1;
+}
+
+.task-widget-pill-badge {
+  flex: none;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ab-ink-3);
+  white-space: nowrap;
+}
+
+.task-widget-pill-ring {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 3px;
+}
+
+/* 隐藏尺子：与胶囊同一套类名量自然宽，不参与命中与可访问性树。 */
+.task-widget-pill-ruler {
+  visibility: hidden;
+  width: auto;
+  max-width: none;
+  overflow: visible;
+  pointer-events: none;
+  transition: none;
+}
+
+/* 卡 de597d29：展开态番茄条（设计 §9.4），位于内容区最上方、每日目标之前。 */
+.pomodoro-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ab-accent) 8%, transparent);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.pomodoro-strip-goal {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.pomodoro-strip-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.pomodoro-strip-round {
+  flex: none;
+  color: var(--ab-ink-3);
+  white-space: nowrap;
+}
+
+.pomodoro-strip-button {
+  flex: none;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ab-accent) 14%, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pomodoro-strip-button:hover {
+  background: color-mix(in srgb, var(--ab-accent) 24%, transparent);
+}
+
+.pomodoro-strip-button:focus-visible,
+.pomodoro-strip-select:focus-visible {
+  outline: 2px solid var(--ab-accent);
+  outline-offset: 1px;
+}
+
+.pomodoro-strip-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--ab-hairline);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
