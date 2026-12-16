@@ -38,6 +38,14 @@ export function FloatingChat({ workspaceId }: { workspaceId: string | null }) {
     return () => window.removeEventListener(SHORTCUT_EVENT, onShortcut);
   }, []);
 
+  // 卡6（U5）：面板开合同步到 navStore.floatingChatOpen（不持久化），番茄浮标据此避让；
+  // 只做状态同步，不改浮窗开关、位置与快捷键。卸载时复位 false。
+  const setFloatingChatOpen = useNavStore((s) => s.setFloatingChatOpen);
+  useEffect(() => {
+    setFloatingChatOpen(open);
+    return () => setFloatingChatOpen(false);
+  }, [open, setFloatingChatOpen]);
+
   // Esc 关闭；关闭期间 WS 消息进未读计数
   useEffect(() => {
     if (!open) return undefined;

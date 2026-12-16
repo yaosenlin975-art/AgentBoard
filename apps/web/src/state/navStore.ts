@@ -87,6 +87,10 @@ export interface NavState {
   boardFocus: string | null;
   /** 卡 77d1a6b5：左栏会话抽屉/新建弹窗要打开的会话 id（ChatPage 消费后清空；不持久化） */
   chatSessionFocus: string | null;
+  /** 卡6（U5）：会话浮窗面板是否打开；PomodoroFab 据此避让。FloatingChat 同步写入，不持久化 */
+  floatingChatOpen: boolean;
+  /** 卡6（U5）：同步会话浮窗面板开合（FloatingChat 打开/关闭/卸载时调用） */
+  setFloatingChatOpen: (open: boolean) => void;
   /** 切视图（入口互斥）；非法值回落默认视图 */
   setView: (view: NavView) => void;
   /** DEC-6 深链：切到待决策视图并选中一条决策（通知点击 / 列表跳转） */
@@ -118,6 +122,7 @@ export const useNavStore = create<NavState>()(
       decisionFocus: null,
       boardFocus: null,
       chatSessionFocus: null,
+      floatingChatOpen: false,
       setSidebarMode: (mode) =>
         set({ sidebarMode: normalizeSidebarMode(mode), sidebarModeExplicit: true }),
       toggleSidebar: () =>
@@ -145,6 +150,7 @@ export const useNavStore = create<NavState>()(
       // 卡 77d1a6b5：左栏会话抽屉/新建弹窗 → 会话整页并定位该会话
       focusChatSession: (sessionId) => set({ view: 'chat', chatSessionFocus: sessionId, boardFocus: null }),
       clearChatSessionFocus: () => set({ chatSessionFocus: null }),
+      setFloatingChatOpen: (open) => set({ floatingChatOpen: open }),
       openDrawer: (drawer) => set({ drawer }),
       closeDrawer: () => set({ drawer: null }),
       toggleDrawer: (drawer) => set((state) => ({ drawer: state.drawer === drawer ? null : drawer })),
@@ -153,6 +159,7 @@ export const useNavStore = create<NavState>()(
       name: NAV_STORAGE_KEY,
       version: 0,
       // drawer / decisionFocus 都不持久化：刷新后不该自动弹出面板或高亮旧决策
+      // 卡6：floatingChatOpen 同样不持久化（会话面板刷新后保持关闭）
       // SIDEBAR-2：只有用户显式切过形态才写 sidebarMode（视口默认不落盘）
       partialize: (state) => ({
         view: state.view,
@@ -171,6 +178,8 @@ export const useNavStore = create<NavState>()(
           drawer: null,
           decisionFocus: null,
           boardFocus: null,
+          // 卡6：floatingChatOpen 不持久化：恢复时一律关闭（否则刷新后面板自动打开）
+          floatingChatOpen: false,
         };
       },
     },
