@@ -2,11 +2,15 @@
 import { entriesForDate, useLocalToday } from '../../lib/dailyGoal';
 import { DailyGoalList } from '../dailyGoal/DailyGoalList';
 import { useDailyGoals } from '../dailyGoal/useDailyGoals';
+import { PomodoroPanel } from '../pomodoro/PomodoroPanel';
+import { usePomodoro } from '../pomodoro/usePomodoro';
 
 export function HomeDailyGoalSection() {
   const today = useLocalToday();
   const { store, add, setText, toggle, remove } = useDailyGoals(today);
-  const count = entriesForDate(store.entries, today).length;
+  const pomodoro = usePomodoro();
+  const goals = entriesForDate(store.entries, today);
+  const count = goals.length;
 
   return (
     <section data-testid="home-daily-goal" aria-label="今日目标" className="rounded-xl border border-hairline bg-surface-card p-3">
@@ -23,14 +27,24 @@ export function HomeDailyGoalSection() {
           回看
         </a>
       </div>
-      <DailyGoalList
-        entries={store.entries}
-        viewDate={today}
-        onAdd={(text) => add(text, today)}
-        onToggle={(id) => toggle(id, today)}
-        onEditText={setText}
-        onRemove={remove}
-      />
+      <PomodoroPanel pomodoro={pomodoro} goals={goals} today={today} />
+      <div className="mt-2">
+        <DailyGoalList
+          entries={store.entries}
+          viewDate={today}
+          onAdd={(text) => add(text, today)}
+          onToggle={(id) => toggle(id, today)}
+          onEditText={setText}
+          onRemove={remove}
+          pomodoroCounts={pomodoro.focusCounts}
+          today={today}
+          activePomodoroGoalId={pomodoro.session?.goalId ?? null}
+          hasActivePomodoro={pomodoro.session !== null}
+          onStartPomodoro={(entry) =>
+            pomodoro.startFocus({ id: entry.id, text: entry.text, done: entry.done === true })
+          }
+        />
+      </div>
     </section>
   );
 }

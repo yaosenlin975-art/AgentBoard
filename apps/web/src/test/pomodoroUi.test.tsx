@@ -1,0 +1,405 @@
+/**
+ * 卡4：首页番茄钟卡片与今日目标行 UI 测试。
+ * 真实渲染 PomodoroPanel（经 usePomodoro）与 DailyGoalList，覆盖四态、手势、设置与齿轮几何。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  DEFAULT_SETTINGS,
+  POMODORO_STORAGE_KEY,
+  type PomodoroSession,
+  type PomodoroStore,
+} from '../lib/pomodoro';
+import {
+  DAILY_GOALS_STORAGE_KEY,
+  type DailyGoalEntry,
+  type DailyGoalStore,
+} from '../lib/dailyGoal';
+import { PomodoroPanel } from '../components/pomodoro/PomodoroPanel';
+import { usePomodoro } from '../components/pomodoro/usePomodoro';
+import { DailyGoalList } from '../components/dailyGoal/DailyGoalList';
+import { HomeDailyGoalSection } from '../components/home/HomeDailyGoalSection';
+
+const TODAY = '2026-12-15';
+
+function entry(id: string, overrides: Partial<DailyGoalEntry> = {}): DailyGoalEntry {
+  return {
+    id,
+    text: `目标 ${id}`,
+    createdDate: TODAY,
+    createdOrder: 1,
+    done: false,
+    doneDate: null,
+    ...overrides,
+  };
+}
+
+function session(overrides: Partial<PomodoroSession> = {}): PomodoroSession {
+  const now = Date.now();
+  return {
+    id: 's1',
+    goalId: 'g1',
+    goalText: '目标 g1',
+    round: 1,
+    phase: 'focus',
+    status: 'running',
+    durationMs: 25 * 60 * 1000,
+    phaseStartedAt: now,
+    phaseEndsAt: now + 25 * 60 * 1000,
+    remainingMs: 25 * 60 * 1000,
+    startedAt: now,
+    notifiedFor: null,
+    ...overrides,
+  };
+}
+
+function seedPomodoro(store: Partial<PomodoroStore> = {}): void {
+  const full: PomodoroStore = {
+    version: 1,
+    settings: { ...DEFAULT_SETTINGS },
+    session: null,
+    focusCounts: {},
+    lastCompletedAt: null,
+    ...store,
+  };
+  window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(full));
+}
+
+function seedDailyGoals(entries: DailyGoalEntry[]): void {
+  const store: DailyGoalStore = { version: 1, nextOrder: entries.length + 1, entries };
+  window.localStorage.setItem(DAILY_GOALS_STORAGE_KEY, JSON.stringify(store));
+}
+
+function PanelHarness({ goals, today }: { goals: DailyGoalEntry[]; today: string }) {
+  const pomodoro = usePomodoro();
+  return <PomodoroPanel pomodoro={pomodoro} goals={goals} today={today} />;
+}
+
+function renderPanel(goals: DailyGoalEntry[], today: string = TODAY) {
+  return render(<PanelHarness goals={goals} today={today} />);
+}
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+function readStored(): PomodoroStore {
+  return JSON.parse(window.localStorage.getItem(POMODORO_STORAGE_KEY) || '{}') as PomodoroStore;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('番茄钟未开始卡片', () => {
+  it('标题、下拉筛选、开始按钮禁用与今日总数', async () => {
+    seedPomodoro({ focusCounts: { g1: { [TODAY]: 2 } } });
+    renderPanel([entry('g1'), entry('g2'), entry('g3', { done: true })]);
+
+    expect(screen.getByTestId('pomodoro-card-idle')).toBeTruthy();
+    expect(screen.getByText('番茄钟')).toBeTruthy();
+
+    const select = screen.getByTestId('pomodoro-goal-select') as HTMLSelectElement;
+    const labels = Array.from(select.querySelectorAll('option')).map((option) => option.textContent);
+    expect(labels).toEqual(['未选择目标', '目标 g1', '目标 g2']);
+
+    const start = screen.getByTestId('pomodoro-start') as HTMLButtonElement;
+    expect(start.disabled).toBe(true);
+    expect(screen.getByTestId('pomodoro-today-total').textContent).toContain('2');
+
+    const gear = screen.getByTestId('pomodoro-settings-open');
+    expect(gear.getAttribute('data-gear-offset')).toBe('11,13');
+    expect(gear.style.width).toBe('26px');
+    expect(gear.style.height).toBe('26px');
+    expect(screen.getByTestId('pomodoro-card-idle').style.padding).toBe('10px 12px');
+
+    fireEvent.change(select, { target: { value: 'g1' } });
+    expect(start.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(start);
+    });
+    expect(screen.getByTestId('pomodoro-card-active')).toBeTruthy();
+    expect(screen.getByText('目标 g1')).toBeTruthy();
+  });
+});
+
+describe('番茄钟进行中卡片', () => {
+  it('倒计时跳秒与圆环/齿轮几何', () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+
+    const ring = screen.getByTestId('pomodoro-toggle');
+    expect(screen.getByTestId('pomodoro-countdown').textContent).toBe('25:00');
+    expect(ring.style.width).toBe('64px');
+    expect(ring.style.height).toBe('64px');
+    expect(ring.parentElement?.style.alignItems).toBe('flex-start');
+
+    const gear = screen.getByTestId('pomodoro-settings-open');
+    expect(gear.style.width).toBe('28px');
+    expect(gear.style.height).toBe('28px');
+    expect(gear.getAttribute('data-gear-offset')).toBe('11,13');
+    expect(screen.getByTestId('pomodoro-card-active').style.padding).toBe('10px 12px');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByTestId('pomodoro-countdown').textContent).toBe('24:59');
+  });
+
+  it('点按圆环 <250ms 切换暂停/继续', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    await act(async () => {
+      fireEvent.pointerDown(ring);
+      fireEvent.pointerUp(ring);
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
+    expect(screen.getByTestId('pomodoro-card-active').className).toContain('border-accent');
+
+    await act(async () => {
+      fireEvent.pointerDown(ring);
+      fireEvent.pointerUp(ring);
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+    expect(screen.getByTestId('pomodoro-card-active').className).not.toContain('border-accent');
+  });
+
+  it('悬停/聚焦显隐 class 结构', () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+    expect(ring.className).toContain('group');
+    expect(ring.className).toContain('focus-visible:outline-2');
+    const countdown = screen.getByTestId('pomodoro-countdown');
+    expect(countdown.className).toContain('group-hover:opacity-0');
+    expect(countdown.className).toContain('group-focus-visible:opacity-0');
+    expect(screen.getByTestId('pomodoro-stop')).toBeTruthy();
+  });
+});
+
+describe('番茄钟长按手势', () => {
+  it('180ms 出现 holding，3000ms 直接停止且不弹确认、计数不变', async () => {
+    seedPomodoro({ session: session(), focusCounts: { g1: { [TODAY]: 2 } } });
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    fireEvent.pointerDown(ring);
+    act(() => {
+      vi.advanceTimersByTime(180);
+    });
+    expect(ring.getAttribute('data-holding')).toBe('true');
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    await flush();
+    expect(screen.getByTestId('pomodoro-card-idle')).toBeTruthy();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('pomodoro-today-total').textContent).toContain('2');
+  });
+
+  it('按住 500ms 松开不暂停不停止', () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    fireEvent.pointerDown(ring);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.pointerUp(ring);
+
+    expect(screen.getByTestId('pomodoro-card-active')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+    expect(ring.getAttribute('data-holding')).toBe('false');
+  });
+
+  it('Esc 取消长按', () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    fireEvent.pointerDown(ring);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(ring.getAttribute('data-holding')).toBe('true');
+    fireEvent.keyDown(ring, { key: 'Escape' });
+    expect(ring.getAttribute('data-holding')).toBe('false');
+    fireEvent.pointerUp(ring);
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+  });
+
+  it('键盘 Space 切换暂停/继续', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    await act(async () => {
+      fireEvent.keyDown(ring, { key: ' ' });
+      fireEvent.keyUp(ring, { key: ' ' });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
+
+    await act(async () => {
+      fireEvent.keyDown(ring, { key: ' ' });
+      fireEvent.keyUp(ring, { key: ' ' });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+  });
+
+  it('合成 click（detail 0）只切换一次', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    await act(async () => {
+      fireEvent.click(ring, { detail: 0 });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
+    await act(async () => {
+      fireEvent.click(ring, { detail: 0 });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+  });
+});
+
+describe('番茄钟 awaiting 与设置', () => {
+  it('awaiting 休息结束文案与开始/停止按钮', async () => {
+    seedPomodoro({
+      session: session({ phase: 'shortBreak', status: 'awaiting', phaseEndsAt: null, remainingMs: 0 }),
+    });
+    renderPanel([entry('g1')]);
+
+    expect(screen.getByTestId('pomodoro-card-awaiting')).toBeTruthy();
+    expect(screen.getByText('休息结束')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-next-focus')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-stop-awaiting')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-settings-open').style.width).toBe('28px');
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pomodoro-next-focus'));
+    });
+    expect(screen.getByTestId('pomodoro-card-active')).toBeTruthy();
+  });
+
+  it('设置四输入更新 settings 但不影响进行中会话', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pomodoro-settings-open'));
+    });
+    expect(screen.getByTestId('pomodoro-setting-focus')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-setting-short')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-setting-long')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-setting-rounds')).toBeTruthy();
+
+    const focusInput = screen.getByTestId('pomodoro-setting-focus') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(focusInput, { target: { value: '30' } });
+    });
+    expect(readStored().settings.focusMinutes).toBe(30);
+    // 进行中会话的 durationMs 快照不变，倒计时仍是 25 分钟。
+    expect(readStored().session?.durationMs).toBe(25 * 60 * 1000);
+    expect(screen.getByTestId('pomodoro-countdown').textContent).toBe('25:00');
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pomodoro-settings-reset'));
+    });
+    expect(readStored().settings.focusMinutes).toBe(DEFAULT_SETTINGS.focusMinutes);
+  });
+});
+
+describe('今日目标行番茄列', () => {
+  const counts = { g1: { [TODAY]: 3 }, g3: { [TODAY]: 1 } };
+
+  function renderList(overrides: Record<string, unknown> = {}) {
+    return render(
+      <DailyGoalList
+        entries={[entry('g1'), entry('g2', { done: true, doneDate: TODAY }), entry('g3')]}
+        viewDate={TODAY}
+        onAdd={() => {}}
+        onToggle={() => {}}
+        onEditText={() => {}}
+        onRemove={() => {}}
+        pomodoroCounts={counts}
+        today={TODAY}
+        onStartPomodoro={() => {}}
+        {...overrides}
+      />,
+    );
+  }
+
+  it('每行计数与专注按钮禁用规则', () => {
+    const onStart = vi.fn();
+    renderList({ onStartPomodoro: onStart, hasActivePomodoro: false, activePomodoroGoalId: null });
+
+    expect(screen.getByTestId('daily-goal-pomodoro-g1').textContent).toContain('3');
+    expect(screen.getByTestId('daily-goal-pomodoro-g2').textContent).toContain('0');
+    expect(screen.getByTestId('daily-goal-pomodoro-g3').textContent).toContain('1');
+
+    const g1 = screen.getByTestId('daily-goal-focus-g1') as HTMLButtonElement;
+    const g2 = screen.getByTestId('daily-goal-focus-g2') as HTMLButtonElement;
+    const g3 = screen.getByTestId('daily-goal-focus-g3') as HTMLButtonElement;
+    expect(g1.disabled).toBe(false);
+    expect(g2.disabled).toBe(true);
+    expect(g3.disabled).toBe(false);
+    fireEvent.click(g1);
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('活跃会话：当前目标显示进行中，其他目标禁用', () => {
+    renderList({ hasActivePomodoro: true, activePomodoroGoalId: 'g1' });
+    const g1 = screen.getByTestId('daily-goal-focus-g1') as HTMLButtonElement;
+    const g3 = screen.getByTestId('daily-goal-focus-g3') as HTMLButtonElement;
+    expect(g1.textContent).toBe('进行中');
+    expect(g1.disabled).toBe(true);
+    expect(g3.disabled).toBe(true);
+  });
+
+  it('旧调用不传番茄 props 时不渲染番茄列与按钮', () => {
+    render(
+      <DailyGoalList
+        entries={[entry('g1')]}
+        viewDate={TODAY}
+        onAdd={() => {}}
+        onToggle={() => {}}
+        onEditText={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId('daily-goal-pomodoro-g1')).toBeNull();
+    expect(screen.queryByTestId('daily-goal-focus-g1')).toBeNull();
+  });
+});
+
+describe('首页接入', () => {
+  it('HomeDailyGoalSection 渲染番茄钟面板并给列表传入番茄 props', async () => {
+    seedDailyGoals([entry('g1'), entry('g2')]);
+    seedPomodoro({ focusCounts: { g1: { [TODAY]: 2 } } });
+    render(<HomeDailyGoalSection />);
+
+    expect(screen.getByTestId('pomodoro-panel')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-card-idle')).toBeTruthy();
+    expect(screen.getByTestId('daily-goal-item-g1')).toBeTruthy();
+    expect(screen.getByTestId('daily-goal-pomodoro-g1').textContent).toContain('2');
+    expect(screen.getByTestId('daily-goal-focus-g1')).toBeTruthy();
+    expect(screen.getByTestId('home-daily-goal-view-all')).toBeTruthy();
+    expect(screen.getByTestId('home-daily-goal-count').textContent).toBe('2');
+  });
+});

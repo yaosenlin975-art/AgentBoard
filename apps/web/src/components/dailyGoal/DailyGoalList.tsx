@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { entriesForDate, isOverdue, type DailyGoalEntry } from '../../lib/dailyGoal';
+import { focusCountFor } from '../../lib/pomodoro';
 
 export interface DailyGoalListProps {
   entries: readonly DailyGoalEntry[];
@@ -13,6 +14,13 @@ export interface DailyGoalListProps {
   onEditText: (id: string, text: string) => void;
   onRemove: (id: string) => void;
   emptyText?: string;
+  /** 番茄计数：goalId -> 日期 -> 完成数；不传则不渲染番茄列。 */
+  pomodoroCounts?: Record<string, Record<string, number>>;
+  /** 番茄计数日期，默认 viewDate。 */
+  today?: string;
+  activePomodoroGoalId?: string | null;
+  hasActivePomodoro?: boolean;
+  onStartPomodoro?: (entry: DailyGoalEntry) => void;
 }
 
 function DailyGoalRow({
@@ -21,7 +29,23 @@ function DailyGoalRow({
   onToggle,
   onEditText,
   onRemove,
-}: Pick<DailyGoalListProps, 'viewDate' | 'onToggle' | 'onEditText' | 'onRemove'> & { entry: DailyGoalEntry }) {
+  pomodoroCounts,
+  today,
+  activePomodoroGoalId,
+  hasActivePomodoro,
+  onStartPomodoro,
+}: Pick<
+  DailyGoalListProps,
+  | 'viewDate'
+  | 'onToggle'
+  | 'onEditText'
+  | 'onRemove'
+  | 'pomodoroCounts'
+  | 'today'
+  | 'activePomodoroGoalId'
+  | 'hasActivePomodoro'
+  | 'onStartPomodoro'
+> & { entry: DailyGoalEntry }) {
   const [draft, setDraft] = useState(entry.text);
 
   useEffect(() => {
@@ -75,6 +99,22 @@ function DailyGoalRow({
       {overdue && (
         <span data-testid={`daily-goal-overdue-${entry.id}`} className="shrink-0 text-red-600 dark:text-red-400">超时</span>
       )}
+      {pomodoroCounts != null && today != null && (
+        <span data-testid={`daily-goal-pomodoro-${entry.id}`} className="shrink-0 text-xs text-ink-2">
+          🍅 {focusCountFor(pomodoroCounts, entry.id, today)}
+        </span>
+      )}
+      {onStartPomodoro != null && (
+        <button
+          type="button"
+          data-testid={`daily-goal-focus-${entry.id}`}
+          disabled={entry.done === true || hasActivePomodoro === true}
+          onClick={() => onStartPomodoro(entry)}
+          className="shrink-0 rounded px-1 text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {hasActivePomodoro === true && entry.id === activePomodoroGoalId ? '进行中' : '专注'}
+        </button>
+      )}
       <button
         type="button"
         data-testid={`daily-goal-remove-${entry.id}`}
@@ -96,6 +136,11 @@ export function DailyGoalList({
   onEditText,
   onRemove,
   emptyText = '今天还没有目标',
+  pomodoroCounts,
+  today,
+  activePomodoroGoalId,
+  hasActivePomodoro,
+  onStartPomodoro,
 }: DailyGoalListProps) {
   const [draft, setDraft] = useState('');
   const visible = entriesForDate(entries, viewDate);
@@ -121,6 +166,11 @@ export function DailyGoalList({
               onToggle={onToggle}
               onEditText={onEditText}
               onRemove={onRemove}
+              pomodoroCounts={pomodoroCounts}
+              today={today}
+              activePomodoroGoalId={activePomodoroGoalId}
+              hasActivePomodoro={hasActivePomodoro}
+              onStartPomodoro={onStartPomodoro}
             />
           ))}
         </ul>
