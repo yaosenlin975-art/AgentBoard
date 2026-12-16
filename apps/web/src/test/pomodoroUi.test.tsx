@@ -574,6 +574,32 @@ describe('今日目标行番茄列', () => {
     expect(g3.disabled).toBe(true);
   });
 
+  it('首页图标操作：计数在番茄按钮之前，点击专注对应目标且按钮可访问', () => {
+    const onStart = vi.fn();
+    renderList({ onStartPomodoro: onStart, homeActionIcons: true, hasActivePomodoro: false });
+
+    const row = screen.getByTestId('daily-goal-item-g1');
+    const children = Array.from(row.children);
+    const count = screen.getByTestId('daily-goal-pomodoro-g1');
+    const focus = screen.getByTestId('daily-goal-focus-g1');
+    const remove = screen.getByTestId('daily-goal-remove-g1');
+    expect(children.indexOf(count)).toBeLessThan(children.indexOf(focus));
+    expect(focus).toHaveAttribute('aria-label', '开始专注目标：目标 g1');
+    expect(focus).toHaveAttribute('title', '开始专注：目标 g1');
+    expect(focus.textContent).toBe('');
+    expect(remove).toHaveAttribute('aria-label', '删除目标：目标 g1');
+    expect(remove.textContent).toBe('');
+
+    fireEvent.click(focus);
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ id: 'g1' }));
+  });
+
+  it('图标操作选项不影响共享浮窗/回看默认文字按钮', () => {
+    renderList({ onStartPomodoro: () => {} });
+    expect(screen.getByTestId('daily-goal-focus-g1')).toHaveTextContent('专注');
+    expect(screen.getByTestId('daily-goal-remove-g1')).toHaveTextContent('删除');
+  });
+
   it('旧调用不传番茄 props 时不渲染番茄列与按钮', () => {
     render(
       <DailyGoalList
@@ -591,18 +617,43 @@ describe('今日目标行番茄列', () => {
 });
 
 describe('首页接入', () => {
-  it('HomeDailyGoalSection 渲染番茄钟面板并给列表传入番茄 props', async () => {
+  it('HomeDailyGoalSection 显示总数和设置，并删除首页番茄钟面板', async () => {
     seedDailyGoals([entry('g1'), entry('g2')]);
     seedPomodoro({ focusCounts: { g1: { [TODAY]: 2 } } });
     render(<HomeDailyGoalSection />);
 
-    expect(screen.getByTestId('pomodoro-panel')).toBeTruthy();
-    expect(screen.getByTestId('pomodoro-card-idle')).toBeTruthy();
+    const heading = screen.getByTestId('home-daily-goal');
+    const headerChildren = Array.from(heading.querySelector('div')!.children);
+    const count = screen.getByTestId('home-daily-goal-count');
+    const total = screen.getByTestId('home-daily-goal-pomodoro-total');
+    const viewAll = screen.getByTestId('home-daily-goal-view-all');
+    const settings = screen.getByTestId('pomodoro-settings-open');
+    expect(headerChildren.indexOf(count)).toBeLessThan(headerChildren.indexOf(total));
+    expect(headerChildren.indexOf(viewAll)).toBeLessThan(headerChildren.indexOf(settings));
+    expect(total).toHaveTextContent('今日 2 个番茄');
+    expect(screen.queryByTestId('pomodoro-panel')).toBeNull();
+    expect(screen.queryByTestId('pomodoro-card-idle')).toBeNull();
     expect(screen.getByTestId('daily-goal-item-g1')).toBeTruthy();
     expect(screen.getByTestId('daily-goal-pomodoro-g1').textContent).toContain('2');
-    expect(screen.getByTestId('daily-goal-focus-g1')).toBeTruthy();
+    expect(screen.getByTestId('daily-goal-focus-g1')).toHaveAttribute('title', '开始专注：目标 g1');
     expect(screen.getByTestId('home-daily-goal-view-all')).toBeTruthy();
     expect(screen.getByTestId('home-daily-goal-count').textContent).toBe('2');
+  });
+
+  it('首页番茄按钮启动所对应的目标', async () => {
+    seedDailyGoals([entry('g1'), entry('g2')]);
+    render(<HomeDailyGoalSection />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('daily-goal-focus-g2'));
+    });
+    expect(readStored().session).toMatchObject({ goalId: 'g2', goalText: '目标 g2' });
+  });
+
+  it('设置按钮仍可打开设置面板', () => {
+    render(<HomeDailyGoalSection />);
+    fireEvent.click(screen.getByTestId('pomodoro-settings-open'));
+    expect(screen.getByTestId('pomodoro-settings-popover')).toBeTruthy();
   });
 });
 
