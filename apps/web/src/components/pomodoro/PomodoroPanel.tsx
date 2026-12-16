@@ -29,10 +29,12 @@ interface RingButtonProps {
 
 function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, onStop }: RingButtonProps) {
   const [holding, setHolding] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const tokenRef = useRef<symbol | null>(null);
   const startRef = useRef(0);
   const holdTimerRef = useRef<number | null>(null);
   const longTimerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
   const stoppedRef = useRef(false);
   const suppressClickRef = useRef(false);
 
@@ -47,6 +49,17 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
     }
   }, []);
 
+  const clearRaf = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const clearHoldValue = useCallback(() => {
+    buttonRef.current?.style.removeProperty('--hold');
+  }, []);
+
   const releaseToken = useCallback(() => {
     tokenRef.current = null;
     if (activeCancelHold === cancelRef.current) activeCancelHold = null;
@@ -54,27 +67,66 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
 
   const cancel = useCallback(() => {
     clearTimers();
+    clearRaf();
+    clearHoldValue();
     releaseToken();
     setHolding(false);
-  }, [clearTimers, releaseToken]);
+  }, [clearHoldValue, clearRaf, clearTimers, releaseToken]);
 
   const cancelRef = useRef(cancel);
   cancelRef.current = cancel;
 
-  const finish = useCallback(() => {
-    if (tokenRef.current === null) return;
-    const elapsed = Date.now() - startRef.current;
-    const wasStopped = stoppedRef.current;
-    clearTimers();
-    releaseToken();
-    setHolding(false);
-    if (wasStopped) return;
-    if (elapsed < CLICK_MAX_MS) {
-      // 真实 pointerup / keyboard keyup 已处理，屏蔽随后的合成 click 二次切换。
-      suppressClickRef.current = true;
-      onToggle();
-    }
-  }, [clearTimers, onToggle, releaseToken]);
+  const stopNow = useCallback(
+    (token: symbol) => {
+      if (stoppedRef.current || tokenRef.current !== token) return;
+      // 先清动画与累计状态再停止：onStop 重渲染后，松手事件不得再走一次单击判定。
+      stoppedRef.current = true;
+      clearTimers();
+      clearRaf();
+      clearHoldValue();
+      releaseToken();
+      setHolding(false);
+      onStop();
+    },
+    [clearHoldValue, clearRaf, clearTimers, onStop, releaseToken],
+  );
+
+  const stepHold = useCallback(
+    (token: symbol): void => {
+      if (stoppedRef.current || tokenRef.current !== token) return;
+      const elapsed = Date.now() - startRef.current;
+      if (elapsed >= LONG_PRESS_MS) {
+        stopNow(token);
+        return;
+      }
+      const ratio = Math.max(0, Math.min(1, elapsed / LONG_PRESS_MS));
+      buttonRef.current?.style.setProperty('--hold', ratio.toFixed(3));
+      rafRef.current = window.requestAnimationFrame(() => stepHold(token));
+    },
+    [stopNow],
+  );
+
+  const finish = useCallback(
+    (source: 'pointer' | 'key') => {
+      if (tokenRef.current === null) return;
+      const elapsed = Date.now() - startRef.current;
+      const wasStopped = stoppedRef.current;
+      clearTimers();
+      clearRaf();
+      clearHoldValue();
+      releaseToken();
+      setHolding(false);
+      if (wasStopped) return;
+      if (elapsed < CLICK_MAX_MS) {
+        // 只有键盘 keyup 可能被环境补发 detail=0 合成 click；指针 click 的 detail>0 会早退，不能留脏标志。
+        if (source === 'key') suppressClickRef.current = true;
+        onToggle();
+        return;
+      }
+      if (source === 'key') suppressClickRef.current = true;
+    },
+    [clearHoldValue, clearRaf, clearTimers, onToggle, releaseToken],
+  );
 
   const begin = useCallback(() => {
     if (tokenRef.current !== null) return;
@@ -83,29 +135,33 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
     tokenRef.current = token;
     startRef.current = Date.now();
     stoppedRef.current = false;
+    suppressClickRef.current = false;
+    clearHoldValue();
     setHolding(false);
     activeCancelHold = () => cancelRef.current();
     holdTimerRef.current = window.setTimeout(() => {
-      if (tokenRef.current === token) setHolding(true);
+      holdTimerRef.current = null;
+      if (tokenRef.current !== token) return;
+      setHolding(true);
+      stepHold(token);
     }, HOLD_VISIBLE_AFTER);
     longTimerRef.current = window.setTimeout(() => {
-      if (tokenRef.current !== token) return;
-      stoppedRef.current = true;
-      clearTimers();
-      releaseToken();
-      setHolding(false);
-      suppressClickRef.current = true;
-      onStop();
+      longTimerRef.current = null;
+      stopNow(token);
     }, LONG_PRESS_MS);
-  }, [clearTimers, onStop, releaseToken]);
+  }, [clearHoldValue, stepHold, stopNow]);
 
-  useEffect(() => () => {
-    clearTimers();
-    releaseToken();
-  }, [clearTimers, releaseToken]);
+  useEffect(
+    () => () => {
+      clearTimers();
+      clearRaf();
+      releaseToken();
+      if (buttonRef.current) buttonRef.current.style.removeProperty('--hold');
+    },
+    [clearRaf, clearTimers, releaseToken],
+  );
 
   const progress = durationMs > 0 ? Math.max(0, Math.min(1, remainingMs / durationMs)) : 0;
-  const hold = holding ? 1 : 0;
   const timeCls = holding
     ? 'opacity-0'
     : 'opacity-100 group-hover:opacity-0 group-focus-visible:opacity-0';
@@ -115,6 +171,7 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       data-testid="pomodoro-toggle"
       data-holding={holding ? 'true' : 'false'}
@@ -122,7 +179,7 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
       className="group relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-accent"
       style={{ width: 64, height: 64, '--p': progress } as CSSProperties}
       onPointerDown={begin}
-      onPointerUp={finish}
+      onPointerUp={() => finish('pointer')}
       onPointerCancel={cancel}
       onPointerLeave={cancel}
       onKeyDown={(event) => {
@@ -137,7 +194,7 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
       onKeyUp={(event) => {
         if (event.key !== ' ' && event.key !== 'Enter') return;
         event.preventDefault();
-        finish();
+        finish('key');
       }}
       onBlur={cancel}
       onClick={(event) => {
@@ -152,8 +209,10 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
     >
       <span
         aria-hidden
-        className="absolute inset-0 rounded-full"
+        data-testid="pomodoro-progress"
+        className="absolute inset-0 rounded-full transition-opacity"
         style={{
+          opacity: holding ? 0 : 1,
           background:
             'conic-gradient(var(--ab-accent, #2563eb) calc(var(--p) * 360deg), var(--ab-surface-raised, #e5e7eb) 0)',
         }}
@@ -161,9 +220,11 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
       <span
         aria-hidden
         data-testid="pomodoro-stop"
-        className="absolute inset-0 rounded-full"
+        className="absolute inset-0 rounded-full transition-opacity"
         style={{
-          background: `conic-gradient(var(--ab-del, #dc2626) ${hold * 360}deg, var(--ab-surface-raised, #e5e7eb) 0)`,
+          opacity: holding ? 1 : 0,
+          background:
+            'conic-gradient(var(--ab-del, #dc2626) calc(var(--hold, 0) * 360deg), var(--ab-surface-raised, #e5e7eb) 0)',
         }}
       />
       <span className="absolute inset-1 flex items-center justify-center rounded-full bg-surface-card">

@@ -90,15 +90,43 @@ function readStored(): PomodoroStore {
   return JSON.parse(window.localStorage.getItem(POMODORO_STORAGE_KEY) || '{}') as PomodoroStore;
 }
 
+const REAL_RAF = window.requestAnimationFrame;
+const REAL_CANCEL_RAF = window.cancelAnimationFrame;
+
+/** jsdom 的 rAF 不受 fake timers 控制：用 16ms setTimeout 模拟，让每帧 --hold 写入可被 advanceTimersByTime 驱动。 */
+function installRafStub(): void {
+  let seq = 0;
+  const timers = new Map<number, number>();
+  window.requestAnimationFrame = (callback: FrameRequestCallback): number => {
+    seq += 1;
+    const id = seq;
+    const timer = window.setTimeout(() => {
+      timers.delete(id);
+      callback(Date.now());
+    }, 16);
+    timers.set(id, timer);
+    return id;
+  };
+  window.cancelAnimationFrame = (id: number): void => {
+    const timer = timers.get(id);
+    if (timer === undefined) return;
+    window.clearTimeout(timer);
+    timers.delete(id);
+  };
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-15T10:00:00'));
   window.localStorage.clear();
+  installRafStub();
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  window.requestAnimationFrame = REAL_RAF;
+  window.cancelAnimationFrame = REAL_CANCEL_RAF;
   vi.restoreAllMocks();
 });
 
@@ -275,6 +303,180 @@ describe('番茄钟长按手势', () => {
       fireEvent.click(ring, { detail: 0 });
     });
     expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+  });
+
+  it('静止隐藏停止层；180ms 显示累计环并写入初始 --hold，1500ms 持续增长', () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+    const arc = screen.getByTestId('pomodoro-progress');
+    const stop = screen.getByTestId('pomodoro-stop');
+
+    expect(stop.style.opacity).toBe('0');
+    expect(arc.style.opacity).toBe('1');
+    expect(arc.style.background).toContain('var(--p)');
+    expect(stop.style.background).toContain('var(--hold');
+    expect(ring.style.getPropertyValue('--hold')).toBe('');
+
+    fireEvent.pointerDown(ring);
+    act(() => {
+      vi.advanceTimersByTime(180);
+    });
+    expect(ring.getAttribute('data-holding')).toBe('true');
+    expect(stop.style.opacity).toBe('1');
+    const initial = Number.parseFloat(ring.style.getPropertyValue('--hold'));
+    expect(initial).toBeGreaterThan(0);
+    expect(initial).toBeLessThan(1);
+    expect(initial).toBeCloseTo(0.06, 2);
+
+    act(() => {
+      vi.advanceTimersByTime(1320);
+    });
+    const mid = Number.parseFloat(ring.style.getPropertyValue('--hold'));
+    expect(mid).toBeGreaterThan(initial);
+    expect(mid).toBeGreaterThan(0.4);
+    expect(mid).toBeLessThan(1);
+    expect(stop.style.background).toContain('var(--hold');
+  });
+
+  it('按住 500ms 松开只取消：--hold 清除、holding 回 false、会话不变', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+    const stop = screen.getByTestId('pomodoro-stop');
+
+    fireEvent.pointerDown(ring);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(ring.getAttribute('data-holding')).toBe('true');
+    expect(Number.parseFloat(ring.style.getPropertyValue('--hold'))).toBeGreaterThan(0);
+
+    await act(async () => {
+      fireEvent.pointerUp(ring);
+    });
+    expect(ring.getAttribute('data-holding')).toBe('false');
+    expect(stop.style.opacity).toBe('0');
+    expect(ring.style.getPropertyValue('--hold')).toBe('');
+    expect(screen.getByTestId('pomodoro-card-active')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    await flush();
+    expect(screen.getByTestId('pomodoro-card-active')).toBeTruthy();
+    expect(ring.style.getPropertyValue('--hold')).toBe('');
+  });
+
+  it('Esc 取消清除 --hold 并停止累计，不切换会话', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+    const stop = screen.getByTestId('pomodoro-stop');
+
+    fireEvent.pointerDown(ring);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(Number.parseFloat(ring.style.getPropertyValue('--hold'))).toBeGreaterThan(0);
+
+    await act(async () => {
+      fireEvent.keyDown(ring, { key: 'Escape' });
+      fireEvent.pointerUp(ring);
+    });
+    expect(ring.getAttribute('data-holding')).toBe('false');
+    expect(stop.style.opacity).toBe('0');
+    expect(ring.style.getPropertyValue('--hold')).toBe('');
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    await flush();
+    expect(ring.style.getPropertyValue('--hold')).toBe('');
+    expect(screen.getByTestId('pomodoro-card-active')).toBeTruthy();
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+  });
+
+  it('满 3000ms 先清理 --hold 再停止一次', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+    const stop = screen.getByTestId('pomodoro-stop');
+
+    fireEvent.pointerDown(ring);
+    act(() => {
+      vi.advanceTimersByTime(2999);
+    });
+    expect(screen.getByTestId('pomodoro-card-active')).toBeTruthy();
+    expect(Number.parseFloat(ring.style.getPropertyValue('--hold'))).toBeGreaterThan(0.9);
+    expect(stop.style.opacity).toBe('1');
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(ring.style.getPropertyValue('--hold')).toBe('');
+    await flush();
+    expect(screen.getByTestId('pomodoro-card-idle')).toBeTruthy();
+    expect(readStored().session).toBeNull();
+
+    fireEvent.pointerUp(ring);
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    await flush();
+    expect(screen.getByTestId('pomodoro-card-idle')).toBeTruthy();
+    expect(readStored().session).toBeNull();
+  });
+
+  it('真实指针短按后，辅助技术 detail=0 click 仍能切换一次', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    await act(async () => {
+      fireEvent.pointerDown(ring);
+      fireEvent.pointerUp(ring);
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
+
+    await act(async () => {
+      fireEvent.click(ring, { detail: 1 });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
+
+    await act(async () => {
+      fireEvent.click(ring, { detail: 0 });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+  });
+
+  it('键盘 keyup 后的合成 detail=0 click 只切换一次，Enter 同样生效', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([entry('g1')]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    await act(async () => {
+      fireEvent.keyDown(ring, { key: ' ' });
+      fireEvent.keyUp(ring, { key: ' ' });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
+
+    await act(async () => {
+      fireEvent.click(ring, { detail: 0 });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
+
+    await act(async () => {
+      fireEvent.click(ring, { detail: 0 });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).not.toContain('已暂停');
+
+    await act(async () => {
+      fireEvent.keyDown(ring, { key: 'Enter' });
+      fireEvent.keyUp(ring, { key: 'Enter' });
+    });
+    expect(screen.getByTestId('pomodoro-round').textContent).toContain('已暂停');
   });
 });
 
