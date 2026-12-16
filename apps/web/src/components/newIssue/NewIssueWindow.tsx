@@ -7,10 +7,11 @@
  * 下次热键全新表单；浮窗存续期间连按热键只聚焦，草稿保留（壳侧不重建 webview）。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Workspace } from '@agentboard/shared';
 import { api } from '../../api/client';
 import { WORKSPACES_KEY } from '../../lib/workspaceReorder';
+import { subscribeWorkspacesChanged } from '../../lib/workspaceEvents';
 import { useAppStore } from '../../state/appStore';
 import { ToastProvider } from '../../lib/toast';
 import { NewIssueDialog } from '../topbar/NewIssueDialog';
@@ -61,6 +62,12 @@ export function NewIssueWindow() {
     const invalidParentContext = request.parentIssueId !== null && !workspaces.some((workspace) => workspace.id === request.workspaceId && workspace.archived_at == null);
     setWorkspaceId(invalidParentContext ? '' : pickDefaultWorkspace(workspaces, request.workspaceId ?? persistedId));
   }, [workspaces, persistedId, workspaceId, request]);
+
+  // 主窗新增/移除/改名工作区后跨窗收到信号，失效缓存重取，浮窗下拉即时刷新。
+  const queryClient = useQueryClient();
+  useEffect(() => subscribeWorkspacesChanged(() => {
+    void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY });
+  }), [queryClient]);
 
   const onClose = useCallback(() => closeNewIssueWindow(), []);
 

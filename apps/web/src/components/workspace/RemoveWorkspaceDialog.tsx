@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Workspace } from '@agentboard/shared';
 import { api } from '../../api/client';
+import { notifyWorkspacesChanged } from '../../lib/workspaceEvents';
 import { useAppStore } from '../../state/appStore';
 import { Modal } from '../ui/Modal';
 
@@ -33,6 +34,7 @@ export function RemoveWorkspaceDialog({
       queryClient.removeQueries({ queryKey: ['issues', workspace.id] });
       if (useAppStore.getState().workspaceId === workspace.id) useAppStore.getState().selectWorkspace(null);
       await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      notifyWorkspacesChanged();
       onClose();
     },
     onError: (e) => setError(e instanceof Error ? e.message : '移除失败'),

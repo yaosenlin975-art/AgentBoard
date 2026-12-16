@@ -25,6 +25,7 @@ import {
   writePinned,
   type PinnedEntry,
 } from '../../lib/workspaceReorder';
+import { notifyWorkspacesChanged } from '../../lib/workspaceEvents';
 import { WorkspaceCard } from './WorkspaceCard';
 import { NewWorkspaceDialog } from './NewWorkspaceDialog';
 import { EmptyState } from '../ui/EmptyState';
@@ -111,6 +112,7 @@ export function WorkspaceList() {
         setUndoArchive({ id: updated.id, name: updated.name });
       }
       await queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY });
+      notifyWorkspacesChanged();
       setAction(null);
     },
   });

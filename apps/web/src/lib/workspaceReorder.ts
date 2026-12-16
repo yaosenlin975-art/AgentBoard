@@ -9,6 +9,7 @@ import { arrayMove } from '@dnd-kit/sortable';
 import type { QueryClient } from '@tanstack/react-query';
 import type { Workspace } from '@agentboard/shared';
 import { api } from '../api/client';
+import { notifyWorkspacesChanged } from './workspaceEvents';
 
 export const WORKSPACES_KEY = ['workspaces'] as const;
 
@@ -116,6 +117,7 @@ export async function commitWorkspaceOrder(
       { headers: { 'Idempotency-Key': idempotencyKey } },
     );
     queryClient.setQueryData<Workspace[]>(WORKSPACES_KEY, sortWorkspaces(result.workspaces));
+    notifyWorkspacesChanged();
     return { ok: true, message: null };
   } catch (error) {
     // 失败回滚：恢复快照并重新拉一次，避免留下脏顺序

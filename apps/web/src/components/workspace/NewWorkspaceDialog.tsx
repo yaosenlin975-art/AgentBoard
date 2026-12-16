@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Workspace } from '@agentboard/shared';
 import { api } from '../../api/client';
+import { notifyWorkspacesChanged } from '../../lib/workspaceEvents';
 import { Modal } from '../ui/Modal';
 
 const inputCls =
@@ -27,6 +28,7 @@ export function NewWorkspaceDialog({ open, onClose }: { open: boolean; onClose: 
     mutationFn: (body: { name: string; path: string }) => api.post<Workspace>('/api/workspaces', body),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      notifyWorkspacesChanged();
       setName('');
       setNameTouched(false);
       setPath('');
