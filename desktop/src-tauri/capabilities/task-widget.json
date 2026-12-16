@@ -10,6 +10,8 @@
     "core:default",
     "core:window:allow-start-dragging",
     "allow-open-widget-issue",
-    "allow-set-widget-compact"
+    "allow-set-widget-compact",
+    "notification:default",
+    "allow-set-pomodoro-active"
   ]
 }

@@ -53,6 +53,10 @@ const TASK_WIDGET_STATE_FILE: &str = "task-widget.json";
 const TASK_WIDGET_EXPANDED_WIDTH: f64 = 400.0;
 const TASK_WIDGET_MAX_HEIGHT: f64 = 700.0;
 const TASK_WIDGET_RING_SIZE: f64 = 28.0;
+/// 番茄钟胶囊宽度夹紧区间（设计 §5.4）；高度与圆环同值，语义分开。
+const TASK_WIDGET_PILL_MIN_WIDTH: f64 = 132.0;
+const TASK_WIDGET_PILL_MAX_WIDTH: f64 = 240.0;
+const TASK_WIDGET_PILL_HEIGHT: f64 = 28.0;
 
 /// 托盘 id：托盘句柄在 setup 里 `mem::forget`（必须活到进程结束），
 /// 需要反查时统一用 `app.tray_by_id(TRAY_ID)`；菜单状态需要随启动结果变化时也靠它回取托盘。
@@ -101,6 +105,8 @@ struct TaskWidgetAnchor {
     monitor_name: Option<String>,
     x: f64,
     y: f64,
+    /// 展开前宽度：圆环 28 还是胶囊宽，收起时按它还原。
+    width: f64,
 }
 
 struct TaskWidgetStore {
@@ -217,6 +223,8 @@ struct ShellState {
     /// `--autostart`（登录自启拉起）：启动完成后不显示窗口，最小化到托盘；服务仍由壳既有逻辑启动。
     autostart: bool,
     task_widget: TaskWidgetStore,
+    /// 番茄钟模式镜像：由 web 侧 set_pomodoro_active 写入，只影响浮窗显隐判定。
+    pomodoro_active: AtomicBool,
 }
 
 struct BootState {
@@ -1764,13 +1772,35 @@ fn build_task_widget_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
+/// 浮窗显隐判定（纯函数，便于单测）。
+/// 番茄钟模式：无视主窗状态一律显示；非番茄钟模式：沿用原规则，仅主窗不可见或最小化时显示。
+fn task_widget_visible(
+    boot_ok: bool,
+    quitting: bool,
+    pomodoro_active: bool,
+    main_visible: bool,
+    main_minimized: bool,
+) -> bool {
+    boot_ok && !quitting && (pomodoro_active || !main_visible || main_minimized)
+}
+
 fn should_show_task_widget(app: &AppHandle) -> bool {
     let state = app.state::<ShellState>();
-    state.boot.boot_ok.load(Ordering::SeqCst)
-        && !state.quitting.load(Ordering::SeqCst)
-        && app.get_webview_window(MAIN_WINDOW).is_some_and(|main| {
-            matches!(main.is_visible(), Ok(false)) || matches!(main.is_minimized(), Ok(true))
-        })
+    let (visible, minimized) = match app.get_webview_window(MAIN_WINDOW) {
+        Some(main) => (
+            main.is_visible().unwrap_or(false),
+            main.is_minimized().unwrap_or(false),
+        ),
+        // 主窗不存在（重建中）：映射为「可见」，非番茄钟模式因此不显示浮窗，与旧行为一致。
+        None => (true, false),
+    };
+    task_widget_visible(
+        state.boot.boot_ok.load(Ordering::SeqCst),
+        state.quitting.load(Ordering::SeqCst),
+        state.pomodoro_active.load(Ordering::SeqCst),
+        visible,
+        minimized,
+    )
 }
 
 fn sync_task_widget_visibility(app: &AppHandle) {
@@ -1806,11 +1836,21 @@ fn sync_task_widget_visibility(app: &AppHandle) {
 }
 
 #[tauri::command]
+fn set_pomodoro_active(app: AppHandle, active: bool) -> Result<(), String> {
+    app.state::<ShellState>()
+        .pomodoro_active
+        .store(active, Ordering::SeqCst);
+    sync_task_widget_visibility(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn set_widget_compact(
     app: AppHandle,
     window: WebviewWindow,
     compact: bool,
     height: Option<u32>,
+    pill_width: Option<u32>,
 ) -> Result<(), String> {
     if window.label() != TASK_WIDGET_WINDOW || !cfg!(target_os = "windows") {
         return Err("只能调整 Windows 任务浮窗的尺寸".to_string());
@@ -1823,6 +1863,8 @@ fn set_widget_compact(
         if let Some(anchor) = store.compact_anchor.lock().unwrap().take() {
             restore_ring_geometry(&mut geometry, &anchor);
         }
+        geometry.width = clamp_pill_width(pill_width).unwrap_or(TASK_WIDGET_RING_SIZE);
+        geometry.height = TASK_WIDGET_PILL_HEIGHT;
     } else {
         let mut anchor = store.compact_anchor.lock().unwrap();
         if anchor.is_none() {
@@ -1830,6 +1872,7 @@ fn set_widget_compact(
                 monitor_name: geometry.monitor_name.clone(),
                 x: geometry.x,
                 y: geometry.y,
+                width: geometry.width,
             });
         }
         geometry.width = TASK_WIDGET_EXPANDED_WIDTH;
@@ -1838,11 +1881,16 @@ fn set_widget_compact(
     set_task_widget_geometry(&window, &geometry)
 }
 
-/// 卡 254d1479：把展开态几何还原成展开前的圆环位置与尺寸。
+/// 胶囊宽度夹紧到 [132, 240]；未传宽度返回 None，由调用方回落到圆环尺寸。
+fn clamp_pill_width(width: Option<u32>) -> Option<f64> {
+    width.map(|w| f64::from(w).clamp(TASK_WIDGET_PILL_MIN_WIDTH, TASK_WIDGET_PILL_MAX_WIDTH))
+}
+
+/// 卡 254d1479：把展开态几何还原成展开前的位置与宽度（圆环或胶囊）。
 fn restore_ring_geometry(geometry: &mut TaskWidgetGeometry, anchor: &TaskWidgetAnchor) {
     geometry.x = anchor.x;
     geometry.y = anchor.y;
-    geometry.width = TASK_WIDGET_RING_SIZE;
+    geometry.width = anchor.width.max(TASK_WIDGET_RING_SIZE).min(TASK_WIDGET_PILL_MAX_WIDTH);
     geometry.height = TASK_WIDGET_RING_SIZE;
     if anchor.monitor_name.is_some() {
         geometry.monitor_name = anchor.monitor_name.clone();
@@ -2017,6 +2065,7 @@ fn main() {
             autostart::autostart_set,
             open_widget_issue,
             set_widget_compact,
+            set_pomodoro_active,
             open_new_issue_window,
             close_new_issue_window,
             capture::capture_start,
@@ -2085,6 +2134,7 @@ fn main() {
                 port: server_process::resolve_port(),
                 // DESKTOP-AUTOSTART：登录自启拉起的实例只驻留托盘，不抢前台。
                 autostart: has_flag("--autostart"),
+                pomodoro_active: AtomicBool::new(false),
                 task_widget,
             });
             register_decision_notification_actions(app.handle());
@@ -2319,6 +2369,7 @@ mod tests {
         NewIssueWindowPhase, NewIssueRequest, new_issue_url, restore_ring_geometry, TaskWidgetAnchor,
         TaskWidgetGeometry, TaskWidgetWorkArea, WakeStep, WindowPhase,
         BOARD_VIEW_JS, TASK_WIDGET_EXPANDED_WIDTH, TASK_WIDGET_RING_SIZE,
+        clamp_pill_width, task_widget_visible, TASK_WIDGET_PILL_MAX_WIDTH, TASK_WIDGET_PILL_MIN_WIDTH,
     };
 
     /// 卡 6338c169 属性回归：new-issue 浮窗动作表的三条不变量，对全部
@@ -2512,6 +2563,7 @@ mod tests {
             monitor_name: ring.monitor_name.clone(),
             x: ring.x,
             y: ring.y,
+            width: ring.width,
         };
         restore_ring_geometry(&mut expanded, &anchor);
         let (restored_position, restored_size) = fit_task_widget_geometry(&expanded, area);
@@ -2521,6 +2573,96 @@ mod tests {
         );
         assert_eq!((restored_size.width, restored_size.height), (28, 28));
         assert_eq!(expanded.monitor_name.as_deref(), Some("primary"));
+    }
+
+    /// 卡 7645a45d R1：显隐判定真值表（全 32 组合），含「主窗不存在」映射 (visible=true, minimized=false)。
+    #[test]
+    fn pomodoro_r1_task_widget_visible_truth_table() {
+        for boot_ok in [false, true] {
+            for quitting in [false, true] {
+                for pomodoro_active in [false, true] {
+                    for main_visible in [false, true] {
+                        for main_minimized in [false, true] {
+                            let expected =
+                                boot_ok && !quitting && (pomodoro_active || !main_visible || main_minimized);
+                            assert_eq!(
+                                task_widget_visible(
+                                    boot_ok,
+                                    quitting,
+                                    pomodoro_active,
+                                    main_visible,
+                                    main_minimized
+                                ),
+                                expected,
+                                "boot_ok={boot_ok} quitting={quitting} pomodoro={pomodoro_active} visible={main_visible} minimized={main_minimized}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // 主窗不存在（重建中）映射为「可见」：非番茄钟模式因此不显示浮窗，与旧规则一致。
+        assert!(!task_widget_visible(true, false, false, true, false));
+        // 非番茄钟模式旧行为保留：主窗隐藏或最小化时显示。
+        assert!(task_widget_visible(true, false, false, false, false));
+        assert!(task_widget_visible(true, false, false, true, true));
+    }
+
+    /// R2：番茄钟模式且主窗可见 → 显示（旧逻辑为不显示）。
+    #[test]
+    fn pomodoro_r2_active_shows_widget_while_main_visible() {
+        assert!(task_widget_visible(true, false, true, true, false));
+        assert!(!task_widget_visible(true, false, false, true, false));
+    }
+
+    /// R3：番茄钟模式但启动未完成 → 不显示。
+    #[test]
+    fn pomodoro_r3_active_never_shows_before_boot_ok() {
+        assert!(!task_widget_visible(false, false, true, true, false));
+        assert!(!task_widget_visible(false, false, true, false, true));
+    }
+
+    /// R4：番茄钟模式但退出中 → 不显示。
+    #[test]
+    fn pomodoro_r4_active_never_shows_while_quitting() {
+        assert!(!task_widget_visible(true, true, true, true, false));
+        assert!(!task_widget_visible(true, true, true, false, true));
+    }
+
+    /// R5：胶囊宽度夹紧到 [132, 240]；未传宽度返回 None，由调用方回落到圆环尺寸。
+    #[test]
+    fn pomodoro_r5_clamp_pill_width() {
+        assert_eq!(clamp_pill_width(Some(100)), Some(TASK_WIDGET_PILL_MIN_WIDTH));
+        assert_eq!(clamp_pill_width(Some(180)), Some(180.0));
+        assert_eq!(clamp_pill_width(Some(400)), Some(TASK_WIDGET_PILL_MAX_WIDTH));
+        assert_eq!(clamp_pill_width(Some(132)), Some(132.0));
+        assert_eq!(clamp_pill_width(Some(240)), Some(240.0));
+        assert_eq!(clamp_pill_width(None), None);
+    }
+
+    /// R6：收起还原按展开前宽度：胶囊 200 → 200x28，圆环 28 → 28x28。
+    #[test]
+    fn pomodoro_r6_restore_ring_geometry_keeps_anchor_width() {
+        let anchor = |width: f64| TaskWidgetAnchor {
+            monitor_name: Some("primary".to_string()),
+            x: 100.0,
+            y: 200.0,
+            width,
+        };
+        let mut geometry = TaskWidgetGeometry {
+            monitor_name: None,
+            x: 0.0,
+            y: 0.0,
+            width: TASK_WIDGET_EXPANDED_WIDTH,
+            height: 420.0,
+        };
+        restore_ring_geometry(&mut geometry, &anchor(200.0));
+        assert_eq!((geometry.width, geometry.height), (200.0, 28.0));
+        assert_eq!((geometry.x, geometry.y), (100.0, 200.0));
+
+        let mut ring_geometry = geometry.clone();
+        restore_ring_geometry(&mut ring_geometry, &anchor(TASK_WIDGET_RING_SIZE));
+        assert_eq!((ring_geometry.width, ring_geometry.height), (28.0, 28.0));
     }
 
     #[test]

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-set-pomodoro-active"
+description = "允许 web 侧（主窗与任务浮窗）上报番茄钟模式开关"
+commands.allow = ["set_pomodoro_active"]
