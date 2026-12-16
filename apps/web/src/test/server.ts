@@ -1,6 +1,6 @@
-import { http, HttpResponse } from 'msw';
-import { setupServer } from 'msw/node';
-
+ import { http, HttpResponse } from 'msw';
+ import { setupServer } from 'msw/node';
+ import type { DailyGoalStore } from '../lib/dailyGoal';
 /** 默认 handlers：空列表；各测试按需 server.use 覆盖。
  * 聊天/账号移除（W2）：/api/skills（聊天联想）、/api/sessions*、账号/签到/额度/凭据类 mock 已删；
  * f339eb31 后看板也不再请求 /api/sessions，个别用例残留的空 mock 无害。 */
@@ -62,4 +62,10 @@ export const server = setupServer(
         { id: 'zcode', label: 'Z code', configPath: 'C:/Users/u/.zcode/cli/config.json', format: 'json', exists: false, configured: false, error: null },
       ],
     })),
+  // 今日目标服务端主存储（卡 519a8765）：默认空库，不覆盖本地已有目标；各测试按需覆盖。
+  http.get('/api/daily-goals', () => HttpResponse.json({ store: null, updatedAt: null })),
+  http.put('/api/daily-goals', async ({ request }) => {
+    const body = (await request.json()) as { store: DailyGoalStore };
+    return HttpResponse.json({ store: body.store, updatedAt: Date.now() });
+  }),
 );
