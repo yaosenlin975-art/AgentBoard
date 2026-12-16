@@ -42,3 +42,13 @@
 打包桌面端（便携包 / NSIS，入口 `scripts/desktop/build-all.mjs`）前必须修改版本号：在 `desktop/src-tauri/tauri.conf.json` 的 `version` 上追加打包时间戳，格式 `<主.次.修订>+<yyMMddHHmm>`（semver build metadata；纯四段数字如 `0.1.0.2612040929` 非法 semver，Tauri 拒绝解析），例 `0.1.0+2612041118`（2026-12-04 11:18）。同一次打包的 zip 与 NSIS 必须同版本号；产物文件名随版本号变化，打包卡验收评论须记录最终版本号与产物 sha256。
 
 新增或删除技能时，四处同源清单必须同时改：本文件技能索引与本节份数、`scripts/package-portable.mjs` 的 `REQUIRED_SKILLS`、`scripts/portable/verify-rules.mjs` 的同名常量、`scripts/portable/README.txt` 的携带清单与自检输出示例（另见根 `README.md` 打包小节）。
+
+---
+
+## 审查回写规则（RW-1 / RW-2 / RW-3）
+
+以下 3 条来自 2026-12-16 code-review 确认、目前仍未关闭的发现；`scripts/check-review-guards.mjs` 在 `pnpm lint` 中守卫，存量命中记入 `scripts/review-guards-baseline.json` 只警告，基线外新回归 exit 1。
+
+- **RW-1 隐藏测量元素**：不要用「绝对定位 + `width: auto`」量自然宽；要显式 `width: max-content`；因为绝对定位的 shrink-to-fit 会被窄窗口夹到 min-content，量不出自然宽，而 mock `getBoundingClientRect` 的测试抓不到真实布局。本次未关闭发现：`apps/web/src/components/taskWidget/taskWidget.css` 的 `.task-widget-pill-ruler`。
+- **RW-2 同一手势全入口共用规则**：不要只给指针入口写长按、让键盘靠合成 click 兜底；要让同一手势在所有入口共用同一套 begin/finish 规则（含键盘 Space/Enter 长按），并对真实布局与键盘路径有断言；因为鼠标 click 与键盘长按语义不同，键盘用户会与首页圆环规则不一致。本次未关闭发现：`apps/web/src/components/taskWidget/TaskWidgetWindow.tsx` 胶囊倒计时按钮的 `onKeyDown` 只处理 Escape。
+- **RW-3 跨端指针手势过滤非主键**：不要把所有 `pointerdown` 都当成主键手势；要在指针按下处理里过滤 `event.button`（只接受主键 0）；因为右键/中键可能误触发暂停切换或长按停止。本次未关闭发现：`apps/web/src/components/pomodoro/PomodoroPanel.tsx` 的 `RingButton` `onPointerDown={begin}` 未检查 `event.button`。
