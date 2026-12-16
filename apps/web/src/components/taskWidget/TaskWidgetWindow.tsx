@@ -542,9 +542,14 @@ export function TaskWidgetWindow() {
         >
           <span className="task-widget-pill-ring" />
           <span className="task-widget-pill-goal">{session.goalText}</span>
-          <span className="task-widget-pill-time">
-            {session.status === 'awaiting' ? '休息结束' : pomodoro.countdown}
-          </span>
+          {/* 尺子要与真实胶囊同宽：倒计时按钮有 min-width，awaiting 时退化成纯文本。 */}
+          {session.status === 'awaiting' ? (
+            <span className="task-widget-pill-time">休息结束</span>
+          ) : (
+            <span className="task-widget-pill-timer">
+              <span className="task-widget-pill-time">{pomodoro.countdown}</span>
+            </span>
+          )}
           <span className="task-widget-pill-badge">{pillBadge}</span>
         </div>
       )}

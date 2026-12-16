@@ -722,10 +722,11 @@ describe('卡 de597d29：任务浮窗番茄钟胶囊与展开态番茄条', () =
     expect(timer).not.toBeNull();
     expect(timer).toHaveTextContent('25:00');
 
-    // 隐藏尺子只用于测宽：对辅助技术不可见、不含可交互控件。
+    // 隐藏尺子只用于测宽：对辅助技术不可见、不含可交互控件，且结构与真实胶囊同宽（含倒计时按钮 min-width）。
     const ruler = document.getElementById('pill-ruler');
     expect(ruler).toHaveAttribute('aria-hidden', 'true');
     expect(ruler?.querySelector('button, input, select')).toBeNull();
+    expect(ruler?.querySelector('.task-widget-pill-timer')).not.toBeNull();
   });
 
   it('胶囊宽度按自然宽测量并夹到 [132,240]，只把 pillWidth 传给原生', async () => {
