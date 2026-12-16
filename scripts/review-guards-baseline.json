@@ -1,8 +1,4 @@
 {
-  "$comment": "RW-1 / RW-2 / RW-3 是 2026-12-16 code-review 确认、目前尚未修复的 3 项未关闭审查发现（规则见根 AGENTS.md「审查回写规则」）。命中本基线只输出 WARN 不阻断；修复后请删除对应条目（脚本会提示收缩）；基线外的新命中 exit 1。键格式：<finding id>::<相对仓库路径>，值为允许命中数。",
-  "frozen": {
-    "RW-1::apps/web/src/components/taskWidget/taskWidget.css": 1,
-    "RW-2::apps/web/src/components/taskWidget/TaskWidgetWindow.tsx": 1,
-    "RW-3::apps/web/src/components/pomodoro/PomodoroPanel.tsx": 1
-  }
+  "$comment": "RW-1 / RW-2 / RW-3 是 2026-12-16 code-review 确认的 3 项未关闭审查发现（规则见根 AGENTS.md「审查回写规则」）。三条豁免已于卡 a528df8b-9fef-4244-a38b-3bcf95d53ba0（修复番茄钟审查发现 RW-1/RW-2/RW-3）清零；本文件保留说明，frozen 为空，基线外命中 exit 1。键格式：<finding id>::<相对仓库路径>，值为允许命中数。",
+  "frozen": {}
 }

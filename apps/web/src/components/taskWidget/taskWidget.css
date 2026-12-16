@@ -234,7 +234,8 @@
 /* 隐藏尺子：与胶囊同一套类名量自然宽，不参与命中与可访问性树。 */
 .task-widget-pill-ruler {
   visibility: hidden;
-  width: auto;
+  /* RW-1：绝对定位尺子须显式量自然宽，auto 的 shrink-to-fit 会被窄窗口夹到 min-content。 */
+  width: max-content;
   max-width: none;
   overflow: visible;
   pointer-events: none;

@@ -901,6 +901,104 @@ describe('卡 de597d29：任务浮窗番茄钟胶囊与展开态番茄条', () =
     expect(readPomodoroStore().session?.status).toBe('running');
   });
 
+  it('RW-2 Space 短按切换一次，随后的合成 click 不二次切换', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+
+    fireEvent.keyDown(timer, { key: ' ' });
+    await act(async () => { vi.advanceTimersByTime(120); });
+    fireEvent.keyUp(timer, { key: ' ' });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('paused');
+
+    // keyup 后浏览器补发的 detail=0 合成 click 必须被吞掉。
+    fireEvent.click(timer, { detail: 0 });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('paused');
+
+    fireEvent.keyDown(timer, { key: ' ' });
+    await act(async () => { vi.advanceTimersByTime(120); });
+    fireEvent.keyUp(timer, { key: ' ' });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+  });
+
+  it('RW-2 Enter 短按同样切换暂停/继续', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+
+    fireEvent.keyDown(timer, { key: 'Enter' });
+    await act(async () => { vi.advanceTimersByTime(120); });
+    fireEvent.keyUp(timer, { key: 'Enter' });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('paused');
+  });
+
+  it('RW-2 键盘长按 180ms 出现 holding，满 3000ms 直接停止且不确认、不涨番茄', async () => {
+    startPomodoroTest();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+    const pill = screen.getByTestId('task-widget-pill-hold').parentElement!;
+
+    fireEvent.keyDown(timer, { key: ' ' });
+    await act(async () => { vi.advanceTimersByTime(200); });
+    expect(pill).toHaveClass('is-holding');
+    expect(Number(pill.style.getPropertyValue('--hold'))).toBeGreaterThan(0);
+
+    await act(async () => { vi.advanceTimersByTime(2800); });
+    await flushWrites();
+    expect(readPomodoroStore().session).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(readPomodoroStore().focusCounts).toEqual({});
+  });
+
+  it('RW-2 键盘按住 500ms 松开只取消，不暂停不停止', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+    const pill = screen.getByTestId('task-widget-pill-hold').parentElement!;
+
+    fireEvent.keyDown(timer, { key: ' ' });
+    await act(async () => { vi.advanceTimersByTime(500); });
+    expect(pill).toHaveClass('is-holding');
+    fireEvent.keyUp(timer, { key: ' ' });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+    expect(pill).not.toHaveClass('is-holding');
+    expect(pill.style.getPropertyValue('--hold')).toBe('0');
+  });
+
+  it('RW-2 忽略 key repeat，Esc 取消键盘长按', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    const timer = document.getElementById('pill-timer')!;
+    const pill = screen.getByTestId('task-widget-pill-hold').parentElement!;
+
+    fireEvent.keyDown(timer, { key: ' ', repeat: true });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(pill).not.toHaveClass('is-holding');
+    fireEvent.keyUp(timer, { key: ' ' });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+
+    fireEvent.keyDown(timer, { key: ' ' });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(pill).toHaveClass('is-holding');
+    fireEvent.keyDown(timer, { key: 'Escape' });
+    expect(pill).not.toHaveClass('is-holding');
+    await act(async () => { vi.advanceTimersByTime(3000); });
+    await flushWrites();
+    expect(readPomodoroStore().session?.status).toBe('running');
+  });
+
   it('awaiting 相位：胶囊显示非交互「休息结束」，无 pill-timer，手势不生效', async () => {
     const now = Date.now();
     startPomodoroTest({

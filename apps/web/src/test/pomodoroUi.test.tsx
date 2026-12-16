@@ -605,3 +605,37 @@ describe('首页接入', () => {
     expect(screen.getByTestId('home-daily-goal-count').textContent).toBe('2');
   });
 });
+
+describe('RW-3 圆环主键守卫', () => {
+  it('右键/中键按下与松开不切换、不启动长按', () => {
+    seedPomodoro({ session: session() });
+    renderPanel([]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    fireEvent.pointerDown(ring, { button: 2, pointerId: 1 });
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(ring.getAttribute('data-holding')).toBe('false');
+    fireEvent.pointerUp(ring, { button: 2, pointerId: 1 });
+    expect(readStored().session?.status).toBe('running');
+
+    fireEvent.pointerDown(ring, { button: 1, pointerId: 2 });
+    fireEvent.pointerUp(ring, { button: 1, pointerId: 2 });
+    expect(readStored().session?.status).toBe('running');
+  });
+
+  it('主键仍切换暂停/继续', async () => {
+    seedPomodoro({ session: session() });
+    renderPanel([]);
+    const ring = screen.getByTestId('pomodoro-toggle');
+
+    fireEvent.pointerDown(ring, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(ring, { button: 0, pointerId: 1 });
+    await flush();
+    expect(readStored().session?.status).toBe('paused');
+
+    fireEvent.pointerDown(ring, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(ring, { button: 0, pointerId: 1 });
+    await flush();
+    expect(readStored().session?.status).toBe('running');
+  });
+});

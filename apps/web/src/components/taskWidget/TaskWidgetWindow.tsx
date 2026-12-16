@@ -42,6 +42,8 @@ const LONG_PRESS_STOP_MS = 3000;
 const PILL_HEIGHT = 28;
 const PILL_HOLD_TICK_MS = 20;
 const PILL_HOLD_RAMP_MS = LONG_PRESS_STOP_MS - HOLD_VISIBLE_AFTER;
+/** 键盘入口复用指针 begin/finish 状态机时使用的 pointerId 哨兵。 */
+const KEY_POINTER_ID = -1;
 
 /** 同一时刻只允许一个活动长按（模块级单活动控制）。 */
 let activePillHold: symbol | null = null;
@@ -129,6 +131,8 @@ export function TaskWidgetWindow() {
   const pillRuler = useRef<HTMLDivElement>(null);
   const pillWidthRef = useRef<number | null>(null);
   const pillPress = useRef<PillPress | null>(null);
+  // RW-2：键盘 keyup 后浏览器补发的 detail=0 合成 click 只吞一次，避免二次切换。
+  const suppressClickRef = useRef(false);
   const panel = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   // dragging 保留到 click，避免原生拖动结束后误展开。
@@ -190,16 +194,35 @@ export function TaskWidgetWindow() {
     pill.current?.style.setProperty('--hold', String(value));
   };
 
-  const finishPillPress = (): void => {
-    const active = pillPress.current;
-    if (!active) return;
+  const clearPillPress = (active: PillPress): void => {
     if (active.holdTimer !== null) window.clearTimeout(active.holdTimer);
     if (active.stopTimer !== null) window.clearTimeout(active.stopTimer);
     if (active.holdInterval !== null) window.clearInterval(active.holdInterval);
     if (activePillHold === active.token) activePillHold = null;
-    pillPress.current = null;
+    if (pillPress.current === active) pillPress.current = null;
     setPillHolding(false);
     setHoldProgress(0);
+  };
+
+  // RW-2：指针与键盘共用同一 finish 结算；source 决定是否吞掉随后的合成 click。
+  const finishPillPress = (source: 'pointer' | 'key', pointerId: number): void => {
+    const active = pillPress.current;
+    if (active === null) return;
+    if (source === 'pointer' && active.pointerId !== pointerId) return;
+    const elapsed = Date.now() - active.startedAt;
+    const wasHolding = active.holding;
+    clearPillPress(active);
+    // 键盘 keyup 后浏览器会补 detail=0 合成 click，须吞掉以免二次切换。
+    if (source === 'key') suppressClickRef.current = true;
+    if (wasHolding || elapsed >= CLICK_MAX_MS) return;
+    togglePomodoro();
+  };
+
+  // Esc / blur / pointercancel：只取消，不切换、不停止。
+  const cancelPillHold = (): void => {
+    const active = pillPress.current;
+    if (active === null) return;
+    clearPillPress(active);
   };
 
   const togglePomodoro = (): void => {
@@ -210,6 +233,7 @@ export function TaskWidgetWindow() {
   const startPillPress = (pointerId: number): void => {
     if (pillPress.current !== null || activePillHold !== null) return;
     if (pomodoro.status !== 'running' && pomodoro.status !== 'paused') return;
+    suppressClickRef.current = false;
     const token = Symbol('pill-hold');
     activePillHold = token;
     const active: PillPress = {
@@ -236,7 +260,8 @@ export function TaskWidgetWindow() {
     }, HOLD_VISIBLE_AFTER);
     active.stopTimer = window.setTimeout(() => {
       if (pillPress.current !== active) return;
-      finishPillPress();
+      // 长按满 3 秒直接停止：不弹确认、不涨番茄。
+      clearPillPress(active);
       pomodoro.stop();
     }, LONG_PRESS_STOP_MS);
   };
@@ -248,21 +273,16 @@ export function TaskWidgetWindow() {
   };
 
   const onPillTimerPointerUp = (event: React.PointerEvent<HTMLButtonElement>): void => {
-    const active = pillPress.current;
-    if (active === null || active.pointerId !== event.pointerId) return;
-    const elapsed = Date.now() - active.startedAt;
-    const wasHolding = active.holding;
-    finishPillPress();
-    if (wasHolding || elapsed >= CLICK_MAX_MS) return;
-    togglePomodoro();
+    if (event.button !== 0) return;
+    finishPillPress('pointer', event.pointerId);
   };
 
   const onPillTimerCancel = (event: React.PointerEvent<HTMLButtonElement>): void => {
     if (pillPress.current?.pointerId !== event.pointerId) return;
-    finishPillPress();
+    cancelPillHold();
   };
 
-  useEffect(() => finishPillPress, []);
+  useEffect(() => cancelPillHold, []);
 
   const groups = useMemo<WidgetGroup[]>(() => workspaces.flatMap((workspace, index) => {
     const returnedStatuses = statusQueries[index]?.data;
@@ -493,12 +513,28 @@ export function TaskWidgetWindow() {
               onPointerCancel={onPillTimerCancel}
               onLostPointerCapture={onPillTimerCancel}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') finishPillPress();
+                if (event.key === ' ' || event.key === 'Enter') {
+                  if (event.repeat) return;
+                  event.preventDefault();
+                  startPillPress(KEY_POINTER_ID);
+                  return;
+                }
+                if (event.key === 'Escape') cancelPillHold();
               }}
-              onBlur={() => finishPillPress()}
+              onKeyUp={(event) => {
+                if (event.key !== ' ' && event.key !== 'Enter') return;
+                event.preventDefault();
+                finishPillPress('key', KEY_POINTER_ID);
+              }}
+              onBlur={() => cancelPillHold()}
               onClick={(event) => {
-                // 鼠标 click（detail > 0）已在 pointerup 处理；键盘 Space/Enter 的合成 click 才在这里切换一次。
-                if (event.detail === 0) togglePomodoro();
+                // 鼠标 click（detail > 0）已在 pointerup 处理；键盘 keyup 的合成 click 由 suppressClickRef 吞掉。
+                if (event.detail !== 0) return;
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false;
+                  return;
+                }
+                togglePomodoro();
               }}
             >
               <span className="task-widget-pill-time">{pomodoro.countdown}</span>

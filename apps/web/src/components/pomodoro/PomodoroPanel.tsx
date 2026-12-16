@@ -178,8 +178,15 @@ function RingButton({ durationMs, remainingMs, countdown, isPaused, onToggle, on
       aria-label={isPaused ? '继续专注（长按 3 秒停止）' : '暂停专注（长按 3 秒停止）'}
       className="group relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-accent"
       style={{ width: 64, height: 64, '--p': progress } as CSSProperties}
-      onPointerDown={begin}
-      onPointerUp={() => finish('pointer')}
+      onPointerDown={(event) => {
+        // RW-3：只接受主键，右键/中键按下不得启动长按或切换。
+        if (event.button !== 0) return;
+        begin();
+      }}
+      onPointerUp={(event) => {
+        if (event.button !== 0) return;
+        finish('pointer');
+      }}
       onPointerCancel={cancel}
       onPointerLeave={cancel}
       onKeyDown={(event) => {
