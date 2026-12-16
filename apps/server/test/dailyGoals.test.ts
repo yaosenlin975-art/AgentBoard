@@ -13,7 +13,7 @@ import { createRouter, errorHandler } from '../src/api/routes.js';
 import { createApp } from '../src/index.js';
 import { AttachmentStore } from '../src/services/attachments.js';
 import { openDb, type Db } from '../src/db/connection.js';
-import { createTestDb } from './helpers.js';
+import { createTestDb, type TestDb } from './helpers.js';
 import { dailyGoalStoreSchema } from '../src/api/routes/dailyGoalRoutes.js';
 import { readDailyGoalStore, writeDailyGoalStore, type DailyGoalStore } from '../src/db/repos/dailyGoal.js';
 
