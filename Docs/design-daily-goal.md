@@ -302,5 +302,5 @@ toggleEntryDone(e, d):
 - REST 接口：`GET /api/daily-goals` 返回 `{store, updatedAt}`，空库为 null/null；`PUT /api/daily-goals` body `{store}` 返回 `{store, updatedAt}`。非法结构、version 非 1、日期格式错、未知字段、entries 超 2000、text 超 2000 一律 400 VALIDATION_ERROR。
 - localStorage 降级为缓存/迁移来源：前端仍读 key `agentboard.home.dailyGoals.v1` 作为离线缓存与旧数据迁移来源，服务端 SQLite 是权威。
 - 服务端实现：zod schema 与路由在 `apps/server/src/api/routes/dailyGoalRoutes.ts`，repo 在 `apps/server/src/db/repos/dailyGoal.ts`，幂等迁移 `apps/server/src/db/migrations/dailyGoal.ts` 在 `schema.ts` 末尾注册。
-- 验收：`apps/server/test/dailyGoals.test.ts` 11 例（含跨连接关闭重开同一路径的落盘用例），真实 createRouter + 真库 HTTP；`pnpm --filter @agentboard/server run build` 通过（实测退出码 0）。
-- 已知平台限制：全局 `express.json` 上限 100kb（`apps/server/src/index.ts:155`），体积超过该上限的合法 2000 条 store 会先被 413 拦截，路由级 parser 拿不到 body（与 KBIMP-1B 注释同一机制）。要兑现 2000 条上限，需在 `index.ts` 为 `/api/daily-goals` 单独放宽请求体上限；该文件不在本卡可写清单内，作为遗留风险上报。
+- 验收：`apps/server/test/dailyGoals.test.ts` 14 例（含跨连接关闭重开同一路径的落盘用例、真实 `createApp()` 入口请求体上限用例），真实 createRouter / 真库 HTTP；`pnpm --filter @agentboard/server run build` 通过（实测退出码 0）。
+- 请求体上限已修复（b7c3dc4a）：`apps/server/src/index.ts` 在全局 `express.json()` 之前为 `/api/daily-goals` 单独挂载 `express.json({ limit: '16mb' })`，覆盖 2000 条最坏载荷（2000 × (2000 中文字符 UTF-8 约 6000B + 单条结构约 140B) ≈ 12.3MB），其余端点仍 100kb。验证：真实 `createApp()` 入口下 PUT 2000 条、请求体 439,835 字节的合法 store 返回 200，2001 条（440,056 字节）与超长文本（150,144 字节）返回 400 VALIDATION_ERROR 而非 413。

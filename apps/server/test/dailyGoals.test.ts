@@ -6,10 +6,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express, { type Express } from 'express';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { initSchema } from '../src/db/schema.js';
 import { createRouter, errorHandler } from '../src/api/routes.js';
+import { createApp } from '../src/index.js';
 import { AttachmentStore } from '../src/services/attachments.js';
 import { openDb, type Db } from '../src/db/connection.js';
 import { createTestDb } from './helpers.js';
@@ -241,5 +242,72 @@ describe('daily goals server (DAILY-GOAL-SRV)', () => {
   it('zod schema 可独立 import：合法通过、非法拒绝', () => {
     expect(dailyGoalStoreSchema.safeParse(validStore()).success).toBe(true);
     expect(dailyGoalStoreSchema.safeParse({ ...validStore(), version: 2 }).success).toBe(false);
+  });
+});
+
+// DAILY-GOAL-BODY-LIMIT（b7c3dc4a）：真实 createApp() 入口的请求体上限边界。
+// 全局 express.json() 是 100kb；此块证明 /api/daily-goals 专用 16mb parser 生效，
+// 合法 2000 条不再被 413 误拦，非法 >100kb 载荷仍由路由级 zod 判 400。
+describe('daily goals real createApp entry body limit', () => {
+  let t: TestDb;
+  let storageRoot: string;
+  let app: Express;
+
+  beforeEach(async () => {
+    t = createTestDb();
+    storageRoot = mkdtempSync(join(tmpdir(), 'agentboard-daily-goals-limit-'));
+    const created = await createApp({ db: t.db, refreshClisOnBoot: false, attachmentStorageDir: join(storageRoot, 'attachments') });
+    app = created.app;
+  });
+
+  afterEach(() => {
+    t.cleanup();
+    rmSync(storageRoot, { recursive: true, force: true });
+  });
+
+  it('PUT 2000 条合法 store，请求体超过全局 100kb 上限', async () => {
+    const text = '测'.repeat(40);
+    const store: DailyGoalStore = {
+      version: 1,
+      nextOrder: 2001,
+      entries: Array.from({ length: 2000 }, (_, i) => ({ id: `g${i}`, text, createdDate: '2026-12-16', createdOrder: i + 1, done: false, doneDate: null })),
+    };
+    expect(Buffer.byteLength(JSON.stringify({ store }), 'utf8')).toBeGreaterThan(100 * 1024);
+
+    const put = await request(app).put('/api/daily-goals').send({ store });
+    expect(put.status).toBe(200);
+    expect(put.body.store.entries).toHaveLength(2000);
+    expect(put.body.updatedAt).toEqual(expect.any(Number));
+
+    const got = await request(app).get('/api/daily-goals');
+    expect(got.status).toBe(200);
+    expect(got.body.store).toEqual(store);
+  });
+
+  it('真实入口下 2001 条返回 400 VALIDATION_ERROR，不是 413', async () => {
+    const text = '测'.repeat(40);
+    const store: DailyGoalStore = {
+      version: 1,
+      nextOrder: 2002,
+      entries: Array.from({ length: 2001 }, (_, i) => ({ id: `g${i}`, text, createdDate: '2026-12-16', createdOrder: i + 1, done: false, doneDate: null })),
+    };
+    expect(Buffer.byteLength(JSON.stringify({ store }), 'utf8')).toBeGreaterThan(100 * 1024);
+    const res = await request(app).put('/api/daily-goals').send({ store });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.message).toContain('2000');
+  });
+
+  it('真实入口下超长文本（载荷 >100kb）返回 400 VALIDATION_ERROR，不是 413', async () => {
+    const store: DailyGoalStore = {
+      version: 1,
+      nextOrder: 2,
+      entries: [{ id: 'g1', text: '测'.repeat(50000), createdDate: '2026-12-16', createdOrder: 1, done: false, doneDate: null }],
+    };
+    expect(Buffer.byteLength(JSON.stringify({ store }), 'utf8')).toBeGreaterThan(100 * 1024);
+    const res = await request(app).put('/api/daily-goals').send({ store });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.message).toContain('2000');
   });
 });

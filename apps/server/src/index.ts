@@ -152,6 +152,10 @@ export async function createApp(options: CreateAppOptions): Promise<CreatedApp> 
   // 「单次 ≤1MB / 单页 ≤100000 字符」的导入判成 413，路由级 parser 永远拿不到 body。
   // IMPORT-LIMIT-S：单文件上限 10MB，JSON 转义膨胀约 1.1–1.4 倍 → 请求体上限 12MB（其余端点仍 100kb）
   app.use('/api/knowledge/pages/import', express.json({ limit: '12mb' }));
+  // DAILY-GOAL-BODY-LIMIT：今日目标契约允许 2000 条、每条 text ≤2000 字符，最坏 JSON 体积约
+  // 12.3MB（2000 × (2000 中文字符 UTF-8 3 字节约 6000B + 单条结构约 140B)），会先被全局
+  // 100kb parser 判成 413，路由级 zod 拿不到 body。此路径单独放宽到 16mb，其余端点仍 100kb。
+  app.use('/api/daily-goals', express.json({ limit: '16mb' }));
   app.use(express.json());
   // 所有 /api 响应带版本头（含后续抛错路径——setHeader 在响应发出前始终生效），供 CLI 零额外请求比对
   app.use('/api', (_req, res, next) => {

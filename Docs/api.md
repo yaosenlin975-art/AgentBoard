@@ -1093,4 +1093,4 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 
 校验：非法结构、version 非 1、日期格式错、未知字段（store 与 entry 两层都严格）、entries 超 2000、text 超 2000 一律 400 `VALIDATION_ERROR`。请求体不是合法 JSON 时由全局错误处理返回 400 `INVALID_JSON`。
 
-请求体上限：全局 `express.json` 为 100kb（`apps/server/src/index.ts:155`），体积超过该上限的合法 2000 条 store 会被 413 拦截；要兑现 2000 条上限需在该路径单独放宽请求体上限，见 `Docs/design-daily-goal.md` §15。
+请求体上限：`/api/daily-goals` 在 `apps/server/src/index.ts` 单独挂载 `express.json({ limit: '16mb' })`，覆盖 2000 条最坏载荷（约 12.3MB）；其余端点仍由全局 `express.json()` 限制为 100kb，超过 16mb 才返回 413。真实入口边界用例见 `apps/server/test/dailyGoals.test.ts`。
