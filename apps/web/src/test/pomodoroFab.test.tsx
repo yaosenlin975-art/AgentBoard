@@ -127,15 +127,27 @@ describe('番茄钟浮标（§9.5）', () => {
     expect(ring.style.background).toContain('var(--color-accent)');
   });
 
-  it('awaiting 显示「待开始」（9px 不裁切），不画弧、退化为纯色边框', () => {
+  it('awaiting 显示「待开始」（9px 不裁切），满环且不隐藏', () => {
     seed(awaitingStore());
     renderPomodoro();
     act(() => {});
     const countdown = screen.getByTestId('pomodoro-fab-countdown');
     expect(countdown.textContent).toBe('待开始');
     expect(countdown.className).toContain('text-[9px]');
-    expect(screen.queryByTestId('pomodoro-fab-ring')).toBeNull();
-    expect(countdown.parentElement?.className).toContain('border-accent');
+    const ring = screen.getByTestId('pomodoro-fab-ring');
+    expect(ring.style.background).toContain('100%');
+    expect(ring.style.background).toContain('var(--ab-rest)');
+    expect(countdown.parentElement?.className).toContain('bg-surface-card');
+  });
+
+  it('休息相位用 --ab-rest 且进度反向（剩余 15/25 → 40%）', () => {
+    const store = runningStore();
+    seed({ ...store, session: { ...store.session!, phase: 'shortBreak' } });
+    renderPomodoro();
+    act(() => {});
+    const ring = screen.getByTestId('pomodoro-fab-ring');
+    expect(ring.style.background).toContain('40%');
+    expect(ring.style.background).toContain('var(--ab-rest)');
   });
 
   it('点击浮标 setView(home)（U4）', () => {

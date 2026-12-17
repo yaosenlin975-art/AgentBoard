@@ -53,18 +53,24 @@ export function PomodoroPhaseNotifier(): null {
  * 进度弧按剩余时长占比从 12 点方向顺时针画（conic-gradient），中心显示 mm:ss。
  */
 export function PomodoroFab() {
-  const { session, status, countdown, remainingMs } = usePomodoro();
+  const { session, phaseState, status, countdown, remainingMs } = usePomodoro();
   const floatingChatOpen = useNavStore((s) => s.floatingChatOpen);
   const reducedMotion = usePrefersReducedMotion();
 
   if (session === null || floatingChatOpen) return null;
 
   const awaiting = status === 'awaiting';
-  const ratio =
-    awaiting || session.durationMs <= 0
+  const isBreak = phaseState !== null && phaseState.phase !== 'focus';
+  /** 进度：focus 用 remaining/duration；休息相位反向推进；awaiting 满环。 */
+  const ratio = awaiting
+    ? 1
+    : session.durationMs <= 0
       ? 0
-      : Math.min(1, Math.max(0, remainingMs / session.durationMs));
+      : isBreak
+        ? Math.min(1, Math.max(0, 1 - remainingMs / session.durationMs))
+        : Math.min(1, Math.max(0, remainingMs / session.durationMs));
   const percent = Math.round(ratio * 1000) / 10;
+  const arcColor = isBreak ? 'var(--ab-rest)' : 'var(--color-accent)';
 
   return (
     <button
@@ -76,19 +82,19 @@ export function PomodoroFab() {
       onClick={() => useNavStore.getState().setView('home')}
       className="fixed bottom-[144px] right-6 z-40 flex size-12 items-center justify-center rounded-full border border-hairline bg-surface-card text-ink shadow-lg hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
     >
-      {!awaiting && !reducedMotion && (
+      {!reducedMotion && (
         <span
           aria-hidden="true"
           data-testid="pomodoro-fab-ring"
           className="absolute inset-1 rounded-full"
           style={{
-            background: `conic-gradient(from -90deg, var(--color-accent) ${percent}%, transparent ${percent}%)`,
+            background: `conic-gradient(from -90deg, ${arcColor} ${percent}%, transparent ${percent}%)`,
           }}
         />
       )}
       <span
         className={`absolute inset-2 flex items-center justify-center rounded-full ${
-          awaiting || reducedMotion ? 'border border-accent' : 'bg-surface-card'
+          reducedMotion ? 'border border-accent' : 'bg-surface-card'
         }`}
       >
         <span
