@@ -639,7 +639,7 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 - `/pages/:id`：项目文档返回 `body_md`、`sources: []`、`link_info` 与反链/出链/未解析统计。
 - `/resolve`：managed 四态未命中后兜底项目文档，支持 `knowledge:<id>`、≥8 位 id 前缀、slug（剥 `Docs/` 前缀与 `.md`）；歧义 409 `KNOWLEDGE_REF_AMBIGUOUS`。
 - `/backlinks`、`/unresolved`：支持项目文档 id 与引用；managed 与项目文档互链双向合并（同一源页只一行）。
-- `/graph`：项目文档成为页节点，managed↔项目文档互链生成 link 边（双向合并为一条边、weight 求和，与既有图语义一致）。
+- `/graph`：项目文档成为页节点，managed↔项目文档互链生成 link 边（双向合并为一条边、weight 求和，与既有图语义一致）。节点带来源标记：项目文档节点 `source_kind:'project_doc'` 且 `path:'Docs/<rel_path>'`，managed 页节点 `source_kind:'managed'`，合成节点（tag/attachment/unresolved）缺省。
 - 写入口只有 `PUT /api/knowledge/sources/detail`（body `workspace_id/id/body_md/expected_mtime_ms`）；其它知识写端点不作用于项目文档。
 - Magpie 插件兼容：项目文档 `score` 恒 `<=0`，`link_info.markdown` 为 `[项目文档：<title>](knowledge:<id>)`（managed 仍为 `[知识卡：...]`），`knowledge:<id>` 必须 resolve 成功。
 

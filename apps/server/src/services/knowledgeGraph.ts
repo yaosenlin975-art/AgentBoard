@@ -44,6 +44,10 @@ export interface KnowledgeGraphNode {
   landed?: string | null;
   /** P2-03：节点类型（缺省 page；tag/attachment/unresolved 为合成节点） */
   node_type?: 'page' | 'tag' | 'attachment' | 'unresolved';
+  /** KB-DOCS-MERGE：来源标记，前端星图据此画来源环；合成节点缺省 */
+  source_kind?: 'managed' | 'project_doc';
+  /** KB-DOCS-MERGE：项目文档相对路径（如 `Docs/sub/a.md`） */
+  path?: string;
   source_count: number; degree: number;
 }
 export interface KnowledgeGraphEdge { source: string; target: string; kind: 'link' | 'source' | 'keyword' | 'embed'; weight: number }
@@ -220,8 +224,8 @@ export interface BuildGraphOptions {
   pageTotal?: number;
 }
 
-/** 合成节点 row 允许携带 node_type（页 row 无此字段，按 'page' 处理） */
-export type GraphInputRow = KnowledgeGraphRow & { node_type?: KnowledgeGraphNode['node_type'] };
+ /** 合成节点 row 允许携带 node_type（页 row 无此字段，按 'page' 处理）；source_kind/path 为来源透传 */
+ export type GraphInputRow = KnowledgeGraphRow & { node_type?: KnowledgeGraphNode['node_type']; source_kind?: KnowledgeGraphNode['source_kind']; path?: string };
 
 export function buildKnowledgeGraph(rows: GraphInputRow[], options: BuildGraphOptions): KnowledgeGraph {
   const byId = new Map(rows.map(row => [row.id, row]));
@@ -359,6 +363,8 @@ export function buildKnowledgeGraph(rows: GraphInputRow[], options: BuildGraphOp
       landed: row.landed ?? null,
       workspace_id: row.workspace_id,
       node_type: row.node_type ?? ('page' as const),
+      source_kind: row.source_kind,
+      path: row.path,
       source_count: new Set(row.sources.map((source: KnowledgeSource) => source.locator)).size,
       degree: degree.get(row.id) ?? 0,
     }))

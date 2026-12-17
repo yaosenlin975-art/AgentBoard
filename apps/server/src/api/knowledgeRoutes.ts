@@ -332,7 +332,11 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     const commonRows = input.scope === 'workspace' ? null : view.common.graphRows(maxGraphPages);
     const projectRows = project === null ? [] : await project.graphRows();
     const projectIds = new Set(projectRows.map(row => row.id));
-    const mergedRows = [...(workspaceRows?.rows ?? []), ...(commonRows?.rows ?? []), ...projectRows]
+    const mergedRows = [
+      ...(workspaceRows?.rows ?? []).map(row => ({ ...row, source_kind: 'managed' as const })),
+      ...(commonRows?.rows ?? []).map(row => ({ ...row, source_kind: 'managed' as const })),
+      ...projectRows,
+    ]
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
       .filter((row, index, all) => index === 0 || all[index - 1]!.id !== row.id)
       .slice(0, maxGraphPages);

@@ -152,8 +152,8 @@ export class ProjectDocKnowledge {
     return entries.map(({ source }) => rowOf(source, this.workspaceId));
   }
 
-  /** 星图节点行（与 managed `DocsIndex.graphRows` 同形状；正文摘录 2000 码点） */
-  async graphRows(): Promise<Array<{ id: string; scope: 'workspace'; workspace_id: string; title: string; body_md: string; body_chars: number; sources: []; category: null; landed: null }>> {
+  /** 星图节点行（与 managed `DocsIndex.graphRows` 同形状 + 来源标记；正文摘录 2000 码点） */
+  async graphRows(): Promise<Array<{ id: string; scope: 'workspace'; workspace_id: string; title: string; body_md: string; body_chars: number; sources: []; category: null; landed: null; source_kind: 'project_doc'; path: string }>> {
     const entries = await this.entries();
     return entries.map(({ source, body }) => ({
       id: source.id,
@@ -165,6 +165,8 @@ export class ProjectDocKnowledge {
       sources: [],
       category: null,
       landed: null,
+      source_kind: 'project_doc' as const,
+      path: `Docs/${source.rel_path}`,
     }));
   }
 
