@@ -365,9 +365,9 @@
        return '<span class="pc-ring-time" data-testid="pomodoro-countdown" data-dyn="countdown">' + fmt(s.remainingMs) + '</span>' +
          '<span class="pc-ring-icon pc-ring-action" aria-hidden="true">' + PAUSE_SVG + '</span>';
      }
-     var tid = scope === 'panel' ? 'pomodoro-continue-panel' : 'pomodoro-continue';
-     return '<svg aria-hidden="true" viewBox="0 0 24 24" class="pc-ring-continue" fill="currentColor" data-testid="' + tid + '">' +
-       '<path d="M9 6.2v11.6a.8.8 0 0 0 1.22.68l9.3-5.8a.8.8 0 0 0 0-1.36l-9.3-5.8A.8.8 0 0 0 9 6.2z"/></svg>';
+    var tid = scope === 'panel' ? 'pomodoro-continue-panel' : 'pomodoro-continue';
+    /* span 复用 PLAY_SVG：`.pc-ring-continue svg` 才能命中真实子元素，图标才是 22px */
+    return '<span class="pc-ring-continue" data-testid="' + tid + '">' + PLAY_SVG + '</span>';
    }
   function ringProgress(s) {
     if (s.phase !== 'focus' && s.status === 'awaiting') return 1;
@@ -419,10 +419,13 @@
      if (face) face.innerHTML = focusFaceHTML(s, scope) + '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span>';
    }
   function renderFocusBlock() {
-    var focus = $('#dg-focus');
-    if (!focus) return;
-    if (state.session) updateFocusNode(focus, state.session);
-    else focus.remove();
+    /* 设置改动时首页与展开面板的专注区都要就地刷新，不能只更新 #dg-focus */
+    ['dg-focus', 'dg-focus-panel'].forEach(function (id) {
+      var focus = document.getElementById(id);
+      if (!focus) return;
+      if (state.session) updateFocusNode(focus, state.session);
+      else focus.remove();
+    });
   }
 
   /* 首页与展开浮窗共用同一套目标栏：scope 只决定 id 前缀，以及首页是否保留「回看」+ 设置齿轮 */
@@ -687,8 +690,10 @@
 
   function pillTimerHTML(s) {
     var awaiting = s.status === 'awaiting';
+    /* 短休/长休 running 单击是进入下一轮专注，不是暂停；文案必须与实际动作一致 */
     var label = awaiting ? '休息结束，单击开始下一轮，长按 1 秒停止'
-      : (s.status === 'paused' ? '单击继续，长按 1 秒停止' : '单击暂停，长按 1 秒停止');
+      : (s.status === 'paused' ? '单击继续，长按 1 秒停止'
+        : (s.phase === 'focus' ? '单击暂停，长按 1 秒停止' : '单击开始下一轮专注，长按 1 秒停止'));
     var icon = (s.status === 'paused' || s.phase !== 'focus') ? PLAY_SVG : PAUSE_SVG;
     return '<button type="button" class="tw-pill-timer" id="pill-timer" data-testid="task-widget-pill-countdown" data-run="' + (s.status === 'running') + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' +
       '<span class="tw-pill-time"' + (awaiting ? '' : ' data-dyn="countdown"') + '>' + esc(awaiting ? '休息结束' : clockText(s)) + '</span>' +
@@ -718,11 +723,11 @@
     }
     /* 胶囊里不能按钮套按钮：展开按钮只包圆环与目标文本，计时器统一为真实 #pill-timer */
     var timer = pillTimerHTML(s);
-    var cluster = '<span class="tw-pill-cluster">' + timer + badgeEl + '</span>';
+    /* timer 与徽标直接作为 .tw-pill 的 flex 子项，继承外层 gap:6px，与 measurePill 尺子结构一致 */
     return '<div class="tw-pill tw-pill-btn" data-compact-mode="pill"' + style + '>' +
       '<span class="tw-pill-hold" data-testid="task-widget-pill-hold" aria-hidden="true"></span>' +
       '<button type="button" class="tw-pill-open" data-act="expand" data-testid="task-widget-expand" aria-label="展开任务浮窗" title="点击展开任务浮窗">' + ring + goal + '</button>' +
-      cluster + '</div>';
+      timer + badgeEl + '</div>';
   }
 
   function stripIdleHTML() {
