@@ -97,6 +97,12 @@
     if (s.phase === 'focus') return '第' + s.round + '轮';
     return s.phase === 'longBreak' ? '长休' : '短休';
   }
+  function isBreakPhase(s) { return s.phase === 'shortBreak' || s.phase === 'longBreak'; }
+  function clockText(s) {
+    if (isBreakPhase(s)) return fmt(Math.max(0, s.durationMs - s.remainingMs));
+    return fmt(s.remainingMs);
+  }
+  function pillRightText(s) { return s.status === 'awaiting' ? '休息结束' : clockText(s); }
   function memoHint(text) {
     state.hint = text;
     renderMemo();
@@ -353,52 +359,65 @@
       '<span class="dg-rest">' + focusRestHTML(s) + '</span>' +
       pausedTagHTML(s);
   }
-  /* running focus 显示倒计时；paused / 休息 / 休息结束在圆环内直接显示「继续」，不显示时间 */
-  function focusFaceHTML(s) {
-    if (s.phase === 'focus' && s.status === 'running') {
-      return '<span class="pc-ring-time" data-testid="pomodoro-countdown" data-dyn="countdown">' + fmt(s.remainingMs) + '</span>' +
-        '<span class="pc-ring-icon pc-ring-action" aria-hidden="true">' + PAUSE_SVG + '</span>';
-    }
-    return '<span class="pc-ring-continue" data-testid="pomodoro-continue">继续</span>';
-  }
+   /* running focus 显示倒计时；paused / 短休 / 长休 / 休息结束在圆环内显示 PLAY_SVG 继续图标，不显示时间 */
+   function focusFaceHTML(s, scope) {
+     if (s.phase === 'focus' && s.status === 'running') {
+       return '<span class="pc-ring-time" data-testid="pomodoro-countdown" data-dyn="countdown">' + fmt(s.remainingMs) + '</span>' +
+         '<span class="pc-ring-icon pc-ring-action" aria-hidden="true">' + PAUSE_SVG + '</span>';
+     }
+     var tid = scope === 'panel' ? 'pomodoro-continue-panel' : 'pomodoro-continue';
+     return '<svg aria-hidden="true" viewBox="0 0 24 24" class="pc-ring-continue" fill="currentColor" data-testid="' + tid + '">' +
+       '<path d="M9 6.2v11.6a.8.8 0 0 0 1.22.68l9.3-5.8a.8.8 0 0 0 0-1.36l-9.3-5.8A.8.8 0 0 0 9 6.2z"/></svg>';
+   }
   function ringProgress(s) {
     if (s.phase !== 'focus' && s.status === 'awaiting') return 1;
     return progressOf(s);
   }
-  function focusBlockHTML() {
-    var s = state.session;
-    if (!s || !s.goalId) return '';
-    var label = ringLabel(s);
-    return '<div class="pc-live' + (focusHidden ? ' is-fly-pending' : '') + '" id="dg-focus" data-testid="pomodoro-focus-block">' +
-      '<div class="pc-live-main">' +
-        '<div class="pc-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</div>' +
-        '<div class="pc-meta" data-testid="pomodoro-round">' + focusMetaHTML(s) + '</div>' +
-      '</div>' +
-      '<button type="button" class="pc-ring" id="pomo-ring" data-testid="pomodoro-toggle" aria-label="' + label + '" title="' + label + '">' +
-        '<span class="pc-ring-arc" id="pomo-ring-arc" aria-hidden="true" style="--p:' + ringProgress(s).toFixed(4) + '"></span>' +
-        '<span class="pc-ring-hold" data-testid="pomodoro-stop" aria-hidden="true"></span>' +
-        '<span class="pc-ring-face">' + focusFaceHTML(s) + '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span></span>' +
-      '</button>' +
-    '</div>';
-  }
+   function focusBlockHTML(scope) {
+     var s = state.session;
+     if (!s || !s.goalId) return '';
+     var label = ringLabel(s);
+     var isPanel = scope === 'panel';
+     var liveId = isPanel ? 'dg-focus-panel' : 'dg-focus';
+     var ringId = isPanel ? 'pomo-ring-panel' : 'pomo-ring';
+     var arcId = ringId + '-arc';
+     var toggleId = isPanel ? 'pomodoro-toggle-panel' : 'pomodoro-toggle';
+     var stopId = isPanel ? 'pomodoro-stop-panel' : 'pomodoro-stop';
+     var blockId = isPanel ? 'pomodoro-focus-block-panel' : 'pomodoro-focus-block';
+     var pending = !isPanel && focusHidden ? ' is-fly-pending' : '';
+     return '<div class="pc-live' + pending + '" id="' + liveId + '" data-testid="' + blockId + '" data-phase="' + s.phase + '">' +
+       '<div class="pc-live-main">' +
+         '<div class="pc-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</div>' +
+         '<div class="pc-meta" data-testid="pomodoro-round">' + focusMetaHTML(s) + '</div>' +
+       '</div>' +
+       '<button type="button" class="pc-ring" id="' + ringId + '" data-testid="' + toggleId + '" data-phase="' + s.phase + '" aria-label="' + label + '" title="' + label + '">' +
+         '<span class="pc-ring-arc" id="' + arcId + '" aria-hidden="true" style="--p:' + ringProgress(s).toFixed(4) + '"></span>' +
+         '<span class="pc-ring-hold" data-testid="' + stopId + '" aria-hidden="true"></span>' +
+         '<span class="pc-ring-face">' + focusFaceHTML(s, scope) + '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span></span>' +
+       '</button>' +
+     '</div>';
+   }
   /* 设置改动只更新专注区内部，不重建节点、不重播飞行（避免打断输入焦点与闪烁） */
-  function updateFocusNode(node, s) {
-    if (!node || !s) return;
-    var goal = node.querySelector('.pc-goal');
-    if (goal) { goal.textContent = s.goalText; goal.title = s.goalText; }
-    var meta = node.querySelector('.pc-meta');
-    if (meta) meta.innerHTML = focusMetaHTML(s);
-    var ring = node.querySelector('.pc-ring');
-    if (ring) {
-      var label = ringLabel(s);
-      ring.setAttribute('aria-label', label);
-      ring.title = label;
-    }
-    var arc = node.querySelector('.pc-ring-arc');
-    if (arc) arc.style.setProperty('--p', ringProgress(s).toFixed(4));
-    var face = node.querySelector('.pc-ring-face');
-    if (face) face.innerHTML = focusFaceHTML(s) + '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span>';
-  }
+   function updateFocusNode(node, s) {
+     if (!node || !s) return;
+     var scope = node.id === 'dg-focus-panel' ? 'panel' : 'home';
+     node.setAttribute('data-phase', s.phase);
+     var goal = node.querySelector('.pc-goal');
+     if (goal) { goal.textContent = s.goalText; goal.title = s.goalText; }
+     var meta = node.querySelector('.pc-meta');
+     if (meta) meta.innerHTML = focusMetaHTML(s);
+     var ring = node.querySelector('.pc-ring');
+     if (ring) {
+       var label = ringLabel(s);
+       ring.setAttribute('aria-label', label);
+       ring.setAttribute('data-phase', s.phase);
+       ring.title = label;
+     }
+     var arc = node.querySelector('.pc-ring-arc');
+     if (arc) arc.style.setProperty('--p', ringProgress(s).toFixed(4));
+     var face = node.querySelector('.pc-ring-face');
+     if (face) face.innerHTML = focusFaceHTML(s, scope) + '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span>';
+   }
   function renderFocusBlock() {
     var focus = $('#dg-focus');
     if (!focus) return;
@@ -416,8 +435,8 @@
     var s = state.session;
     var hasSession = !!s;
     var focusPhase = hasSession && s.phase === 'focus';
-    var showFocus = scope === 'home' && hasSession && s.goalId;
-    var focus = (showFocus && !skipFocus) ? focusBlockHTML() : '';
+     var showFocus = (scope === 'home' || scope === 'panel') && hasSession && s.goalId;
+     var focus = (showFocus && !skipFocus) ? focusBlockHTML(scope) : '';
     /* focus 相位：列表隐藏行内火焰/删除按钮，且不再渲染当前专注目标行；休息/休息结束保留目标行 */
     var listFocus = focusPhase ? ' is-focus' : '';
     var list = '<ul class="dg-list' + listFocus + '" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML(focusPhase ? s.goalId : null) + '</ul>';
@@ -457,20 +476,22 @@
   /* 装饰性飞行层：盒形、标题字号、圆环外径与时间字号都从 source 连续插值到 destination；
      aria-hidden、不可交互、无按钮。字形只随 font-size 变化，不做非等比 scale。 */
   /* 飞行层内容快照：标题、圆环面文本与圆环进度，入场/退场共用，避免空白卡片或默认满环 */
-  function focusSnapshot(el) {
-    if (!el) return { goal: '', face: '', progress: '' };
-    var goalEl = el.querySelector('.pc-goal');
-    var faceEl = el.querySelector('.pc-ring-time, .pc-ring-continue');
-    var arc = el.querySelector('.pc-ring-arc');
-    var progress = arc ? arc.style.getPropertyValue('--p').trim() : '';
-    if (progress === '' && state.session) progress = ringProgress(state.session).toFixed(4);
-    return {
-      goal: goalEl ? goalEl.textContent.trim() : '',
-      face: faceEl ? faceEl.textContent.trim() : '',
-      progress: progress
-    };
-  }
-  function startFly(mode, srcRect, dstRect, snap, metaHTML, onDone) {
+   function focusSnapshot(el) {
+     if (!el) return { goal: '', time: '', face: '', progress: '' };
+     var goalEl = el.querySelector('.pc-goal');
+     var timeEl = el.querySelector('.pc-ring-time');
+     var faceEl = el.querySelector('.pc-ring-continue');
+     var arc = el.querySelector('.pc-ring-arc');
+     var progress = arc ? arc.style.getPropertyValue('--p').trim() : '';
+     if (progress === '' && state.session) progress = ringProgress(state.session).toFixed(4);
+     return {
+       goal: goalEl ? goalEl.textContent.trim() : '',
+       time: timeEl ? timeEl.textContent.trim() : '',
+       face: faceEl ? faceEl.outerHTML : '',
+       progress: progress
+     };
+   }
+   function startFly(mode, srcRect, dstRect, snap, metaHTML, rest, onDone) {
     clearFlyLayer();
     if (!srcRect || !dstRect || !dstRect.width || !dstRect.height) {
       if (onDone) onDone();
@@ -485,15 +506,18 @@
     layer.className = 'focus-fly';
     layer.setAttribute('data-focus-fly', mode);
     layer.setAttribute('aria-hidden', 'true');
-    layer.innerHTML =
-      '<div class="focus-fly-main">' +
-        '<div class="focus-fly-goal"></div>' +
-        '<div class="focus-fly-meta pc-meta"></div>' +
-      '</div>' +
-      '<div class="focus-fly-ring"><span class="focus-fly-time"></span></div>';
-    layer.querySelector('.focus-fly-goal').textContent = snap.goal || '';
-    layer.querySelector('.focus-fly-meta').innerHTML = metaHTML || '';
-    layer.querySelector('.focus-fly-time').textContent = snap.face || '';
+     if (rest) layer.classList.add('is-rest');
+     layer.innerHTML =
+       '<div class="focus-fly-main">' +
+         '<div class="focus-fly-goal"></div>' +
+         '<div class="focus-fly-meta pc-meta"></div>' +
+       '</div>' +
+       '<div class="focus-fly-ring"><span class="focus-fly-time"></span><span class="focus-fly-face"></span></div>';
+     layer.querySelector('.focus-fly-goal').textContent = snap.goal || '';
+     layer.querySelector('.focus-fly-meta').innerHTML = metaHTML || '';
+     layer.querySelector('.focus-fly-time').textContent = snap.time ||
+       (state.session && state.session.phase === 'focus' ? fmt(state.session.remainingMs) : '');
+     layer.querySelector('.focus-fly-face').innerHTML = snap.face || '';
     var p = Number(snap.progress);
     if (!isFinite(p)) p = inn ? 0 : 1;
     layer.style.setProperty('--p', Math.max(0, Math.min(1, p)).toFixed(4));
@@ -595,8 +619,8 @@
       var target = document.getElementById('dg-focus');
       enterSnap = focusSnapshot(target);
       if (target) target.classList.add('is-fly-pending');
-      var started = startFly('in', enterSrc, target ? target.getBoundingClientRect() : null,
-        enterSnap || { goal: '', face: '', progress: '' }, enterMeta, function () {
+       var started = startFly('in', enterSrc, target ? target.getBoundingClientRect() : null,
+         enterSnap || { goal: '', time: '', face: '', progress: '' }, enterMeta, false, function () {
           focusHidden = false;
           var el = document.getElementById('dg-focus');
           if (el) el.classList.remove('is-fly-pending');
@@ -611,8 +635,9 @@
       var dst = goalTextRect(targetRow);
       if (targetRow && dst) {
         targetRow.classList.add('is-fly-target');
-        var startedOut = startFly('out', exitSrc, dst,
-          exitSnap || { goal: '', face: '', progress: '' }, exitMeta, function () {
+         var startedOut = startFly('out', exitSrc, dst,
+           exitSnap || { goal: '', time: '', face: '', progress: '' }, exitMeta,
+           prev === 'shortBreak' || prev === 'longBreak', function () {
           targetRow.classList.remove('is-fly-target');
         });
         if (!startedOut) targetRow.classList.remove('is-fly-target');
@@ -656,28 +681,26 @@
     return lastPillWidth;
   }
 
-  function pillBadgeHTML(s, badge, interactive) {
-    if (!interactive) return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
-    var canOps = s.phase === 'shortBreak' || s.phase === 'longBreak' || s.status === 'awaiting';
-    if (!canOps) return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
-    /* 休息/休息结束：悬停或聚焦小胶囊时，文字渐变成两个真实按钮（继续 / 停止）。
-       awaiting 的倒计时是 span，簇内没有别的可聚焦元素，故让徽标本身可聚焦（group，
-       不套 button），focus-within 展开 ops 后 Tab 才能到达继续/停止 */
-    var focusable = s.status === 'awaiting'
-      ? ' tabindex="0" role="group" aria-label="' + esc(badge) + '，可继续或停止"'
-      : '';
-    return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge"' + focusable + '>' +
-      '<span class="tw-pill-badge-text">' + esc(badge) + '</span>' +
-      '<span class="tw-pill-ops">' +
-        '<button type="button" class="tw-pill-op" data-act="next-round" aria-label="继续下一轮专注" title="继续下一轮专注">继续</button>' +
-        '<button type="button" class="tw-pill-op" data-act="stop" aria-label="停止当前会话" title="停止当前会话">停止</button>' +
-      '</span></span>';
+  function pillBadgeHTML(s, badge) {
+    return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
+  }
+
+  function pillTimerHTML(s) {
+    var awaiting = s.status === 'awaiting';
+    var label = awaiting ? '休息结束，单击开始下一轮，长按 1 秒停止'
+      : (s.status === 'paused' ? '单击继续，长按 1 秒停止' : '单击暂停，长按 1 秒停止');
+    var icon = (s.status === 'paused' || s.phase !== 'focus') ? PLAY_SVG : PAUSE_SVG;
+    return '<button type="button" class="tw-pill-timer" id="pill-timer" data-testid="task-widget-pill-countdown" data-run="' + (s.status === 'running') + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' +
+      '<span class="tw-pill-time"' + (awaiting ? '' : ' data-dyn="countdown"') + '>' + esc(awaiting ? '休息结束' : clockText(s)) + '</span>' +
+      '<span class="tw-pill-ticon tw-pill-act">' + icon + '</span>' +
+      '<span class="tw-pill-ticon tw-pill-stopicon">' + STOP_SVG + '</span>' +
+      '</button>';
   }
 
   function pillHTML(opts) {
     var s = opts.session;
     var awaiting = s.status === 'awaiting';
-    var right = awaiting ? '休息结束' : fmt(s.remainingMs);
+    var right = pillRightText(s);
     var badge = badgeText(s);
     /* 有会话且进行中为 0 → 不渲染圆环与数字；无会话 → 始终显示（对照/圆环） */
     var showRing = opts.ring != null ? opts.ring : (!!s ? state.inProgressCount > 0 : true);
@@ -687,25 +710,14 @@
       '<span class="tw-ring-outline" data-complete="' + (state.inProgressCount === 0 ? 'true' : 'false') + '"></span>' +
       '<span class="tw-ring-center"><span class="tw-ring-count">' + state.inProgressCount + '</span></span></span>' : '';
     var goal = '<span class="tw-pill-goal" data-testid="task-widget-pill-goal">' + esc(s.goalText) + '</span>';
-    var badgeEl = pillBadgeHTML(s, badge, !!opts.interactive);
+    var badgeEl = pillBadgeHTML(s, badge);
     if (!opts.interactive) {
       var dyn = (opts.dyn && !awaiting) ? ' data-dyn="countdown"' : '';
       return '<div class="tw-pill" data-compact-mode="pill" aria-hidden="true"' + style + '>' + ring + goal +
         '<span class="tw-pill-right" data-testid="task-widget-pill-countdown"' + dyn + '>' + esc(right) + '</span>' + badgeEl + '</div>';
     }
-    var canOps = s.phase === 'shortBreak' || s.phase === 'longBreak' || awaiting;
-    /* 胶囊里不能按钮套按钮：展开按钮只包圆环与目标文本，倒计时单独成按钮 */
-    var timer;
-    if (awaiting) {
-      timer = '<span class="tw-pill-right" data-testid="task-widget-pill-countdown">' + esc(right) + '</span>';
-    } else {
-      var label = (s.status === 'paused' ? '单击继续' : '单击暂停') + '，长按 1 秒停止';
-      timer = '<button type="button" class="tw-pill-timer' + (canOps ? ' tw-pill-timer--ops' : '') + '" id="pill-timer" data-testid="task-widget-pill-countdown" aria-label="' + label + '" title="' + label + '">' +
-        '<span class="tw-pill-time"' + (opts.dyn ? ' data-dyn="countdown"' : '') + '>' + esc(right) + '</span>' +
-        '<span class="tw-pill-ticon tw-pill-act">' + (s.status === 'paused' ? PLAY_SVG : PAUSE_SVG) + '</span>' +
-        '<span class="tw-pill-ticon tw-pill-stopicon">' + STOP_SVG + '</span>' +
-        '</button>';
-    }
+    /* 胶囊里不能按钮套按钮：展开按钮只包圆环与目标文本，计时器统一为真实 #pill-timer */
+    var timer = pillTimerHTML(s);
     var cluster = '<span class="tw-pill-cluster">' + timer + badgeEl + '</span>';
     return '<div class="tw-pill tw-pill-btn" data-compact-mode="pill"' + style + '>' +
       '<span class="tw-pill-hold" data-testid="task-widget-pill-hold" aria-hidden="true"></span>' +
@@ -727,7 +739,7 @@
       ? '第 ' + s.round + ' 轮 / 共 ' + state.settings.roundsPerLongBreak + ' 轮'
       : (s.phase === 'longBreak' ? '长休' : '短休');
     return '<span class="strip-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</span>' +
-      '<span class="strip-count" data-dyn="countdown">' + fmt(s.remainingMs) + '</span>' +
+      '<span class="strip-count" data-dyn="countdown">' + clockText(s) + '</span>' +
       '<span class="strip-round">' + roundText + '</span>' +
       '<button type="button" class="btn btn-small" data-act="pause"' + (s.status === 'paused' ? ' disabled' : '') + '>暂停</button>' +
       '<button type="button" class="btn btn-small" data-act="resume"' + (s.status === 'running' ? ' disabled' : '') + '>继续</button>' +
@@ -775,7 +787,9 @@
   /* ---------------- 渲染：主窗浮标 / 会话面板 / 遮罩 ---------------- */
   function renderFabs() {
     /* U5：会话面板打开时番茄浮标不渲染 */
-    $('#pomo-fab').hidden = !state.session || state.chatOpen;
+    var fab = $('#pomo-fab');
+    fab.hidden = !state.session || state.chatOpen;
+    fab.dataset.phase = state.session ? state.session.phase : '';
   }
   function renderChat() { $('#chat-panel').hidden = !state.chatOpen; }
   function renderMask() { $('#min-mask').hidden = !state.mainMinimized; }
@@ -809,33 +823,36 @@
   }
 
   /* 每 250ms 只改动态文本与进度弧，不重建 DOM（避免打断输入与焦点） */
+  /* 每 250ms 只改动态文本与进度弧，不重建 DOM（避免打断输入与焦点） */
   function renderDynamic() {
     var s = state.session;
     if (!s) return;
     var awaiting = s.status === 'awaiting';
-    var text = awaiting ? '待开始' : fmt(s.remainingMs);
-    $$('[data-dyn="countdown"]').forEach(function (el) { el.textContent = text; });
+    $$('[data-dyn="countdown"]').forEach(function (el) {
+      el.textContent = awaiting ? '待开始' : clockText(s);
+      el.style.fontSize = awaiting ? '9px' : '';
+    });
     var inner = document.querySelector('#pomo-fab .fab-pomo-inner');
     /* 内圈 32px 放不下 10px 的三字「待开始」，降到 9px */
     if (inner) inner.style.fontSize = awaiting ? '9px' : '';
     var p = progressOf(s);
     var arc = $('#pomo-fab-ring');
     if (arc) arc.style.setProperty('--p', p.toFixed(4));
-    var ringArc = $('#pomo-ring-arc');
     /* awaiting 的进度按满环口径（与 focusBlockHTML / updateFocusNode 一致），不用 remaining 的 0 */
-    if (ringArc) ringArc.style.setProperty('--p', ringProgress(s).toFixed(4));
+    $$('.pc-ring-arc').forEach(function (el) { el.style.setProperty('--p', ringProgress(s).toFixed(4)); });
   }
 
-  /* 剩余比例：浮标环用；暂停时 remainingMs 不动，所以弧也冻结 */
+  /* 剩余比例：浮标环用；暂停时 remainingMs 不动，所以弧也冻结。短休/长休用正向经过比例 */
   function progressOf(s) {
-    return s.durationMs > 0 ? Math.max(0, Math.min(1, s.remainingMs / s.durationMs)) : 0;
+    var duration = s.durationMs;
+    var progress = duration > 0 ? Math.max(0, Math.min(1, s.remainingMs / duration)) : 0;
+    return isBreakPhase(s) ? 1 - progress : progress;
   }
 
   function renderAll() {
     /* 重渲染会换掉圆环与胶囊节点：先清长按状态，免得 rAF 或 .is-holding 落在已脱离 DOM 的旧节点上 */
     cancelHold();
     document.documentElement.classList.toggle('dark', state.dark);
-    /* 目标栏自带设置 popover 容器 */
     renderRows();
     renderWidget();
     renderCompare();
@@ -935,7 +952,7 @@
 
   /* ---------------- 胶囊倒计时的按住手势：单击暂停或继续，长按 1 秒停止 ----------------
      指针与键盘共用同一套时长判定；任一时刻只允许一个 activeHold。 */
-  var HOLD_SELECTOR = '#pomo-ring, #pill-timer';
+  var HOLD_SELECTOR = '#pomo-ring, #pomo-ring-panel, #pill-timer';
   var activeHold = null;
   var keyboardHandledAt = 0;
 
@@ -969,7 +986,7 @@
     if (!target) return;
     var hold = {
       kind: node.id === 'pill-timer' ? 'pill' : 'ring',
-      source: source, pointerId: pointerId, target: target,
+      source: source, pointerId: pointerId, target: target, nodeId: node.id,
       start: performance.now(), timer: 0, raf: 0
     };
     activeHold = hold;
@@ -1015,7 +1032,7 @@
     toggleSession();
     /* 重渲染换掉了节点，键盘用户需要把焦点放回新节点 */
     if (hold.source === 'key') {
-      var again = document.getElementById(hold.kind === 'pill' ? 'pill-timer' : 'pomo-ring');
+      var again = document.getElementById(hold.nodeId);
       if (again && again.focus) again.focus();
     }
   }

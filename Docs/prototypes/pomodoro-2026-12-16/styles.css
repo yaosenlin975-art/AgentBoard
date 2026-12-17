@@ -20,6 +20,8 @@
   --ab-link: oklch(54.61% 0.2152 262.88);
   --ab-add: oklch(48.8% 0.0935 141.91);
   --ab-del: oklch(49.87% 0.1333 23.24);
+  /* 休息态圆环：淡绿（短休/长休），专注保持琥珀 */
+  --ab-rest: oklch(80% 0.1 142);
   /* 目标行超时阶梯：0-1 天用 --ab-raised 白底；2-3 / 4-6 / 7-13 / >=14 天逐级加深 */
   --dg-l1: oklch(97.4% 0.02 25);
   --dg-l2: oklch(94.6% 0.04 25);
@@ -61,6 +63,7 @@
   --dg-l4: oklch(45% 0.125 25);
   --dg-l4-ink: oklch(95% 0.01 25);
   --dg-overdue-ink: oklch(78% 0.12 25);
+  --ab-rest: oklch(72% 0.12 142);
   --shadow-fab: 0 8px 24px rgba(0, 0, 0, 0.45);
   --shadow-panel: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
@@ -298,6 +301,10 @@ body.clean .proto-bar { display: none; }
   display: flex; align-items: center; justify-content: center;
   background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
 }
+/* 休息态飞行层同样使用淡绿进度 */
+.focus-fly.is-rest .focus-fly-ring {
+  background: conic-gradient(var(--ab-rest) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+}
 .focus-fly-ring::before {
   content: ''; position: absolute; inset: calc(var(--rs) * .0625); border-radius: 50%;
   background: var(--ab-card); box-shadow: inset 0 0 0 1px var(--ab-hairline);
@@ -306,6 +313,8 @@ body.clean .proto-bar { display: none; }
   position: relative; font-size: 11px; font-weight: 700; color: var(--ab-ink);
   font-variant-numeric: tabular-nums; letter-spacing: -.2px; opacity: var(--to);
 }
+.focus-fly-face { position: relative; display: grid; place-items: center; color: var(--ab-ink); }
+.focus-fly-face svg { width: 22px; height: 22px; }
 /* 入场飞行期间隐藏真实专注块，避免双标题/双圆环 */
 #dg-focus.is-fly-pending { visibility: hidden; }
 /* 退场飞行期间隐藏目标行，到达后再显示 */
@@ -320,6 +329,11 @@ body.clean .proto-bar { display: none; }
   position: absolute; inset: 0; border-radius: 50%;
   background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
   transition: opacity 120ms var(--ab-ease);
+}
+/* 休息态圆环改用淡绿进度，专注保持琥珀 */
+.pc-ring[data-phase="shortBreak"] .pc-ring-arc,
+.pc-ring[data-phase="longBreak"] .pc-ring-arc {
+  background: conic-gradient(var(--ab-rest) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
 }
 .pc-ring-hold {
   position: absolute; inset: 0; border-radius: 50%; opacity: 0;
@@ -337,9 +351,10 @@ body.clean .proto-bar { display: none; }
   transition: opacity 120ms var(--ab-ease), transform 120ms var(--ab-ease);
 }
 .pc-ring-continue {
-  grid-area: 1 / 1; font-size: 12px; font-weight: 650; color: var(--ab-ink);
+  grid-area: 1 / 1; display: grid; place-items: center; color: var(--ab-ink);
   transition: opacity 120ms var(--ab-ease), transform 120ms var(--ab-ease);
 }
+.pc-ring-continue svg { width: 22px; height: 22px; }
 .pc-ring-icon {
   grid-area: 1 / 1; opacity: 0; transform: scale(.6);
   display: grid; place-items: center;
@@ -351,7 +366,10 @@ body.clean .proto-bar { display: none; }
 .pc-ring:hover .pc-ring-time,
 .pc-ring:focus-visible .pc-ring-time { opacity: 0; transform: scale(.88); }
 .pc-ring:hover .pc-ring-action,
-.pc-ring:focus-visible .pc-ring-action { opacity: 1; transform: none; }
+.pc-ring:focus-visible .pc-ring-action { opacity: 1; transform: scale(1.1); }
+/* 暂停/休息的继续图标悬停或聚焦时平滑放大；transform 不参与布局，不引起跳动 */
+.pc-ring:hover .pc-ring-continue,
+.pc-ring:focus-visible .pc-ring-continue { transform: scale(1.1); }
 .pc-ring.is-holding .pc-ring-arc { opacity: 0; }
 .pc-ring.is-holding .pc-ring-hold { opacity: 1; }
 .pc-ring.is-holding .pc-ring-time,
@@ -401,6 +419,10 @@ body.clean .proto-bar { display: none; }
 .fab-pomo-arc {
   position: absolute; inset: 4px; border-radius: 50%;
   background: conic-gradient(var(--ab-accent) calc(var(--p, 0) * 360deg), var(--ab-raised) 0);
+}
+#pomo-fab[data-phase="shortBreak"] .fab-pomo-arc,
+#pomo-fab[data-phase="longBreak"] .fab-pomo-arc {
+  background: conic-gradient(var(--ab-rest) calc(var(--p, 0) * 360deg), var(--ab-raised) 0);
 }
 .fab-pomo-inner {
   position: relative; width: 32px; height: 32px; border-radius: 50%;
@@ -529,39 +551,7 @@ body.clean .proto-bar { display: none; }
   background: var(--ab-accent-soft); color: var(--ab-accent);
   font-size: 10px; font-weight: 600; white-space: nowrap; position: relative; z-index: 1;
 }
-/* awaiting 徽标是簇内唯一可聚焦入口（group），聚焦时给出可见焦点环 */
-.tw-pill-badge:focus-visible { outline: 2px solid var(--ab-accent); outline-offset: 1px; }
 /* 休息/休息结束：倒计时与状态小胶囊同属一个 hover 区，移动不闪烁 */
-.tw-pill-cluster { position: relative; z-index: 1; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
-.tw-pill-badge-text {
-  max-width: 60px; overflow: hidden; white-space: nowrap;
-  transition: opacity 140ms var(--ab-ease), max-width 160ms var(--ab-ease);
-}
-.tw-pill-ops {
-  display: flex; align-items: center; gap: 2px;
-  max-width: 0; overflow: hidden; opacity: 0; visibility: hidden;
-  transition: max-width 160ms var(--ab-ease), opacity 140ms var(--ab-ease), visibility 0s 160ms;
-}
-.tw-pill-cluster:hover .tw-pill-ops,
-.tw-pill-cluster:focus-within .tw-pill-ops {
-  max-width: 120px; opacity: 1; visibility: visible;
-  transition: max-width 160ms var(--ab-ease), opacity 140ms var(--ab-ease), visibility 0s 0s;
-}
-.tw-pill-cluster:hover .tw-pill-badge-text,
-.tw-pill-cluster:focus-within .tw-pill-badge-text { opacity: 0; max-width: 0; }
-.tw-pill-op {
-  border: 0; border-radius: 999px; padding: 1px 6px;
-  background: var(--ab-accent); color: var(--ab-accent-ink);
-  font: inherit; font-size: 10px; font-weight: 600; line-height: 1.4;
-  cursor: pointer; white-space: nowrap;
-}
-.tw-pill-op + .tw-pill-op { background: transparent; color: var(--ab-del); box-shadow: inset 0 0 0 1px currentColor; }
-.tw-pill-op:focus-visible { outline: 2px solid var(--ab-accent); outline-offset: 1px; }
-/* 已有继续/停止按钮时，倒计时悬停不再换图标，避免重复 */
-.tw-pill-timer--ops:hover .tw-pill-time,
-.tw-pill-timer--ops:focus-visible .tw-pill-time { opacity: 1; transform: none; }
-.tw-pill-timer--ops:hover .tw-pill-act,
-.tw-pill-timer--ops:focus-visible .tw-pill-act { opacity: 0; transform: scale(.8); }
 
 /* 胶囊倒计时按钮与长按灌水层：宽度由时间文本决定，图标绝对定位不参与布局，悬停时不跳动 */
 .tw-pill-hold {
@@ -666,7 +656,5 @@ body.clean .proto-bar { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .tw-ring-outline { animation: none; }
   .toast { animation: none; }
-  /* visibility 的 transition-delay 不被 transition-duration 归零清掉，显式断掉整条过渡 */
-  .tw-pill-ops { transition: none !important; }
   * { transition-duration: 0ms !important; }
 }

@@ -11,8 +11,8 @@
 | 文件 | 行数 | 大小 | 职责 |
 | --- | --- | --- | --- |
 | `index.html` | 183 | 10072 字节 | 页面骨架：控制条、主窗口（首页今日目标区 `#dg-bar`）、桌面浮窗区、圆环/胶囊对照块、确认弹层、系统通知示意 |
-| `styles.css` | 672 | 32929 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页专注区四相位（`.pc-live` / `.pc-ring` / `.pc-ring-continue`）、休息态胶囊悬停「继续 / 停止」按钮（`:hover` / `:focus-within` 共用，含减弱动效断过渡）、focus 态隐藏行按钮、往返飞行层盒形/标题字号/圆环外径/时间字号插值（`.focus-fly`，`@property --k`）、头部设置按钮、浮窗条、控制条 |
-| `app.js` | 1196 | 59712 字节 | 状态机、渲染、计时、首页专注区四相位（`focusBlockHTML` app.js:368）、往返飞行层（`focusSnapshot` app.js:460 / `startFly` app.js:473）、胶囊操作按钮与 awaiting 徽标键盘入口（`pillBadgeHTML` app.js:659）、首页专注区与胶囊倒计时共用的按住手势引擎（`LONG_PRESS_MS=1000` app.js:29，`HOLD_SELECTOR` app.js:933）；普通 `defer` 脚本，单 IIFE |
+| `styles.css` | 660 | 32144 字节 | 视觉：`--ab-*` 亮/暗令牌（含休息态淡绿 `--ab-rest`）、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页与面板共用专注区四相位（`.pc-live` / `.pc-ring` / `.pc-ring-continue` PLAY 图标、悬停/聚焦放大 1.1）、休息态圆环/浮标/飞行层淡绿进度、focus 态隐藏行按钮、往返飞行层盒形/标题字号/圆环外径/时间字号插值（`.focus-fly`，`@property --k`）、头部设置按钮、浮窗条、控制条 |
+| `app.js` | 1213 | 60564 字节 | 状态机、渲染、计时、首页/面板共用专注区四相位（`focusBlockHTML` app.js:376）、往返飞行层（`focusSnapshot` app.js:479 / `startFly` app.js:494）、胶囊统一真实计时按钮（`pillTimerHTML` app.js:688，`#pill-timer`）与静态徽标（`pillBadgeHTML` app.js:684）、正向休息计时（`clockText` app.js:101 / `progressOf` app.js:845）、首页专注区与胶囊/面板圆环共用的按住手势引擎（`LONG_PRESS_MS=1000` app.js:29，`HOLD_SELECTOR` app.js:953）；普通 `defer` 脚本，单 IIFE |
 | `DESIGN-NOTES.md` | 本文件 | 本文件 | 对照说明、U 表、偏差与简化 |
 
 ## 1. 控制条（非产品 UI，`?clean=1` 隐藏）
@@ -31,9 +31,9 @@
 
 ## 2. 今日目标栏：首页与展开浮窗共用
 
-- 渲染入口只有一个：`dailyGoalBarHTML(scope)`（app.js:363）。`scope='home'` 时头部为「今日目标 + 数量」→「回看」→ 设置齿轮，末尾追加设置 popover；`scope='panel'` 时头部只有标题与计数，不渲染回看、齿轮与 popover。两者共用同一个 `goalRowsHTML()` 行列表、添加输入与「添加」按钮。
-- 专注区插槽：`scope='home'` 且 `state.session && state.session.goalId` 时，在头部与列表之间插入 `focusBlockHTML()`，覆盖 `focus`（running / paused）、`shortBreak`、`longBreak`、`awaiting`；`idle` 与 `scope='panel'` 不渲染。`focusBlockHTML()` 按相位切换圆环内容：running focus 显示倒计时，paused / 短休 / 长休 / 休息结束在 64px 圆环内显示可点击「继续」（`data-testid="pomodoro-continue"`），不显示时间。
-- focus 相位首页列表：`dailyGoalBarHTML` 给 `ul.dg-list` 加 `is-focus`，`.dg-list.is-focus .dg-focus / .dg-del` 用 `visibility:hidden` 隐藏（保留布局，checkbox/文本/超时/计数仍可见，按钮不可点不可聚焦，styles.css:197-198）；同时 `goalRowsHTML(excludeId)` 过滤掉当前专注目标行（app.js:302），其它行自然重排。`scope='panel'` 不加 `is-focus`、不排除行，仍按原样显示。
+- 渲染入口只有一个：`dailyGoalBarHTML(scope)`（app.js:429）。`scope='home'` 时头部为「今日目标 + 数量」→「回看」→ 设置齿轮，末尾追加设置 popover；`scope='panel'` 时头部只有标题与计数，不渲染回看、齿轮与 popover。两者共用同一个 `goalRowsHTML()` 行列表、添加输入与「添加」按钮。
+- 专注区插槽：`scope='home'` 或 `scope='panel'` 且 `state.session && state.session.goalId` 时，在头部与列表之间插入 `focusBlockHTML(scope)`，覆盖 `focus`（running / paused）、`shortBreak`、`longBreak`、`awaiting`；`idle` 不渲染。`focusBlockHTML(scope)` 按相位切换圆环内容：running focus 显示倒计时，paused / 短休 / 长休 / 休息结束在 64px 圆环内显示 `PLAY_SVG` 继续图标（`data-testid="pomodoro-continue"` / `"pomodoro-continue-panel"`），不显示时间；面板用独立 id（`#dg-focus-panel` / `#pomo-ring-panel` / `#pomo-ring-panel-arc`）保持 DOM id 唯一。
+- focus 相位列表：`dailyGoalBarHTML` 给 `ul.dg-list` 加 `is-focus`，`.dg-list.is-focus .dg-focus / .dg-del` 用 `visibility:hidden` 隐藏（保留布局，checkbox/文本/超时/计数仍可见，按钮不可点不可聚焦，styles.css:197-198）；同时 `goalRowsHTML(excludeId)` 过滤掉当前专注目标行（app.js:302），首页与面板共用该过滤，其它行自然重排。
  - 往返飞行层：仅「进入 focus（从目标行起飞）」与「退出 focus 到 idle（飞回目标行）」播飞行层；focus ↔ shortBreak ↔ longBreak ↔ awaiting 之间的相位切换保留并原地更新同一个 `#dg-focus`（`updateFocusNode` app.js:385），不播飞行层、不隐藏、几何不动。`startFly()`（app.js:473）用 `@property --k` 从 source rect 连续插值到 destination rect：盒形 `--w/--h`、左上角 `--tx/--ty`、标题与圆环间距 `--gap`、圆环外径 `--rs`、标题字号 `--tfs`、元信息字号 `--mfs`、元信息透明度 `--mop`、元信息与圆环间距 `--to`，字形全程真实尺寸渲染，不做非等比缩放；`reduced-motion` 时直接跳过飞行层（`startFly` 早退 + CSS 过渡归零）。飞行层与胶囊的进入/退场均一次性移除，不留空节点（见 §6）。
 - 头部结构（app.js:363-368）：`<h2>今日目标 <span class="dg-count\">` + `scope==='home'` 时的 `<span class="dg-viewall">回看</span>`（`margin-left:auto` 顶到右侧，styles.css:167）+ `<button class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded aria-label="番茄钟设置" title="番茄钟设置">` + `SUN_SVG`。齿轮在「回看」右侧。
 - 设置 popover（`POPOVER_HTML` app.js:302；容器 `.pomo-popover#settings-popover`）：四输入 `set-focus` / `set-short` / `set-long` / `set-rounds`、`data-act="set-reset"` 恢复默认、`data-act="set-close"` 完成。`home` 末尾把它作为目标栏最后一段；`.home-daily-goal` 设 `position: relative`（styles.css:155），popover 以 `top:38px; right:12px` 锚在头部齿轮下方（styles.css:176-177）。
@@ -71,7 +71,7 @@
 ## 5. 首页头部与设置入口
 
  - 首页不再有番茄钟卡片：`index.html` 的 `#dg-bar` 由 `dailyGoalBarHTML('home')` 渲染成「头部 + 专注区（`focus` / `shortBreak` / `longBreak` / `awaiting` 四相位）+ 列表 + 添加 + 设置 popover」，没有 `#pomo-card`、没有卡片标题 / 目标下拉 / 开始专注 / 今日番茄总数 / 提示文案（原 `cardHead` / `renderCard` 已删除）。
- - 专注区结构（`focusBlockHTML`，app.js:368-401）：`.pc-live` 内左侧 `.pc-live-main` = `.pc-goal`（单行省略 / 带 `title`）+ `.pc-meta`（running focus 为 `第 N 轮 / 共 M 轮`、`完成后短休 X 分钟` 或 `完成后结束`，paused 时加 `.pc-paused-tag`「已暂停」；休息相位为 `第 N 轮完成 · 短休/长休 X 分钟`，awaiting 为 `休息结束 · 第 N 轮待开始`）；右侧 `#pomo-ring.pc-ring`（`data-testid="pomodoro-toggle"`，64×64）内含 `#pomo-ring-arc`、`[data-testid="pomodoro-stop"]`、`[data-testid="pomodoro-countdown"][data-dyn="countdown"]`；running focus 显示倒计时，paused / 短休 / 长休 / 休息结束在圆环内显示 `.pc-ring-continue`「继续」（`data-testid="pomodoro-continue"`，随圆环同一按住手势点击生效），不显示时间。齿轮不在专注区里。
+- 专注区结构（`focusBlockHTML(scope)`，app.js:376-399）：`.pc-live` 内左侧 `.pc-live-main` = `.pc-goal` + `.pc-meta`（轮次/休息提示；paused 加 `.pc-paused-tag`；awaiting 为「休息结束 · 第 N 轮待开始」）；右侧 `.pc-ring`（首页 `#pomo-ring` / 面板 `#pomo-ring-panel`，64×64，`data-phase` 标相位）内含弧、停止层与内容面；running focus 显示倒计时，paused / 短休 / 长休 / 休息结束显示 `PLAY_SVG` 继续图标（`data-testid="pomodoro-continue"` / `"pomodoro-continue-panel"`）。悬停或聚焦时继续图标 `transform: scale(1.1)`，transform 不参与布局，不引起跳动。齿轮不在专注区里。
  - 专注区样式只恢复容器与圆环所需部分（styles.css:252-330）：`.pc-live` / `.pc-live-main` / `.pc-goal` / `.pc-meta` / `.pc-paused-tag` / `.pc-ring*` / `.pc-ring-continue`；未恢复 `.pc-head` / `.pc-row` / `.pc-foot` / `.pc-total` / `.pc-hint` / `.pc-awaiting` / `.pc-actions`。
  - 专注区几何（styles.css:252）：`.pc-live` 用 `align-items:center`，左侧 `.pc-live-main` 垂直中心与右侧 64px `.pc-ring` 对齐；`.pc-live` 加 `margin-bottom:12px`，与下方 `.dg-list` 保持稳定间隔。
 - 设置齿轮保留全部可访问属性：`data-act="settings"`、`data-testid="pomodoro-settings-open"`、`aria-haspopup="dialog"`、`aria-expanded`、`aria-label="番茄钟设置"`、`title="番茄钟设置"`，图标仍是 `SUN_SVG`（app.js:22）。
@@ -90,7 +90,7 @@
 
 ## 7. 浮窗条（展开面板里的目标下拉与开始专注）
 
-- `panelHTML()`（app.js:475）在头部下方渲染 `.pomodoro-strip`（app.js:481）：无会话时 `stripIdleHTML()` = `goalSelectHTML()`（`.pc-select` 目标下拉，app.js:249/455）+「开始专注」按钮（`data-testid="pomodoro-start"`，app.js:455-456）；有会话时 `stripSessionHTML()`（app.js:458）按相位渲染目标、倒计时/「休息结束」、轮次与暂停/继续/停止/下一轮。
+- `panelHTML()`（app.js:749）在头部下方渲染 `.pomodoro-strip`（app.js:751）：无会话时 `stripIdleHTML()` = `goalSelectHTML()` +「开始专注」按钮；有会话时 `stripSessionHTML()`（app.js:732）按相位渲染目标、倒计时（休息相位为正向经过时间 `clockText`）/「休息结束」、轮次与暂停/继续/停止/下一轮。
 - `.pc-select` 样式保留在 styles.css:169，浮窗条内复用 `.pomodoro-strip .pc-select`（styles.css:546）；目标下拉变更写 `state.selectedGoalId`（app.js:843）。
 - 浮窗可见性由 §8 决定：主窗可见且无会话时浮窗不渲染，此时展开面板也不存在，属既有显隐规则，不是条被删除。
 
@@ -110,6 +110,7 @@
 - 设置：`SUN_SVG`（app.js:22）对齐正式应用 `apps/web/src/components/shell/SideBar.tsx:345-347` 的太阳形 SVG（`circle cx=12 cy=12 r=3` + 8 道光线，`viewBox=0 0 24 24`、`fill=none`、`stroke=currentColor`、`stroke-width=1.6`、round caps/joins）。
 - 垃圾桶：`TRASH_SVG`（app.js:14）对齐正式应用 `DailyGoalList.tsx` 的 trash icon（`M4 7h16` 等）；默认前景 `--ab-del` 红色（styles.css:238），level 4 深红行切浅色。
 - 火焰：`FLAME_SVG`（app.js:13），行内专注按钮。
+- 继续 / 暂停 / 停止：`PLAY_SVG` / `PAUSE_SVG` / `STOP_SVG`（app.js:25-27）为 24×24 内联图标，用于圆环继续图标、胶囊计时按钮与长按停止层。
 
 ## 10. U1-U16 采用表
 
@@ -144,6 +145,9 @@
  8. **设置确认层只补指针之外的可达等价路径**：`beginHold` / `stepHold` / `endHold` 的 Space/Enter 分支属可达性补全，不新增任何全局快捷键（Ref: "U14 明确不做键盘快捷键"，"无独立按键处理新增"，"确认层与停止行为不变"，app.js:961 / 980 / 1000）。
 9. **超时阶梯与「超时」标签为原型演示数据**：`overdueDays` 只存在于原型 `state.goals`，用来摆出 0/3/6/10/15 天五档；正式应用的阶梯口径以设计文档与 `DailyGoalList.tsx` 为准。
 
+10. **休息态改用正向经过时间与淡绿进度**：短休/长休内部仍存递减的 `remainingMs`，显示用 `clockText`（`durationMs - remainingMs`）、浮标弧用 `progressOf`（`1 - remaining/duration`），时间与进度从 0 递增到满；圆环/浮标/飞行层用新令牌 `--ab-rest` 淡绿，专注保持琥珀。
+11. **胶囊右侧统一为真实 `#pill-timer` 按钮**：删除 `.tw-pill-ops` 两按钮方案与 awaiting 徽标 `tabindex=0` 变通；短休/长休/休息结束右侧都是同一个按钮，悬停/聚焦显示 PLAY 图标，单击进下一轮，长按 1 秒停止。
+
 ## 12. 简化 / 不做的
 
 - 无持久化、无系统通知、无真实 capability 端口；目标增删改只在内存 `state.goals`。
@@ -170,13 +174,20 @@
 - 长按 hint 用 `hidden` 显隐，避免打断按住手势（Ref 明确该 hint 不接指针）。
 - 指针手势按跨端口径过滤非主键（只接受 `event.button === 0`），避免右键/中键误触发。
 
-- 胶囊休息态动作区 `.tw-pill-ops` 由 `.tw-pill-cluster:hover` 与 `.tw-pill-cluster:focus-within` 共用同一套展开规则（styles.css:545-549），鼠标与键盘同一口径。
-- `awaiting` 的倒计时是 `span`，簇内没有别的可聚焦元素：`pillBadgeHTML` 给徽标加 `tabindex="0" role="group" aria-label="…，可继续或停止"`（app.js:659），聚焦即 `focus-within` 展开，`:focus-visible` 给可见焦点环（styles.css:533），Tab 能到达「继续 / 停止」；`shortBreak` / `longBreak` 的 `#pill-timer` 本身是 `button`，聚焦同样触发 `focus-within`。
-- `prefers-reduced-motion: reduce` 下 `.tw-pill-ops { transition: none !important; }`（styles.css:670）：`visibility` 的 160ms `transition-delay` 不会被 `transition-duration: 0ms` 清掉，显式断掉整条过渡，悬停/聚焦直接切换且按钮仍可操作。
-## 15. 本轮验证结论
+- 胶囊休息态与暂停态右侧区域由 `.tw-pill-cluster` 内的真实 `#pill-timer` 按钮承担（`pillTimerHTML`，app.js:688）：`data-run="false"` 时 `.tw-pill-act` 显示 PLAY，`data-run="true"` 时显示 PAUSE；`.tw-pill-cluster:hover` / `:focus-visible` 让时间文本淡出、动作图标淡入（styles.css:598-602），鼠标与键盘同一口径。
+- `awaiting` 的「休息结束」是 `button#pill-timer`（不再是 span），单击 `toggleSession()` 进下一轮，长按 1 秒 `doStop()`；`shortBreak` / `longBreak` 同理。徽标 `pillBadgeHTML` 始终为静态 `span`，不再承担操作入口。
+- `prefers-reduced-motion: reduce` 下全局 `* { transition-duration: 0ms !important; }`，悬停/聚焦图标切换即时生效且仍可操作。
+## 15. 验证结论
 
 - `node --check Docs/prototypes/pomodoro-2026-12-16/app.js` 通过；`git diff --check` 无空白错误。
-- 无头 Edge（Edg/159.0.4402.55，`--headless=new` + CDP 9222）短 DOM 核对，脚本带 45 秒看门狗（`check-proto-fly.mjs`），结果 ALL_PASS、console error 0：
+- 本轮（卡 6475bddb，`verify-proto8.mjs`，无头 Edge `--headless=new` + CDP 9333，45 秒看门狗，结束关闭浏览器进程，17 项断言 ALL_PASS、页面 console error 0）：
+  - 暂停：`#pomo-ring` 内 `[data-testid=pomodoro-continue]` 是 24×24 SVG（PLAY path），无「继续」文本；`#pill-timer` 是真实 `button`，`.tw-pill-act` 为 PLAY，圆环 64×64。
+  - 悬停/聚焦：继续图标 computed `transform=matrix(1.1,0,0,1.1,0,0)`，圆环仍 64×64（无布局跳动）；胶囊悬停时 `.tw-pill-act` opacity 1、`.tw-pill-time` opacity 0。
+  - 正向计时：短休 60× 下 `.tw-pill-time` 03:15 → 04:15，`#pomo-ring-arc` `--p` 0.6500 → 0.8500（0→1 递增）。
+  - 休息结束：`#pill-timer` 是 `button` 且文本含「休息结束」；单击进第 2 轮 focus（`.pc-meta` 含「第 2 轮」）；长按 1.25 秒停止，`#pomo-ring` / `#pill-timer` 均消失。
+  - 面板：`#dg-focus-panel` / `#pomo-ring-panel` 存在，`#pomo-ring` 仅 1 个，`#pomo-ring-arc` 与 `#pomo-ring-panel-arc` 同时存在且 id 不重复；focus 相位面板列表不含当前目标「写周报大纲」；面板圆环 `data-phase=focus`。
+  - 颜色：短休 `#pomo-ring` / `#pomo-fab` 的 `data-phase=shortBreak`，弧背景含 `142`（淡绿）；focus 弧含 `49.46`（琥珀）且不含 `142`；`.focus-fly.is-rest .focus-fly-ring` 背景含 `142`。
+- 以下为历史轮次结论；其中「休息相位无 `#dg-focus`」「圆环内显示『继续』文本」「awaiting 徽标 `tabindex=0` / `.tw-pill-ops`」已被本轮实现取代。
   - 未开始：`#dg-focus` 与 `#pomo-ring` 均为 0；齿轮存在且 x=722，在「回看」x=690 右侧。
   - 专注中：`#dg-focus` 出现，`.pc-goal` = 写周报大纲，`.pc-meta` =「第 1 轮 / 共 4 轮完成后短休 5 分钟」；`#pomo-ring` 64×64，内含 `#pomo-ring-arc`、`[data-testid=pomodoro-stop]`、`[data-testid=pomodoro-countdown][data-dyn=countdown]`；专注区内无齿轮；`aria-label=暂停专注`。
   - 悬停圆环：`.pc-ring-time` opacity 0、`.pc-ring-action` opacity 1。
