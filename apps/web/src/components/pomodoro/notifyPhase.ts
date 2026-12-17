@@ -5,8 +5,9 @@
  *   tauri 通道的 notify invoke 形状与 notify.ts:90-92 一致（该文件未导出 invoke 桥，故此处直连壳注入的 IPC）。
  * - §11.1 归属：谁先推进成功谁发。usePomodoro 已保证 notice 跨窗只出一次（id=phaseKey）；
  *   本模块的 consumePomodoroNotice 再按 id 去重一层，同一窗口内重复渲染/重挂也不会重发。
- * - §11.2 降级：系统通知未授权或抛错 → 应用内提示。主窗用注入的 useToast 出口；
+ * - §11.2 双通道：focusEnded 保留系统通知，同时始终发一次应用内提示。主窗用注入的 useToast 出口；
  *   浮窗（卡5 任务浮窗）没有自己的 ToastProvider，用 toast.tsx 既有 postToastToOtherWindows 投递回主窗。
+ *   Windows 可能已接收 Toast 但横幅被勿扰 / 全屏 / 前台状态抑制，应用无法可靠感知，所以应用内提示不能省。
  * - §11.3 文案时长从 settings 取，不写死；U1：休息结束不发系统通知，只发应用内提示；不做声音。
  * - §11.4 权限申请由 usePomodoro（hook）在「开始专注」手势里负责，本模块不二次求权。
  *
@@ -62,7 +63,8 @@ function noticeTexts(
 }
 
 /**
- * 系统通知尝试（§11.2）：成功返回 true；未授权 / 无可用通道 / 抛错返回 false，由调用方降级 inapp。
+ * 系统通知尝试（§11.2）：成功返回 true；未授权 / 无可用通道 / 抛错返回 false。
+ * 返回值不决定 inapp 是否发送——focusEnded 一律发应用内提示（卡 cccf281b）。
  */
 async function trySystemNotification(title: string, body: string, sessionId: string): Promise<boolean> {
   try {
@@ -96,7 +98,10 @@ function notifyInApp(message: string, ctx: PomodoroDispatchContext): void {
 }
 
 /**
- * 分发一次相位通知：系统通道优先，未授权 / 失败降级应用内（§11.2）。不抛错。
+ * 分发一次相位通知（§11.2）。不抛错。
+ * - focusEnded：尝试系统通知，无论成功 / 未授权 / 抛错都恰好发一次应用内提示。
+ *   Windows 可能接收了 Toast 却因勿扰、全屏或前台状态不显示横幅，应用无法感知，故不能靠系统通知兜底。
+ * - breakEnded：U1 只发应用内提示，不发系统通知。
  * 幂等由 consumePomodoroNotice 负责；本函数每次调用都会发（需要自行去重的调用方直接用）。
  */
 export async function dispatchPomodoroNotice(
@@ -104,12 +109,11 @@ export async function dispatchPomodoroNotice(
   ctx: PomodoroDispatchContext,
 ): Promise<void> {
   const texts = noticeTexts(view, ctx.settings);
-  // U1：休息结束只走应用内提示
   if (view.notice.kind === 'breakEnded') {
     notifyInApp(texts.inapp, ctx);
     return;
   }
-  if (await trySystemNotification(texts.title, texts.body, ctx.sessionId)) return;
+  await trySystemNotification(texts.title, texts.body, ctx.sessionId);
   notifyInApp(texts.inapp, ctx);
 }
 

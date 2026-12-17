@@ -83,6 +83,12 @@ function notifyCalls(invoke: ReturnType<typeof vi.fn>): unknown[][] {
   return invoke.mock.calls.filter((call) => call[0] === 'plugin:notification|notify');
 }
 
+/** 统计 postToastToOtherWindows 对 TOAST_CHANNEL_KEY 的写入次数（卡 cccf281b）。 */
+function trackToastWrites(): { count: () => number } {
+  const spy = vi.spyOn(Storage.prototype, 'setItem');
+  return { count: () => spy.mock.calls.filter((call) => call[0] === TOAST_CHANNEL_KEY).length };
+}
+
 beforeEach(() => {
   localStorage.clear();
   clearShell();
@@ -109,7 +115,9 @@ describe('§11.2 通道：tauri', () => {
     expect(calls[0]![1]).toEqual({
       options: { title: '第 2 轮专注完成', body: '休息一下：短休 5 分钟' },
     });
-    expect(toast).not.toHaveBeenCalled();
+    // 卡 cccf281b：系统通知成功也要发一次应用内提示，不能因 Toast 已接收就省略。
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith('第 2 轮专注完成，开始短休 5 分钟');
   });
 
   it('文案时长从 settings 取：长休与自定义分钟数不写死', async () => {
@@ -155,6 +163,7 @@ describe('§11.2 通道：tauri', () => {
       surface: 'mainWindow',
       toast,
     });
+    expect(toast).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith('第 2 轮专注完成，开始短休 5 分钟');
   });
 });
@@ -178,7 +187,9 @@ describe('§11.2 通道：web', () => {
     expect(shown.options?.tag).toBe(`pomodoro-${SESSION_ID}`);
     shown.onclick?.();
     expect(focusSpy).toHaveBeenCalledTimes(1);
-    expect(toast).not.toHaveBeenCalled();
+    // 卡 cccf281b：web granted 成功同样保留一次应用内提示。
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith('第 2 轮专注完成，开始短休 5 分钟');
   });
 
   it('未授权（default）：降级主窗 toast，不创建 Notification 也不求权', async () => {
@@ -209,15 +220,16 @@ describe('§11.1 幂等与归属', () => {
     expect(mod.consumePomodoroNotice(FOCUS_NOTICE, ctx)).toBe(false);
     await flushAsync();
     expect(StubNotification.instances).toHaveLength(1);
-    expect(toast).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledTimes(1);
     expect(mod.consumePomodoroNotice(null, ctx)).toBe(false);
   });
 });
 
-describe('§11.2 降级面：浮窗跨窗投递', () => {
-  it('otherWindow：未授权时经 postToastToOtherWindows 投递（localStorage 通道）', async () => {
+describe('§11.2 浮窗跨窗投递（卡 cccf281b）', () => {
+  it('otherWindow：未授权时经 postToastToOtherWindows 恰投递一次', async () => {
     installWebNotification('default');
     const mod = await loadModule();
+    const writes = trackToastWrites();
     const sent = mod.consumePomodoroNotice(FOCUS_NOTICE, {
       settings: SETTINGS,
       sessionId: SESSION_ID,
@@ -225,11 +237,28 @@ describe('§11.2 降级面：浮窗跨窗投递', () => {
     });
     expect(sent).toBe(true);
     await flushAsync();
+    expect(StubNotification.instances).toHaveLength(0);
+    expect(writes.count()).toBe(1);
     const raw = localStorage.getItem(TOAST_CHANNEL_KEY);
     expect(raw).not.toBeNull();
     expect((JSON.parse(raw as string) as { message: string }).message).toBe(
       '第 2 轮专注完成，开始短休 5 分钟',
     );
+  });
+
+  it('otherWindow：系统通知成功仍只经 postToastToOtherWindows 投递一次', async () => {
+    installWebNotification('granted');
+    const mod = await loadModule();
+    const writes = trackToastWrites();
+    const sent = mod.consumePomodoroNotice(FOCUS_NOTICE, {
+      settings: SETTINGS,
+      sessionId: SESSION_ID,
+      surface: 'otherWindow',
+    });
+    expect(sent).toBe(true);
+    await flushAsync();
+    expect(StubNotification.instances).toHaveLength(1);
+    expect(writes.count()).toBe(1);
   });
 });
 
@@ -245,6 +274,7 @@ describe('U1：休息结束只发应用内提示', () => {
       toast,
     });
     expect(StubNotification.instances).toHaveLength(0);
+    expect(toast).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith('休息结束，随时开始第 3 轮');
   });
 
@@ -259,6 +289,7 @@ describe('U1：休息结束只发应用内提示', () => {
       toast,
     });
     expect(notifyCalls(invoke)).toHaveLength(0);
+    expect(toast).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith('休息结束，随时开始第 3 轮');
   });
 });
