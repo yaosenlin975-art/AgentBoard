@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | `index.html` | 183 | 10072 字节 | 页面骨架：控制条、主窗口（首页今日目标区 `#dg-bar`）、桌面浮窗区、圆环/胶囊对照块、确认弹层、系统通知示意 |
 | `styles.css` | 612 | 29337 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页专注区（`.pc-live` / `.pc-ring`）、focus 态隐藏行按钮与往返飞行层（`.focus-fly`）、头部设置按钮、浮窗条、控制条 |
-| `app.js` | 1064 | 52484 字节 | 状态机、渲染、计时、首页专注区与往返飞行层（`startFly`）、首页专注区与胶囊倒计时共用的按住手势引擎；普通 `defer` 脚本，单 IIFE |
+| `app.js` | 1090 | 53608 字节 | 状态机、渲染、计时、首页专注区与往返飞行层（`focusSnapshot` / `startFly`，app.js:416 / 428）、首页专注区与胶囊倒计时共用的按住手势引擎；普通 `defer` 脚本，单 IIFE |
 | `DESIGN-NOTES.md` | 本文件 | 本文件 | 对照说明、U 表、偏差与简化 |
 
 ## 1. 控制条（非产品 UI，`?clean=1` 隐藏）
@@ -34,7 +34,7 @@
 - 渲染入口只有一个：`dailyGoalBarHTML(scope)`（app.js:363）。`scope='home'` 时头部为「今日目标 + 数量」→「回看」→ 设置齿轮，末尾追加设置 popover；`scope='panel'` 时头部只有标题与计数，不渲染回看、齿轮与 popover。两者共用同一个 `goalRowsHTML()` 行列表、添加输入与「添加」按钮。
 - 专注区插槽：`scope='home'` 且 `state.session && state.session.phase === 'focus'`（running / paused 都算）时，在头部与列表之间插入 `focusBlockHTML()`（app.js:334）；`idle` / `shortBreak` / `longBreak` / `awaiting` 与 `scope='panel'` 一律不渲染。
 - focus 相位首页列表：`dailyGoalBarHTML` 给 `ul.dg-list` 加 `is-focus`，`.dg-list.is-focus .dg-focus / .dg-del` 用 `visibility:hidden` 隐藏（保留布局，checkbox/文本/超时/计数仍可见，按钮不可点不可聚焦，styles.css:197-198）；同时 `goalRowsHTML(excludeId)` 过滤掉当前专注目标行（app.js:302），其它行自然重排。`scope='panel'` 不加 `is-focus`、不排除行，仍按原样显示。
-- 往返飞行层：进入 focus 相位时 `renderRows()` 先取目标行 rect，重建后用装饰层 `[data-focus-fly="in"]` 从原行 rect 平移到 `#dg-focus` rect（`startFly` app.js:415），真实 `#dg-focus` 带 `is-fly-pending` 隐藏（styles.css:291）；到达后显示真实专注块并移除飞行层。退出 focus 时反向 `[data-focus-fly="out"]` 飞回目标行，目标行带 `is-fly-target` 先隐藏（styles.css:293），到达后恢复。飞行层 `aria-hidden`、`pointer-events:none`、无按钮；`prefers-reduced-motion: reduce` 直接最终态；暂停/继续与 `renderFocusBlock()` 不重播。
+- 往返飞行层：进入 focus 相位时 `renderRows()` 先取目标行 rect，重建后由 `focusSnapshot()` 从真实 `#dg-focus` 读取目标标题、当前倒计时文本与 `.pc-ring-arc` 的 `--p` 进度，再用装饰层 `[data-focus-fly="in"]` 从原行 rect 平移到 `#dg-focus` rect（`startFly` app.js:428），真实 `#dg-focus` 带 `is-fly-pending` 隐藏（styles.css:291）；到达后显示真实专注块并移除飞行层。退出 focus 时先从旧 `#dg-focus` 捕获同一套标题/倒计时/进度，再反向 `[data-focus-fly="out"]` 飞回目标行，飞行层把三者填入 `.focus-fly-goal` / `.focus-fly-time` / `.focus-fly-ring` 的 `--p`，目标行带 `is-fly-target` 先隐藏（styles.css:293），到达后恢复。飞行层 `aria-hidden`、`pointer-events:none`、无按钮；`prefers-reduced-motion: reduce` 直接最终态；暂停/继续与 `renderFocusBlock()` 不重播。
 - 头部结构（app.js:363-368）：`<h2>今日目标 <span class="dg-count\">` + `scope==='home'` 时的 `<span class="dg-viewall">回看</span>`（`margin-left:auto` 顶到右侧，styles.css:167）+ `<button class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded aria-label="番茄钟设置" title="番茄钟设置">` + `SUN_SVG`。齿轮在「回看」右侧。
 - 设置 popover（`POPOVER_HTML` app.js:302；容器 `.pomo-popover#settings-popover`）：四输入 `set-focus` / `set-short` / `set-long` / `set-rounds`、`data-act="set-reset"` 恢复默认、`data-act="set-close"` 完成。`home` 末尾把它作为目标栏最后一段；`.home-daily-goal` 设 `position: relative`（styles.css:155），popover 以 `top:38px; right:12px` 锚在头部齿轮下方（styles.css:176-177）。
 - 行结构（`goalRowHTML`，app.js:276）：`checkbox.dg-check` + 可编辑 `input.dg-text` + 超时标签 `.dg-overdue`（条件渲染）+ 今日番茄计数 `.dg-count-pill`（`🍅 N`）+ 火焰专注按钮 `.dg-focus` + 垃圾桶删除按钮 `.dg-del`。
@@ -183,5 +183,5 @@
   - 展开浮窗（短休场景）：`#dg-count-panel` 存在，`.dg-settings` / `.dg-viewall` / `#dg-focus` 均不在面板内，行数 6。
   - 设置：打开后改 `set-short=9`，`document.activeElement` 仍是 `set-short`，`.dg-rest` 变为「完成后短休 9 分钟」，`#dg-focus` 与 popover 仍在。
 - 本轮布局复核（卡 107fbb59）：`.pc-live-main` 中心Y 291.63 与 `.pc-ring` 中心Y 291.64，偏差 0.01px；圆环底 323.64 到第一条 `.dg-item` 顶 335.64，间隔 12px；胶囊 `.tw-pill` 与 `.pill-ruler` 左右 padding 均为 8px，尺子自然宽 157.2px、胶囊宽 159px（`ceil+1`），`scrollWidth` 不溢出；console error 0。
-- 本轮动画复核（卡 99e9ec39，`check-proto-fly.mjs`，31 项断言 ALL_PASS、console error 0）：从 g3 行开始专注，飞行层 `[data-focus-fly="in"]` 从原行 top=394.4 移动到 333.6（70ms）→307.6（180ms）→目标 306.4；飞行期间真实 `#dg-focus` 为 `visibility:hidden`、列表剩 5 行且 g3 不在列、其余行 `.dg-focus` 隐藏且 `focus()` 不生效；到达后飞行层移除、真实专注块可见、圆环 64×64、`.pc-live-main` 中心与 `.pc-ring` 中心偏差 0.008px、圆环底到首行 12.00px。g1 首行场景飞行层从 38px 高形变到 64px（top 均为 306.4），到达后移除。退出到 idle 出现 `[data-focus-fly="out"]`、g3 行先隐藏，到达后 6 行与按钮恢复。暂停/继续不重播；入场中切场景无飞行层残留；`prefers-reduced-motion: reduce` 下无飞行层且直接显示专注区。
+- 本轮动画复核（卡 99e9ec39，`check-proto-fly.mjs`，40 项断言 ALL_PASS、console error 0）：从 g3 行开始专注，入场飞行层 `.focus-fly-goal` 等于原行目标「回复客户邮件」、`.focus-fly-time` 为 `25:00`、`.focus-fly-ring` 的 `--p=1.0000` 与真实弧一致；飞行层从原行 top=394.4 移动到 333.6（70ms）→308.3（180ms）→目标 306.4，真实 `#dg-focus` 隐藏、列表剩 5 行且 g3 不在列；到达后飞行层移除、圆环 64×64、中心偏差 0.008px、圆环底到首行 12.00px。退场前把进度推到 `--p=0.9693`，`[data-focus-fly="out"]` 立即带入同一标题、倒计时与 `--p=0.9693`（非默认满环），中段仍显示内容且高度从 64 收缩到 42.0，到达后 6 行与按钮恢复。g1 首行入场同样带入完整内容。确认停止路径：展开浮窗点「停止」弹出「停止本轮专注？」，点确认后回未开始。另跑 `check-proto-focus.mjs`（21 项断言 ALL_PASS、console error 0）：长按圆环 3 秒直接停止回未开始。
 - 真实浏览器目视验收（截图/布局细节）由主会话执行，本节只覆盖脚本可断言项。

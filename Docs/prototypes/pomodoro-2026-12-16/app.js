@@ -412,7 +412,20 @@
     }
   }
   /* 装饰性飞行层：从 srcRect 平移到 dstRect 并缩放形变；aria-hidden、不可交互、无按钮 */
-  function startFly(mode, srcRect, dstRect, goalText, timeText, onDone) {
+  /* 飞行层内容快照：标题、当前倒计时文本与圆环进度，入场/退场共用，避免空白卡片或默认满环 */
+  function focusSnapshot(el) {
+    var goalEl = el ? el.querySelector('.pc-goal') : null;
+    var timeEl = el ? el.querySelector('.pc-ring-time') : null;
+    var arc = el ? el.querySelector('.pc-ring-arc') : null;
+    var progress = arc ? arc.style.getPropertyValue('--p').trim() : '';
+    if (progress === '' && state.session) progress = progressOf(state.session).toFixed(4);
+    return {
+      goal: goalEl ? goalEl.textContent.trim() : '',
+      time: timeEl ? timeEl.textContent.trim() : '',
+      progress: progress
+    };
+  }
+  function startFly(mode, srcRect, dstRect, goalText, timeText, progressText, onDone) {
     clearFlyLayer();
     if (!srcRect || !dstRect || !dstRect.width || !dstRect.height) {
       if (onDone) onDone();
@@ -439,6 +452,12 @@
     if (goalEl) goalEl.textContent = goalText || '';
     var timeEl = layer.querySelector('.focus-fly-time');
     if (timeEl) timeEl.textContent = timeText || '';
+    var ringEl = layer.querySelector('.focus-fly-ring');
+    if (ringEl) {
+      var p = Number(progressText);
+      if (!isFinite(p)) p = 1;
+      ringEl.style.setProperty('--p', Math.max(0, Math.min(1, p)).toFixed(4));
+    }
     document.body.appendChild(layer);
     var dx = srcRect.left - dstRect.left;
     var dy = srcRect.top - dstRect.top;
@@ -474,7 +493,9 @@
     var phase = state.session ? state.session.phase : 'idle';
     var prev = lastHomePhase;
     var enterSrc = null;
+    var enterSnap = null;
     var exitSrc = null;
+    var exitSnap = null;
     var exitGoalId = '';
     if (prev !== phase) {
       if (phase === 'focus') {
@@ -484,7 +505,10 @@
         focusHidden = !!enterSrc;
       } else if (prev === 'focus') {
         var oldFocus = document.getElementById('dg-focus');
-        if (oldFocus) exitSrc = oldFocus.getBoundingClientRect();
+        if (oldFocus) {
+          exitSrc = oldFocus.getBoundingClientRect();
+          exitSnap = focusSnapshot(oldFocus);
+        }
         exitGoalId = lastFocusGoalId;
         focusHidden = false;
       }
@@ -493,9 +517,9 @@
     bar.innerHTML = dailyGoalBarHTML('home');
     if (enterSrc) {
       var target = document.getElementById('dg-focus');
+      enterSnap = focusSnapshot(target);
       startFly('in', enterSrc, target ? target.getBoundingClientRect() : null,
-        state.session ? state.session.goalText : '',
-        state.session ? fmt(state.session.remainingMs) : '',
+        enterSnap.goal, enterSnap.time, enterSnap.progress,
         function () {
           focusHidden = false;
           var el = document.getElementById('dg-focus');
@@ -506,7 +530,9 @@
       var targetRow = findGoalRow(bar, exitGoalId);
       if (targetRow) {
         targetRow.classList.add('is-fly-target');
-        var started = startFly('out', exitSrc, targetRow.getBoundingClientRect(), '', '', function () {
+        var started = startFly('out', exitSrc, targetRow.getBoundingClientRect(),
+          exitSnap ? exitSnap.goal : '', exitSnap ? exitSnap.time : '',
+          exitSnap ? exitSnap.progress : '', function () {
           targetRow.classList.remove('is-fly-target');
         });
         if (!started) targetRow.classList.remove('is-fly-target');
