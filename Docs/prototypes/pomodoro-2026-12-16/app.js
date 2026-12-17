@@ -26,8 +26,8 @@
   var PLAY_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="currentColor"><path d="M9 6.2v11.6a.8.8 0 0 0 1.22.68l9.3-5.8a.8.8 0 0 0 0-1.36l-9.3-5.8A.8.8 0 0 0 9 6.2z"/></svg>';
   var STOP_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
   /* 圆环手势：短于 CLICK_MAX_MS 算单击，按住超过 HOLD_VISIBLE_AFTER 才露出危险色累计环 */
-  var LONG_PRESS_MS = 3000;
-  var HOLD_VISIBLE_AFTER = 180;
+  var LONG_PRESS_MS = 1000;
+  var HOLD_VISIBLE_AFTER = 120;
   var CLICK_MAX_MS = 250;
   /* 键盘激活后会紧跟一次 detail=0 的 click，用这个窗口吞掉，免得一次按键切两次 */
   var KEY_CLICK_GUARD_MS = 350;
@@ -191,7 +191,8 @@
   }
   function startNextRound() {
     var s = state.session;
-    if (!s || s.status !== 'awaiting') return;
+    /* 暂停走 resume；短休/长休/休息结束直接进下一轮（与 awaiting 同一规则） */
+    if (!s || s.phase === 'focus') return;
     var round = nextRoundNumber(s);
     var dur = state.settings.focusMin * 60000;
     state.session = { goalId: s.goalId, goalText: s.goalText, phase: 'focus', status: 'running', round: round, totalRounds: s.totalRounds || state.settings.roundsPerLongBreak, durationMs: dur, remainingMs: dur };
@@ -319,65 +320,107 @@
     '<button type="button" class="btn btn-primary" id="set-close" data-act="set-close">完成</button>' +
     '</div></div>';
 
-  /* 专注区圆环的 aria-label 与暂停标签（与胶囊/FAB 同一套文案） */
   function ringLabel(s) {
     if (s.phase === 'focus') return s.status === 'paused' ? '继续专注' : '暂停专注';
-    if (s.phase === 'shortBreak') return '开始下一轮专注';
-    if (s.phase === 'longBreak') return '开始下一轮专注';
+    if (s.phase === 'shortBreak' || s.phase === 'longBreak' || s.status === 'awaiting') return '开始下一轮专注';
     return '暂停专注';
   }
   function pausedTagHTML(s) {
     return s.status === 'paused' ? '<span class="pc-paused-tag">已暂停</span>' : '';
   }
-
-  /* 首页专注区：仅 focus 相位（running/paused）渲染；左侧目标与轮次，右侧 64px 计时圆环 */
+  /* 首页专注区：focus / shortBreak / longBreak / awaiting 都渲染；idle 不渲染 */
+  function focusRoundHTML(s) {
+    /* awaiting 的 phase 仍是 shortBreak，必须先判状态，否则文案落到「短休」 */
+    if (s.status === 'awaiting') return '休息结束 · 第 ' + nextRoundNumber(s) + ' 轮待开始';
+    var round = Math.min(Math.max(s.round, 1), s.totalRounds);
+    if (s.phase === 'focus') return '第 ' + round + ' 轮 / 共 ' + s.totalRounds + ' 轮';
+    if (s.phase === 'shortBreak') return '第 ' + round + ' 轮完成 · 短休';
+    if (s.phase === 'longBreak') return '第 ' + round + ' 轮完成 · 长休';
+    return '休息结束 · 第 ' + nextRoundNumber(s) + ' 轮待开始';
+  }
+  function focusRestHTML(s) {
+    if (s.status === 'awaiting') return '随时继续';
+    var round = Math.min(Math.max(s.round, 1), s.totalRounds);
+    if (s.phase === 'focus') {
+      return round >= s.totalRounds ? '完成后结束' : '完成后短休 ' + state.settings.shortMin + ' 分钟';
+    }
+    if (s.phase === 'longBreak') return '长休 ' + state.settings.longMin + ' 分钟';
+    if (s.phase === 'shortBreak') return '短休 ' + state.settings.shortMin + ' 分钟';
+    return '休息结束，随时继续';
+  }
+  function focusMetaHTML(s) {
+    return '<span class="dg-rounds">' + focusRoundHTML(s) + '</span>' +
+      '<span class="dg-rest">' + focusRestHTML(s) + '</span>' +
+      pausedTagHTML(s);
+  }
+  /* running focus 显示倒计时；paused / 休息 / 休息结束在圆环内直接显示「继续」，不显示时间 */
+  function focusFaceHTML(s) {
+    if (s.phase === 'focus' && s.status === 'running') {
+      return '<span class="pc-ring-time" data-testid="pomodoro-countdown" data-dyn="countdown">' + fmt(s.remainingMs) + '</span>' +
+        '<span class="pc-ring-icon pc-ring-action" aria-hidden="true">' + PAUSE_SVG + '</span>';
+    }
+    return '<span class="pc-ring-continue" data-testid="pomodoro-continue">继续</span>';
+  }
+  function ringProgress(s) {
+    if (s.phase !== 'focus' && s.status === 'awaiting') return 1;
+    return progressOf(s);
+  }
   function focusBlockHTML() {
     var s = state.session;
-    if (!s || s.phase !== 'focus') return '';
-    var round = Math.min(Math.max(s.round, 1), s.totalRounds);
+    if (!s || !s.goalId) return '';
     var label = ringLabel(s);
     return '<div class="pc-live' + (focusHidden ? ' is-fly-pending' : '') + '" id="dg-focus" data-testid="pomodoro-focus-block">' +
       '<div class="pc-live-main">' +
         '<div class="pc-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</div>' +
-        '<div class="pc-meta" data-testid="pomodoro-round">' +
-          '<span class="dg-rounds">第 ' + round + ' 轮 / 共 ' + s.totalRounds + ' 轮</span>' +
-          '<span class="dg-rest">' + (round >= s.totalRounds ? '完成后结束' : '完成后短休 ' + state.settings.shortMin + ' 分钟') + '</span>' +
-          pausedTagHTML(s) +
-        '</div>' +
+        '<div class="pc-meta" data-testid="pomodoro-round">' + focusMetaHTML(s) + '</div>' +
       '</div>' +
       '<button type="button" class="pc-ring" id="pomo-ring" data-testid="pomodoro-toggle" aria-label="' + label + '" title="' + label + '">' +
-        '<span class="pc-ring-arc" id="pomo-ring-arc" aria-hidden="true" style="--p:' + progressOf(s).toFixed(4) + '"></span>' +
+        '<span class="pc-ring-arc" id="pomo-ring-arc" aria-hidden="true" style="--p:' + ringProgress(s).toFixed(4) + '"></span>' +
         '<span class="pc-ring-hold" data-testid="pomodoro-stop" aria-hidden="true"></span>' +
-        '<span class="pc-ring-face">' +
-          '<span class="pc-ring-time" data-testid="pomodoro-countdown" data-dyn="countdown">' + fmt(s.remainingMs) + '</span>' +
-          '<span class="pc-ring-icon pc-ring-action" aria-hidden="true">' + (s.status === 'paused' ? PLAY_SVG : PAUSE_SVG) + '</span>' +
-          '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span>' +
-        '</span>' +
+        '<span class="pc-ring-face">' + focusFaceHTML(s) + '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span></span>' +
       '</button>' +
     '</div>';
   }
-
-  /* 设置改动只更新专注区休息提示，不重建目标列表与 popover（避免打断输入焦点） */
+  /* 设置改动只更新专注区内部，不重建节点、不重播飞行（避免打断输入焦点与闪烁） */
+  function updateFocusNode(node, s) {
+    if (!node || !s) return;
+    var goal = node.querySelector('.pc-goal');
+    if (goal) { goal.textContent = s.goalText; goal.title = s.goalText; }
+    var meta = node.querySelector('.pc-meta');
+    if (meta) meta.innerHTML = focusMetaHTML(s);
+    var ring = node.querySelector('.pc-ring');
+    if (ring) {
+      var label = ringLabel(s);
+      ring.setAttribute('aria-label', label);
+      ring.title = label;
+    }
+    var arc = node.querySelector('.pc-ring-arc');
+    if (arc) arc.style.setProperty('--p', ringProgress(s).toFixed(4));
+    var face = node.querySelector('.pc-ring-face');
+    if (face) face.innerHTML = focusFaceHTML(s) + '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span>';
+  }
   function renderFocusBlock() {
     var focus = $('#dg-focus');
     if (!focus) return;
-    var html = focusBlockHTML();
-    if (html) focus.outerHTML = html;
+    if (state.session) updateFocusNode(focus, state.session);
     else focus.remove();
   }
 
   /* 首页与展开浮窗共用同一套目标栏：scope 只决定 id 前缀，以及首页是否保留「回看」+ 设置齿轮 */
-  function dailyGoalBarHTML(scope) {
+  function dailyGoalBarHTML(scope, skipFocus) {
     var head = '<div class="dg-head"><h2>今日目标 <span class="dg-count" id="dg-count-' + scope + '" data-testid="daily-goal-count">' + state.goals.length + '</span></h2>' +
       (scope === 'home'
         ? '<span class="dg-viewall" aria-hidden="true">回看</span>' +
           '<button type="button" class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button>'
         : '') + '</div>';
-    var homeFocus = scope === 'home' && state.session && state.session.phase === 'focus' && state.session.goalId;
-    var focus = scope === 'home' ? focusBlockHTML() : '';
-    /* focus 相位：列表隐藏行内火焰/删除按钮，且不再渲染当前专注目标行 */
-    var listFocus = homeFocus ? ' is-focus' : '';
-    var list = '<ul class="dg-list' + listFocus + '" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML(homeFocus ? state.session.goalId : null) + '</ul>';
+    var s = state.session;
+    var hasSession = !!s;
+    var focusPhase = hasSession && s.phase === 'focus';
+    var showFocus = scope === 'home' && hasSession && s.goalId;
+    var focus = (showFocus && !skipFocus) ? focusBlockHTML() : '';
+    /* focus 相位：列表隐藏行内火焰/删除按钮，且不再渲染当前专注目标行；休息/休息结束保留目标行 */
+    var listFocus = focusPhase ? ' is-focus' : '';
+    var list = '<ul class="dg-list' + listFocus + '" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML(focusPhase ? s.goalId : null) + '</ul>';
     var add = '<div class="dg-add">' +
       '<input type="text" id="dg-add-' + scope + '" data-scope="' + scope + '" placeholder="添加新目标后回车" aria-label="新目标文本">' +
       '<button type="button" class="btn btn-small" id="dg-addbtn-' + scope + '" data-act="add" data-scope="' + scope + '">添加</button></div>';
@@ -411,21 +454,23 @@
       if (fb) fb.classList.remove('is-fly-pending');
     }
   }
-  /* 装饰性飞行层：从 srcRect 平移到 dstRect 并缩放形变；aria-hidden、不可交互、无按钮 */
-  /* 飞行层内容快照：标题、当前倒计时文本与圆环进度，入场/退场共用，避免空白卡片或默认满环 */
+  /* 装饰性飞行层：盒形、标题字号、圆环外径与时间字号都从 source 连续插值到 destination；
+     aria-hidden、不可交互、无按钮。字形只随 font-size 变化，不做非等比 scale。 */
+  /* 飞行层内容快照：标题、圆环面文本与圆环进度，入场/退场共用，避免空白卡片或默认满环 */
   function focusSnapshot(el) {
-    var goalEl = el ? el.querySelector('.pc-goal') : null;
-    var timeEl = el ? el.querySelector('.pc-ring-time') : null;
-    var arc = el ? el.querySelector('.pc-ring-arc') : null;
+    if (!el) return { goal: '', face: '', progress: '' };
+    var goalEl = el.querySelector('.pc-goal');
+    var faceEl = el.querySelector('.pc-ring-time, .pc-ring-continue');
+    var arc = el.querySelector('.pc-ring-arc');
     var progress = arc ? arc.style.getPropertyValue('--p').trim() : '';
-    if (progress === '' && state.session) progress = progressOf(state.session).toFixed(4);
+    if (progress === '' && state.session) progress = ringProgress(state.session).toFixed(4);
     return {
       goal: goalEl ? goalEl.textContent.trim() : '',
-      time: timeEl ? timeEl.textContent.trim() : '',
+      face: faceEl ? faceEl.textContent.trim() : '',
       progress: progress
     };
   }
-  function startFly(mode, srcRect, dstRect, goalText, timeText, progressText, onDone) {
+  function startFly(mode, srcRect, dstRect, snap, metaHTML, onDone) {
     clearFlyLayer();
     if (!srcRect || !dstRect || !dstRect.width || !dstRect.height) {
       if (onDone) onDone();
@@ -435,41 +480,52 @@
       if (onDone) onDone();
       return false;
     }
+    var inn = mode === 'in';
     var layer = document.createElement('div');
     layer.className = 'focus-fly';
     layer.setAttribute('data-focus-fly', mode);
     layer.setAttribute('aria-hidden', 'true');
     layer.innerHTML =
-      '<div class="focus-fly-inner">' +
+      '<div class="focus-fly-main">' +
         '<div class="focus-fly-goal"></div>' +
-        '<div class="focus-fly-ring"><span class="focus-fly-time"></span></div>' +
-      '</div>';
-    layer.style.left = dstRect.left + 'px';
-    layer.style.top = dstRect.top + 'px';
-    layer.style.width = dstRect.width + 'px';
-    layer.style.height = dstRect.height + 'px';
-    var goalEl = layer.querySelector('.focus-fly-goal');
-    if (goalEl) goalEl.textContent = goalText || '';
-    var timeEl = layer.querySelector('.focus-fly-time');
-    if (timeEl) timeEl.textContent = timeText || '';
-    var ringEl = layer.querySelector('.focus-fly-ring');
-    if (ringEl) {
-      var p = Number(progressText);
-      if (!isFinite(p)) p = 1;
-      ringEl.style.setProperty('--p', Math.max(0, Math.min(1, p)).toFixed(4));
-    }
+        '<div class="focus-fly-meta pc-meta"></div>' +
+      '</div>' +
+      '<div class="focus-fly-ring"><span class="focus-fly-time"></span></div>';
+    layer.querySelector('.focus-fly-goal').textContent = snap.goal || '';
+    layer.querySelector('.focus-fly-meta').innerHTML = metaHTML || '';
+    layer.querySelector('.focus-fly-time').textContent = snap.face || '';
+    var p = Number(snap.progress);
+    if (!isFinite(p)) p = inn ? 0 : 1;
+    layer.style.setProperty('--p', Math.max(0, Math.min(1, p)).toFixed(4));
+    layer.style.setProperty('--w0', srcRect.width + 'px');
+    layer.style.setProperty('--h0', srcRect.height + 'px');
+    layer.style.setProperty('--x0', srcRect.left + 'px');
+    layer.style.setProperty('--y0', srcRect.top + 'px');
+    layer.style.setProperty('--w1', dstRect.width + 'px');
+    layer.style.setProperty('--h1', dstRect.height + 'px');
+    layer.style.setProperty('--x1', dstRect.left + 'px');
+    layer.style.setProperty('--y1', dstRect.top + 'px');
+    layer.style.setProperty('--tfs0', inn ? '12px' : '22px');
+    layer.style.setProperty('--tfs1', inn ? '22px' : '12px');
+    layer.style.setProperty('--g0', inn ? '0px' : '12px');
+    layer.style.setProperty('--g1', inn ? '12px' : '0px');
+    layer.style.setProperty('--rs0', inn ? '0px' : '64px');
+    layer.style.setProperty('--rs1', inn ? '64px' : '0px');
+    layer.style.setProperty('--timefs', '11px');
+    layer.style.setProperty('--to0', inn ? '0' : '1');
+    layer.style.setProperty('--to1', inn ? '1' : '0');
+    layer.style.setProperty('--mfs0', inn ? '0px' : '11.5px');
+    layer.style.setProperty('--mfs1', inn ? '11.5px' : '0px');
+    layer.style.setProperty('--mop0', inn ? '0' : '1');
+    layer.style.setProperty('--mop1', inn ? '1' : '0');
+    layer.style.setProperty('--k', '0');
     document.body.appendChild(layer);
-    var dx = srcRect.left - dstRect.left;
-    var dy = srcRect.top - dstRect.top;
-    var sx = srcRect.width / dstRect.width;
-    var sy = srcRect.height / dstRect.height;
-    layer.style.transform = 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')';
     flyAnim = { layer: layer, timer: 0, mode: mode, onDone: onDone };
     /* 先提交初始几何，下一帧再过渡到目标，确保 transition 有起点 */
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
         if (!flyAnim || flyAnim.layer !== layer) return;
-        layer.style.transform = 'translate(0px, 0px) scale(1, 1)';
+        layer.style.setProperty('--k', '1');
       });
     });
     var finish = function () {
@@ -479,63 +535,87 @@
       if (cb) cb();
     };
     layer.addEventListener('transitionend', function (e) {
-      if (e.target !== layer || e.propertyName !== 'transform') return;
+      if (e.target !== layer || e.propertyName !== '--k') return;
       finish();
     });
     flyAnim.timer = setTimeout(finish, FLY_DURATION + 160);
     return true;
+  }
+  function goalTextRect(row) {
+    if (!row) return null;
+    var text = row.querySelector('.dg-text');
+    return text ? text.getBoundingClientRect() : row.getBoundingClientRect();
   }
   function renderRows() {
     var bar = document.getElementById('dg-bar');
     if (!bar) return;
     /* 重建 #dg-bar 前先收尾上一段飞行层 */
     cancelFly();
-    var phase = state.session ? state.session.phase : 'idle';
+    var s = state.session;
+    var phase = s ? s.phase : 'idle';
     var prev = lastHomePhase;
-    var enterSrc = null;
-    var enterSnap = null;
-    var exitSrc = null;
-    var exitSnap = null;
+    var active = phase !== 'idle';
+    var prevActive = prev !== 'idle';
+    /* 活跃相位之间切换：保留原 #dg-focus 节点，只更新内部，避免整块闪掉重建 */
+    var keepFocus = active && prevActive && !!document.getElementById('dg-focus');
+    var keptNode = keepFocus ? document.getElementById('dg-focus') : null;
+    if (keptNode && keptNode.parentNode) keptNode.parentNode.removeChild(keptNode);
+
+    var enterSrc = null, enterSnap = null, enterMeta = '';
+    var exitSrc = null, exitSnap = null, exitMeta = '';
     var exitGoalId = '';
     if (prev !== phase) {
       if (phase === 'focus') {
-        var srcRow = findGoalRow(bar, state.session && state.session.goalId);
-        if (srcRow) enterSrc = srcRow.getBoundingClientRect();
-        lastFocusGoalId = state.session ? state.session.goalId : '';
+        var srcRow = findGoalRow(bar, s && s.goalId);
+        enterSrc = goalTextRect(srcRow);
+        enterMeta = focusMetaHTML(s);
+        lastFocusGoalId = s ? s.goalId : '';
         focusHidden = !!enterSrc;
-      } else if (prev === 'focus') {
+      } else if (phase === 'idle' && prevActive) {
         var oldFocus = document.getElementById('dg-focus');
         if (oldFocus) {
           exitSrc = oldFocus.getBoundingClientRect();
           exitSnap = focusSnapshot(oldFocus);
+          var oldMeta = oldFocus.querySelector('.pc-meta');
+          exitMeta = oldMeta ? oldMeta.innerHTML : '';
         }
         exitGoalId = lastFocusGoalId;
         focusHidden = false;
       }
-      lastHomePhase = phase;
     }
-    bar.innerHTML = dailyGoalBarHTML('home');
+    lastHomePhase = phase;
+
+    bar.innerHTML = dailyGoalBarHTML('home', keepFocus);
+    if (keptNode) {
+      var list = document.getElementById('dg-list-home');
+      if (list && list.parentNode) list.parentNode.insertBefore(keptNode, list);
+      updateFocusNode(keptNode, s);
+    }
     if (enterSrc) {
       var target = document.getElementById('dg-focus');
       enterSnap = focusSnapshot(target);
-      startFly('in', enterSrc, target ? target.getBoundingClientRect() : null,
-        enterSnap.goal, enterSnap.time, enterSnap.progress,
-        function () {
+      if (target) target.classList.add('is-fly-pending');
+      var started = startFly('in', enterSrc, target ? target.getBoundingClientRect() : null,
+        enterSnap || { goal: '', face: '', progress: '' }, enterMeta, function () {
           focusHidden = false;
           var el = document.getElementById('dg-focus');
           if (el) el.classList.remove('is-fly-pending');
         });
+      if (!started) {
+        focusHidden = false;
+        if (target) target.classList.remove('is-fly-pending');
+      }
     }
     if (exitSrc) {
       var targetRow = findGoalRow(bar, exitGoalId);
-      if (targetRow) {
+      var dst = goalTextRect(targetRow);
+      if (targetRow && dst) {
         targetRow.classList.add('is-fly-target');
-        var started = startFly('out', exitSrc, targetRow.getBoundingClientRect(),
-          exitSnap ? exitSnap.goal : '', exitSnap ? exitSnap.time : '',
-          exitSnap ? exitSnap.progress : '', function () {
+        var startedOut = startFly('out', exitSrc, dst,
+          exitSnap || { goal: '', face: '', progress: '' }, exitMeta, function () {
           targetRow.classList.remove('is-fly-target');
         });
-        if (!started) targetRow.classList.remove('is-fly-target');
+        if (!startedOut) targetRow.classList.remove('is-fly-target');
       }
     }
   }
@@ -576,6 +656,19 @@
     return lastPillWidth;
   }
 
+  function pillBadgeHTML(s, badge, interactive) {
+    if (!interactive) return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
+    var canOps = s.phase === 'shortBreak' || s.phase === 'longBreak' || s.status === 'awaiting';
+    if (!canOps) return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
+    /* 休息/休息结束：悬停或聚焦小胶囊时，文字渐变成两个真实按钮（继续 / 停止） */
+    return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' +
+      '<span class="tw-pill-badge-text">' + esc(badge) + '</span>' +
+      '<span class="tw-pill-ops">' +
+        '<button type="button" class="tw-pill-op" data-act="next-round" aria-label="继续下一轮专注" title="继续下一轮专注">继续</button>' +
+        '<button type="button" class="tw-pill-op" data-act="stop" aria-label="停止当前会话" title="停止当前会话">停止</button>' +
+      '</span></span>';
+  }
+
   function pillHTML(opts) {
     var s = opts.session;
     var awaiting = s.status === 'awaiting';
@@ -589,28 +682,30 @@
       '<span class="tw-ring-outline" data-complete="' + (state.inProgressCount === 0 ? 'true' : 'false') + '"></span>' +
       '<span class="tw-ring-center"><span class="tw-ring-count">' + state.inProgressCount + '</span></span></span>' : '';
     var goal = '<span class="tw-pill-goal" data-testid="task-widget-pill-goal">' + esc(s.goalText) + '</span>';
-    var badgeEl = '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
+    var badgeEl = pillBadgeHTML(s, badge, !!opts.interactive);
     if (!opts.interactive) {
       var dyn = (opts.dyn && !awaiting) ? ' data-dyn="countdown"' : '';
       return '<div class="tw-pill" data-compact-mode="pill" aria-hidden="true"' + style + '>' + ring + goal +
         '<span class="tw-pill-right" data-testid="task-widget-pill-countdown"' + dyn + '>' + esc(right) + '</span>' + badgeEl + '</div>';
     }
+    var canOps = s.phase === 'shortBreak' || s.phase === 'longBreak' || awaiting;
     /* 胶囊里不能按钮套按钮：展开按钮只包圆环与目标文本，倒计时单独成按钮 */
     var timer;
     if (awaiting) {
       timer = '<span class="tw-pill-right" data-testid="task-widget-pill-countdown">' + esc(right) + '</span>';
     } else {
-      var label = (s.status === 'paused' ? '单击继续' : '单击暂停') + '，长按 3 秒停止';
-      timer = '<button type="button" class="tw-pill-timer" id="pill-timer" data-testid="task-widget-pill-countdown" aria-label="' + label + '" title="' + label + '">' +
+      var label = (s.status === 'paused' ? '单击继续' : '单击暂停') + '，长按 1 秒停止';
+      timer = '<button type="button" class="tw-pill-timer' + (canOps ? ' tw-pill-timer--ops' : '') + '" id="pill-timer" data-testid="task-widget-pill-countdown" aria-label="' + label + '" title="' + label + '">' +
         '<span class="tw-pill-time"' + (opts.dyn ? ' data-dyn="countdown"' : '') + '>' + esc(right) + '</span>' +
         '<span class="tw-pill-ticon tw-pill-act">' + (s.status === 'paused' ? PLAY_SVG : PAUSE_SVG) + '</span>' +
         '<span class="tw-pill-ticon tw-pill-stopicon">' + STOP_SVG + '</span>' +
         '</button>';
     }
+    var cluster = '<span class="tw-pill-cluster">' + timer + badgeEl + '</span>';
     return '<div class="tw-pill tw-pill-btn" data-compact-mode="pill"' + style + '>' +
       '<span class="tw-pill-hold" data-testid="task-widget-pill-hold" aria-hidden="true"></span>' +
       '<button type="button" class="tw-pill-open" data-act="expand" data-testid="task-widget-expand" aria-label="展开任务浮窗" title="点击展开任务浮窗">' + ring + goal + '</button>' +
-      timer + badgeEl + '</div>';
+      cluster + '</div>';
   }
 
   function stripIdleHTML() {
@@ -722,7 +817,8 @@
     var arc = $('#pomo-fab-ring');
     if (arc) arc.style.setProperty('--p', p.toFixed(4));
     var ringArc = $('#pomo-ring-arc');
-    if (ringArc) ringArc.style.setProperty('--p', p.toFixed(4));
+    /* awaiting 的进度按满环口径（与 focusBlockHTML / updateFocusNode 一致），不用 remaining 的 0 */
+    if (ringArc) ringArc.style.setProperty('--p', ringProgress(s).toFixed(4));
   }
 
   /* 剩余比例：浮标环用；暂停时 remainingMs 不动，所以弧也冻结 */
@@ -832,7 +928,7 @@
     renderDynamic();
   }, 250);
 
-  /* ---------------- 胶囊倒计时的按住手势：单击暂停或继续，长按 3 秒停止 ----------------
+  /* ---------------- 胶囊倒计时的按住手势：单击暂停或继续，长按 1 秒停止 ----------------
      指针与键盘共用同一套时长判定；任一时刻只允许一个 activeHold。 */
   var HOLD_SELECTOR = '#pomo-ring, #pill-timer';
   var activeHold = null;
@@ -897,8 +993,13 @@
   function toggleSession() {
     var s = state.session;
     if (!s) return;
-    if (s.status === 'running') pauseSession();
-    else if (s.status === 'paused') resumeSession();
+    if (s.phase === 'focus') {
+      if (s.status === 'running') pauseSession();
+      else if (s.status === 'paused') resumeSession();
+      return;
+    }
+    /* 休息 / 休息结束：单击倒计时 = 进入下一轮专注 */
+    startNextRound();
   }
 
   /* 松手结算：短于 CLICK_MAX_MS 算单击，按住更久只取消不切换 */
@@ -918,7 +1019,7 @@
     if (e.button !== 0) return;
     var node = holdNodeFrom(e);
     if (!node) return;
-    /* 捕获指针：在窗口外松手也能收到 pointerup，否则 rAF 会一路跑到 3 秒误触发停止 */
+    /* 捕获指针：在窗口外松手也能收到 pointerup，否则 rAF 会一路跑到 1 秒误触发停止 */
     try { node.setPointerCapture(e.pointerId); } catch (err) { /* 老浏览器或已失效的 pointerId 直接忽略 */ }
     beginHold(node, 'pointer', e.pointerId);
   });
