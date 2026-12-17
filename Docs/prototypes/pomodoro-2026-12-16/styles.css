@@ -33,6 +33,7 @@
   --ab-dur-base: 150ms;
   --ab-dur-pop: 160ms;
   --ab-dur-rail: 160ms;
+  --ab-dur-fly: 320ms;
   --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --shadow-fab: 0 8px 24px rgba(31, 27, 22, 0.18);
   --shadow-panel: 0 12px 40px rgba(31, 27, 22, 0.22);
@@ -192,6 +193,9 @@ body.clean .proto-bar { display: none; }
 
 /* 目标列表 */
 .dg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* focus 相位：行内火焰/删除按钮隐藏（保留布局，checkbox/文本/超时/计数仍可见） */
+.dg-list.is-focus .dg-focus,
+.dg-list.is-focus .dg-del { visibility: hidden; }
 .dg-item {
   display: flex; align-items: center; gap: 8px;
   border: 1px solid var(--ab-hairline); border-radius: 6px;
@@ -255,6 +259,38 @@ body.clean .proto-bar { display: none; }
   background: color-mix(in srgb, var(--ab-add) 14%, transparent);
   color: var(--ab-add); font-size: 10.5px; font-weight: 600;
 }
+/* 专注区飞行层：仅作入场/退场形变，aria-hidden、不可交互、无按钮 */
+.focus-fly {
+  position: fixed; z-index: 9999; pointer-events: none; overflow: hidden;
+  background: var(--ab-card); border-radius: 6px; box-shadow: var(--shadow-fab);
+  transform-origin: top left;
+  transition: transform var(--ab-dur-fly) var(--ab-ease);
+}
+.focus-fly-inner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; height: 100%; box-sizing: border-box;
+}
+.focus-fly-goal {
+  font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -.1px;
+  color: var(--ab-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.focus-fly-ring {
+  position: relative; flex: 0 0 64px; width: 64px; height: 64px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+}
+.focus-fly-ring::before {
+  content: ''; position: absolute; inset: 4px; border-radius: 50%;
+  background: var(--ab-card); box-shadow: inset 0 0 0 1px var(--ab-hairline);
+}
+.focus-fly-time {
+  position: relative; font-size: 11px; font-weight: 700; color: var(--ab-ink);
+  font-variant-numeric: tabular-nums; letter-spacing: -.2px;
+}
+/* 入场飞行期间隐藏真实专注块，避免双标题/双圆环 */
+#dg-focus.is-fly-pending { visibility: hidden; }
+/* 退场飞行期间隐藏目标行，到达后再显示 */
+.dg-item.is-fly-target { visibility: hidden; }
 /* 计时圆环：64px 外径 / 4px 环带 / 56px 内圈。悬停或聚焦露出动作图标，长按露出危险色累计环 */
 .pc-ring {
   position: relative; flex: 0 0 auto; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%;

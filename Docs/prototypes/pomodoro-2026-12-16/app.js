@@ -64,6 +64,13 @@
   var lastPillWidth = PILL_MIN;
   var hintTimer = null;
   var sysToastTimer = null;
+  /* 专注区往返飞行层：进入 focus 时从目标行飞向顶部专注区，退出时反向飞回。
+     flyAnim 持有 DOM 层与收尾计时；focusHidden 让真实 #dg-focus 在飞行期间不可见。 */
+  var FLY_DURATION = 320;
+  var flyAnim = null;
+  var focusHidden = false;
+  var lastHomePhase = 'idle';
+  var lastFocusGoalId = '';
 
   /* ---------------- 工具 ---------------- */
   function $(sel) { return document.querySelector(sel); }
@@ -292,11 +299,11 @@
   }
 
   /* 已完成统一排到末尾；未完成保持既有顺序（稳定排序） */
-  function goalRowsHTML() {
+  function goalRowsHTML(excludeId) {
     return state.goals.slice().sort(function (a, b) {
       if (!!a.done === !!b.done) return 0;
       return a.done ? 1 : -1;
-    }).map(goalRowHTML).join('');
+    }).filter(function (g) { return g.id !== excludeId; }).map(goalRowHTML).join('');
   }
 
   var POPOVER_HTML =
@@ -329,7 +336,7 @@
     if (!s || s.phase !== 'focus') return '';
     var round = Math.min(Math.max(s.round, 1), s.totalRounds);
     var label = ringLabel(s);
-    return '<div class="pc-live" id="dg-focus" data-testid="pomodoro-focus-block">' +
+    return '<div class="pc-live' + (focusHidden ? ' is-fly-pending' : '') + '" id="dg-focus" data-testid="pomodoro-focus-block">' +
       '<div class="pc-live-main">' +
         '<div class="pc-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</div>' +
         '<div class="pc-meta" data-testid="pomodoro-round">' +
@@ -366,8 +373,11 @@
         ? '<span class="dg-viewall" aria-hidden="true">回看</span>' +
           '<button type="button" class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button>'
         : '') + '</div>';
+    var homeFocus = scope === 'home' && state.session && state.session.phase === 'focus' && state.session.goalId;
     var focus = scope === 'home' ? focusBlockHTML() : '';
-    var list = '<ul class="dg-list" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML() + '</ul>';
+    /* focus 相位：列表隐藏行内火焰/删除按钮，且不再渲染当前专注目标行 */
+    var listFocus = homeFocus ? ' is-focus' : '';
+    var list = '<ul class="dg-list' + listFocus + '" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML(homeFocus ? state.session.goalId : null) + '</ul>';
     var add = '<div class="dg-add">' +
       '<input type="text" id="dg-add-' + scope + '" data-scope="' + scope + '" placeholder="添加新目标后回车" aria-label="新目标文本">' +
       '<button type="button" class="btn btn-small" id="dg-addbtn-' + scope + '" data-act="add" data-scope="' + scope + '">添加</button></div>';
@@ -375,8 +385,133 @@
     return head + focus + list + add + popover;
   }
 
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function findGoalRow(root, id) {
+    if (!root || !id) return null;
+    var items = root.querySelectorAll('.dg-item');
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].getAttribute('data-id') === id) return items[i];
+    }
+    return null;
+  }
+  /* 收尾上一段飞行层：移除 DOM 与计时，并让真实专注块恢复可见 */
+  function clearFlyLayer() {
+    if (!flyAnim) return;
+    if (flyAnim.timer) clearTimeout(flyAnim.timer);
+    if (flyAnim.layer && flyAnim.layer.parentNode) flyAnim.layer.parentNode.removeChild(flyAnim.layer);
+    flyAnim = null;
+  }
+  function cancelFly() {
+    clearFlyLayer();
+    if (focusHidden) {
+      focusHidden = false;
+      var fb = document.getElementById('dg-focus');
+      if (fb) fb.classList.remove('is-fly-pending');
+    }
+  }
+  /* 装饰性飞行层：从 srcRect 平移到 dstRect 并缩放形变；aria-hidden、不可交互、无按钮 */
+  function startFly(mode, srcRect, dstRect, goalText, timeText, onDone) {
+    clearFlyLayer();
+    if (!srcRect || !dstRect || !dstRect.width || !dstRect.height) {
+      if (onDone) onDone();
+      return false;
+    }
+    if (reducedMotion()) {
+      if (onDone) onDone();
+      return false;
+    }
+    var layer = document.createElement('div');
+    layer.className = 'focus-fly';
+    layer.setAttribute('data-focus-fly', mode);
+    layer.setAttribute('aria-hidden', 'true');
+    layer.innerHTML =
+      '<div class="focus-fly-inner">' +
+        '<div class="focus-fly-goal"></div>' +
+        '<div class="focus-fly-ring"><span class="focus-fly-time"></span></div>' +
+      '</div>';
+    layer.style.left = dstRect.left + 'px';
+    layer.style.top = dstRect.top + 'px';
+    layer.style.width = dstRect.width + 'px';
+    layer.style.height = dstRect.height + 'px';
+    var goalEl = layer.querySelector('.focus-fly-goal');
+    if (goalEl) goalEl.textContent = goalText || '';
+    var timeEl = layer.querySelector('.focus-fly-time');
+    if (timeEl) timeEl.textContent = timeText || '';
+    document.body.appendChild(layer);
+    var dx = srcRect.left - dstRect.left;
+    var dy = srcRect.top - dstRect.top;
+    var sx = srcRect.width / dstRect.width;
+    var sy = srcRect.height / dstRect.height;
+    layer.style.transform = 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')';
+    flyAnim = { layer: layer, timer: 0, mode: mode, onDone: onDone };
+    /* 先提交初始几何，下一帧再过渡到目标，确保 transition 有起点 */
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        if (!flyAnim || flyAnim.layer !== layer) return;
+        layer.style.transform = 'translate(0px, 0px) scale(1, 1)';
+      });
+    });
+    var finish = function () {
+      if (!flyAnim || flyAnim.layer !== layer) return;
+      var cb = flyAnim.onDone;
+      clearFlyLayer();
+      if (cb) cb();
+    };
+    layer.addEventListener('transitionend', function (e) {
+      if (e.target !== layer || e.propertyName !== 'transform') return;
+      finish();
+    });
+    flyAnim.timer = setTimeout(finish, FLY_DURATION + 160);
+    return true;
+  }
   function renderRows() {
-    $('#dg-bar').innerHTML = dailyGoalBarHTML('home');
+    var bar = document.getElementById('dg-bar');
+    if (!bar) return;
+    /* 重建 #dg-bar 前先收尾上一段飞行层 */
+    cancelFly();
+    var phase = state.session ? state.session.phase : 'idle';
+    var prev = lastHomePhase;
+    var enterSrc = null;
+    var exitSrc = null;
+    var exitGoalId = '';
+    if (prev !== phase) {
+      if (phase === 'focus') {
+        var srcRow = findGoalRow(bar, state.session && state.session.goalId);
+        if (srcRow) enterSrc = srcRow.getBoundingClientRect();
+        lastFocusGoalId = state.session ? state.session.goalId : '';
+        focusHidden = !!enterSrc;
+      } else if (prev === 'focus') {
+        var oldFocus = document.getElementById('dg-focus');
+        if (oldFocus) exitSrc = oldFocus.getBoundingClientRect();
+        exitGoalId = lastFocusGoalId;
+        focusHidden = false;
+      }
+      lastHomePhase = phase;
+    }
+    bar.innerHTML = dailyGoalBarHTML('home');
+    if (enterSrc) {
+      var target = document.getElementById('dg-focus');
+      startFly('in', enterSrc, target ? target.getBoundingClientRect() : null,
+        state.session ? state.session.goalText : '',
+        state.session ? fmt(state.session.remainingMs) : '',
+        function () {
+          focusHidden = false;
+          var el = document.getElementById('dg-focus');
+          if (el) el.classList.remove('is-fly-pending');
+        });
+    }
+    if (exitSrc) {
+      var targetRow = findGoalRow(bar, exitGoalId);
+      if (targetRow) {
+        targetRow.classList.add('is-fly-target');
+        var started = startFly('out', exitSrc, targetRow.getBoundingClientRect(), '', '', function () {
+          targetRow.classList.remove('is-fly-target');
+        });
+        if (!started) targetRow.classList.remove('is-fly-target');
+      }
+    }
   }
 
   function addGoal(scope) {
