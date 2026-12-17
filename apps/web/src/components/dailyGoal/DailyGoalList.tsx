@@ -33,7 +33,6 @@ function DailyGoalRow({
   onRemove,
   pomodoroCounts,
   today,
-  activePomodoroGoalId,
   hasActivePomodoro,
   onStartPomodoro,
   homeActionIcons,
@@ -45,7 +44,6 @@ function DailyGoalRow({
   | 'onRemove'
   | 'pomodoroCounts'
   | 'today'
-  | 'activePomodoroGoalId'
   | 'hasActivePomodoro'
    | 'onStartPomodoro'
   | 'homeActionIcons'
@@ -74,16 +72,15 @@ function DailyGoalRow({
     focusTooltip = focusLabel;
   }
   if (hasActivePomodoro === true) {
-    const isCurrent = entry.id === activePomodoroGoalId;
-    focusLabel = isCurrent ? `目标「${entry.text}」正在专注` : '已有专注会话';
-    focusTooltip = isCurrent ? '正在专注' : '已有专注会话';
+    focusLabel = '已有专注会话';
+    focusTooltip = focusLabel;
   }
   return (
     <li
       data-testid={`daily-goal-item-${entry.id}`}
       data-done={entry.done === true ? 'true' : 'false'}
       data-overdue={overdue ? 'true' : 'false'}
-      className="flex items-center gap-2 rounded border border-hairline px-2 py-1.5 text-xs"
+      className="dg-item flex items-center gap-2 rounded border border-hairline px-2 py-1.5 text-xs"
     >
       <input
         type="checkbox"
@@ -127,7 +124,7 @@ function DailyGoalRow({
           title={focusTooltip}
           disabled={entry.done === true || hasActivePomodoro === true}
           onClick={() => onStartPomodoro(entry)}
-          className={`flex shrink-0 items-center justify-center rounded text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${homeActionIcons ? 'size-7' : 'px-1'}`}
+          className={`dg-focus flex shrink-0 items-center justify-center rounded text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${homeActionIcons ? 'size-7' : 'px-1'}`}
         >
           {homeActionIcons ? (
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -135,7 +132,7 @@ function DailyGoalRow({
               <path d="M12 21c-1.8-1.3-2.2-3.7-.2-5.8 1.8 1.5 2.3 3.5 1.6 5.4" />
               <path d="M10.4 3.8 12 2.5l1.6 1.3" />
             </svg>
-          ) : hasActivePomodoro === true && entry.id === activePomodoroGoalId ? '进行中' : '专注'}
+          ) : '专注'}
         </button>
       )}
       <button
@@ -174,7 +171,12 @@ export function DailyGoalList({
   homeActionIcons,
 }: DailyGoalListProps) {
   const [draft, setDraft] = useState('');
-  const visible = entriesForDate(entries, viewDate);
+  const visibleAll = entriesForDate(entries, viewDate);
+  // 卡 7cb50879 §4：活动会话（任何相位，含 awaiting）排除当前目标行；idle 保留全部。
+  const visible =
+    hasActivePomodoro === true && activePomodoroGoalId != null
+      ? visibleAll.filter((entry) => entry.id !== activePomodoroGoalId)
+      : visibleAll;
 
   const add = (): void => {
     const text = draft.trim();
@@ -188,7 +190,7 @@ export function DailyGoalList({
       {visible.length === 0 ? (
         <p data-testid="daily-goal-empty" className="m-0 text-xs text-ink-3">{emptyText}</p>
       ) : (
-        <ul data-testid="daily-goal-list" className="m-0 grid list-none gap-1.5 p-0">
+        <ul data-testid="daily-goal-list" className={`m-0 grid list-none gap-1.5 p-0 ${hasActivePomodoro === true ? 'is-focus' : ''}`}>
           {visible.map((entry) => (
             <DailyGoalRow
               key={entry.id}
@@ -199,7 +201,6 @@ export function DailyGoalList({
               onRemove={onRemove}
               pomodoroCounts={pomodoroCounts}
               today={today}
-              activePomodoroGoalId={activePomodoroGoalId}
               hasActivePomodoro={hasActivePomodoro}
               onStartPomodoro={onStartPomodoro}
               homeActionIcons={homeActionIcons}

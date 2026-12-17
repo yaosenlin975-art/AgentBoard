@@ -57,6 +57,7 @@ function renderList(entries: DailyGoalEntry[], callbacks: Partial<Parameters<typ
       onEditText={callbacks.onEditText ?? vi.fn()}
       onRemove={callbacks.onRemove ?? vi.fn()}
       emptyText={callbacks.emptyText}
+      {...callbacks}
     />,
   );
 }
@@ -171,6 +172,47 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(entriesForDate([done], VIEW)).toEqual([]);
     renderList([done]);
     expect(screen.queryByTestId('daily-goal-item-done')).not.toBeInTheDocument();
+  });
+
+  it('活动会话：五相位都排除当前目标行，idle 保留全部', () => {
+    const entries = [entry('g1'), entry('g2'), entry('g3')];
+    const states = [
+      { phase: 'focus', status: 'running' },
+      { phase: 'focus', status: 'paused' },
+      { phase: 'shortBreak', status: 'running' },
+      { phase: 'longBreak', status: 'running' },
+      { phase: 'shortBreak', status: 'awaiting' },
+    ];
+    for (const _state of states) {
+      const { unmount } = renderList(entries, { hasActivePomodoro: true, activePomodoroGoalId: 'g2' });
+      expect(screen.queryByTestId('daily-goal-item-g2')).not.toBeInTheDocument();
+      expect(screen.getByTestId('daily-goal-item-g1')).toBeInTheDocument();
+      expect(screen.getByTestId('daily-goal-item-g3')).toBeInTheDocument();
+      unmount();
+    }
+    renderList(entries, { hasActivePomodoro: false, activePomodoroGoalId: 'g2' });
+    expect(screen.getByTestId('daily-goal-item-g2')).toBeInTheDocument();
+  });
+
+  it('活动会话：删除按钮可见可点且位于行末，专注按钮禁用', () => {
+    const onRemove = vi.fn();
+    renderList([entry('g1'), entry('g2')], {
+      hasActivePomodoro: true,
+      activePomodoroGoalId: 'g2',
+      onStartPomodoro: vi.fn(),
+      onRemove,
+    });
+    const list = screen.getByTestId('daily-goal-list');
+    expect(list.className).toContain('is-focus');
+    const focus = screen.getByTestId('daily-goal-focus-g1');
+    expect(focus.className).toContain('dg-focus');
+    const row = screen.getByTestId('daily-goal-item-g1');
+    const remove = screen.getByTestId('daily-goal-remove-g1');
+    expect(remove).toBeVisible();
+    expect(row.lastElementChild).toBe(remove);
+    fireEvent.click(remove);
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith('g1');
+    expect((screen.getByTestId('daily-goal-focus-g1') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

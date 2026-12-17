@@ -214,10 +214,11 @@ export function stop(store: PomodoroStore): PomodoroStore {
   return { ...store, session: null };
 }
 
-/** T7：awaiting 后手动开始下一轮专注；长休之后轮次归 1，短休之后 +1。 */
+/** T7：休息相位（running/paused/awaiting）手动开始下一轮专注；长休之后轮次归 1，短休之后 +1。 */
 export function startNextFocus(store: PomodoroStore, now: number): PomodoroStore {
   const session = store.session;
-  if (session === null || session.status !== 'awaiting') return store;
+  if (session === null || session.phase === 'focus') return store;
+  if (session.status !== 'running' && session.status !== 'paused' && session.status !== 'awaiting') return store;
   const round = session.phase === 'longBreak' ? 1 : Math.min(session.round + 1, store.settings.roundsPerLongBreak);
   const durationMs = store.settings.focusMinutes * MINUTE_MS;
   return {
@@ -418,4 +419,173 @@ export function pillWidthFor(naturalWidth: number): number {
   if (width < PILL_MIN_WIDTH) return PILL_MIN_WIDTH;
   if (width > PILL_MAX_WIDTH) return PILL_MAX_WIDTH;
   return width;
+}
+
+/* ---------------- 卡 7cb50879：展示 / 飞行辅助 ---------------- */
+
+export type PomodoroRingSource = 'home' | 'panel';
+export type PomodoroPillFaceMode = 'countdown' | 'awaiting';
+export type PomodoroTimerAction = 'toggle' | 'next' | 'continue';
+export type PomodoroTimerIconMode = 'pause' | 'play';
+
+export interface PomodoroPhaseState {
+  phase: PomodoroPhase;
+  status: PomodoroStatus;
+  round: number;
+}
+
+export interface PomodoroRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PomodoroFlightSource extends PomodoroPhaseState {
+  goalId: string;
+  goalText: string;
+}
+
+export interface PomodoroFlightDataset extends PomodoroFlightSource {
+  source: PomodoroRingSource;
+}
+
+function isPomodoroPhase(value: unknown): value is PomodoroPhase {
+  return value === 'focus' || value === 'shortBreak' || value === 'longBreak';
+}
+
+function isPomodoroStatus(value: unknown): value is PomodoroStatus {
+  return value === 'running' || value === 'paused' || value === 'awaiting';
+}
+
+/** 休息相位判断（短休 / 长休）；纯函数，供展示与进度派生共用。 */
+export function isBreakPhase(session: PomodoroSession): boolean {
+  return session.phase === 'shortBreak' || session.phase === 'longBreak';
+}
+
+function formatElapsed(ms: number): string {
+  const safe = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+  // 已过时间按整秒向下取整：0-1s 仍显示 00:00，避免休息刚开始就跳到 00:01。
+  const totalSeconds = Math.floor(safe / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes >= 10 ? minutes : `0${minutes}`}:${seconds >= 10 ? seconds : `0${seconds}`}`;
+}
+
+/**
+ * 圆环 / 胶囊统一时钟文案：
+ * - 休息相位显示已过时间（durationMs - remainingMs，向下取整）；
+ * - 其他相位显示剩余时间（formatCountdown 向上取整）；
+ * - awaiting 归零。
+ */
+export function clockText(session: PomodoroSession | null | undefined): string {
+  if (session === null || session === undefined) return formatCountdown(0);
+  if (session.status === 'awaiting') return formatCountdown(0);
+  if (isBreakPhase(session)) {
+    return formatElapsed(Math.max(0, session.durationMs - session.remainingMs));
+  }
+  return formatCountdown(session.remainingMs);
+}
+
+/** 胶囊右侧文案：awaiting 固定“休息结束”，其余走 clockText。 */
+export function pillRightText(session: PomodoroSession | null | undefined): string {
+  if (session === null || session === undefined) return formatCountdown(0);
+  return session.status === 'awaiting' ? '休息结束' : clockText(session);
+}
+
+/** 胶囊状态徽标：待开始 / 暂停 / 第 N 轮 / 长休 / 短休。 */
+export function badgeText(session: PomodoroSession | null | undefined): string {
+  if (session === null || session === undefined) return '待开始';
+  if (session.status === 'awaiting') return '待开始';
+  if (session.status === 'paused') return '暂停';
+  if (session.phase === 'focus') return `第${session.round}轮`;
+  return session.phase === 'longBreak' ? '长休' : '短休';
+}
+
+/** 下一轮编号：长休后归 1，其余 +1。 */
+export function nextRoundNumber(session: PomodoroSession): number {
+  return session.phase === 'longBreak' ? 1 : session.round + 1;
+}
+
+/** 胶囊计时器可访问名称：文案必须与单击实际动作一致。 */
+export function pillTimerLabel(session: PomodoroSession | null | undefined): string {
+  if (session === null || session === undefined) return '单击开始专注，长按 1 秒停止';
+  if (session.status === 'awaiting') return '休息结束，单击开始下一轮，长按 1 秒停止';
+  if (session.status === 'paused') return '单击继续，长按 1 秒停止';
+  if (session.phase === 'focus') return '单击暂停，长按 1 秒停止';
+  return '单击开始下一轮专注，长按 1 秒停止';
+}
+
+/** 胶囊计时器单击动作。 */
+export function pillTimerAction(session: PomodoroSession | null | undefined): PomodoroTimerAction {
+  if (session === null || session === undefined) return 'continue';
+  if (session.status === 'awaiting') return 'next';
+  if (session.phase !== 'focus') return 'next';
+  return session.status === 'paused' ? 'continue' : 'toggle';
+}
+
+/** 胶囊计时器正面模式：awaiting 显示“休息结束”，不挂 data-dyn。 */
+export function pillTimerFaceMode(session: PomodoroSession | null | undefined): PomodoroPillFaceMode {
+  if (session === null || session === undefined) return 'countdown';
+  return session.status === 'awaiting' ? 'awaiting' : 'countdown';
+}
+
+/** 胶囊计时器动作图标：暂停中或休息相位用 PLAY，进行中专注用 PAUSE。 */
+export function pillTimerIconMode(session: PomodoroSession | null | undefined): PomodoroTimerIconMode {
+  if (session === null || session === undefined) return 'play';
+  return session.status === 'paused' || session.phase !== 'focus' ? 'play' : 'pause';
+}
+
+/** 圆环可访问名称：暂停中的专注显示“继续专注”，其余按相位动作。 */
+export function ringLabel(session: PomodoroSession): string {
+  if (session.phase === 'focus' && session.status === 'paused') return '继续专注';
+  if (session.status === 'awaiting') return '开始下一轮专注';
+  if (session.phase === 'focus') return '暂停专注';
+  return '开始下一轮专注';
+}
+
+/** 剩余比例：暂停时 remainingMs 不动，所以弧也冻结。 */
+export function progressOf(session: PomodoroSession): number {
+  const duration = session.durationMs;
+  if (!Number.isFinite(duration) || duration <= 0) return 0;
+  const progress = Math.max(0, Math.min(1, session.remainingMs / duration));
+  return isBreakPhase(session) ? 1 - progress : progress;
+}
+
+/** 圆环进度：focus awaiting 满环，其余走 progressOf。 */
+export function ringProgress(session: PomodoroSession): number {
+  if (session.phase === 'focus' && session.status === 'awaiting') return 1;
+  return progressOf(session);
+}
+
+/** 从 dataset.source 读圆环来源，缺省 home。 */
+export function ringSource(dataset: DOMStringMap | undefined): PomodoroRingSource {
+  return dataset?.source === 'panel' ? 'panel' : 'home';
+}
+
+/** 读取元素上的 hold-seconds；有限正数才有效，否则 1s。 */
+export function holdDurationFor(el: HTMLElement | null | undefined): number {
+  const raw = Number(el?.dataset?.holdSeconds);
+  return Number.isFinite(raw) && raw > 0 ? raw : 1;
+}
+
+/**
+ * 解析飞行层需要的 dataset。非法字段整体回 null：
+ * source 只接受 home/panel，phase/status/round 也要合法，goalId/goalText 必须是非空字符串。
+ */
+export function parseFlightDataset(el: HTMLElement | null | undefined): PomodoroFlightDataset | null {
+  if (!el) return null;
+  const dataset = el.dataset as DOMStringMap;
+  const source = dataset.source;
+  const phase = dataset.phase;
+  const status = dataset.status;
+  const round = Number(dataset.round);
+  const goalId = dataset.goalId;
+  const goalText = dataset.goalText;
+  if (source !== 'home' && source !== 'panel') return null;
+  if (!isPomodoroPhase(phase) || !isPomodoroStatus(status)) return null;
+  if (!Number.isInteger(round) || round <= 0) return null;
+  if (typeof goalId !== 'string' || goalId === '') return null;
+  if (typeof goalText !== 'string' || goalText === '') return null;
+  return { source, phase, status, round, goalId, goalText };
 }

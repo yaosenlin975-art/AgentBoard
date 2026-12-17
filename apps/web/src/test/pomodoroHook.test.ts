@@ -431,4 +431,54 @@ describe('usePomodoro', () => {
     expect(result.current.session?.durationMs).toBe(FOCUS_MS);
     expect(result.current.session?.phaseEndsAt).toBe(Date.now() + FOCUS_MS);
   });
+
+  it('派生展示字段：displaySession / timer* / flightSource / phaseState 与休息 countdown', async () => {
+    vi.useFakeTimers();
+    const t0 = Date.now();
+    installFakeLocks();
+    const mod = await loadHookModule();
+    const { result } = renderHook(() => mod.usePomodoro());
+
+    expect(result.current.displaySession).toBeNull();
+    expect(result.current.phaseState).toBeNull();
+    expect(result.current.timerAction).toBe('continue');
+    expect(result.current.timerFaceMode).toBe('countdown');
+    expect(result.current.timerIconMode).toBe('play');
+    expect(result.current.flightSource).toBe('home');
+
+    await act(async () => {
+      result.current.startFocus(GOAL);
+    });
+    expect(result.current.displaySession).toMatchObject({ phase: 'focus', remainingMs: FOCUS_MS });
+    expect(result.current.phaseState).toEqual({ phase: 'focus', status: 'running', round: 1 });
+    expect(result.current.timerAction).toBe('toggle');
+    expect(result.current.timerIconMode).toBe('pause');
+    expect(result.current.timerLabel).toContain('单击暂停');
+    expect(result.current.countdown).toBe('25:00');
+
+    // 休息 running：countdown 显示已过时间（向下取整）
+    const started = startFocus(EMPTY_STORE, GOAL, t0);
+    const breakStore: PomodoroStore = {
+      ...started,
+      session: {
+        ...started.session!,
+        phase: 'shortBreak',
+        status: 'running',
+        durationMs: BREAK_MS,
+        phaseStartedAt: t0 + FOCUS_MS,
+        phaseEndsAt: t0 + FOCUS_MS + BREAK_MS,
+        remainingMs: BREAK_MS,
+      },
+    };
+    seedDisk(breakStore);
+    vi.setSystemTime(t0 + FOCUS_MS + 90_000);
+    const mod2 = await loadHookModule();
+    const second = renderHook(() => mod2.usePomodoro());
+    expect(second.result.current.countdown).toBe('01:30');
+    expect(second.result.current.displaySession?.remainingMs).toBe(BREAK_MS - 90_000);
+    expect(second.result.current.phaseState).toEqual({ phase: 'shortBreak', status: 'running', round: 1 });
+    expect(second.result.current.timerAction).toBe('next');
+    expect(second.result.current.timerIconMode).toBe('play');
+    expect(second.result.current.timerFaceMode).toBe('countdown');
+  });
 });

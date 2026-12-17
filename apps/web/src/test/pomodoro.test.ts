@@ -12,6 +12,20 @@ import {
   advancePhase,
   formatCountdown,
   focusCountFor,
+  badgeText,
+  clockText,
+  holdDurationFor,
+  isBreakPhase,
+  nextRoundNumber,
+  parseFlightDataset,
+  pillRightText,
+  pillTimerAction,
+  pillTimerFaceMode,
+  pillTimerIconMode,
+  pillTimerLabel,
+  ringLabel,
+  ringProgress,
+  ringSource,
   isPhaseNotified,
   normalizeSettings,
   parsePomodoroStore,
@@ -227,10 +241,64 @@ describe('P11-P12 休息结束后开始下一轮', () => {
     expect(store.session!.status).toBe('running');
   });
 
-  it('非 awaiting 时 startNextFocus 是 no-op（返回原引用）', () => {
-    const running = storeWith({});
-    expect(startNextFocus(running, T0 + MIN)).toBe(running);
+  it('focus / idle 时 startNextFocus 是 no-op（返回原引用）', () => {
+    const runningFocus = storeWith({});
+    expect(startNextFocus(runningFocus, T0 + MIN)).toBe(runningFocus);
+    const pausedFocus = storeWith({ status: 'paused', phaseEndsAt: null, remainingMs: 5 * MIN });
+    expect(startNextFocus(pausedFocus, T0 + MIN)).toBe(pausedFocus);
     expect(startNextFocus(EMPTY_STORE, T0)).toBe(EMPTY_STORE);
+  });
+
+  it('短休 / 长休 running 与 paused 也进入下一轮，沿用目标快照', () => {
+    const now = T0 + 30 * MIN;
+    const shortRunning = storeWith({
+      phase: 'shortBreak',
+      round: 2,
+      status: 'running',
+      durationMs: 5 * MIN,
+      phaseEndsAt: T0 + 5 * MIN,
+      remainingMs: 5 * MIN,
+    });
+    const next = startNextFocus(shortRunning, now);
+    expect(next).not.toBe(shortRunning);
+    expect(next.session).toMatchObject({
+      phase: 'focus',
+      status: 'running',
+      round: 3,
+      goalId: 'g1',
+      goalText: '写周报大纲',
+      durationMs: 25 * MIN,
+      phaseEndsAt: now + 25 * MIN,
+      notifiedFor: null,
+    });
+    expect(next.focusCounts).toBe(shortRunning.focusCounts);
+
+    const longPaused = storeWith({
+      phase: 'longBreak',
+      round: 4,
+      status: 'paused',
+      durationMs: 15 * MIN,
+      phaseEndsAt: null,
+      remainingMs: 2 * MIN,
+    });
+    const nextLong = startNextFocus(longPaused, now);
+    expect(nextLong.session).toMatchObject({
+      phase: 'focus',
+      status: 'running',
+      round: 1,
+      durationMs: 25 * MIN,
+      phaseEndsAt: now + 25 * MIN,
+    });
+  });
+
+  it('休息中开始下一轮使用当前 settings.focusMinutes', () => {
+    const store = storeWith(
+      { phase: 'shortBreak', status: 'awaiting', phaseEndsAt: null, remainingMs: 0 },
+      { settings: { ...DEFAULT_SETTINGS, focusMinutes: 10 } },
+    );
+    const next = startNextFocus(store, T0);
+    expect(next.session!.durationMs).toBe(10 * MIN);
+    expect(next.session!.phaseEndsAt).toBe(T0 + 10 * MIN);
   });
 });
 
@@ -636,5 +704,109 @@ describe('通知相位键与不变量', () => {
     const restarted = startFocus(stop(started), target, T0 + 5 * MIN);
     expect(restarted.session!.goalText).toBe('目标被改名了');
     expect(restarted.session!.goalId).toBe('g1');
+  });
+});
+
+describe('卡 7cb50879：展示 / 下一轮 / 飞行辅助', () => {
+  it('clockText：focus 显示剩余，休息显示已过（向下取整），awaiting 为 00:00', () => {
+    expect(clockText(baseSession({ remainingMs: 25 * MIN }))).toBe('25:00');
+    expect(clockText(baseSession({ remainingMs: 1499_000 }))).toBe('24:59');
+    expect(clockText(baseSession({ phase: 'shortBreak', durationMs: 5 * MIN, remainingMs: 5 * MIN - 500 }))).toBe('00:00');
+    expect(clockText(baseSession({ phase: 'shortBreak', durationMs: 5 * MIN, remainingMs: 5 * MIN - 1500 }))).toBe('00:01');
+    expect(clockText(baseSession({ phase: 'longBreak', durationMs: 15 * MIN, remainingMs: 15 * MIN - 61_000 }))).toBe('01:01');
+    expect(clockText(baseSession({ status: 'awaiting', phaseEndsAt: null, remainingMs: 0 }))).toBe('00:00');
+    expect(clockText(null)).toBe('00:00');
+  });
+
+  it('ringProgress：focus 用剩余比例，休息 running/paused 用已过比例，awaiting 满环', () => {
+    expect(ringProgress(baseSession({ durationMs: 1000, remainingMs: 250 }))).toBeCloseTo(0.25, 5);
+    expect(ringProgress(baseSession({ phase: 'shortBreak', durationMs: 1000, remainingMs: 250 }))).toBeCloseTo(0.75, 5);
+    expect(
+      ringProgress(baseSession({ phase: 'longBreak', status: 'paused', durationMs: 1000, remainingMs: 0, phaseEndsAt: null })),
+    ).toBe(1);
+    expect(
+      ringProgress(baseSession({ phase: 'shortBreak', status: 'awaiting', durationMs: 1000, remainingMs: 0, phaseEndsAt: null })),
+    ).toBe(1);
+  });
+
+  it('ringLabel / badgeText / pillRightText / pillTimerLabel 文案', () => {
+    expect(ringLabel(baseSession({}))).toBe('暂停专注');
+    expect(ringLabel(baseSession({ status: 'paused' }))).toBe('继续专注');
+    expect(ringLabel(baseSession({ phase: 'shortBreak' }))).toBe('开始下一轮专注');
+    expect(ringLabel(baseSession({ phase: 'longBreak' }))).toBe('开始下一轮专注');
+    expect(ringLabel(baseSession({ status: 'awaiting' }))).toBe('开始下一轮专注');
+
+    expect(badgeText(baseSession({}))).toBe('第1轮');
+    expect(badgeText(baseSession({ status: 'paused' }))).toBe('暂停');
+    expect(badgeText(baseSession({ phase: 'shortBreak' }))).toBe('短休');
+    expect(badgeText(baseSession({ phase: 'longBreak' }))).toBe('长休');
+    expect(badgeText(baseSession({ status: 'awaiting' }))).toBe('待开始');
+    expect(badgeText(null)).toBe('待开始');
+
+    expect(pillRightText(baseSession({}))).toBe('25:00');
+    expect(pillRightText(baseSession({ status: 'awaiting' }))).toBe('休息结束');
+
+    expect(pillTimerLabel(baseSession({}))).toContain('单击暂停');
+    expect(pillTimerLabel(baseSession({ phase: 'shortBreak' }))).toContain('单击开始下一轮');
+    expect(pillTimerLabel(baseSession({ status: 'awaiting' }))).toContain('单击开始下一轮');
+  });
+
+  it('pillTimer* 动作 / 图标 / 正面模式', () => {
+    expect(pillTimerAction(baseSession({}))).toBe('toggle');
+    expect(pillTimerAction(baseSession({ status: 'paused' }))).toBe('continue');
+    expect(pillTimerAction(baseSession({ phase: 'shortBreak' }))).toBe('next');
+    expect(
+      pillTimerAction(baseSession({ phase: 'longBreak', status: 'awaiting', phaseEndsAt: null, remainingMs: 0 })),
+    ).toBe('next');
+
+    expect(pillTimerIconMode(baseSession({}))).toBe('pause');
+    expect(pillTimerIconMode(baseSession({ status: 'paused' }))).toBe('play');
+    expect(pillTimerIconMode(baseSession({ phase: 'shortBreak' }))).toBe('play');
+
+    expect(pillTimerFaceMode(baseSession({ status: 'awaiting' }))).toBe('awaiting');
+    expect(pillTimerFaceMode(baseSession({}))).toBe('countdown');
+  });
+
+  it('nextRoundNumber / isBreakPhase / holdDurationFor / ringSource', () => {
+    expect(isBreakPhase(baseSession({ phase: 'shortBreak' }))).toBe(true);
+    expect(isBreakPhase(baseSession({ phase: 'longBreak' }))).toBe(true);
+    expect(isBreakPhase(baseSession({ phase: 'focus' }))).toBe(false);
+
+    expect(nextRoundNumber(baseSession({ phase: 'shortBreak', round: 2 }))).toBe(3);
+    expect(nextRoundNumber(baseSession({ phase: 'longBreak', round: 4 }))).toBe(1);
+
+    expect(holdDurationFor(null)).toBe(1);
+    const holdEl = document.createElement('div');
+    holdEl.dataset.holdSeconds = '2';
+    expect(holdDurationFor(holdEl)).toBe(2);
+    holdEl.dataset.holdSeconds = '0';
+    expect(holdDurationFor(holdEl)).toBe(1);
+
+    expect(ringSource({ source: 'panel' })).toBe('panel');
+    expect(ringSource({ source: 'home' })).toBe('home');
+    expect(ringSource(undefined)).toBe('home');
+  });
+
+  it('parseFlightDataset 只接受合法字段并带上 source', () => {
+    const el = document.createElement('div');
+    el.dataset.phase = 'shortBreak';
+    el.dataset.status = 'running';
+    el.dataset.round = '2';
+    el.dataset.goalId = 'g1';
+    el.dataset.goalText = '写周报';
+    el.dataset.source = 'panel';
+    expect(parseFlightDataset(el)).toEqual({
+      phase: 'shortBreak',
+      status: 'running',
+      round: 2,
+      goalId: 'g1',
+      goalText: '写周报',
+      source: 'panel',
+    });
+    el.dataset.phase = 'nope';
+    expect(parseFlightDataset(el)).toBeNull();
+    el.dataset.phase = 'focus';
+    el.dataset.source = 'home';
+    expect(parseFlightDataset(el)!.source).toBe('home');
   });
 });

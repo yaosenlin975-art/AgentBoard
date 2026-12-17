@@ -9,13 +9,17 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import {
+  clockText,
   EMPTY_STORE,
   POMODORO_STORAGE_KEY,
   advancePhase,
   browserStorage,
-  formatCountdown,
   pause as pauseStore,
   phaseKey,
+  pillTimerAction,
+  pillTimerFaceMode,
+  pillTimerIconMode,
+  pillTimerLabel,
   readPomodoro,
   resume as resumeStore,
   startFocus as startFocusStore,
@@ -26,10 +30,15 @@ import {
   type PomodoroGoalRef,
   type PomodoroNotice,
   type PomodoroPhase,
+  type PomodoroPhaseState,
+  type PomodoroPillFaceMode,
+  type PomodoroRingSource,
   type PomodoroSession,
   type PomodoroSettings,
   type PomodoroStatus,
   type PomodoroStore,
+  type PomodoroTimerAction,
+  type PomodoroTimerIconMode,
 } from '../../lib/pomodoro';
 import { isNotificationGranted, notificationChannel, requestNotificationPermission } from '../decisions/notify';
 
@@ -53,8 +62,22 @@ export interface UsePomodoroResult {
   round: number | null;
   /** running 由 phaseEndsAt - now 得出（250ms tick 刷新）；paused 用冻结的 remainingMs；无会话为 0 */
   remainingMs: number;
-  /** formatCountdown(remainingMs)，卡5 胶囊直接可用 */
+  /** formatCountdown(remainingMs)，卡5 胶囊直接可用；休息相位为已过时间（mm:ss） */
   countdown: string;
+  /** 展示用会话：remainingMs 已按 now 注入（休息已过时间与进度派生用）；无会话为 null */
+  displaySession: PomodoroSession | null;
+  /** 圆环 / 胶囊当前可执行动作 */
+  timerAction: PomodoroTimerAction;
+  /** 胶囊正面模式 */
+  timerFaceMode: PomodoroPillFaceMode;
+  /** 胶囊动作图标 */
+  timerIconMode: PomodoroTimerIconMode;
+  /** 胶囊可访问名称 */
+  timerLabel: string;
+  /** 当前可见 source（浮窗 / 首页）；浮窗挂在胶囊上时 panel 优先 */
+  flightSource: PomodoroRingSource;
+  /** 圆环 / 飞行快照用的相位状态；无会话为 null */
+  phaseState: PomodoroPhaseState | null;
   settings: PomodoroSettings;
   focusCounts: PomodoroStore['focusCounts'];
   /** 最新一次推进产生的通知（带唯一 id）；无新推进时保持上一次的值 */
@@ -276,6 +299,15 @@ function reportPomodoroActive(active: boolean): void {
   }
 }
 
+/**
+ * 当前可见的飞行 source：浮窗展开（面板 .pc-live 已挂载）时 panel 优先，否则首页。
+ * 供 useFocusFlight 选择目的地与调用方判断当前场景；SSR / 无 DOM 时回退 home。
+ */
+function currentFlightSource(): PomodoroRingSource {
+  if (typeof document === 'undefined') return 'home';
+  return document.querySelector('.pc-live[data-source="panel"]') === null ? 'home' : 'panel';
+}
+
 /* ---------------- 动作 ---------------- */
 
 async function ensureNotificationPermission(): Promise<void> {
@@ -352,6 +384,9 @@ export function usePomodoro(): UsePomodoroResult {
       : session.status === 'paused' || session.phaseEndsAt === null
         ? session.remainingMs
         : Math.max(0, session.phaseEndsAt - now);
+  const displaySession: PomodoroSession | null = session === null ? null : { ...session, remainingMs };
+  const phaseState: PomodoroPhaseState | null =
+    session === null ? null : { phase: session.phase, status: session.status, round: session.round };
   return {
     store,
     session,
@@ -359,7 +394,15 @@ export function usePomodoro(): UsePomodoroResult {
     status,
     round: session?.round ?? null,
     remainingMs,
-    countdown: formatCountdown(remainingMs),
+    // 休息相位显示已过时间，focus 显示剩余；详见 lib/pomodoro.clockText
+    countdown: clockText(displaySession),
+    displaySession,
+    timerAction: pillTimerAction(session),
+    timerFaceMode: pillTimerFaceMode(session),
+    timerIconMode: pillTimerIconMode(session),
+    timerLabel: pillTimerLabel(session),
+    flightSource: currentFlightSource(),
+    phaseState,
     settings: store.settings,
     focusCounts: store.focusCounts,
     notice: latestNotice,

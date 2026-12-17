@@ -1,0 +1,130 @@
+/*
+ * 卡 7cb50879：共享番茄钟专注区与往返飞行层。
+ * 口径来自 Docs/prototypes/pomodoro-2026-12-16/styles.css（最新原型，优先于旧设计稿）。
+ */
+.pc-live { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.pc-live-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pc-goal { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-live .pc-goal { font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -.1px; }
+.pc-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--ab-ink-2); }
+.pc-paused-tag {
+  padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ab-add) 14%, transparent);
+  color: var(--ab-add); font-size: 10.5px; font-weight: 600;
+}
+/* 飞行期间隐藏真实节点（起点或终点），到达/取消时由 hook 移除该 class。 */
+.pc-live.pomodoro-fly-pending,
+.dg-item.pomodoro-fly-pending { visibility: hidden; }
+/* 活动会话：行内火焰专注按钮彻底移出布局与 tab 顺序，删除按钮保持可见（原型 styles.css:200）。 */
+.dg-list.is-focus .dg-focus { display: none; }
+
+/* 飞行层：盒形/标题字号/圆环外径/时间字号从 source 连续插值到 destination，字形不被非等比缩放。 */
+@property --k { syntax: '<number>'; inherits: false; initial-value: 0; }
+.focus-fly {
+  position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; overflow: hidden;
+  display: flex; align-items: center;
+  --w: calc(var(--w1) + (1 - var(--k)) * (var(--w0) - var(--w1)));
+  --h: calc(var(--h1) + (1 - var(--k)) * (var(--h0) - var(--h1)));
+  --tx: calc(var(--x1) + (1 - var(--k)) * (var(--x0) - var(--x1)));
+  --ty: calc(var(--y1) + (1 - var(--k)) * (var(--y0) - var(--y1)));
+  --gap: calc(var(--g1) + (1 - var(--k)) * (var(--g0) - var(--g1)));
+  --rs: calc(var(--rs1) + (1 - var(--k)) * (var(--rs0) - var(--rs1)));
+  --tfs: calc(var(--tfs1) + (1 - var(--k)) * (var(--tfs0) - var(--tfs1)));
+  --mfs: calc(var(--mfs1) + (1 - var(--k)) * (var(--mfs0) - var(--mfs1)));
+  --mop: calc(var(--mop1) + (1 - var(--k)) * (var(--mop0) - var(--mop1)));
+  --to: calc(var(--to1) + (1 - var(--k)) * (var(--to0) - var(--to1)));
+  width: var(--w); height: var(--h);
+  transform: translate(var(--tx), var(--ty));
+  gap: var(--gap);
+  background: var(--ab-card); border-radius: 6px; box-shadow: var(--shadow-fab, 0 8px 24px rgba(31, 27, 22, 0.18));
+  font-family: inherit;
+  transition: --k var(--ab-dur-fly, 320ms) var(--ab-ease);
+}
+.focus-fly-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.focus-fly-goal {
+  font-size: var(--tfs); font-weight: 650; line-height: 1.3; letter-spacing: -.1px;
+  color: var(--ab-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.focus-fly-meta { font-size: var(--mfs); opacity: var(--mop); line-height: 1.2; }
+.focus-fly-meta .pc-paused-tag { font-size: .913em; padding: .087em .522em; }
+.focus-fly-ring {
+  position: relative; flex: 0 0 auto; width: var(--rs); height: var(--rs); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+}
+/* 休息态飞行层同样使用淡绿进度 */
+.focus-fly[data-phase="shortBreak"] .focus-fly-ring,
+.focus-fly[data-phase="longBreak"] .focus-fly-ring {
+  background: conic-gradient(var(--ab-rest) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+}
+.focus-fly-face { position: relative; display: grid; place-items: center; color: var(--ab-ink); }
+.focus-fly-face svg { width: 22px; height: 22px; }
+.focus-fly-time {
+  grid-area: 1 / 1; font-size: 11px; font-weight: 700; color: var(--ab-ink);
+  font-variant-numeric: tabular-nums; letter-spacing: -.2px; opacity: var(--to);
+}
+
+/* 计时圆环：64px 外径 / 4px 环带 / 56px 内圈。悬停或聚焦露出动作图标，长按露出危险色累计环 */
+.pc-ring {
+  position: relative; flex: 0 0 auto; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer; user-select: none;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.pc-ring-arc {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+  transition: opacity 120ms var(--ab-ease);
+}
+/* 休息态圆环改用淡绿进度，专注保持琥珀 */
+.pc-ring[data-phase="shortBreak"] .pc-ring-arc,
+.pc-ring[data-phase="longBreak"] .pc-ring-arc {
+  background: conic-gradient(var(--ab-rest) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+}
+.pc-ring-hold {
+  position: absolute; inset: 0; border-radius: 50%; opacity: 0;
+  background: conic-gradient(var(--ab-del) calc(var(--hold, 0) * 360deg), var(--ab-raised) 0);
+  transition: opacity 100ms linear;
+}
+.pc-ring-face {
+  position: absolute; inset: 4px; border-radius: 50%;
+  background: var(--ab-card); box-shadow: inset 0 0 0 1px var(--ab-hairline);
+  display: grid; place-items: center; overflow: hidden;
+}
+.pc-ring-time {
+  grid-area: 1 / 1; font-size: 11px; font-weight: 700; color: var(--ab-ink);
+  font-variant-numeric: tabular-nums; letter-spacing: -.2px;
+  transition: opacity 120ms var(--ab-ease), transform 120ms var(--ab-ease);
+}
+.pc-ring-continue {
+  grid-area: 1 / 1; display: grid; place-items: center; color: var(--ab-ink);
+  transition: opacity 120ms var(--ab-ease), transform 120ms var(--ab-ease);
+}
+.pc-ring-continue svg { width: 22px; height: 22px; }
+.pc-ring-icon {
+  grid-area: 1 / 1; opacity: 0; transform: scale(.6);
+  display: grid; place-items: center;
+  transition: opacity 120ms var(--ab-ease), transform 120ms var(--ab-ease);
+}
+.pc-ring-action { color: var(--ab-ink); }
+.pc-ring-stop { color: var(--ab-del); }
+.pc-ring:hover .pc-ring-time,
+.pc-ring:focus-visible .pc-ring-time { opacity: 0; transform: scale(.88); }
+.pc-ring:hover .pc-ring-action,
+.pc-ring:focus-visible .pc-ring-action { opacity: 1; transform: scale(1.1); }
+/* 暂停/休息的继续图标悬停或聚焦时平滑放大；transform 不参与布局，不引起跳动 */
+.pc-ring:hover .pc-ring-continue,
+.pc-ring:focus-visible .pc-ring-continue { transform: scale(1.1); }
+.pc-ring[data-holding="true"] .pc-ring-arc { opacity: 0; }
+.pc-ring[data-holding="true"] .pc-ring-hold { opacity: 1; }
+.pc-ring[data-holding="true"] .pc-ring-time,
+.pc-ring[data-holding="true"] .pc-ring-action { opacity: 0; transform: scale(.88); }
+.pc-ring[data-holding="true"] .pc-ring-continue { opacity: 0; transform: scale(.88); }
+.pc-ring[data-holding="true"] .pc-ring-stop { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-ring-arc,
+  .pc-ring-hold,
+  .pc-ring-time,
+  .pc-ring-continue,
+  .pc-ring-icon { transition: none; }
+}
