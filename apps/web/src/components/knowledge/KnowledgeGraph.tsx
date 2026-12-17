@@ -35,17 +35,25 @@ import { Kbd } from '../ui/Kbd';
 import { FORCE_SLIDER_DEFAULTS, GraphControls, type ForceSliders } from './GraphControls';
 import type { PixiGraphData, PixiGraphHandle } from './pixiGraph';
 
-export interface GraphNodeTarget {
-  id: string;
-  scope: 'workspace' | 'common';
-  workspace_id: string | null;
-  title: string;
-  revision: number;
-  status: KnowledgePage['status'];
-  expires_at: number | null;
-}
+ export interface GraphNodeTarget {
+   id: string;
+   scope: 'workspace' | 'common';
+   workspace_id: string | null;
+   title: string;
+   revision: number;
+   status: KnowledgePage['status'];
+   expires_at: number | null;
+   /** 97f31c82：来源类型（缺省 managed）；项目文档节点点击后走文件事实源详情 */
+   source_kind?: 'managed' | 'project_doc';
+   /** 97f31c82：项目文档的工作区相对路径 */
+   path?: string;
+ }
 
-type PageItem = Pick<KnowledgePage, 'id' | 'scope' | 'workspace_id' | 'title' | 'revision' | 'status' | 'expires_at'>;
+ type PageItem = Pick<KnowledgePage, 'id' | 'scope' | 'workspace_id' | 'title' | 'revision' | 'status' | 'expires_at'> & {
+   /** 97f31c82：来源类型与路径（服务端返回则透传） */
+   source_kind?: 'managed' | 'project_doc';
+   path?: string;
+ };
 
 interface Props {
   workspaceId: string | null;
@@ -179,6 +187,10 @@ export function KnowledgeGraph({ workspaceId, scope, onSelect, initialFocusPageI
           updated_at: page.updated_at,
           body_md: page.body_md,
           sources: page.sources,
+          // 97f31c82：回落路径也带来源标记（服务端详情若返回项目文档则透传）
+          ...(page as KnowledgePage & { source_kind?: 'managed' | 'project_doc'; path?: string }).source_kind === 'project_doc'
+            ? { source_kind: 'project_doc' as const, path: (page as KnowledgePage & { path?: string }).path }
+            : {},
         })),
         { edgeKinds: ['source', 'keyword'], includeIsolated: true },
       );
@@ -350,6 +362,8 @@ export function KnowledgeGraph({ workspaceId, scope, onSelect, initialFocusPageI
         id: node.id,
         title: node.title,
         weight: local?.weights.get(node.id) ?? weights.get(node.id) ?? 0,
+        // 97f31c82：项目文档节点带来源标记，渲染层据此画外环区分
+        source_kind: node.source_kind,
         // KB-MODEL：category 固定五色；缺失一律 legacy 灰。scope 方案时退回语义色（不传 tint）
         // P2-03：合成节点（tag/attachment/unresolved）固定语义色，优先于 category/scope 方案
         ...(() => {
@@ -384,6 +398,9 @@ export function KnowledgeGraph({ workspaceId, scope, onSelect, initialFocusPageI
         revision: node.revision,
         status: 'active',
         expires_at: null,
+        // 97f31c82：项目文档节点带回来源标记，KnowledgePanel 据此走文件事实源详情
+        source_kind: node.source_kind,
+        path: node.path,
       });
     },
     [onSelect],
@@ -985,10 +1002,11 @@ export function KnowledgeGraph({ workspaceId, scope, onSelect, initialFocusPageI
                     <button
                       type="button"
                       data-testid={`graph-fallback-${node.id}`}
+                      data-source-kind={node.source_kind ?? 'managed'}
                       onClick={() => pick(node)}
                       className="text-left text-accent hover:underline"
                     >
-                      {node.title}（度 {node.degree}）
+                      {node.title}{node.source_kind === 'project_doc' ? '（项目文档）' : ''}（度 {node.degree}）
                     </button>
                   </li>
                 ))}
@@ -1012,8 +1030,8 @@ export function KnowledgeGraph({ workspaceId, scope, onSelect, initialFocusPageI
         <ul data-testid="knowledge-graph-nodes" className="sr-only">
           {shown.nodes.map((node) => (
             <li key={node.id}>
-              <button type="button" data-testid={`graph-node-${node.id}`} data-degree={node.degree} data-radius={nodeRadius(node.degree)} onClick={() => pick(node)}>
-                {node.title}（度 {node.degree}）
+              <button type="button" data-testid={`graph-node-${node.id}`} data-degree={node.degree} data-radius={nodeRadius(node.degree)} data-source-kind={node.source_kind ?? 'managed'} onClick={() => pick(node)}>
+                {node.title}{node.source_kind === 'project_doc' ? '（项目文档）' : ''}（度 {node.degree}）
               </button>
               <button type="button" data-testid={`graph-focus-${node.id}`} onClick={() => setFocusId(node.id)}>
                 聚焦 {node.title}

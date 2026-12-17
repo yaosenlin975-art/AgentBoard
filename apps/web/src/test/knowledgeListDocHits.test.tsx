@@ -1,23 +1,28 @@
 /**
- * 48c1f2e9：知识库「列表」搜索合并命中项目文档（Docs/ 与工作区根 md）。
+ * 48c1f2e9 + 97f31c82：知识库「列表」搜索合并命中项目文档（Docs/ 与工作区根 md）。
  * 用户截图场景复刻：Docs/实施计划.md 明明存在，列表搜「实施计划」却「没有匹配的知识」。
- * 修复后：搜索同时查 /api/knowledge/sources（只读来源索引），命中以「项目文档」分组呈现，
- * 点击带同一搜索词切到项目文档视图并打开详情。
- * 夹具字段取自真实服务端响应（sourceIndex.ts / 本机 8787 实测）。
+ * 97f31c82 后：Docs/ 文档由服务端作为一等卡（source_kind=project_doc）返回在 /api/knowledge/search，
+ * 列表直接显示知识卡；「根目录文档」分组只保留工作区根目录的普通 md 命中，避免同一文档重复出现。
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { server } from './server';
 import { KnowledgePanel } from '../components/knowledge/KnowledgePanel';
 
 const WS = 'e41eb0fb-c367-43cf-a99d-6dc5239a5694';
-// 与本机 GET /api/knowledge/sources?q=实施计划 的首条命中同形
+// 与本机 GET /api/knowledge/search?q=实施计划 的一等卡行同形（97f31c82 契约）
 const planDoc = {
-  id: '6ec1ba3c3fc47ea4', workspace_id: WS, origin: 'docs' as const,
-  rel_path: '实施计划.md', title: 'AgentBoard 实施计划',
-  bytes: 25187, mtime_ms: 1793441531401, content_hash: 'e'.repeat(64),
+  page_id: '6ec1ba3c3fc47ea4',
+  scope: 'workspace' as const,
+  workspace_id: WS,
+  revision: 1,
+  status: 'active' as const,
+  snippet: '阶段一：接线验证。',
+  source_kind: 'project_doc' as const,
+  path: 'Docs/实施计划.md',
+  title: 'AgentBoard 实施计划',
 };
 const rootDoc = {
   id: '247ac2d436b055bc', workspace_id: WS, origin: 'root' as const,
@@ -43,14 +48,12 @@ beforeEach(() => {
     http.get('/api/knowledge/sources', ({ request }) => {
       const params = new URL(request.url).searchParams;
       sourcesCalls.push(params);
-      const q = params.get('q') ?? '';
-      const items = q === '实施计划' ? [planDoc] : q === '规则' ? [rootDoc] : [];
-      return HttpResponse.json({ items, total: items.length });
+      return HttpResponse.json({ items: [], total: 0 });
     }),
     http.get('/api/knowledge/sources/detail', ({ request }) => {
       const params = new URL(request.url).searchParams;
       detailCalls.push(params);
-      return HttpResponse.json({ source: planDoc, body_md: '# AgentBoard 实施计划\n\n阶段一：接线验证。' });
+      return HttpResponse.json({ source: { id: planDoc.page_id, workspace_id: WS, origin: 'docs', rel_path: '实施计划.md', title: planDoc.title, bytes: 25187, mtime_ms: 1793441531401, content_hash: 'e'.repeat(64) }, body_md: '# AgentBoard 实施计划\n\n阶段一：接线验证。' });
     }),
   );
 });
@@ -60,40 +63,52 @@ function search(text: string) {
   fireEvent.submit(screen.getByLabelText('搜索知识').closest('form')!);
 }
 
-describe('列表搜索合并项目文档命中（48c1f2e9）', () => {
-  it('截图场景：知识页无命中但 Docs/实施计划.md 命中 → 不再「没有匹配的知识」，列出文档并可点开详情', async () => {
+describe('列表搜索合并项目文档命中（48c1f2e9 / 97f31c82）', () => {
+  it('截图场景：Docs/实施计划.md 作为一等卡命中 → 不再「没有匹配的知识」，可点开项目文档详情', async () => {
+    server.use(
+      http.get('/api/knowledge/search', () => HttpResponse.json([planDoc])),
+    );
     mount();
     search('实施计划');
-    const hits = await screen.findByTestId('knowledge-list-doc-hits');
-    expect(hits).toHaveTextContent('AgentBoard 实施计划');
-    expect(hits).toHaveTextContent('Docs/实施计划.md');
+    const item = await screen.findByTestId(`knowledge-item-${planDoc.page_id}`);
+    expect(item).toHaveTextContent('AgentBoard 实施计划');
+    expect(within(item).getByTestId('knowledge-path')).toHaveTextContent('Docs/实施计划.md');
+    expect(within(item).getByTestId('knowledge-source')).toHaveAttribute('data-source-kind', 'project_doc');
     expect(screen.queryByTestId('knowledge-empty')).toBeNull();
-    // 搜索词与显式 workspace_id 都传给了来源索引
+    // Docs/ 文档已由一等卡承载，不再出现在「根目录文档」分组
+    expect(screen.queryByTestId('knowledge-list-doc-hits')).toBeNull();
+    // 仍会查根目录来源索引（供「根目录文档」分组），但 Docs 文档不重复出现
     expect(sourcesCalls.some(p => p.get('q') === '实施计划' && p.get('workspace_id') === WS)).toBe(true);
 
-    fireEvent.click(screen.getByTestId(`knowledge-doc-hit-${planDoc.id}`).querySelector('button')!);
-    // 带同一搜索词切到项目文档视图并选中详情
-    await waitFor(() => expect(screen.getByTestId('knowledge-docs-detail')).toHaveTextContent('阶段一：接线验证。'));
-    expect(screen.getByLabelText('搜索项目文档')).toHaveValue('实施计划');
-    expect(detailCalls.some(p => p.get('id') === planDoc.id && p.get('workspace_id') === WS)).toBe(true);
+    fireEvent.click(within(item).getByText('AgentBoard 实施计划'));
+    expect(await screen.findByTestId('knowledge-project-doc-detail-meta')).toHaveTextContent('Docs/实施计划.md');
+    expect(await screen.findByText('阶段一：接线验证。')).toBeInTheDocument();
+    expect(detailCalls.some(p => p.get('id') === planDoc.page_id && p.get('workspace_id') === WS)).toBe(true);
   });
 
-  it('知识页与项目文档同时命中 → 两个分组都在；root 来源路径不带 Docs/ 前缀', async () => {
+  it('知识页与项目文档同时命中 → 两个来源都在；root 来源路径不带 Docs/ 前缀', async () => {
     server.use(
       http.get('/api/knowledge/search', () => HttpResponse.json([
-        { page_id: 'p-1', id: 'p-1', scope: 'workspace', workspace_id: WS, title: '规则沉淀页', revision: 1, status: 'active', expires_at: null, snippet: '…规则…' },
+        { page_id: 'p-1', scope: 'workspace', workspace_id: WS, title: '规则沉淀页', revision: 1, status: 'active', snippet: '…规则…' },
+        planDoc,
       ])),
+      http.get('/api/knowledge/sources', () => HttpResponse.json({ items: [rootDoc], total: 1 })),
     );
     mount();
     search('规则');
     expect(await screen.findByText('规则沉淀页')).toBeInTheDocument();
+    expect(screen.getByTestId(`knowledge-item-${planDoc.page_id}`)).toHaveTextContent('AgentBoard 实施计划');
     const hits = await screen.findByTestId('knowledge-list-doc-hits');
+    expect(hits).toHaveTextContent('根目录文档 · 1 条匹配');
     expect(hits).toHaveTextContent('AgentBoard 项目规则（索引）');
     expect(hits).toHaveTextContent('AGENTS.md');
     expect(hits).not.toHaveTextContent('Docs/AGENTS.md');
+    // Docs 文档不重复出现在根目录分组
+    expect(hits).not.toHaveTextContent('实施计划');
   });
 
   it('两边都无命中 → 仍显示「没有匹配的知识」空态，不出现文档分组', async () => {
+    server.use(http.get('/api/knowledge/sources', () => HttpResponse.json({ items: [], total: 0 })));
     mount();
     search('不存在的词');
     await waitFor(() => expect(screen.getByTestId('knowledge-empty')).toHaveTextContent('没有匹配的知识'));

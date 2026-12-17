@@ -32,6 +32,10 @@ export interface GraphNode {
   landed?: string;
   /** P2-03：节点类型（缺省 page；tag/attachment/unresolved 点击不跳转、按语义色呈现） */
   node_type?: GraphNodeType;
+  /** 97f31c82：来源类型。缺省按 managed 处理（旧服务端/本地合成节点） */
+  source_kind?: 'managed' | 'project_doc';
+  /** 97f31c82：项目文档的工作区相对路径（source_kind==='project_doc' 时存在） */
+  path?: string;
 }
 
 export interface GraphEdge {
@@ -162,6 +166,10 @@ export interface ComposePageInput {
   updated_at?: number;
   body_md?: string;
   sources?: Array<{ source_type?: string; locator: string; content_hash?: string }>;
+  /** 97f31c82：来源类型，缺省按 managed 处理 */
+  source_kind?: 'managed' | 'project_doc';
+  /** 97f31c82：项目文档的工作区相对路径 */
+  path?: string;
 }
 
 export interface ComposeOptions {
@@ -206,6 +214,11 @@ export function composeGraph(pages: ComposePageInput[], options: ComposeOptions 
       ...(typeof (page as unknown as { landed?: unknown }).landed === 'string'
         ? { landed: (page as unknown as { landed: string }).landed }
         : {}),
+      // 97f31c82：项目文档来源标记与工作区相对路径透传（缺省按 managed 处理）
+      ...(page.source_kind === 'managed' || page.source_kind === 'project_doc'
+        ? { source_kind: page.source_kind }
+        : {}),
+      ...(typeof page.path === 'string' ? { path: page.path } : {}),
     });
   }
 
@@ -356,6 +369,9 @@ export function normalizeGraph(raw: unknown, options: ComposeOptions = {}): Comp
       // KB-MODEL：服务端返回则透传，缺失一律 undefined（读取方按 legacy 灰显）
       ...(typeof n.category === 'string' ? { category: n.category } : {}),
       ...(typeof n.landed === 'string' ? { landed: n.landed } : {}),
+      // 97f31c82：项目文档来源标记与路径，未知值忽略
+      ...(n.source_kind === 'managed' || n.source_kind === 'project_doc' ? { source_kind: n.source_kind } : {}),
+      ...(typeof n.path === 'string' ? { path: n.path } : {}),
       // P2-03：合成节点类型透传（tag/attachment/unresolved；未知值忽略按 page）
       ...(n.node_type === 'tag' || n.node_type === 'attachment' || n.node_type === 'unresolved' ? { node_type: n.node_type } : {}),
     });

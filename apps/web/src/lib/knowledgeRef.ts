@@ -23,6 +23,10 @@ export interface ResolvedKnowledgeRef {
   status: 'active' | 'archived';
   revision: number;
   link: { ref: string; markdown: string };
+  /** 97f31c82：项目文档来源标记（服务端 resolve 返回；缺省按 managed 处理） */
+  source_kind?: 'managed' | 'project_doc';
+  /** 97f31c82：项目文档的工作区相对路径 */
+  path?: string;
 }
 
 /**

@@ -66,6 +66,8 @@ export interface PixiGraphNode {
   tint?: number;
   /** 文档 getSize 的 weight = 正向 ∪ 反向邻居数（由调用方用邻接表算好） */
   weight: number;
+  /** 97f31c82：来源类型；project_doc 节点额外画一圈描边，和 managed 知识卡区分 */
+  source_kind?: 'managed' | 'project_doc';
 }
 
 export interface PixiGraphEdge {
@@ -124,6 +126,9 @@ interface NodeView {
   label: Text;
   alpha: number;
   textMove: number;
+  /** 97f31c82：项目文档节点的描述环（仅 source_kind==='project_doc' 时存在） */
+  ring: Graphics | null;
+  source_kind?: 'managed' | 'project_doc';
 }
 
 interface EdgeView {
@@ -537,7 +542,7 @@ export function createPixiGraph(host: HTMLElement, options: PixiGraphOptions = {
 
     objectSeq += 1;
     objectStats.created += 1;
-    nodeViews.set(node.id, {
+    const view: NodeView = {
       id: node.id,
       objId: objectSeq,
       title: node.title,
@@ -550,7 +555,32 @@ export function createPixiGraph(host: HTMLElement, options: PixiGraphOptions = {
       label,
       alpha: colors.fill.alpha,
       textMove: 0,
-    });
+      ring: null,
+      source_kind: node.source_kind,
+    };
+    nodeViews.set(node.id, view);
+    ensureRing(view);
+  }
+
+  /** 97f31c82：项目文档节点加一圈描边；来源类型变化时同步增删（缺省 managed 无环） */
+  function ensureRing(view: NodeView): void {
+    if (view.source_kind !== 'project_doc') {
+      if (view.ring !== null) {
+        view.ring.destroy();
+        view.ring = null;
+      }
+      return;
+    }
+    if (view.ring !== null) return;
+    const ring = new Graphics();
+    ring.lineStyle(2, 0xffffff, 1);
+    ring.drawCircle(SQ, SQ, SQ + 6);
+    ring.pivot.set(SQ, SQ);
+    ring.zIndex = 0;
+    ring.eventMode = 'none';
+    ring.tint = colors.fillHighlight.tint;
+    hanger.addChild(ring);
+    view.ring = ring;
   }
 
   /** ⑥ 补建连线：两端都已建好才建（双向边先去重） */
@@ -611,6 +641,15 @@ export function createPixiGraph(host: HTMLElement, options: PixiGraphOptions = {
       node.circle.scale.set((node.size / 100) * ns);
       node.circle.alpha = node.alpha * colors.fill.alpha;
       node.circle.tint = lit && active ? colors.fillHighlight.tint : node.tint ?? colors.fill.tint;
+      // 97f31c82：项目文档描边跟随节点（同一视口剔除与淡入淡出）
+      if (node.ring !== null) {
+        node.ring.visible = node.circle.visible;
+        node.ring.position.set(node.x, node.y);
+        node.ring.scale.set((node.size / 100) * ns);
+        node.ring.alpha = node.alpha * colors.fill.alpha;
+        node.ring.tint = colors.fillHighlight.tint;
+      }
+
 
       let alpha = textAlpha(scale, textShowMult) * node.alpha;
       if (lit && active) alpha = 1;
@@ -1019,6 +1058,7 @@ export function createPixiGraph(host: HTMLElement, options: PixiGraphOptions = {
         continue;
       }
       node.circle.destroy();
+      node.ring?.destroy();
       node.label.destroy();
       objectStats.destroyed += 1;
       nodeViews.delete(id);
@@ -1039,6 +1079,9 @@ export function createPixiGraph(host: HTMLElement, options: PixiGraphOptions = {
       node.weight = source.weight;
       node.size = getSize(node.weight, nodeSizeMultiplier);
       node.label.style.fontSize = fontSize(node.size);
+      // 97f31c82：来源类型随数据同步（含描边环增删）
+      node.source_kind = source.source_kind;
+      ensureRing(node);
     }
     // 不要无条件清 hover：React 侧 onHover → setHovered → 数据更新会再次调用 update()，
     // 清掉会让「悬停 → 重渲染 → 高亮消失」自相矛盾。只在节点已不存在时清。
@@ -1109,6 +1152,8 @@ export function createPixiGraph(host: HTMLElement, options: PixiGraphOptions = {
     for (const node of nodeViews.values()) {
       node.tint = tints.get(node.id);
       node.circle.tint = node.tint ?? colors.fill.tint;
+      // 97f31c82：项目文档描边跟随主题色
+      if (node.ring !== null) node.ring.tint = colors.fillHighlight.tint;
       node.label.style.fill = colors.text.tint;
     }
     for (const edge of edgeViews.values()) {

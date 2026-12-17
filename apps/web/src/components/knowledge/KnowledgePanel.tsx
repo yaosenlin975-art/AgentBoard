@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { KnowledgePage } from '@agentboard/shared';
 import { api } from '../../api/client';
 import {
@@ -10,17 +10,18 @@ import {
   type KnowledgeLanded,
 } from '../../lib/knowledgeGraph';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from '../ui/buttonStyles';
-import { KnowledgePageDetail, OpenPathButton } from './KnowledgePageDetail';
+ import { KnowledgePageDetail } from './KnowledgePageDetail';
+ import { ProjectDocDetail } from './ProjectDocDetail';
 import { KnowledgeGraph, prefetchGraphChunk } from './KnowledgeGraph';
 import { Kbd } from '../ui/Kbd';
 import { KnowledgeImportDialog } from './KnowledgeImportDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Skeleton } from '../ui/Skeleton';
-import { persistKnowledgeScope, resolveKnowledgeScope, type KnowledgeScope } from '../../lib/knowledgeScope';
-// BORROW-3.3：列表显示偏好复用看板 DisplayOptions 形状，但走独立存储键（改一个不影响另一个）
-import { KNOWLEDGE_DISPLAY_KEY, readDisplayOptions, writeDisplayOptions, type DisplayOptions } from '../../lib/displayOptions';
-import { KnowledgeDeepLinkHistory } from './KnowledgeDeepLinkHistory';
-import { MarkdownView } from '../../lib/markdown';
+ import { persistKnowledgeScope, resolveKnowledgeScope, type KnowledgeScope } from '../../lib/knowledgeScope';
+ // BORROW-3.3：列表显示偏好复用看板 DisplayOptions 形状，但走独立存储键（改一个不影响另一个）
+ import { KNOWLEDGE_DISPLAY_KEY, readDisplayOptions, writeDisplayOptions, type DisplayOptions } from '../../lib/displayOptions';
+ import { KnowledgeDeepLinkHistory } from './KnowledgeDeepLinkHistory';
+
 
 // DOC-SOURCES-W：普通 Docs 顶层与子目录的 md 只读来源索引（服务端 173e2ca8，id=rel_path sha256 前 16 位）
 interface DocSource { id: string; origin?: 'docs' | 'root'; rel_path: string; title: string; bytes: number; mtime_ms: number; content_hash: string; }
@@ -29,8 +30,14 @@ function docWorkspaceRelPath(doc: { origin?: 'docs' | 'root'; rel_path: string }
   return doc.origin === 'root' ? doc.rel_path : `Docs/${doc.rel_path}`;
 }
 
-type PageItem = Pick<KnowledgePage, 'id' | 'scope' | 'workspace_id' | 'title' | 'revision' | 'status' | 'expires_at'>;
+type PageItem = Pick<KnowledgePage, 'id' | 'scope' | 'workspace_id' | 'title' | 'revision' | 'status' | 'expires_at'> & {
+  /** 97f31c82：来源类型。缺省/undefined 一律按 managed 知识卡处理 */
+  source_kind?: 'managed' | 'project_doc';
+  /** 97f31c82：项目文档的工作区相对路径（source_kind==='project_doc' 时存在） */
+  path?: string;
+};
 interface SearchItem extends PageItem { page_id: string; snippet: string }
+
 
 const STATUS_LABEL: Record<string, string> = { active: '有效', archived: '归档', deleted: '已删除' };
 const LANDED_LABEL: Record<KnowledgeLanded, string> = { landed: '已落地', partial: '部分落地', proposed: '未落地' };
@@ -84,7 +91,8 @@ export function KnowledgePanel({
         // 搜索接口一次返回命中集（无分页）：next_offset 恒为 null，列表等价于单页到底
         params.set('q', query); params.set('limit', String(FIRST_PAGE));
         const rows = await api.get<SearchItem[]>(`/api/knowledge/search?${params}`);
-        return { items: rows.map(r => ({ ...r, id: r.page_id })), next_offset: null as number | null };
+        // 97f31c82：服务端把项目文档作为一等卡返回时带来源标记与路径，缺省即 managed
+        return { items: rows.map((r) => ({ ...r, id: r.page_id, source_kind: r.source_kind, path: r.path })), next_offset: null as number | null };
       }
       params.set('status', status); params.set('include_expired', String(expired));
       params.set('limit', String(pageParam === 0 ? FIRST_PAGE : NEXT_PAGE)); params.set('offset', String(pageParam));
@@ -135,28 +143,8 @@ export function KnowledgePanel({
     }
     return merged;
   }, [docsList.data]);
-  // DOC-SOURCES-W：详情按需单条取正文（列表不含 body）
-  const docsDetail = useQuery({
-    queryKey: ['knowledge-docs-detail', workspaceId, docsSelected],
-    enabled: view === 'docs' && workspaceId !== null && docsSelected !== null,
-    queryFn: async () => {
-      const detailParams = new URLSearchParams({ workspace_id: workspaceId!, id: docsSelected! });
-      return api.get<{ source: DocSource; body_md: string }>(`/api/knowledge/sources/detail?${detailParams}`);
-    },
-  });
-
-  // DOC-SOURCES-W：源文件编辑保存（mtime CAS）；保存后刷新详情与列表
-  const [docsBodyDraft, setDocsBodyDraft] = useState<string | null>(null);
-  const docsSave = useMutation({
-    mutationFn: (input: { id: string; body_md: string; expected_mtime_ms: number }) => {
-      return api.put<DocSource>('/api/knowledge/sources/detail', { workspace_id: workspaceId!, ...input });
-    },
-    onSuccess: () => {
-      setDocsBodyDraft(null);
-      void docsDetail.refetch();
-      void docsList.refetch();
-    },
-  });
+  // 97f31c82：项目文档详情/编辑统一由 ProjectDocDetail 负责（GET/PUT /api/knowledge/sources/detail），
+  // 列表与「项目文档」tab 共用同一份缓存键 ['knowledge-docs-detail', workspaceId, id]。
 
   // BORROW-3.2：深链定位——resolve 拿 scope/workspace 后选中详情；失败原因显式呈现
   // （403 文案由服务端保证不含标题）。同一引用只消费一次，避免列表交互中被重复拉起。
@@ -208,15 +196,16 @@ export function KnowledgePanel({
       return api.get<{ items: DocSource[]; total: number }>(`/api/knowledge/sources?${hitParams}`);
     },
   });
-  const docHitItems = docHits.data?.items ?? [];
+  // 97f31c82：Docs/ 下的 md 已由服务端作为一等卡（source_kind=project_doc）返回在 /search 里，
+  // 这里只保留工作区根目录的普通 md 命中，避免同一文档在列表与「项目文档」分组重复出现。
+  const docHitItems = (docHits.data?.items ?? []).filter((doc) => doc.origin === 'root');
   // 禁用查询 isPending=true 但 fetchStatus='idle'；两者同时成立才算加载中（防空态闪烁）
   const docHitsLoading = docHits.isPending && docHits.fetchStatus === 'fetching';
-  /** 点击文档命中：带着同一搜索词切到项目文档视图并选中详情（复用既有只读详情面板） */
+  /** 点击根目录文档命中：带着同一搜索词切到项目文档视图并选中详情（复用既有只读详情面板） */
   const openDocHit = (doc: DocSource): void => {
     setDocsDraft(query);
     setDocsQuery(query);
     setDocsSelected(doc.id);
-    setDocsBodyDraft(null);
     setView('docs');
   };
   // AUDIT-KB（F-14）：选中项不在当前已加载列表里（列表刷新/筛选变化）→ 保持旧内容并标注，不清空
@@ -228,9 +217,10 @@ export function KnowledgePanel({
       const resolveParams = new URLSearchParams({ ref: deepLinkPageId, scope: workspaceId !== null ? 'both' : 'common' });
       if (workspaceId !== null) resolveParams.set('workspace_id', workspaceId);
       try {
-        const res = await api.get<{ id: string; scope: 'common' | 'workspace'; workspace_id: string | null; title: string; revision: number; status: 'active' | 'archived' | 'deleted' }>(`/api/knowledge/resolve?${resolveParams}`);
+        // 97f31c82：resolve 可能返回项目文档（source_kind=project_doc + path），透传后详情走文件事实源
+        const res = await api.get<{ id: string; scope: 'common' | 'workspace'; workspace_id: string | null; title: string; revision: number; status: 'active' | 'archived' | 'deleted'; source_kind?: 'managed' | 'project_doc'; path?: string }>(`/api/knowledge/resolve?${resolveParams}`);
         // 深链只取定位三要素（id/scope/workspace_id）；expires_at 详情层不消费，置 null
-        setSelected({ id: res.id, scope: res.scope, workspace_id: res.workspace_id, title: res.title, revision: res.revision, status: res.status, expires_at: null });
+        setSelected({ id: res.id, scope: res.scope, workspace_id: res.workspace_id, title: res.title, revision: res.revision, status: res.status, expires_at: null, source_kind: res.source_kind, path: res.path });
         setDeepLinkError(null);
       } catch (error) {
         setDeepLinkError(error instanceof Error ? error.message : '深链打开失败');
@@ -411,37 +401,8 @@ export function KnowledgePanel({
               <p className="text-sm font-medium text-ink">从左侧选择项目文档</p>
               <p className="mt-2 text-xs text-ink-3">仓库根目录与 Docs/ 下的普通 Markdown 文档（只读）</p>
             </div>
-          : <div data-testid="knowledge-docs-detail" className="min-h-0 min-w-0 flex-1 rounded-lg border border-hairline bg-surface-card px-5 py-4 lg:h-full lg:overflow-y-auto">
-              {docsDetail.isPending && <Skeleton testId="knowledge-docs-detail-skeleton" rows={4} />}
-              {docsDetail.isError && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{docsDetail.error.message}</p>}
-              {docsDetail.data && <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-base font-medium text-ink">{docsDetail.data.source.title}</h2>
-                    <p data-testid="knowledge-docs-detail-meta" className="mt-1 truncate font-mono text-xs text-ink-3">{docWorkspaceRelPath(docsDetail.data.source)}</p>
-                  </div>
-                  {/* 复用既有「打开」按钮（POST /api/knowledge/files/open，路径相对工作区根） */}
-                  <OpenPathButton workspaceId={workspaceId!} target={{ path: docWorkspaceRelPath(docsDetail.data.source), line: null }} copyPath={docWorkspaceRelPath(docsDetail.data.source)} />
-                </div>
-                <div className="mt-3"><MarkdownView>{docsDetail.data.body_md}</MarkdownView></div>
-                {docsBodyDraft === null
-                  ? <button type="button" data-testid="knowledge-docs-edit" className={`${BUTTON_SECONDARY} mt-3`} onClick={() => setDocsBodyDraft(docsDetail.data!.body_md)}>编辑文档</button>
-                  : <div className="mt-3 space-y-2">
-                      <textarea
-                        data-testid="knowledge-docs-editor"
-                        aria-label="文档编辑"
-                        value={docsBodyDraft}
-                        onChange={(event) => setDocsBodyDraft(event.target.value)}
-                        className="h-64 w-full resize-y rounded-md border border-hairline bg-surface-page px-2 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
-                      />
-                      <div className="flex items-center gap-2">
-                        <button type="button" data-testid="knowledge-docs-save" className={BUTTON_PRIMARY} disabled={docsSave.isPending} onClick={() => docsSave.mutate({ id: docsDetail.data!.source.id, body_md: docsBodyDraft, expected_mtime_ms: docsDetail.data!.source.mtime_ms })}>保存</button>
-                        <button type="button" data-testid="knowledge-docs-cancel" className={BUTTON_SECONDARY} onClick={() => setDocsBodyDraft(null)}>取消</button>
-                        {docsSave.isError && <span role="alert" className="text-xs text-red-600 dark:text-red-400">{docsSave.error.message}</span>}
-                      </div>
-                    </div>}
-              </>}
-            </div>}
+          : <ProjectDocDetail key={docsSelected} docId={docsSelected} workspaceId={workspaceId} detailTestId="knowledge-docs-detail" />
+        }
       </>
       ) : view === 'graph' ? (
         // KB-SCROLL：星图列固定视口（h-full 不滚），stage 高度随列自适应
@@ -503,11 +464,16 @@ export function KnowledgePanel({
                   {isSelected && <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-accent" />}
                   <button type="button" aria-current={isSelected ? 'true' : undefined} className="block w-full text-left" onClick={() => setSelected(page)}>
                     <span className="block truncate text-sm font-medium text-ink">{page.title}</span>
+                    {/* 97f31c82：项目文档作为一等卡时给出工作区相对路径，避免与同名知识卡混淆 */}
+                    {page.source_kind === 'project_doc' && page.path !== undefined
+                      && <span data-testid="knowledge-path" className="mt-0.5 block truncate font-mono text-xs text-ink-3">{page.path}</span>}
                     {display.density === 'comfortable' && page.snippet && <span className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-xs text-ink-3">{page.snippet}</span>}
                     {/* UNSLOP-4：每行只有一种字号、一种元信息色；类别是唯一有颜色的信息（小圆点），其余用「·」分隔的静默文本 */}
                     <span data-testid="knowledge-meta" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
                       <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: `var(${CATEGORY_STYLES[category].cssVar})` }} />
                       <span className="text-ink-2">{CATEGORY_LABEL[category]}</span>
+                      {/* 97f31c82：来源标记用纯文本（不用 rounded-full pill），与类别圆点区分 */}
+                      <span data-testid="knowledge-source" data-source-kind={page.source_kind === 'project_doc' ? 'project_doc' : 'managed'}>{page.source_kind === 'project_doc' ? '项目文档' : '知识卡'}</span>
                       <span aria-hidden>·</span>
                       <span>{page.scope === 'common' ? '公共' : '项目'}</span>
                       <span aria-hidden>·</span>
@@ -538,11 +504,12 @@ export function KnowledgePanel({
           </div>
         )}
 
-        {/* 48c1f2e9：搜索时合并展示项目文档命中（Docs/ 与工作区根 md），点击带词切到项目文档详情 */}
+        {/* 48c1f2e9/97f31c82：搜索时合并展示工作区根目录文档命中（Docs/ 已由一等卡承载，不再重复）。
+            点击带词切到「项目文档」视图并打开详情。 */}
         {query !== '' && docHitItems.length > 0 && (
           <div data-testid="knowledge-list-doc-hits" className={`min-h-0 overflow-auto ${items.length > 0 ? 'mt-3 max-h-[40%]' : 'flex-1'}`}>
             <p className="px-1 text-xs font-medium text-ink-2">
-              项目文档 · {docHits.data!.total} 条匹配{items.length === 0 ? '（知识页无匹配）' : ''}
+              根目录文档 · {docHitItems.length} 条匹配{items.length === 0 ? '（知识页无匹配）' : ''}
             </p>
             <ul className="mt-1 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface-card">
               {docHitItems.map(doc => (
@@ -554,7 +521,7 @@ export function KnowledgePanel({
                 </li>
               ))}
             </ul>
-            <p className="mt-1 px-1 text-xs text-ink-3">来自仓库根目录与 Docs/，点击在「项目文档」中查看</p>
+            <p className="mt-1 px-1 text-xs text-ink-3">来自仓库根目录（Docs/ 文档已作为知识卡显示在上方），点击在「项目文档」中查看</p>
           </div>
         )}
       </div>
@@ -576,7 +543,10 @@ export function KnowledgePanel({
       </div>}
       {selected && <div className="min-h-0 min-w-0 flex-1 lg:h-full lg:overflow-y-auto">
         {selectedOutside && <p data-testid="knowledge-selected-stale" className="mb-1 text-xs text-ink-3">选中项不在当前列表中，此处仍显示其内容</p>}
-        <KnowledgePageDetail key={`${selected.scope}:${selected.id}`} pageId={selected.id} scope={selected.scope} workspaceId={selected.workspace_id} onChanged={() => void list.refetch()} onViewInGraph={selected.status !== 'deleted' ? () => { setGraphFocus({ id: selected.id }); setView('graph'); } : undefined} />
+        {/* 97f31c82：项目文档走文件事实源详情（GET/PUT /sources/detail），managed 仍走知识页详情 */}
+        {selected.source_kind === 'project_doc'
+          ? <ProjectDocDetail key={`${selected.scope}:${selected.id}`} docId={selected.id} workspaceId={selected.workspace_id} detailTestId="knowledge-project-doc-detail" onChanged={() => void list.refetch()} />
+          : <KnowledgePageDetail key={`${selected.scope}:${selected.id}`} pageId={selected.id} scope={selected.scope} workspaceId={selected.workspace_id} onChanged={() => void list.refetch()} onViewInGraph={selected.status !== 'deleted' ? () => { setGraphFocus({ id: selected.id }); setView('graph'); } : undefined} />}
       </div>}
       <KnowledgeImportDialog
         open={importOpen}
