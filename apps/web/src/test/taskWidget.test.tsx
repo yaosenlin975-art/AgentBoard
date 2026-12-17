@@ -1029,6 +1029,67 @@ describe('卡 de597d29：任务浮窗番茄钟胶囊与展开态番茄条', () =
     expect(readPomodoroStore().session?.status).toBe('awaiting');
   });
 
+  it('卡 fff48676：短休 awaiting 展开浮窗显示并执行「开始第 2 轮专注」', async () => {
+    const now = Date.now();
+    startPomodoroTest({
+      phase: 'shortBreak',
+      status: 'awaiting',
+      round: 1,
+      phaseEndsAt: null,
+      remainingMs: 0,
+      durationMs: 5 * 60_000,
+      phaseStartedAt: now,
+    });
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-countdown')).toHaveTextContent('休息结束'));
+    // 收起态胶囊保持非交互：不变成续跑入口。
+    expect(screen.getByTestId('task-widget-pill-countdown').tagName).toBe('SPAN');
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const strip = screen.getByTestId('pomodoro-strip');
+    const nextRound = within(strip).getByTestId('pomodoro-strip-next-round');
+    expect(nextRound).toHaveTextContent('开始第 2 轮专注');
+    // 卡 fff48676：按钮位于停止按钮之前。
+    expect(
+      nextRound.compareDocumentPosition(within(strip).getByTestId('pomodoro-strip-stop')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+
+    fireEvent.click(nextRound);
+    await flushWrites();
+    expect(readPomodoroStore().session).toMatchObject({
+      goalId: 'g1',
+      goalText: '写周报',
+      status: 'running',
+      phase: 'focus',
+      round: 2,
+    });
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-badge')).toHaveTextContent('第2轮'));
+  });
+
+  it('卡 fff48676：长休 awaiting 展开浮窗显示「开始第 1 轮专注」', async () => {
+    const now = Date.now();
+    startPomodoroTest({
+      phase: 'longBreak',
+      status: 'awaiting',
+      round: 4,
+      phaseEndsAt: null,
+      remainingMs: 0,
+      durationMs: 15 * 60_000,
+      phaseStartedAt: now,
+    });
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-countdown')).toHaveTextContent('休息结束'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const nextRound = within(screen.getByTestId('pomodoro-strip')).getByTestId('pomodoro-strip-next-round');
+    expect(nextRound).toHaveTextContent('开始第 1 轮专注');
+
+    fireEvent.click(nextRound);
+    await flushWrites();
+    expect(readPomodoroStore().session).toMatchObject({ phase: 'focus', status: 'running', round: 1 });
+  });
+
   it('展开态番茄条：显示目标与倒计时，暂停/继续可用，停止按钮在专注相位二次确认', async () => {
     startPomodoroTest();
     renderWidget();

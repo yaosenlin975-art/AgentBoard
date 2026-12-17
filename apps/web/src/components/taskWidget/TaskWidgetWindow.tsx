@@ -642,6 +642,21 @@ export function TaskWidgetWindow() {
                     {pomodoro.isPaused ? '继续' : '暂停'}
                   </button>
                 )}
+                {session.status === 'awaiting' && (
+                  <button
+                    type="button"
+                    data-testid="pomodoro-strip-next-round"
+                    className="pomodoro-strip-button"
+                    onClick={() => {
+                      // 卡 fff48676：休息结束直接在浮窗续跑下一轮，不用回首页。
+                      pomodoro.startNextFocus();
+                    }}
+                  >
+                    {session.phase === 'longBreak'
+                      ? '开始第 1 轮专注'
+                      : `开始第 ${Math.min(session.round + 1, pomodoro.settings.roundsPerLongBreak)} 轮专注`}
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="pomodoro-strip-stop"
