@@ -1015,6 +1015,10 @@ describe('卡 de597d29：任务浮窗番茄钟胶囊与展开态番茄条', () =
     expect(countdown.tagName).toBe('SPAN');
     expect(document.getElementById('pill-timer')).toBeNull();
     expect(screen.getByTestId('task-widget-pill-badge')).toHaveTextContent('待开始');
+    // 卡 8a25cb7e：休息结束文案不被长目标挤压换行（jsdom 不加载 CSS，读真实规则断言）。
+    const timeRule = widgetCss.match(/\.task-widget-pill-time\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(timeRule).toContain('flex: none;');
+    expect(timeRule).toContain('white-space: nowrap;');
 
     fireEvent.pointerDown(countdown, { button: 0, pointerId: 1 });
     await act(async () => {

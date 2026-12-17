@@ -189,6 +189,9 @@
 }
 
 .task-widget-pill-time {
+  /* 卡 8a25cb7e：休息结束等文案不被长目标挤压换行，收缩交给 pill-goal 的省略号。 */
+  flex: none;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   transition: opacity var(--widget-motion) ease;
 }
