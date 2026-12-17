@@ -431,10 +431,10 @@
   /* 首页与展开浮窗共用同一套目标栏：scope 只决定 id 前缀，以及首页是否保留「回看」+ 设置齿轮 */
   function dailyGoalBarHTML(scope, skipFocus) {
     var head = '<div class="dg-head"><h2>今日目标 <span class="dg-count" id="dg-count-' + scope + '" data-testid="daily-goal-count">' + state.goals.length + '</span></h2>' +
-      (scope === 'home'
-        ? '<span class="dg-viewall" aria-hidden="true">回看</span>' +
-          '<button type="button" class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button>'
-        : '') + '</div>';
+      (scope === 'panel'
+        ? '<button type="button" class="icon-btn dg-collapse" data-act="collapse" aria-label="收起为胶囊" title="收起为胶囊">' + COLLAPSE_SVG + '</button>'
+        : '<span class="dg-viewall" aria-hidden="true">回看</span>' +
+          '<button type="button" class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button>') + '</div>';
     var s = state.session;
     var hasSession = !!s;
      var showFocus = (scope === 'home' || scope === 'panel') && hasSession && s.goalId;
@@ -737,8 +737,6 @@
     /* 活动会话不再渲染顶部重复条：专注区已提供目标、轮次与圆环；仅 idle 保留启动条 */
     var strip = s ? '' : '<div class="pomodoro-strip" data-testid="pomodoro-strip">' + stripIdleHTML() + '</div>';
     return '<div class="tw-panel" data-testid="task-widget-panel" role="region" aria-label="任务浮窗（展开态）">' +
-      '<div class="tw-panel-head"><span class="tw-panel-title">任务浮窗</span>' +
-      '<button type="button" class="icon-btn" data-act="collapse" aria-label="收起为胶囊" title="收起为胶囊">' + COLLAPSE_SVG + '</button></div>' +
       strip +
       '<div class="tw-panel-section" data-testid="task-widget-daily-goal">' + dailyGoalBarHTML('panel') + '</div>' +
       '<div class="tw-panel-section"><h3 class="tw-section-title">进行中 2</h3><ul class="tw-tasks">' +
