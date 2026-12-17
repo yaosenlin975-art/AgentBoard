@@ -153,9 +153,11 @@ body.clean .proto-bar { display: none; }
 
 /* ---------------- 首页今日目标区（对齐 HomeDailyGoalSection.tsx） ---------------- */
 .home-daily-goal {
+  position: relative;
   border: 1px solid var(--ab-hairline); border-radius: 12px;
   background: var(--ab-card); padding: 12px;
 }
+.home-daily-goal.is-flash { outline: 2px solid var(--ab-accent); outline-offset: 2px; }
 .dg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .dg-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .dg-count {
@@ -163,85 +165,6 @@ body.clean .proto-bar { display: none; }
   padding: 1px 6px; font-size: 11px; color: var(--ab-ink-2);
 }
 .dg-viewall { margin-left: auto; font-size: 12px; color: var(--ab-accent); }
-
-/* 番茄卡 */
-.pomo-card-wrap { position: relative; }
-.pomo-card {
-  border: 1px solid var(--ab-hairline); border-radius: 10px;
-  background: var(--ab-page); padding: 10px 12px; margin-bottom: 10px;
-  display: flex; flex-direction: column; gap: 8px;
-  transition: border-color var(--ab-dur-base) var(--ab-ease), background-color var(--ab-dur-base) var(--ab-ease);
-}
-.pomo-card[data-state="paused"] { border-color: var(--ab-accent); background: var(--ab-accent-soft); }
-.pomo-card[data-state="awaiting"] { border-color: var(--ab-accent); }
-.pomo-card.is-flash { outline: 2px solid var(--ab-accent); outline-offset: 2px; }
-.pc-head { display: flex; align-items: center; gap: 8px; }
-.pc-head h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ab-ink-2); }
-.pc-head .icon-btn { margin-left: auto; }
-.pc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-/* 专注态：左栏 目标 / 轮次，右侧计时圆环 + 设置齿轮 */
-.pc-live { display: flex; align-items: center; gap: 12px; }
-.pc-live-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.pc-live-timer { flex: 0 0 auto; display: flex; align-items: flex-start; gap: 4px; }
-.pc-live-timer .icon-btn { width: 28px; height: 28px; }
-/* 计时圆环：64px 外径 / 4px 环带 / 56px 内圈。悬停或聚焦露出动作图标，长按露出危险色累计环 */
-.pc-ring {
-  position: relative; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%;
-  background: transparent; cursor: pointer; user-select: none;
-  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-}
-.pc-ring-arc {
-  position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
-  transition: opacity 120ms var(--ab-ease);
-}
-.pc-ring-hold {
-  position: absolute; inset: 0; border-radius: 50%; opacity: 0;
-  background: conic-gradient(var(--ab-del) calc(var(--hold, 0) * 360deg), var(--ab-raised) 0);
-  transition: opacity 100ms linear;
-}
-.pc-ring-face {
-  position: absolute; inset: 4px; border-radius: 50%;
-  background: var(--ab-card); box-shadow: inset 0 0 0 1px var(--ab-hairline);
-  display: grid; place-items: center; overflow: hidden;
-}
-.pc-ring-time {
-  grid-area: 1 / 1; font-size: 15px; font-weight: 650; line-height: 1; letter-spacing: -.3px;
-  font-variant-numeric: tabular-nums; color: var(--ab-ink);
-  opacity: 1; transition: opacity 140ms var(--ab-ease), transform 140ms var(--ab-ease);
-}
-.pc-ring-icon {
-  position: absolute; inset: 0; display: grid; place-items: center;
-  opacity: 0; transform: scale(.8);
-  transition: opacity 140ms var(--ab-ease), transform 140ms var(--ab-ease);
-}
-.pc-ring-icon .icon-svg { width: 20px; height: 20px; }
-.pc-ring-action { color: var(--ab-ink); }
-.pc-ring-stop { color: var(--ab-del); }
-/* 悬停或聚焦把时间让给动作图标；暂停态 DOM 里放的是 PLAY_SVG，所以图标自动互换 */
-.pc-ring:hover .pc-ring-time,
-.pc-ring:focus-visible .pc-ring-time { opacity: 0; transform: scale(.88); }
-.pc-ring:hover .pc-ring-action,
-.pc-ring:focus-visible .pc-ring-action { opacity: 1; transform: none; }
-/* 长按累计盖掉进度弧与时间，只留危险色累计环与停止图标 */
-.pc-ring.is-holding .pc-ring-arc { opacity: 0; }
-.pc-ring.is-holding .pc-ring-hold { opacity: 1; }
-.pc-ring.is-holding .pc-ring-time,
-.pc-ring.is-holding .pc-ring-action { opacity: 0; transform: scale(.88); }
-.pc-ring.is-holding .pc-ring-stop { opacity: 1; transform: none; }
-/* awaiting 分支也复用 .pc-goal，所以放大只挂在 .pc-live 里 */
-.pc-live .pc-goal { font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -.1px; }
-.pc-goal { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--ab-ink-2); }
-.pc-paused-tag {
-  border-radius: 999px; background: var(--ab-accent); color: var(--ab-accent-ink);
-  padding: 1px 7px; font-size: 10.5px; font-weight: 600;
-}
-.pc-awaiting { font-size: 20px; font-weight: 650; letter-spacing: -.2px; }
-.pc-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.pc-foot { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ab-ink-2); }
-.pc-total strong { font-variant-numeric: tabular-nums; }
-.pc-hint { margin-left: auto; font-size: 11px; color: var(--ab-ink-3); }
 
 .pc-select {
   flex: 1 1 180px; min-width: 0; height: 28px; padding: 0 8px;
@@ -251,7 +174,7 @@ body.clean .proto-bar { display: none; }
 
 /* 设置 popover */
 .pomo-popover {
-  position: absolute; top: 44px; right: 8px; z-index: 20;
+  position: absolute; top: 38px; right: 12px; z-index: 20;
   width: 240px; padding: 10px 12px;
   background: var(--ab-card); border: 1px solid var(--ab-hairline); border-radius: 10px;
   box-shadow: var(--shadow-panel);

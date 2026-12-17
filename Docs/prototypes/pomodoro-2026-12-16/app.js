@@ -21,7 +21,7 @@
   /* 设置图标：对齐正式应用 SideBar.tsx:345-347 的太阳形 SVG（circle r=3 + 8 道光线） */
   var SUN_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 15a3 3 0 100-6 3 3 0 000 6M4 12h2M18 12h2M12 4v2M12 18v2M6.5 6.5l1.4 1.4M16.1 16.1l1.4 1.4M17.5 6.5l-1.4 1.4M7.9 16.1l-1.4 1.4"/></svg>';
   var COLLAPSE_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
-  /* 圆环内的动作与停止图标：实心 currentColor，颜色由 .pc-ring-action / .pc-ring-stop 给 */
+  /* 胶囊内的动作与停止图标：实心 currentColor，颜色由 .tw-pill-act / .tw-pill-stopicon 给 */
   var PAUSE_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1"/><rect x="13.4" y="5" width="3.6" height="14" rx="1"/></svg>';
   var PLAY_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="currentColor"><path d="M9 6.2v11.6a.8.8 0 0 0 1.22.68l9.3-5.8a.8.8 0 0 0 0-1.36l-9.3-5.8A.8.8 0 0 0 9 6.2z"/></svg>';
   var STOP_SVG = '<svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
@@ -82,11 +82,6 @@
     var total = Math.max(0, Math.ceil((ms || 0) / 1000));
     var m = Math.floor(total / 60), s = total % 60;
     return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
-  }
-  function todayTotal() {
-    var n = 0;
-    state.goals.forEach(function (g) { n += (state.counts[g.id] || 0); });
-    return n;
   }
   function nextRoundNumber(s) { return s.phase === 'longBreak' ? 1 : s.round + 1; }
   function badgeText(s) {
@@ -250,11 +245,7 @@
     showToast('休息结束，随时开始第 ' + nextRound + ' 轮');
   }
 
-  /* ---------------- 渲染：番茄卡 ---------------- */
-  function cardHead() {
-    return '<div class="pc-head"><h3>番茄钟</h3>' +
-      '<button type="button" class="icon-btn" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button></div>';
-  }
+  /* ---------------- 渲染：目标下拉（浮窗空闲条用） ---------------- */
   function goalSelectHTML() {
     var opts = '<option value="">未选择目标</option>';
     state.goals.forEach(function (g) {
@@ -263,64 +254,6 @@
     });
     return '<select class="pc-select" data-role="goal-select" aria-label="选择专注目标">' + opts + '</select>';
   }
-  function renderCard() {
-    var card = $('#pomo-card');
-    var s = state.session;
-    var html = '';
-
-    if (!s) {
-      html += cardHead();
-      html += '<div class="pc-row">' + goalSelectHTML() +
-        '<button type="button" class="btn btn-primary" data-act="start" data-testid="pomodoro-start">开始专注</button></div>';
-      html += '<div class="pc-foot"><span class="pc-total" data-testid="pomodoro-today-total">🍅 今日 <strong>' + todayTotal() + '</strong> 个番茄</span>' +
-        '<span class="pc-hint">只能给未完成的今日目标开新会话</span></div>';
-      card.setAttribute('data-state', 'idle');
-    } else if (s.status === 'awaiting') {
-      html += cardHead();
-      html += '<div class="pc-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</div>';
-      html += '<div class="pc-awaiting">休息结束</div>';
-      html += '<div class="pc-actions">' +
-        '<button type="button" class="btn btn-primary" data-act="next-round" data-testid="pomodoro-next-round">开始第 ' + nextRoundNumber(s) + ' 轮专注</button>' +
-        '<button type="button" class="btn btn-ghost" data-act="stop" data-testid="pomodoro-stop">停止</button></div>';
-      card.setAttribute('data-state', 'awaiting');
-    } else {
-      var isFocus = s.phase === 'focus';
-      var roundText = isFocus
-        ? '第 ' + s.round + ' 轮 / 共 ' + state.settings.roundsPerLongBreak + ' 轮'
-        : (s.phase === 'longBreak' ? '长休' : '短休');
-      var nextHint = isFocus
-        ? '完成后' + (s.round >= state.settings.roundsPerLongBreak
-          ? '长休 ' + state.settings.longMin
-          : '短休 ' + state.settings.shortMin) + ' 分钟'
-        : '休息结束后等你手动开始下一轮';
-      var paused = s.status === 'paused';
-      var ringLabel = paused ? '单击继续，长按 3 秒停止' : '单击暂停，长按 3 秒停止';
-      /* 专注态不渲染标题行：卡片里不出现「番茄钟」字样，齿轮与计时圆环同列放右侧 */
-      html += '<div class="pc-live">';
-      html += '<div class="pc-live-main">';
-      html += '<div class="pc-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</div>';
-      html += '<div class="pc-meta" data-testid="pomodoro-round">';
-      if (paused) html += '<span class="pc-paused-tag">已暂停</span>';
-      html += '<span>' + roundText + '</span><span>' + nextHint + '</span></div>';
-      html += '</div>';
-      /* 圆环首帧就带 --p：renderCard 也会被开关 popover 单独调用，不能等下一次 tick */
-      html += '<div class="pc-live-timer">' +
-        '<button type="button" class="pc-ring" id="pomo-ring" data-testid="pomodoro-toggle" aria-label="' + ringLabel + '" title="' + ringLabel + '">' +
-        '<span class="pc-ring-arc" id="pomo-ring-arc" aria-hidden="true" style="--p:' + progressOf(s).toFixed(4) + '"></span>' +
-        '<span class="pc-ring-hold" data-testid="pomodoro-stop" aria-hidden="true"></span>' +
-        '<span class="pc-ring-face" aria-hidden="true">' +
-        '<span class="pc-ring-time" data-dyn="countdown" data-testid="pomodoro-countdown">' + fmt(s.remainingMs) + '</span>' +
-        '<span class="pc-ring-icon pc-ring-action">' + (paused ? PLAY_SVG : PAUSE_SVG) + '</span>' +
-        '<span class="pc-ring-icon pc-ring-stop">' + STOP_SVG + '</span>' +
-        '</span></button>' +
-        '<button type="button" class="icon-btn pc-gear" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button>' +
-        '</div>';
-      html += '</div>';
-      card.setAttribute('data-state', paused ? 'paused' : (isFocus ? 'focus' : 'break'));
-    }
-    card.innerHTML = html;
-  }
-
   /* ---------------- 渲染：今日目标行 ---------------- */
   function focusCell(g) {
     var s = state.session;
@@ -379,22 +312,23 @@
     '<button type="button" class="btn btn-primary" id="set-close" data-act="set-close">完成</button>' +
     '</div></div>';
 
-  /* 首页与展开浮窗共用同一套目标栏：scope 只决定 id 前缀与是否保留「回看」/番茄卡 */
-  function dailyGoalBarHTML(scope, opts) {
+  /* 首页与展开浮窗共用同一套目标栏：scope 只决定 id 前缀，以及首页是否保留「回看」+ 设置齿轮 */
+  function dailyGoalBarHTML(scope) {
     var head = '<div class="dg-head"><h2>今日目标 <span class="dg-count" id="dg-count-' + scope + '" data-testid="daily-goal-count">' + state.goals.length + '</span></h2>' +
-      (scope === 'home' ? '<span class="dg-viewall" aria-hidden="true">回看</span>' : '') + '</div>';
-    var card = opts && opts.pomoCard
-      ? '<div class="pomo-card-wrap"><div class="pomo-card" id="pomo-card" data-state="idle"></div>' + POPOVER_HTML + '</div>'
-      : '';
+      (scope === 'home'
+        ? '<span class="dg-viewall" aria-hidden="true">回看</span>' +
+          '<button type="button" class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button>'
+        : '') + '</div>';
     var list = '<ul class="dg-list" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML() + '</ul>';
     var add = '<div class="dg-add">' +
       '<input type="text" id="dg-add-' + scope + '" data-scope="' + scope + '" placeholder="添加新目标后回车" aria-label="新目标文本">' +
       '<button type="button" class="btn btn-small" id="dg-addbtn-' + scope + '" data-act="add" data-scope="' + scope + '">添加</button></div>';
-    return head + card + list + add;
+    var popover = scope === 'home' ? POPOVER_HTML : '';
+    return head + list + add + popover;
   }
 
   function renderRows() {
-    $('#dg-bar').innerHTML = dailyGoalBarHTML('home', { pomoCard: true });
+    $('#dg-bar').innerHTML = dailyGoalBarHTML('home');
   }
 
   function addGoal(scope) {
@@ -578,11 +512,9 @@
     var p = progressOf(s);
     var arc = $('#pomo-fab-ring');
     if (arc) arc.style.setProperty('--p', p.toFixed(4));
-    var ringArc = $('#pomo-ring-arc');
-    if (ringArc) ringArc.style.setProperty('--p', p.toFixed(4));
   }
 
-  /* 剩余比例：浮标环与首页圆环共用；暂停时 remainingMs 不动，所以弧也冻结 */
+  /* 剩余比例：浮标环用；暂停时 remainingMs 不动，所以弧也冻结 */
   function progressOf(s) {
     return s.durationMs > 0 ? Math.max(0, Math.min(1, s.remainingMs / s.durationMs)) : 0;
   }
@@ -591,9 +523,8 @@
     /* 重渲染会换掉圆环与胶囊节点：先清长按状态，免得 rAF 或 .is-holding 落在已脱离 DOM 的旧节点上 */
     cancelHold();
     document.documentElement.classList.toggle('dark', state.dark);
-    /* 先渲染目标栏（含番茄卡与设置 popover 容器），再往 #pomo-card 里填内容 */
+    /* 目标栏自带设置 popover 容器 */
     renderRows();
-    renderCard();
     renderWidget();
     renderCompare();
     renderFabs();
@@ -624,15 +555,12 @@
       state.settings[f[1]] = n;
       if (normalize) el.value = String(n);
     });
-    /* 只重渲染卡片（popover 是兄弟节点，输入焦点不受影响） */
-    renderCard();
     renderMemo();
   }
   function toggleSettings() {
     state.settingsOpen = !state.settingsOpen;
     if (state.settingsOpen) fillSettingsInputs();
     $('#settings-popover').hidden = !state.settingsOpen;
-    renderCard();
   }
 
   /* ---------------- 二次确认 ---------------- */
@@ -692,9 +620,9 @@
     renderDynamic();
   }, 250);
 
-  /* ---------------- 首页圆环与胶囊倒计时的按住手势：单击暂停或继续，长按 3 秒停止 ----------------
+  /* ---------------- 胶囊倒计时的按住手势：单击暂停或继续，长按 3 秒停止 ----------------
      指针与键盘共用同一套时长判定；任一时刻只允许一个 activeHold。 */
-  var HOLD_SELECTOR = '#pomo-ring, #pill-timer';
+  var HOLD_SELECTOR = '#pill-timer';
   var activeHold = null;
   var keyboardHandledAt = 0;
 
@@ -769,7 +697,7 @@
     toggleSession();
     /* 重渲染换掉了节点，键盘用户需要把焦点放回新节点 */
     if (hold.source === 'key') {
-      var again = document.getElementById(hold.kind === 'pill' ? 'pill-timer' : 'pomo-ring');
+      var again = document.getElementById('pill-timer');
       if (again && again.focus) again.focus();
     }
   }
@@ -835,12 +763,11 @@
       else if (act === 'add') addGoal(el.getAttribute('data-scope'));
       else if (act === 'set-reset') {
         state.settings = { ...DEFAULT_SETTINGS };
-        fillSettingsInputs(); renderCard(); renderProto(); toast('已恢复默认设置');
+        fillSettingsInputs(); renderProto(); showToast('已恢复默认设置');
       } else if (act === 'set-close') {
         state.settingsOpen = false;
         var pop = document.getElementById('settings-popover');
         if (pop) pop.hidden = true;
-        renderCard();
       }
       return;
     }
@@ -852,11 +779,10 @@
       toggleSession();
       return;
     }
-    /* 点设置 popover 与卡片以外区域时收起 popover */
+    /* 点设置 popover 与设置按钮以外区域时收起 popover */
     if (state.settingsOpen && !e.target.closest('#settings-popover') && !e.target.closest('[data-act="settings"]')) {
       state.settingsOpen = false;
       $('#settings-popover').hidden = true;
-      renderCard();
     }
   });
 
@@ -880,23 +806,26 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    /* 按住圆环或胶囊倒计时时 Esc 只取消长按，不顺手关弹层也不停止会话 */
+    /* 按住胶囊倒计时时 Esc 只取消长按，不顺手关弹层也不停止会话 */
     if (activeHold) { dropHold(); return; }
     if (!$('#confirm-stop').hidden) { hideConfirm(); return; }
-    if (state.settingsOpen) { state.settingsOpen = false; $('#settings-popover').hidden = true; renderCard(); return; }
+    if (state.settingsOpen) { state.settingsOpen = false; $('#settings-popover').hidden = true; return; }
     if (state.chatOpen) { state.chatOpen = false; renderAll(); }
   });
 
   $('#confirm-cancel').addEventListener('click', function () { hideConfirm(); });
   $('#confirm-ok').addEventListener('click', function () { doStop(); });
 
-  /* 浮标：U4 默认点击切到首页（原型内滚动并高亮番茄卡） */
+  /* 浮标：U4 默认点击切到首页（原型内滚动并高亮首页今日目标区） */
   $('#pomo-fab').addEventListener('click', function () {
-    var card = $('#pomo-card');
-    if (card.scrollIntoView) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    card.classList.add('is-flash');
-    setTimeout(function () { card.classList.remove('is-flash'); }, 1200);
-    memoHint('浮标点击 → setView(\'home\')（原型内：滚动并高亮番茄卡，U4）');
+    var bar = $('#dg-bar');
+    if (!bar) return;
+    if (bar.scrollIntoView) bar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    bar.classList.remove('is-flash');
+    void bar.offsetWidth;
+    bar.classList.add('is-flash');
+    setTimeout(function () { bar.classList.remove('is-flash'); }, 1200);
+    memoHint('浮标点击 → setView(\'home\')（原型内：滚动并高亮首页今日目标，U4）');
   });
   $('#chat-fab').addEventListener('click', function () { state.chatOpen = true; renderAll(); });
   $('#chat-close').addEventListener('click', function () { state.chatOpen = false; renderAll(); });
