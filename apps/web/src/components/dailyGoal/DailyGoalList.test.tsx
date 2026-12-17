@@ -203,6 +203,7 @@ describe('DailyGoalList（共享展示组件）', () => {
       onRemove,
     });
     const list = screen.getByTestId('daily-goal-list');
+    expect(list.className).toContain('dg-list');
     expect(list.className).toContain('is-focus');
     const focus = screen.getByTestId('daily-goal-focus-g1');
     expect(focus.className).toContain('dg-focus');

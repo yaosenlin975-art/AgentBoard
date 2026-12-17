@@ -190,7 +190,7 @@ export function DailyGoalList({
       {visible.length === 0 ? (
         <p data-testid="daily-goal-empty" className="m-0 text-xs text-ink-3">{emptyText}</p>
       ) : (
-        <ul data-testid="daily-goal-list" className={`m-0 grid list-none gap-1.5 p-0 ${hasActivePomodoro === true ? 'is-focus' : ''}`}>
+        <ul data-testid="daily-goal-list" className={`dg-list m-0 grid list-none gap-1.5 p-0 ${hasActivePomodoro === true ? 'is-focus' : ''}`}>
           {visible.map((entry) => (
             <DailyGoalRow
               key={entry.id}
