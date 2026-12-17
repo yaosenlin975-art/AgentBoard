@@ -153,6 +153,13 @@ optgroup {
    */
   --ab-ease-rail: cubic-bezier(0.2, 0, 0, 1);
   --ab-dur-rail: 160ms;
+  /*
+   * 看板卡片入位 / 跨列移动（FLIP）：沿用 rail 的 160ms 缓动，只动 transform / opacity。
+   * JS 侧从这套令牌读数（lib/boardMotion），令牌变更不需要改组件。
+   */
+  --ab-dur-board-motion: 160ms;
+  --ab-ease-board-motion: var(--ab-ease-rail);
+  --ab-board-motion-enter-x: -24px;
   --ab-sidebar-expanded: 176px;
   --ab-sidebar-collapsed: 56px;
   --ab-sidebar-overlay: 208px;

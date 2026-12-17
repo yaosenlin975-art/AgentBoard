@@ -27,6 +27,7 @@ import { commitDrop, detectDropCollision, groupByColumn, resolveDrop } from '../
 import { resolveReparent, type ReparentPatch } from '../../lib/reparent';
 import { mapWithConcurrency } from '../../lib/promisePool';
 import { buildIssueTreeFilter } from '../../lib/issueTree';
+import { useBoardMotion } from '../../lib/boardMotion';
 import { Column } from './Column';
 import { IssueCardPreview } from './IssueCard';
 import { useNavStore } from '../../state/navStore';
@@ -99,6 +100,8 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
   const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 卡⑥：onDragOver 闭包里取「当前拖动卡」—— ref 避免 handleDragOver 依赖 activeDrag 导致频繁重建
   const activeDragIdRef = useRef<string | null>(null);
+  // 看板动效测量锚点：只读受影响列的已挂载卡片 rect，不做全量布局扫描。
+  const boardColumnsRef = useRef<HTMLDivElement>(null);
   // P3-14：拖拽沉降冻结的 release（拖拽开始取，结算/取消/卸载时释放）
   const dragFreezeRef = useRef<(() => void) | null>(null);
   useEffect(() => () => { dragFreezeRef.current?.(); }, []);
@@ -155,6 +158,15 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
     queryFn: () => listIssuesApi(workspaceId),
     enabled,
     placeholderData: keepPreviousData,
+  });
+  // 卡片入位 / 跨列移动动效：只在数据层比较同一工作区上一帧的 id -> status 基线，
+  // 提交后对受影响卡片做 FLIP；首次加载 / 切工作区 / placeholder / 拖拽中 / reduce 只建基线。
+  useBoardMotion({
+    workspaceId,
+    issues,
+    placeholder: issuesPlaceholder,
+    containerRef: boardColumnsRef,
+    dragActive: activeDrag !== null,
   });
   useEffect(() => {
     if (error === null) return;
@@ -717,6 +729,7 @@ export function Board({ archived = false, allWorkspacesArchived = false }: {
               max-content 撑到上万像素——列内 overflow-y-auto 就永远没有可滚动溢出，而外层
               overflow-y-hidden 又把超长内容裁掉，表现为「列内滚轮失效」。 */}
           <div
+            ref={boardColumnsRef}
             data-testid="board-columns"
             data-loading={issuesPending ? 'true' : undefined}
             data-placeholder={issuesPlaceholder ? 'true' : undefined}
