@@ -7,8 +7,8 @@
  *   node scripts/check-review-guards.mjs              # 扫描当前仓库；基线外新回归 exit 1
  *   node scripts/check-review-guards.mjs --self-test  # 反例/正例夹具自测 + 打印当前仓库命中状态
  *
- * 存量豁免：scripts/review-guards-baseline.json 显式登记当前 3 处未关闭发现（键 <id>::<相对路径>），
- * 命中基线只输出 WARN 不阻断；基线外命中（或同键计数超出）才 exit 1。
+ * 存量豁免：scripts/review-guards-baseline.json 的 frozen 键为 <id>::<相对路径>；命中基线只 WARN。
+ * 规则实现随架构演进：RW-2 接受胶囊按钮绑定共享 useHoldGesture 的 handlers.onKeyDown；RW-3 改查 PomodoroFocusBlock 圆环按钮与共享 hook 的 event.button 主键过滤。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -103,6 +103,19 @@ function extractButtonRegion(text, marker) {
   return { text: text.slice(openIndex, closeIndex + '</button>'.length), index: openIndex };
 }
 
+/** 取文件里全部成对 <button ...>...</button> 区域（自闭合 button 无键盘/指针语义，跳过）。 */
+function extractButtonRegions(text) {
+  const regions = [];
+  const re = /<button\b/g;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const closeIndex = text.indexOf('</button>', match.index);
+    if (closeIndex === -1) continue;
+    regions.push({ text: text.slice(match.index, closeIndex + '</button>'.length), index: match.index });
+  }
+  return regions;
+}
+
 // ---- RW-1：隐藏测量尺不得 width:auto，须显式 width:max-content ----
 
 function detectRulerWidth(content) {
@@ -135,7 +148,7 @@ function detectRulerWidth(content) {
   return findings;
 }
 
-// ---- RW-2：胶囊倒计时按钮须有 Space/Enter 键盘长按，与指针入口同源 ----
+// ---- RW-2：胶囊倒计时按钮须有 Space/Enter 键盘长按，与指针入口同源（内联实现或共享 useHoldGesture） ----
 
 function detectPillTimerKeyboard(content) {
   const region = extractButtonRegion(content, 'id="pill-timer"');
@@ -145,31 +158,42 @@ function detectPillTimerKeyboard(content) {
   const line = lineOf(content, region.index);
   const keyDown = extractJsxAttr(region.text, 'onKeyDown');
   const keyUp = extractJsxAttr(region.text, 'onKeyUp');
+  const pointerDown = extractJsxAttr(region.text, 'onPointerDown');
   const missing = [];
+
+  // 共享 useHoldGesture 形态：按钮只绑定 <ident>.handlers.onKeyDown，Space/Enter 与 keyup 结算在 hook 内。
+  // 仍要求该 ident 确实是本文件的 useHoldGesture 调用、按钮有同源 onPointerDown，避免「只 import 就放行」。
+  const shared = keyDown === null ? null : /^\s*([A-Za-z_$][\w$]*)\.handlers\.onKeyDown\s*$/.exec(keyDown);
 
   if (keyDown === null) {
     missing.push('缺少 onKeyDown');
+  } else if (shared !== null) {
+    const ident = shared[1];
+    if (!new RegExp(`(?:const|let|var)\\s+${ident}\\s*=\\s*useHoldGesture\\s*\\(`).test(content)) {
+      missing.push(`onKeyDown 绑定 ${ident}.handlers.onKeyDown，但 ${ident} 不是本文件的 useHoldGesture 调用`);
+    }
+    if (!/from\s+['"][^'"]*useHoldGesture['"]/.test(content)) missing.push('缺少 useHoldGesture 导入');
+    if (pointerDown === null) missing.push('共享 useHoldGesture 形态下按钮缺少同源 onPointerDown');
   } else {
     const hasSpace = /key\s*===\s*['"] ['"]/.test(keyDown);
     const hasEnter = /key\s*===\s*['"]Enter['"]/.test(keyDown);
     if (!hasSpace || !hasEnter) missing.push("onKeyDown 未同时处理 Space(' ') 与 Enter");
     if (!/(?:start|begin)PillPress\s*\(/.test(keyDown)) missing.push('onKeyDown 未调用 startPillPress（与指针入口同源的 begin 逻辑）');
-  }
-
-  if (keyUp === null) {
-    missing.push('缺少 onKeyUp（键盘长按抬起时须按同一 finish 逻辑结算）');
-  } else if (!/(?:finish|end)PillPress\s*\(/.test(keyUp)) {
-    missing.push('onKeyUp 未调用 finishPillPress（与指针入口同源的 finish 逻辑）');
+    if (keyUp === null) {
+      missing.push('缺少 onKeyUp（键盘长按抬起时须按同一 finish 逻辑结算）');
+    } else if (!/(?:finish|end)PillPress\s*\(/.test(keyUp)) {
+      missing.push('onKeyUp 未调用 finishPillPress（与指针入口同源的 finish 逻辑）');
+    }
   }
 
   if (missing.length === 0) return [];
   return [{
     line,
-    message: `胶囊倒计时按钮缺少与首页圆环一致的 Space/Enter 键盘长按（180ms 显示 / 3000ms 停止）：${missing.join('；')}`,
+    message: `胶囊倒计时按钮缺少与首页圆环一致的 Space/Enter 键盘长按：${missing.join('；')}`,
   }];
 }
 
-// ---- RW-3：RingButton 指针按下须过滤 event.button（只接受主键 0） ----
+// ---- RW-3：首页圆环按钮主键手势：共享 useHoldGesture 须过滤 event.button（只接受主键 0） ----
 
 function hasButtonGuard(body) {
   return /\b\w+\.button\b\s*(?:!==?|===?)\s*0\b/.test(body) || /\b0\s*(?:!==?|===?)\s*\w+\.button\b/.test(body);
@@ -217,31 +241,47 @@ function pointerExprHasButtonFilter(expr, content) {
   return body !== null && hasButtonGuard(body);
 }
 
-function detectPomodoroPointerButton(content) {
-  const re = /\bonPointerDown\s*=\s*\{/g;
-  const findings = [];
-  let seen = 0;
-  let match;
-  while ((match = re.exec(content)) !== null) {
-    seen += 1;
-    const braceIndex = match.index + match[0].length - 1;
-    const expr = readBalanced(content, braceIndex, '{', '}');
-    const line = lineOf(content, match.index);
-    if (expr === null) {
-      findings.push({ line, message: 'onPointerDown 表达式无法解析，需同步守卫' });
-      continue;
-    }
-    if (!pointerExprHasButtonFilter(expr, content)) {
-      findings.push({
-        line,
-        message: `onPointerDown（${expr.trim().slice(0, 48)}）未过滤 event.button：右键/中键可能误触发暂停切换或长按停止；须检查 event.button === 0`,
-      });
-    }
+function detectPomodoroPrimaryButton(content, extra) {
+  const hookRel = 'apps/web/src/components/pomodoro/useHoldGesture.ts';
+  const hookContent = extra[hookRel] ?? null;
+  const regions = extractButtonRegions(content);
+  const region = regions.find((item) =>
+    extractJsxAttr(item.text, 'onPointerDown') !== null || /\{\s*\.\.\.\s*[A-Za-z_$][\w$]*\s*\}/.test(item.text));
+  if (!region) {
+    return [{ line: 1, message: '找不到带 onPointerDown 的圆环按钮（主键手势入口被改名/移除时需同步守卫）' }];
   }
-  if (seen === 0) {
-    findings.push({ line: 1, message: '找不到 onPointerDown 指针按下处理（入口被改名/移除时需同步守卫）' });
+  const line = lineOf(content, region.index);
+  const pointerDown = extractJsxAttr(region.text, 'onPointerDown');
+  const spread = /\{\s*\.\.\.\s*([A-Za-z_$][\w$]*)\s*\}/.exec(region.text);
+  const missing = [];
+
+  const checkShared = (ident, via) => {
+    const fromHook =
+      new RegExp(`(?:const|let|var)\\s+${ident}\\s*=\\s*useHoldGesture\\s*\\(`).test(content) ||
+      new RegExp(`(?:const|let|var)\\s*\\{[^}]*\\b${ident}\\b[^}]*\\}\\s*=\\s*useHoldGesture\\s*\\(`).test(content);
+    if (!fromHook) missing.push(`${via} 来自 ${ident}，但 ${ident} 不是本文件的 useHoldGesture 结果`);
+    if (hookContent === null) {
+      missing.push('共享 useHoldGesture 源文件缺失，无法确认主键过滤');
+    } else if (!hasButtonGuard(hookContent)) {
+      missing.push('共享 useHoldGesture 缺少 event.button 主键过滤：右键/中键可能误触发暂停切换或长按停止');
+    }
+  };
+
+  if (pointerDown !== null) {
+    const shared = /^\s*([A-Za-z_$][\w$]*)\.handlers\.onPointerDown\s*$/.exec(pointerDown);
+    if (shared !== null) {
+      checkShared(shared[1], `onPointerDown 绑定 ${shared[1]}.handlers.onPointerDown`);
+    } else if (!pointerExprHasButtonFilter(pointerDown, content)) {
+      missing.push('onPointerDown 未过滤 event.button（且未走共享 useHoldGesture）');
+    }
+  } else if (spread !== null) {
+    checkShared(spread[1], `onPointerDown 通过 {...${spread[1]}} 展开`);
+  } else {
+    missing.push('圆环按钮缺少 onPointerDown / {...handlers} 主键手势绑定');
   }
-  return findings;
+
+  if (missing.length === 0) return [];
+  return [{ line, message: `圆环按钮主键手势守卫缺失：${missing.join('；')}` }];
 }
 
 const GUARDS = [
@@ -257,8 +297,11 @@ const GUARDS = [
   },
   {
     id: 'RW-3',
-    file: 'apps/web/src/components/pomodoro/PomodoroPanel.tsx',
-    detect: detectPomodoroPointerButton,
+    file: 'apps/web/src/components/pomodoro/PomodoroFocusBlock.tsx',
+    detect: detectPomodoroPrimaryButton,
+    // 圆环按钮已迁到共享 useHoldGesture；主键过滤落在 hook 内，缺失主文件时不再报 ERROR。
+    optional: true,
+    extraFiles: ['apps/web/src/components/pomodoro/useHoldGesture.ts'],
   },
 ];
 
@@ -267,11 +310,18 @@ function scanRepo(root = ROOT) {
   for (const guard of GUARDS) {
     const full = join(root, guard.file);
     if (!existsSync(full)) {
-      findings.push({ id: guard.id, file: guard.file, line: 1, message: `找不到被检查文件 ${guard.file}` });
+      if (guard.optional !== true) {
+        findings.push({ id: guard.id, file: guard.file, line: 1, message: `找不到被检查文件 ${guard.file}` });
+      }
       continue;
     }
     const content = readFileSync(full, 'utf8').replace(/\r\n/g, '\n');
-    for (const item of guard.detect(content)) {
+    const extra = {};
+    for (const rel of guard.extraFiles ?? []) {
+      const extraFull = join(root, rel);
+      extra[rel] = existsSync(extraFull) ? readFileSync(extraFull, 'utf8').replace(/\r\n/g, '\n') : null;
+    }
+    for (const item of guard.detect(content, extra)) {
       findings.push({ id: guard.id, file: guard.file, line: item.line, message: item.message });
     }
   }
@@ -378,45 +428,71 @@ function runSelfTest() {
         '}} onBlur={() => finishPillPress()}>...</button>',
     },
     {
-      id: 'RW-3',
-      name: 'counterexample-identifier-no-button',
-      expect: true,
-      detect: detectPomodoroPointerButton,
+      id: 'RW-2',
+      name: 'fixed-shared-usehold-gesture-keyboard',
+      expect: false,
+      detect: detectPillTimerKeyboard,
       sample:
-        'const begin = useCallback(() => {\n' +
-        '  if (tokenRef.current !== null) return;\n' +
-        '}, []);\n' +
-        '<button data-testid="pomodoro-toggle" onPointerDown={begin} onPointerUp={() => finish(\'pointer\')} />',
+        "import { useHoldGesture } from '../pomodoro/useHoldGesture';\n" +
+        'const pillHold = useHoldGesture({ holdMs: 1 });\n' +
+        '<button id="pill-timer" type="button" onPointerDown={pillHold.handlers.onPointerDown} onKeyDown={pillHold.handlers.onKeyDown}>...</button>',
+    },
+    {
+      id: 'RW-3',
+      name: 'counterexample-shared-hook-no-button-filter',
+      expect: true,
+      detect: detectPomodoroPrimaryButton,
+      sample: {
+        content:
+          'const { handlers } = useHoldGesture({ holdMs: 1 });\n' +
+          '<button data-testid="pomodoro-toggle" {...handlers}>...</button>',
+        extra: { 'apps/web/src/components/pomodoro/useHoldGesture.ts': 'const onPointerDown = () => {};' },
+      },
+    },
+    {
+      id: 'RW-3',
+      name: 'fixed-shared-hook-with-button-filter',
+      expect: false,
+      detect: detectPomodoroPrimaryButton,
+      sample: {
+        content:
+          "import { useHoldGesture } from './useHoldGesture';\n" +
+          'const { handlers, nodeRef } = useHoldGesture({ holdMs: 1 });\n' +
+          '<button data-testid="pomodoro-toggle" {...handlers}>...</button>',
+        extra: {
+          'apps/web/src/components/pomodoro/useHoldGesture.ts':
+            'const onPointerDown = (event) => { if (event.button !== 0) return; begin(event); };',
+        },
+      },
+    },
+    {
+      id: 'RW-3',
+      name: 'counterexample-inline-no-button-filter',
+      expect: true,
+      detect: detectPomodoroPrimaryButton,
+      sample: '<button data-testid="pomodoro-toggle" onPointerDown={(event) => { begin(event); }}>...</button>',
     },
     {
       id: 'RW-3',
       name: 'fixed-inline-button-filter',
       expect: false,
-      detect: detectPomodoroPointerButton,
+      detect: detectPomodoroPrimaryButton,
       sample:
         '<button data-testid="pomodoro-toggle" onPointerDown={(event) => {\n' +
         '  if (event.button !== 0) return;\n' +
         '  begin();\n' +
-        '}} />',
-    },
-    {
-      id: 'RW-3',
-      name: 'fixed-callback-button-filter',
-      expect: false,
-      detect: detectPomodoroPointerButton,
-      sample:
-        'const begin = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {\n' +
-        '  if (event.button !== 0) return;\n' +
-        '  if (tokenRef.current !== null) return;\n' +
-        '}, []);\n' +
-        '<button data-testid="pomodoro-toggle" onPointerDown={begin} />',
+        '}}>...</button>',
     },
   ];
 
   console.log('self-test fixtures（反例须命中 / 正例须干净）:');
   let failures = 0;
   for (const testCase of cases) {
-    const findings = testCase.detect(testCase.sample);
+    const sample = testCase.sample;
+    const findings = testCase.detect(
+      typeof sample === 'string' ? sample : sample.content,
+      typeof sample === 'string' ? {} : (sample.extra ?? {}),
+    );
     const matched = findings.length > 0;
     if (matched === testCase.expect) {
       if (testCase.expect) console.log(`  MATCHED ${testCase.id} (${testCase.name}) ${findings[0].message}`);
