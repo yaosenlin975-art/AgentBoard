@@ -14,10 +14,11 @@ import {
   focusCountFor,
   badgeText,
   clockText,
+  focusMetaHTML,
+  focusSnapshotFromEl,
   holdDurationFor,
   isBreakPhase,
   nextRoundNumber,
-  parseFlightDataset,
   pillRightText,
   pillTimerAction,
   pillTimerFaceMode,
@@ -706,14 +707,18 @@ describe('通知相位键与不变量', () => {
     expect(restarted.session!.goalId).toBe('g1');
   });
 });
-
 describe('卡 7cb50879：展示 / 下一轮 / 飞行辅助', () => {
-  it('clockText：focus 显示剩余，休息显示已过（向下取整），awaiting 为 00:00', () => {
+
+  it('clockText：focus 显示剩余，休息显示已过（向上取整），awaiting 按相位走', () => {
     expect(clockText(baseSession({ remainingMs: 25 * MIN }))).toBe('25:00');
     expect(clockText(baseSession({ remainingMs: 1499_000 }))).toBe('24:59');
-    expect(clockText(baseSession({ phase: 'shortBreak', durationMs: 5 * MIN, remainingMs: 5 * MIN - 500 }))).toBe('00:00');
-    expect(clockText(baseSession({ phase: 'shortBreak', durationMs: 5 * MIN, remainingMs: 5 * MIN - 1500 }))).toBe('00:01');
+    expect(clockText(baseSession({ phase: 'shortBreak', durationMs: 5 * MIN, remainingMs: 5 * MIN - 500 }))).toBe('00:01');
+    expect(clockText(baseSession({ phase: 'shortBreak', durationMs: 5 * MIN, remainingMs: 5 * MIN - 1500 }))).toBe('00:02');
     expect(clockText(baseSession({ phase: 'longBreak', durationMs: 15 * MIN, remainingMs: 15 * MIN - 61_000 }))).toBe('01:01');
+    // awaiting 按原型 clockText 走相位：休息相位显示完整时长，不再固定归零。
+    expect(
+      clockText(baseSession({ status: 'awaiting', phase: 'shortBreak', durationMs: 5 * MIN, phaseEndsAt: null, remainingMs: 0 })),
+    ).toBe('05:00');
     expect(clockText(baseSession({ status: 'awaiting', phaseEndsAt: null, remainingMs: 0 }))).toBe('00:00');
     expect(clockText(null)).toBe('00:00');
   });
@@ -787,26 +792,47 @@ describe('卡 7cb50879：展示 / 下一轮 / 飞行辅助', () => {
     expect(ringSource(undefined)).toBe('home');
   });
 
-  it('parseFlightDataset 只接受合法字段并带上 source', () => {
+  it('focusMetaHTML：四状态文案与 paused 标签（原型 focusMetaHTML）', () => {
+    expect(focusMetaHTML(baseSession({ phase: 'focus', round: 1 }), DEFAULT_SETTINGS)).toBe(
+      '<span class="dg-rounds">第 1 轮 / 共 4 轮</span><span class="dg-rest">完成后短休 5 分钟</span>',
+    );
+    expect(focusMetaHTML(baseSession({ phase: 'focus', round: 4 }), DEFAULT_SETTINGS)).toContain('完成后结束');
+    expect(focusMetaHTML(baseSession({ phase: 'shortBreak', round: 1 }), DEFAULT_SETTINGS)).toBe(
+      '<span class="dg-rounds">第 1 轮完成 · 短休</span><span class="dg-rest">短休 5 分钟</span>',
+    );
+    expect(focusMetaHTML(baseSession({ phase: 'longBreak', round: 1 }), DEFAULT_SETTINGS)).toBe(
+      '<span class="dg-rounds">第 1 轮完成 · 长休</span><span class="dg-rest">长休 15 分钟</span>',
+    );
+    expect(
+      focusMetaHTML(baseSession({ phase: 'shortBreak', status: 'awaiting', round: 1, phaseEndsAt: null, remainingMs: 0 }), DEFAULT_SETTINGS),
+    ).toBe('<span class="dg-rounds">休息结束 · 第 2 轮待开始</span><span class="dg-rest">随时继续</span>');
+    expect(focusMetaHTML(baseSession({ phase: 'focus', status: 'paused' }), DEFAULT_SETTINGS)).toContain(
+      '<span class="pc-paused-tag">已暂停</span>',
+    );
+  });
+
+  it('focusSnapshotFromEl：读取目标/时间/继续 face/--p，非法回退空值', () => {
     const el = document.createElement('div');
-    el.dataset.phase = 'shortBreak';
-    el.dataset.status = 'running';
-    el.dataset.round = '2';
-    el.dataset.goalId = 'g1';
-    el.dataset.goalText = '写周报';
-    el.dataset.source = 'panel';
-    expect(parseFlightDataset(el)).toEqual({
-      phase: 'shortBreak',
-      status: 'running',
-      round: 2,
-      goalId: 'g1',
-      goalText: '写周报',
-      source: 'panel',
+    const goal = document.createElement('span');
+    goal.className = 'pc-goal';
+    goal.textContent = '写周报大纲';
+    const time = document.createElement('span');
+    time.className = 'pc-ring-time';
+    time.textContent = '24:59';
+    const face = document.createElement('span');
+    face.className = 'pc-ring-continue';
+    const arc = document.createElement('div');
+    arc.className = 'pc-ring-arc';
+    arc.style.setProperty('--p', '0.25');
+    el.append(goal, time, face, arc);
+    expect(focusSnapshotFromEl(el)).toEqual({
+      goal: '写周报大纲',
+      time: '24:59',
+      faceHTML: face.outerHTML,
+      progress: 0.25,
     });
-    el.dataset.phase = 'nope';
-    expect(parseFlightDataset(el)).toBeNull();
-    el.dataset.phase = 'focus';
-    el.dataset.source = 'home';
-    expect(parseFlightDataset(el)!.source).toBe('home');
+    arc.style.setProperty('--p', 'abc');
+    expect(focusSnapshotFromEl(el)!.progress).toBe(0);
+    expect(focusSnapshotFromEl(null)).toEqual({ goal: '', time: '', faceHTML: '', progress: 0 });
   });
 });

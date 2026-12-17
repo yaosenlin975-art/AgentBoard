@@ -1,5 +1,5 @@
 /*
- * 卡 7cb50879：共享番茄钟专注区与往返飞行层。
+ * 卡 7cb50879 / 412ba458：共享番茄钟专注区与往返飞行层。
  * 口径来自 Docs/prototypes/pomodoro-2026-12-16/styles.css（最新原型，优先于旧设计稿）。
  */
 .pc-live { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
@@ -12,9 +12,9 @@
   background: color-mix(in srgb, var(--ab-add) 14%, transparent);
   color: var(--ab-add); font-size: 10.5px; font-weight: 600;
 }
-/* 飞行期间隐藏真实节点（起点或终点），到达/取消时由 hook 移除该 class。 */
-.pc-live.pomodoro-fly-pending,
-.dg-item.pomodoro-fly-pending { visibility: hidden; }
+/* 飞行期间隐藏真实节点：in 隐藏终点 #dg-focus，out 隐藏终点目标行，收尾/取消由 hook 移除。 */
+#dg-focus.is-fly-pending { visibility: hidden; }
+.dg-item.is-fly-target { visibility: hidden; }
 /* 活动会话：行内火焰专注按钮彻底移出布局与 tab 顺序，删除按钮保持可见（原型 styles.css:200）。 */
 .dg-list.is-focus .dg-focus { display: none; }
 
@@ -37,7 +37,7 @@
   transform: translate(var(--tx), var(--ty));
   gap: var(--gap);
   background: var(--ab-card); border-radius: 6px; box-shadow: var(--shadow-fab, 0 8px 24px rgba(31, 27, 22, 0.18));
-  font-family: inherit;
+  font-family: var(--font-sans, inherit);
   transition: --k var(--ab-dur-fly, 320ms) var(--ab-ease);
 }
 .focus-fly-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -53,16 +53,19 @@
   background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
 }
 /* 休息态飞行层同样使用淡绿进度 */
-.focus-fly[data-phase="shortBreak"] .focus-fly-ring,
-.focus-fly[data-phase="longBreak"] .focus-fly-ring {
+.focus-fly.is-rest .focus-fly-ring {
   background: conic-gradient(var(--ab-rest) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+}
+.focus-fly-ring::before {
+  content: ''; position: absolute; inset: calc(var(--rs) * .0625); border-radius: 50%;
+  background: var(--ab-card); box-shadow: inset 0 0 0 1px var(--ab-hairline);
+}
+.focus-fly-time {
+  position: relative; font-size: var(--timefs, 11px); font-weight: 700; color: var(--ab-ink);
+  font-variant-numeric: tabular-nums; letter-spacing: -.2px; opacity: var(--to);
 }
 .focus-fly-face { position: relative; display: grid; place-items: center; color: var(--ab-ink); }
 .focus-fly-face svg { width: 22px; height: 22px; }
-.focus-fly-time {
-  grid-area: 1 / 1; font-size: 11px; font-weight: 700; color: var(--ab-ink);
-  font-variant-numeric: tabular-nums; letter-spacing: -.2px; opacity: var(--to);
-}
 
 /* 计时圆环：64px 外径 / 4px 环带 / 56px 内圈。悬停或聚焦露出动作图标，长按露出危险色累计环 */
 .pc-ring {

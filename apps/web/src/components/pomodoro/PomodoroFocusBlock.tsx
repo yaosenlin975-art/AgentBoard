@@ -6,10 +6,12 @@
 import { useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import {
   clockText,
+  focusMetaHTML,
   ringLabel,
   ringProgress,
   type PomodoroRingSource,
   type PomodoroSession,
+  type PomodoroSettings,
 } from '../../lib/pomodoro';
 import { useHoldGesture } from './useHoldGesture';
 import './pomodoroFocus.css';
@@ -18,11 +20,13 @@ export interface PomodoroFocusBlockProps {
   session: PomodoroSession;
   /** hook 已按 now 派生的剩余时间；休息相位用于计算已过时间。 */
   remainingMs: number;
+  /** 轮次上限与休息分钟数，供 meta 文案使用。 */
+  settings: PomodoroSettings;
   /** 首页 home / 浮窗 panel，决定 id / data-* / testid，保证同屏 id 唯一。 */
   scope?: PomodoroRingSource;
   /** 圆环单击：暂停 / 继续 / 开始下一轮。 */
   onToggle: () => void;
-  /** 圆环长按 1 秒：停止（是否二次确认由调用方决定）。 */
+  /** 圆环长按 1 秒直接停止，无二次确认（DESIGN-NOTES §127）。 */
   onStop: () => void;
   className?: string;
 }
@@ -55,6 +59,7 @@ function StopIcon({ size = 18 }: { size?: number }) {
 export function PomodoroFocusBlock({
   session,
   remainingMs,
+  settings,
   scope = 'home',
   onToggle,
   onStop,
@@ -109,10 +114,7 @@ export function PomodoroFocusBlock({
         <div className="pc-goal" title={session.goalText}>
           {session.goalText}
         </div>
-        <div className="pc-meta" data-testid="pomodoro-round">
-          {session.phase === 'focus' ? `第 ${session.round} 轮专注` : session.phase === 'longBreak' ? '长休' : '短休'}
-          {session.status === 'awaiting' && <span className="pc-paused-tag">休息结束</span>}
-        </div>
+        <div className="pc-meta" data-testid="pomodoro-round" dangerouslySetInnerHTML={{ __html: focusMetaHTML(session, settings) }} />
       </div>
       <button
         type="button"

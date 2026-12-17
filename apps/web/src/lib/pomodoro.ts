@@ -427,35 +427,10 @@ export type PomodoroRingSource = 'home' | 'panel';
 export type PomodoroPillFaceMode = 'countdown' | 'awaiting';
 export type PomodoroTimerAction = 'toggle' | 'next' | 'continue';
 export type PomodoroTimerIconMode = 'pause' | 'play';
-
 export interface PomodoroPhaseState {
   phase: PomodoroPhase;
   status: PomodoroStatus;
   round: number;
-}
-
-export interface PomodoroRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface PomodoroFlightSource extends PomodoroPhaseState {
-  goalId: string;
-  goalText: string;
-}
-
-export interface PomodoroFlightDataset extends PomodoroFlightSource {
-  source: PomodoroRingSource;
-}
-
-function isPomodoroPhase(value: unknown): value is PomodoroPhase {
-  return value === 'focus' || value === 'shortBreak' || value === 'longBreak';
-}
-
-function isPomodoroStatus(value: unknown): value is PomodoroStatus {
-  return value === 'running' || value === 'paused' || value === 'awaiting';
 }
 
 /** 休息相位判断（短休 / 长休）；纯函数，供展示与进度派生共用。 */
@@ -465,22 +440,66 @@ export function isBreakPhase(session: PomodoroSession): boolean {
 
 function formatElapsed(ms: number): string {
   const safe = Number.isFinite(ms) ? Math.max(0, ms) : 0;
-  // 已过时间按整秒向下取整：0-1s 仍显示 00:00，避免休息刚开始就跳到 00:01。
-  const totalSeconds = Math.floor(safe / 1000);
+  // 与 formatCountdown 同口径向上取整：休息刚开始即显示 00:01（原型 fmt）。
+  const totalSeconds = Math.ceil(safe / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${minutes >= 10 ? minutes : `0${minutes}`}:${seconds >= 10 ? seconds : `0${seconds}`}`;
 }
 
+/** 专注区 meta（原型 app.js focusMetaHTML 334-361）：轮次 + 休息说明 + paused 标签。 */
+export function focusMetaHTML(session: PomodoroSession, settings: PomodoroSettings): string {
+  const total = settings.roundsPerLongBreak;
+  const R = Math.max(1, Math.min(session.round, total));
+  let rounds: string;
+  if (session.status === 'awaiting') {
+    rounds = `休息结束 · 第 ${nextRoundNumber(session)} 轮待开始`;
+  } else if (session.phase === 'focus') {
+    rounds = `第 ${R} 轮 / 共 ${total} 轮`;
+  } else if (session.phase === 'longBreak') {
+    rounds = `第 ${R} 轮完成 · 长休`;
+  } else {
+    rounds = `第 ${R} 轮完成 · 短休`;
+  }
+  let rest: string;
+  if (session.status === 'awaiting') {
+    rest = '随时继续';
+  } else if (session.phase === 'focus') {
+    rest = session.round >= total ? '完成后结束' : `完成后短休 ${settings.shortBreakMinutes} 分钟`;
+  } else if (session.phase === 'longBreak') {
+    rest = `长休 ${settings.longBreakMinutes} 分钟`;
+  } else {
+    rest = `短休 ${settings.shortBreakMinutes} 分钟`;
+  }
+  const paused = session.status === 'paused' ? '<span class="pc-paused-tag">已暂停</span>' : '';
+  return `<span class="dg-rounds">${rounds}</span><span class="dg-rest">${rest}</span>${paused}`;
+}
+
+/** 飞行快照（原型 app.js focusSnapshot 481-495）：目标文本 / 时间 / continue 面 / 进度。 */
+export interface PomodoroFlightSnapshot {
+  goal: string;
+  time: string;
+  faceHTML: string;
+  progress: number;
+}
+
+export function focusSnapshotFromEl(el: HTMLElement | null | undefined): PomodoroFlightSnapshot {
+  const goal = el?.querySelector<HTMLElement>('.pc-goal')?.textContent?.trim() ?? '';
+  const time = el?.querySelector<HTMLElement>('.pc-ring-time')?.textContent?.trim() ?? '';
+  const faceHTML = el?.querySelector<HTMLElement>('.pc-ring-continue')?.outerHTML ?? '';
+  const raw = el?.querySelector<HTMLElement>('.pc-ring-arc')?.style.getPropertyValue('--p').trim() ?? '';
+  const progress = Number(raw);
+  return { goal, time, faceHTML, progress: Number.isFinite(progress) ? progress : 0 };
+}
+
 /**
- * 圆环 / 胶囊统一时钟文案：
- * - 休息相位显示已过时间（durationMs - remainingMs，向下取整）；
+ * 圆环 / 胶囊统一时钟文案（原型 app.js clockText 88-104）：
+ * - 休息相位显示已过时间（durationMs - remainingMs，向上取整）；
  * - 其他相位显示剩余时间（formatCountdown 向上取整）；
- * - awaiting 归零。
+ * - awaiting 按相位走，休息相位显示完整时长；pillRightText 才固定「休息结束」。
  */
 export function clockText(session: PomodoroSession | null | undefined): string {
   if (session === null || session === undefined) return formatCountdown(0);
-  if (session.status === 'awaiting') return formatCountdown(0);
   if (isBreakPhase(session)) {
     return formatElapsed(Math.max(0, session.durationMs - session.remainingMs));
   }
@@ -567,25 +586,4 @@ export function ringSource(dataset: DOMStringMap | undefined): PomodoroRingSourc
 export function holdDurationFor(el: HTMLElement | null | undefined): number {
   const raw = Number(el?.dataset?.holdSeconds);
   return Number.isFinite(raw) && raw > 0 ? raw : 1;
-}
-
-/**
- * 解析飞行层需要的 dataset。非法字段整体回 null：
- * source 只接受 home/panel，phase/status/round 也要合法，goalId/goalText 必须是非空字符串。
- */
-export function parseFlightDataset(el: HTMLElement | null | undefined): PomodoroFlightDataset | null {
-  if (!el) return null;
-  const dataset = el.dataset as DOMStringMap;
-  const source = dataset.source;
-  const phase = dataset.phase;
-  const status = dataset.status;
-  const round = Number(dataset.round);
-  const goalId = dataset.goalId;
-  const goalText = dataset.goalText;
-  if (source !== 'home' && source !== 'panel') return null;
-  if (!isPomodoroPhase(phase) || !isPomodoroStatus(status)) return null;
-  if (!Number.isInteger(round) || round <= 0) return null;
-  if (typeof goalId !== 'string' || goalId === '') return null;
-  if (typeof goalText !== 'string' || goalText === '') return null;
-  return { source, phase, status, round, goalId, goalText };
 }
