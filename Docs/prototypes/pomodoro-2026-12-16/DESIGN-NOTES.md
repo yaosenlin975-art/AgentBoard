@@ -10,9 +10,9 @@
 
 | 文件 | 行数 | 大小 | 职责 |
 | --- | --- | --- | --- |
-| `index.html` | 183 | 10009 字节 | 页面骨架：控制条、主窗口（首页今日目标区 `#dg-bar`）、桌面浮窗区、圆环/胶囊对照块、确认弹层、系统通知示意 |
-| `styles.css` | 521 | 24749 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页今日目标区与头部设置按钮、浮窗条、控制条 |
-| `app.js` | 878 | 43758 字节 | 状态机、渲染、计时、圆环与胶囊倒计时共用的按住手势引擎；普通 `defer` 脚本，单 IIFE |
+| `index.html` | 183 | 10072 字节 | 页面骨架：控制条、主窗口（首页今日目标区 `#dg-bar`）、桌面浮窗区、圆环/胶囊对照块、确认弹层、系统通知示意 |
+| `styles.css` | 576 | 27593 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页专注区（`.pc-live` / `.pc-ring`）与头部设置按钮、浮窗条、控制条 |
+| `app.js` | 929 | 46752 字节 | 状态机、渲染、计时、首页专注区与胶囊倒计时共用的按住手势引擎；普通 `defer` 脚本，单 IIFE |
 | `DESIGN-NOTES.md` | 本文件 | 本文件 | 对照说明、U 表、偏差与简化 |
 
 ## 1. 控制条（非产品 UI，`?clean=1` 隐藏）
@@ -21,23 +21,24 @@
 | --- | --- | --- |
 | 场景 | 未开始 / 专注中 / 暂停 / 短休 / 长休 / 休息结束 | 直接摆出对应会话状态（`applyScene`，app.js:117）；切换会顺手把展开态收起（`state.expanded=false`，app.js:119） |
 | 目标文本 | 短 / 常规 / 超长 | 改 `g1` 文本，用于胶囊宽度演示 |
-| 进行中 | 进行中 0 / 进行中 3 | 切 `state.inProgressCount`，验证圆环显示/隐藏（默认 0；app.js:866） |
-| 显隐 | 主窗可见 · 无会话 / 主窗可见 · 有会话 / 主窗最小化 · 有会话 / 主窗最小化 · 无会话 | 演示浮窗可见规则（见 §8；app.js:848） |
-| 加速 | 1× / 60× / 600× | 只缩放 tick 步长，便于看相位切换，非产品 UI（app.js:858） |
-| 其它 | 展开浮窗 / 深色 | 切浮窗展开态（`toggleExpanded`，app.js:607/870）；切亮/暗令牌（app.js:871） |
-| 提示条 | `#memo` | 显示当前动作对应的设计口径（3.6 秒后消失，`renderMemo` app.js:488） |
+| 进行中 | 进行中 0 / 进行中 3 | 切 `state.inProgressCount`，验证圆环显示/隐藏（默认 0；app.js:915） |
+| 显隐 | 主窗可见 · 无会话 / 主窗可见 · 有会话 / 主窗最小化 · 有会话 / 主窗最小化 · 无会话 | 演示浮窗可见规则（见 §8；`visKey` app.js:522） |
+| 加速 | 1× / 60× / 600× | 只缩放 tick 步长，便于看相位切换，非产品 UI（app.js:909） |
+| 其它 | 展开浮窗 / 深色 | 切浮窗展开态（`toggleExpanded` app.js:658 / 按钮 app.js:921）；切亮/暗令牌（app.js:922） |
+| 提示条 | `#memo` | 显示当前动作对应的设计口径（3.6 秒后消失，`renderMemo` app.js:536） |
 
 场景按钮摆出的初值：`paused` 冻结在时长的 62%，`shortBreak` / `longBreak` 从 60% 起跑，`awaiting` 视为短休刚结束（下一轮第 2 轮），其余场景 `counts.g1 = 0`。
 
 ## 2. 今日目标栏：首页与展开浮窗共用
 
-- 渲染入口只有一个：`dailyGoalBarHTML(scope)`（app.js:316）。`scope='home'` 时头部为「今日目标 + 数量」→「回看」→ 设置齿轮，末尾追加设置 popover；`scope='panel'` 时头部只有标题与计数，不渲染回看、齿轮与 popover。两者共用同一个 `goalRowsHTML()` 行列表、添加输入与「添加」按钮。
-- 头部结构（app.js:317-321）：`<h2>今日目标 <span class="dg-count">` + `scope==='home'` 时的 `<span class="dg-viewall">回看</span>`（`margin-left:auto` 顶到右侧，styles.css:167）+ `<button class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded aria-label="番茄钟设置" title="番茄钟设置">` + `SUN_SVG`。齿轮在「回看」右侧。
+- 渲染入口只有一个：`dailyGoalBarHTML(scope)`（app.js:363）。`scope='home'` 时头部为「今日目标 + 数量」→「回看」→ 设置齿轮，末尾追加设置 popover；`scope='panel'` 时头部只有标题与计数，不渲染回看、齿轮与 popover。两者共用同一个 `goalRowsHTML()` 行列表、添加输入与「添加」按钮。
+- 专注区插槽：`scope='home'` 且 `state.session && state.session.phase === 'focus'`（running / paused 都算）时，在头部与列表之间插入 `focusBlockHTML()`（app.js:327）；`idle` / `shortBreak` / `longBreak` / `awaiting` 与 `scope='panel'` 一律不渲染。
+- 头部结构（app.js:363-368）：`<h2>今日目标 <span class="dg-count\">` + `scope==='home'` 时的 `<span class="dg-viewall">回看</span>`（`margin-left:auto` 顶到右侧，styles.css:167）+ `<button class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded aria-label="番茄钟设置" title="番茄钟设置">` + `SUN_SVG`。齿轮在「回看」右侧。
 - 设置 popover（`POPOVER_HTML` app.js:302；容器 `.pomo-popover#settings-popover`）：四输入 `set-focus` / `set-short` / `set-long` / `set-rounds`、`data-act="set-reset"` 恢复默认、`data-act="set-close"` 完成。`home` 末尾把它作为目标栏最后一段；`.home-daily-goal` 设 `position: relative`（styles.css:155），popover 以 `top:38px; right:12px` 锚在头部齿轮下方（styles.css:176-177）。
 - 行结构（`goalRowHTML`，app.js:276）：`checkbox.dg-check` + 可编辑 `input.dg-text` + 超时标签 `.dg-overdue`（条件渲染）+ 今日番茄计数 `.dg-count-pill`（`🍅 N`）+ 火焰专注按钮 `.dg-focus` + 垃圾桶删除按钮 `.dg-del`。
 - 计数标题：`今日目标 <span class="dg-count">`，数字为 `state.goals.length`；首页另有「回看」，浮窗没有。
-- 添加：`input#dg-add-<scope>` + `button#dg-addbtn-<scope>`，回车或点「添加」都调 `addGoal(scope)`（app.js:334）；新目标 `overdueDays=0`、未完成，排到未完成组末尾。
-- 浮窗展开面板由 `panelHTML()`（app.js:427）调用 `dailyGoalBarHTML('panel')`（app.js:434），不再有旧版「超时 删除」文字行或 `.dg-text-static` 行。
+- 添加：`input#dg-add-<scope>` + `button#dg-addbtn-<scope>`，回车或点「添加」都调 `addGoal(scope)`（app.js:382）；新目标 `overdueDays=0`、未完成，排到未完成组末尾。
+- 浮窗展开面板由 `panelHTML()`（app.js:475）调用 `dailyGoalBarHTML('panel')`（app.js:482），不再有旧版「超时 删除」文字行或 `.dg-text-static` 行。
 
 ## 3. 默认目标数据与超时阶梯
 
@@ -67,24 +68,26 @@
 
 ## 5. 首页头部与设置入口
 
-- 首页不再有番茄钟卡片：`index.html` 的 `#dg-bar` 由 `dailyGoalBarHTML('home')` 渲染成「头部 + 列表 + 添加 + 设置 popover」，没有 `#pomo-card`、没有卡片内的圆环/目标下拉/开始专注/今日番茄总数。这些元素已从 `app.js` 删除（原 `cardHead` / `renderCard`），首页专注进行中的状态由浮窗胶囊与展开面板呈现。
+- 首页不再有番茄钟卡片：`index.html` 的 `#dg-bar` 由 `dailyGoalBarHTML('home')` 渲染成「头部 + 专注区（仅 focus 相位）+ 列表 + 添加 + 设置 popover」，没有 `#pomo-card`、没有卡片标题 / 目标下拉 / 开始专注 / 今日番茄总数 / 提示文案（原 `cardHead` / `renderCard` 已删除）。
+- 专注区结构（`focusBlockHTML`，app.js:327-351）：`.pc-live` 内左侧 `.pc-live-main` = `.pc-goal`（22px / 650 / 单行省略 / 带 `title`）+ `.pc-meta`（`第 N 轮 / 共 M 轮`、`完成后短休 X 分钟` 或 `完成后结束`，暂停时加 `.pc-paused-tag`「已暂停」）；右侧 `#pomo-ring.pc-ring`（`data-testid="pomodoro-toggle"`，64×64）内含 `#pomo-ring-arc`、`[data-testid="pomodoro-stop"]`、`[data-testid="pomodoro-countdown"][data-dyn="countdown"]` 与暂停/播放、停止图标。齿轮不在专注区里。
+- 专注区样式只恢复容器与圆环所需部分（styles.css:248-300）：`.pc-live` / `.pc-live-main` / `.pc-goal` / `.pc-meta` / `.pc-paused-tag` / `.pc-ring*`；未恢复 `.pc-head` / `.pc-row` / `.pc-foot` / `.pc-total` / `.pc-hint` / `.pc-awaiting` / `.pc-actions`。
 - 设置齿轮保留全部可访问属性：`data-act="settings"`、`data-testid="pomodoro-settings-open"`、`aria-haspopup="dialog"`、`aria-expanded`、`aria-label="番茄钟设置"`、`title="番茄钟设置"`，图标仍是 `SUN_SVG`（app.js:22）。
-- 打开：`toggleSettings()`（app.js:560）切 `hidden` 并 `fillSettingsInputs()`；关闭：完成按钮、Escape、或点 popover 与齿轮以外区域（app.js:783）。
-- 输入：`input` 事件即时 `readSettingsInputs(false)`（app.js:549），只更新 `state.settings` 与 `renderMemo()`，不重建 popover，焦点不丢；`change` 时 `readSettingsInputs(true)` 归一化并回写（app.js:796）。
-- 恢复默认：`state.settings = { ...DEFAULT_SETTINGS }` → `fillSettingsInputs()` → `renderProto()` → `showToast('已恢复默认设置')`（app.js:764-766）。
+- 打开：`toggleSettings()`（app.js:611）切 `hidden` 并 `fillSettingsInputs()`；关闭：完成按钮、Escape、或点 popover 与齿轮以外区域（app.js:834）。
+- 输入：`input` 事件即时 `readSettingsInputs(false)`（app.js:599），更新 `state.settings`、`renderFocusBlock()`（只换专注区，用于刷新休息提示）与 `renderMemo()`，不重建目标列表与 popover，焦点不丢；`change` 时 `readSettingsInputs(true)` 归一化并回写。
+- 恢复默认：`state.settings = { ...DEFAULT_SETTINGS }` → `fillSettingsInputs()` → `renderProto()` → `showToast('已恢复默认设置')`（app.js:815-817）。
 
 ## 6. 浮窗圆环与「进行中任务数」
 
-- `state.inProgressCount` 为可变的演示状态，默认 0；控制条「进行中 0 / 进行中 3」切换（app.js:866）。
-- 可见规则（`ringVisible`，app.js:454）：无会话（非番茄钟模式）始终显示圆环与数字；有会话且计数为 0 时圆环与数字都不渲染，不留占位。
-- 数字与圆环描边同属 `.tw-ring` 居中容器（`ringHTML`，app.js:345），不会跑到圆环外侧。
-- 胶囊宽度测量 `measurePill(..., showRing)`（app.js:358）与实际渲染一致：隐藏圆环时尺子不量圆环宽度。
+- `state.inProgressCount` 为可变的演示状态，默认 0；控制条「进行中 0 / 进行中 3」切换（app.js:915）。
+- 可见规则（`ringVisible`，app.js:502）：无会话（非番茄钟模式）始终显示圆环与数字；有会话且计数为 0 时圆环与数字都不渲染，不留占位。
+- 数字与圆环描边同属 `.tw-ring` 居中容器（`ringHTML`，app.js:393），不会跑到圆环外侧。
+- 胶囊宽度测量 `measurePill(..., showRing)`（app.js:406）与实际渲染一致：隐藏圆环时尺子不量圆环宽度。
 - 非番茄钟的对照圆环与无会话浮窗都显示 0。
 
 ## 7. 浮窗条（展开面板里的目标下拉与开始专注）
 
-- `panelHTML()`（app.js:427）在头部下方渲染 `.pomodoro-strip`（app.js:433）：无会话时 `stripIdleHTML()` = `goalSelectHTML()`（`.pc-select` 目标下拉）+「开始专注」按钮（`data-testid="pomodoro-start"`，app.js:407-408）；有会话时 `stripSessionHTML()`（app.js:410）按相位渲染目标、倒计时/「休息结束」、轮次与暂停/继续/停止/下一轮。
-- `.pc-select` 样式保留在 styles.css:169，浮窗条内复用 `.pomodoro-strip .pc-select`（styles.css:491）；目标下拉变更写 `state.selectedGoalId`（app.js:792）。
+- `panelHTML()`（app.js:475）在头部下方渲染 `.pomodoro-strip`（app.js:481）：无会话时 `stripIdleHTML()` = `goalSelectHTML()`（`.pc-select` 目标下拉，app.js:249/455）+「开始专注」按钮（`data-testid="pomodoro-start"`，app.js:455-456）；有会话时 `stripSessionHTML()`（app.js:458）按相位渲染目标、倒计时/「休息结束」、轮次与暂停/继续/停止/下一轮。
+- `.pc-select` 样式保留在 styles.css:169，浮窗条内复用 `.pomodoro-strip .pc-select`（styles.css:546）；目标下拉变更写 `state.selectedGoalId`（app.js:843）。
 - 浮窗可见性由 §8 决定：主窗可见且无会话时浮窗不渲染，此时展开面板也不存在，属既有显隐规则，不是条被删除。
 
 ## 8. 浮窗可见规则（§15 第 4 组）
@@ -96,7 +99,7 @@
 | 最小化 | 有 | 有 | 胶囊 |
 | 最小化 | 无 | 遮罩 | 无 |
 
-判定式：`visible = !!session || mainMinimized`（`renderWidget` app.js:443-451），对应原生 `task_widget_visible = boot_ok && !quitting && (pomodoro_active || !main_visible || main_minimized)`。
+判定式：`visible = !!session || mainMinimized`（`renderWidget` app.js:491-499），对应原生 `task_widget_visible = boot_ok && !quitting && (pomodoro_active || !main_visible || main_minimized)`。
 
 ## 9. 图标来源
 
@@ -113,16 +116,16 @@
 | U3 | `paused` 胶囊显示冻结的 `mm:ss` + 徽标「暂停」 | 体现 | 同上 |
 | U4 | 浮标点击 `setView('home')` | 体现（示意） | 原型内滚动并高亮首页今日目标区 `#dg-bar`（`.is-flash`，app.js:820-829），memo 注明真实行为 |
 | U5 | 会话面板打开时番茄浮标不渲染 | 体现 | `renderFabs`（app.js:467） |
-| U6 | 设置入口为首页今日目标栏头部齿轮 popover | 体现 | 四输入 + 恢复默认 + 完成；popover 是目标栏最后一段，`.home-daily-goal` 为定位上下文，输入只 `renderMemo()` 不重建 |
+| U6 | 设置入口为首页今日目标栏头部齿轮 popover | 体现 | 四输入 + 恢复默认 + 完成；popover 是目标栏最后一段，`.home-daily-goal` 为定位上下文，输入只 `renderFocusBlock()` + `renderMemo()`，不重建目标列表与 popover |
 | U7 | 全局唯一会话 | 体现 | 有会话时其它行「专注」禁用 |
 | U8 | 专注结束自动进休息，不确认 | 体现 | `completePhase` 直接切休息 |
-| U9 | 专注相位停止需二次确认，休息/awaiting 直接停 | 体现（范围收窄） | 展开条停止按钮走 `requestStop` + `#confirm-stop`；胶囊倒计时长按满 3 秒直接 `doStop()`，不弹确认、不涨番茄数。首页圆环已移除，`HOLD_SELECTOR` 只剩 `#pill-timer`（app.js:625） |
+| U9 | 专注相位停止需二次确认，休息/awaiting 直接停 | 体现（范围收窄） | 展开条停止按钮走 `requestStop` + `#confirm-stop`；首页专注区圆环与胶囊倒计时共用手势，`HOLD_SELECTOR = '#pomo-ring, #pill-timer'`（app.js:676），长按满 3 秒直接 `doStop()`，不弹确认、不涨番茄数 |
 | U10 | 会话中目标被勾选完成，会话继续 | 体现 | `toggleGoal` 保留会话并给 memo |
 | U11 | 删除目标的计数保留到 60 天裁剪 | 不体现 | 属存储层，原型无持久化 |
 | U12 | macOS 不纳入验收 | 不体现 | 原型按 Windows 桌面壳演示 |
 | U13 | 浏览器版无胶囊浮窗 | 不体现 | 原型为桌面壳场景 |
 | U14 | 不做键盘快捷键 | 体现 | 只保留 Escape 关浮层与面板 |
-| U15 | 首页显示今日总番茄数 | 不体现（已移除） | 原番茄卡的「今日番茄总数」随卡片删除；今日计数仍在每行 `.dg-count-pill` 体现 |
+| U15 | 首页显示今日总番茄数 | 不体现（已移除） | 原番茄卡的「今日番茄总数」随卡片删除；专注相位改为目标栏内 `.pc-live` 专注区（当前目标 + 64px 圆环），今日计数仍在每行 `.dg-count-pill` 体现 |
 | U16 | capability remote 端口沿用 8787 | 不体现 | 实现风险，原型无关 |
 
 ## 11. 与设计文档的偏差与理由
@@ -131,10 +134,10 @@
 2. **目标文本长度切换会同步改 `session.goalText`**。理由：让胶囊宽度演示跟手。真实实现用文本快照，改目标文本不影响胶囊。原型里手动编辑目标行文本仍遵守快照口径，只给 memo 提示。
 3. **`awaiting` 时番茄浮标内圈显示「待开始」**，不是 `00:00`。理由：与 U2 胶囊口径一致。内圈字号 9px，因为 32px 内圈放不下 10px 的三字「待开始」。
 4. **多加了第 4 个显隐按钮「主窗最小化 · 无会话」**。理由：§15 只列 3 种组合，但原生判定式是 `pomodoro_active || !main_visible || main_minimized`，多出的组合会影响圆环是否显示，需要单独演示。
-5. **设置弹层改用 `hidden` 属性显隐，并作为首页目标栏的最后一段**。理由：`hidden` 比 `.hidden{display:none}` 更语义化；popover 锚在 `.home-daily-goal`（`position: relative`）内，输入时只 `renderMemo()`，重渲染设置内容不会打断输入。
+5. **设置弹层改用 `hidden` 属性显隐，并作为首页目标栏的最后一段**。理由：`hidden` 比 `.hidden{display:none}` 更语义化；popover 锚在 `.home-daily-goal`（`position: relative`）内，输入时只 `renderFocusBlock()` + `renderMemo()`，不重建目标列表与 popover，不会打断输入。
 6. **键盘 Enter/Escape 走 keydown，且长按期间 Esc 只取消长按**。理由：U14 明确不做快捷键；但输入框回车添加、Escape 关浮层是基础可达性，且长按倒计时按 Esc 不应顺手关掉弹层。
 7. **长按期间失焦/窗口 blur 只取消手势**。理由：避免切窗口时误触发 3 秒停止；视觉保持「按住才累计」。
-8. **圆环/胶囊倒计时共用同一套按住手势引擎**（`beginHold` app.js:653 / `stepHold` app.js:672 / `endHold` app.js:693 / `.is-holding` / `--hold`）。理由：两处视觉与交互完全一致，避免两套实现漂移。首页圆环移除后，`HOLD_SELECTOR` 收敛为 `#pill-timer`，长按只作用于胶囊倒计时。
+8. **圆环/胶囊倒计时共用同一套按住手势引擎**（`beginHold` app.js:704 / `stepHold` app.js:723 / `endHold` app.js:744 / `.is-holding` / `--hold`）。理由：两处视觉与交互完全一致，避免两套实现漂移。首页专注区圆环与胶囊共用，`HOLD_SELECTOR = '#pomo-ring, #pill-timer'`；键盘松手按 `hold.kind` 把焦点放回 `pomo-ring` 或 `pill-timer`。
 9. **超时阶梯与「超时」标签为原型演示数据**：`overdueDays` 只存在于原型 `state.goals`，用来摆出 0/3/6/10/15 天五档；正式应用的阶梯口径以设计文档与 `DailyGoalList.tsx` 为准。
 
 ## 12. 简化 / 不做的
@@ -143,7 +146,7 @@
 - 新增目标入口：原型提供添加输入与「添加」按钮（演示用，`addGoal`）；设计文档「不做新增目标入口」的结论以正式应用为准。
 - 设置四档为专注/短休/长休/轮数，间距用 `.pop-row`；无「跳过休息」「自动开始下一轮」等额外开关。
 - 胶囊的长按累计环、长按停止为原型自建（RW-2 只覆盖 `apps/**`，见 §13 与审查回写记录）。
-- 首页不再有番茄钟卡片，故没有卡片内的「开始专注 / 停止」主按钮切换。
+- 首页不再有番茄钟卡片，故没有卡片内的「开始专注 / 停止」主按钮切换；专注相位的当前目标与 64px 圆环改为目标栏内的 `.pc-live` 专注区（见 §5）。
 
 ## 13. 视觉来源（对齐生产代码）
 
@@ -157,7 +160,7 @@
 ## 14. 键盘 / 长按引擎 / 长按与上键
 
 - 键盘长按：Space/Enter `keydown`（非重复）→ `beginHold(kind,'key')`，`keyup` → `endHold(true)`。
-- `Escape` 在 `keydown` 处理，优先级：取消长按 → 关确认层 → 关设置 popover → 关会话面板（app.js:808 起）。
+- `Escape` 在 `keydown` 处理，优先级：取消长按 → 关确认层 → 关设置 popover → 关会话面板（app.js:858 起）。
 - 其余按键（Tab/方向键）不拦；`keyup` 的 `allowToggle` 只给 Space/Enter，Ref 明确写「U14 不新增快捷键，只补指针之外的可达等价路径」。
 - 长按累计进度用 rAF 直写 `--hold`，满 3 秒直接 `doStop()`；250ms 内松手算单击，250ms-3s 之间松手只取消。
 - 长按 hint 用 `hidden` 显隐，避免打断按住手势（Ref 明确该 hint 不接指针）。
@@ -166,14 +169,13 @@
 ## 15. 本轮验证结论
 
 - `node --check Docs/prototypes/pomodoro-2026-12-16/app.js` 通过；`git diff --check` 无空白错误。
-- 无头 Edge（Edg/159.0.4402.55，`--headless=new` + CDP 9222）短 DOM 核对，脚本带 30 秒看门狗：
-  - 默认 6 行顺序 `g1..g6`，`data-overdue-level` = `0,1,2,3,4,0`，`data-done` = `false,false,false,false,false,true`。
-  - `#pomo-card` 数量 0；`.pc-live` / `#pomo-ring` 数量 0（首页番茄卡与首页圆环均已移除）。
-  - 头部「回看」`.dg-viewall` 的 x=690，设置齿轮 `.dg-settings` 的 x=722，齿轮在回看右侧；`data-testid=pomodoro-settings-open`、`aria-label=番茄钟设置` 保留。
-  - 点齿轮：popover `hidden=false`，四输入初值 `25,5,15,4`；输入 `set-focus=33` 后 `document.activeElement` 仍是 `set-focus`（输入不被打断）；点外部区域 popover 关闭；Escape 关闭；恢复默认后 `set-focus` 回到 25、无未捕获异常。
-  - 点行内火焰按钮 `daily-goal-focus-g2`：该行 `data-active=true`，按钮不禁用，会话开始。
-  - 展开浮窗（`#btn-expanded`）：`.dg-settings` 与 `.dg-viewall` 均不在面板内，行数 6。
-  - 场景切换 `awaiting` / `shortBreak` 均无 console error、无未捕获异常；展开后浮窗条分别出现「休息结束 + 开始第 2 轮 + 停止」与倒计时 + 暂停/继续/停止。
-  - 主窗最小化 · 无会话 + 展开：浮窗条出现 `.pc-select` 与 `pomodoro-start`（idle 目标下拉与「开始专注」保留）。
-  - 首页浮标 `#pomo-fab` 点击不抛错，`#dg-bar` 获得 `.is-flash` 高亮。
+- 无头 Edge（Edg/159.0.4402.55，`--headless=new` + CDP 9222）短 DOM 核对，脚本带 30 秒看门狗，结果 ALL_PASS、console error 0：
+  - 未开始：`#dg-focus` 与 `#pomo-ring` 均为 0；齿轮存在且 x=722，在「回看」x=690 右侧。
+  - 专注中：`#dg-focus` 出现，`.pc-goal` = 写周报大纲，`.pc-meta` =「第 1 轮 / 共 4 轮完成后短休 5 分钟」；`#pomo-ring` 64×64，内含 `#pomo-ring-arc`、`[data-testid=pomodoro-stop]`、`[data-testid=pomodoro-countdown][data-dyn=countdown]`；专注区内无齿轮；`aria-label=暂停专注`。
+  - 悬停圆环：`.pc-ring-time` opacity 0、`.pc-ring-action` opacity 1。
+  - 单击圆环：出现 `.pc-paused-tag`「已暂停」、`aria-label=继续专注`；再单击恢复「暂停专注」。
+  - 长按圆环 3 秒：直接停止回未开始，`#dg-focus` / `#pomo-ring` 均消失。
+  - `shortBreak` / `longBreak` / `awaiting`：均无 `#dg-focus` / `#pomo-ring`。
+  - 展开浮窗（短休场景）：`#dg-count-panel` 存在，`.dg-settings` / `.dg-viewall` / `#dg-focus` 均不在面板内，行数 6。
+  - 设置：打开后改 `set-short=9`，`document.activeElement` 仍是 `set-short`，`.dg-rest` 变为「完成后短休 9 分钟」，`#dg-focus` 与 popover 仍在。
 - 真实浏览器目视验收（截图/布局细节）由主会话执行，本节只覆盖脚本可断言项。

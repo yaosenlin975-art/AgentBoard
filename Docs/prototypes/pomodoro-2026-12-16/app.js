@@ -100,17 +100,17 @@
   /* ---------------- 会话构造与推进（对应 §6.3 T1-T9） ---------------- */
   function makeFocusSession(goal, round) {
     var dur = state.settings.focusMin * 60000;
-    return { goalId: goal.id, goalText: goal.text, phase: 'focus', status: 'running', round: round, durationMs: dur, remainingMs: dur };
+    return { goalId: goal.id, goalText: goal.text, phase: 'focus', status: 'running', round: round, totalRounds: state.settings.roundsPerLongBreak, durationMs: dur, remainingMs: dur };
   }
   function makeBreakSession(goalId, goalText, phase, round) {
     var mins = phase === 'longBreak' ? state.settings.longMin : state.settings.shortMin;
     var dur = mins * 60000;
-    return { goalId: goalId, goalText: goalText, phase: phase, status: 'running', round: round, durationMs: dur, remainingMs: dur };
+    return { goalId: goalId, goalText: goalText, phase: phase, status: 'running', round: round, totalRounds: state.settings.roundsPerLongBreak, durationMs: dur, remainingMs: dur };
   }
   function demoSession() {
     var g1 = goalById('g1');
     var dur = state.settings.focusMin * 60000;
-    return { goalId: 'g1', goalText: g1 ? g1.text : GOAL_TEXTS.normal, phase: 'focus', status: 'running', round: 1, durationMs: dur, remainingMs: dur };
+    return { goalId: 'g1', goalText: g1 ? g1.text : GOAL_TEXTS.normal, phase: 'focus', status: 'running', round: 1, totalRounds: state.settings.roundsPerLongBreak, durationMs: dur, remainingMs: dur };
   }
 
   /* 控制条场景切换：直接摆出对应状态，便于单屏验收 */
@@ -187,7 +187,7 @@
     if (!s || s.status !== 'awaiting') return;
     var round = nextRoundNumber(s);
     var dur = state.settings.focusMin * 60000;
-    state.session = { goalId: s.goalId, goalText: s.goalText, phase: 'focus', status: 'running', round: round, durationMs: dur, remainingMs: dur };
+    state.session = { goalId: s.goalId, goalText: s.goalText, phase: 'focus', status: 'running', round: round, totalRounds: s.totalRounds || state.settings.roundsPerLongBreak, durationMs: dur, remainingMs: dur };
     state.scene = 'focus';
     renderAll();
   }
@@ -312,6 +312,53 @@
     '<button type="button" class="btn btn-primary" id="set-close" data-act="set-close">完成</button>' +
     '</div></div>';
 
+  /* 专注区圆环的 aria-label 与暂停标签（与胶囊/FAB 同一套文案） */
+  function ringLabel(s) {
+    if (s.phase === 'focus') return s.status === 'paused' ? '继续专注' : '暂停专注';
+    if (s.phase === 'shortBreak') return '开始下一轮专注';
+    if (s.phase === 'longBreak') return '开始下一轮专注';
+    return '暂停专注';
+  }
+  function pausedTagHTML(s) {
+    return s.status === 'paused' ? '<span class="pc-paused-tag">已暂停</span>' : '';
+  }
+
+  /* 首页专注区：仅 focus 相位（running/paused）渲染；左侧目标与轮次，右侧 64px 计时圆环 */
+  function focusBlockHTML() {
+    var s = state.session;
+    if (!s || s.phase !== 'focus') return '';
+    var round = Math.min(Math.max(s.round, 1), s.totalRounds);
+    var label = ringLabel(s);
+    return '<div class="pc-live" id="dg-focus" data-testid="pomodoro-focus-block">' +
+      '<div class="pc-live-main">' +
+        '<div class="pc-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</div>' +
+        '<div class="pc-meta" data-testid="pomodoro-round">' +
+          '<span class="dg-rounds">第 ' + round + ' 轮 / 共 ' + s.totalRounds + ' 轮</span>' +
+          '<span class="dg-rest">' + (round >= s.totalRounds ? '完成后结束' : '完成后短休 ' + state.settings.shortMin + ' 分钟') + '</span>' +
+          pausedTagHTML(s) +
+        '</div>' +
+      '</div>' +
+      '<button type="button" class="pc-ring" id="pomo-ring" data-testid="pomodoro-toggle" aria-label="' + label + '" title="' + label + '">' +
+        '<span class="pc-ring-arc" id="pomo-ring-arc" aria-hidden="true" style="--p:' + progressOf(s).toFixed(4) + '"></span>' +
+        '<span class="pc-ring-hold" data-testid="pomodoro-stop" aria-hidden="true"></span>' +
+        '<span class="pc-ring-face">' +
+          '<span class="pc-ring-time" data-testid="pomodoro-countdown" data-dyn="countdown">' + fmt(s.remainingMs) + '</span>' +
+          '<span class="pc-ring-icon pc-ring-action" aria-hidden="true">' + (s.status === 'paused' ? PLAY_SVG : PAUSE_SVG) + '</span>' +
+          '<span class="pc-ring-icon pc-ring-stop" aria-hidden="true">' + STOP_SVG + '</span>' +
+        '</span>' +
+      '</button>' +
+    '</div>';
+  }
+
+  /* 设置改动只更新专注区休息提示，不重建目标列表与 popover（避免打断输入焦点） */
+  function renderFocusBlock() {
+    var focus = $('#dg-focus');
+    if (!focus) return;
+    var html = focusBlockHTML();
+    if (html) focus.outerHTML = html;
+    else focus.remove();
+  }
+
   /* 首页与展开浮窗共用同一套目标栏：scope 只决定 id 前缀，以及首页是否保留「回看」+ 设置齿轮 */
   function dailyGoalBarHTML(scope) {
     var head = '<div class="dg-head"><h2>今日目标 <span class="dg-count" id="dg-count-' + scope + '" data-testid="daily-goal-count">' + state.goals.length + '</span></h2>' +
@@ -319,12 +366,13 @@
         ? '<span class="dg-viewall" aria-hidden="true">回看</span>' +
           '<button type="button" class="icon-btn dg-settings" data-act="settings" data-testid="pomodoro-settings-open" aria-haspopup="dialog" aria-expanded="' + (state.settingsOpen ? 'true' : 'false') + '" aria-label="番茄钟设置" title="番茄钟设置">' + SUN_SVG + '</button>'
         : '') + '</div>';
+    var focus = scope === 'home' ? focusBlockHTML() : '';
     var list = '<ul class="dg-list" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML() + '</ul>';
     var add = '<div class="dg-add">' +
       '<input type="text" id="dg-add-' + scope + '" data-scope="' + scope + '" placeholder="添加新目标后回车" aria-label="新目标文本">' +
       '<button type="button" class="btn btn-small" id="dg-addbtn-' + scope + '" data-act="add" data-scope="' + scope + '">添加</button></div>';
     var popover = scope === 'home' ? POPOVER_HTML : '';
-    return head + list + add + popover;
+    return head + focus + list + add + popover;
   }
 
   function renderRows() {
@@ -512,6 +560,8 @@
     var p = progressOf(s);
     var arc = $('#pomo-fab-ring');
     if (arc) arc.style.setProperty('--p', p.toFixed(4));
+    var ringArc = $('#pomo-ring-arc');
+    if (ringArc) ringArc.style.setProperty('--p', p.toFixed(4));
   }
 
   /* 剩余比例：浮标环用；暂停时 remainingMs 不动，所以弧也冻结 */
@@ -555,6 +605,7 @@
       state.settings[f[1]] = n;
       if (normalize) el.value = String(n);
     });
+    renderFocusBlock();
     renderMemo();
   }
   function toggleSettings() {
@@ -622,7 +673,7 @@
 
   /* ---------------- 胶囊倒计时的按住手势：单击暂停或继续，长按 3 秒停止 ----------------
      指针与键盘共用同一套时长判定；任一时刻只允许一个 activeHold。 */
-  var HOLD_SELECTOR = '#pill-timer';
+  var HOLD_SELECTOR = '#pomo-ring, #pill-timer';
   var activeHold = null;
   var keyboardHandledAt = 0;
 
@@ -697,7 +748,7 @@
     toggleSession();
     /* 重渲染换掉了节点，键盘用户需要把焦点放回新节点 */
     if (hold.source === 'key') {
-      var again = document.getElementById('pill-timer');
+      var again = document.getElementById(hold.kind === 'pill' ? 'pill-timer' : 'pomo-ring');
       if (again && again.focus) again.focus();
     }
   }

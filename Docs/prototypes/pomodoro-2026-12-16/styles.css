@@ -244,6 +244,61 @@ body.clean .proto-bar { display: none; }
  }
  .dg-add .btn { flex: 0 0 auto; }
 
+/* 专注态：左栏 目标 / 轮次，右侧 64px 计时圆环（设置齿轮只在 .dg-head，不在这里） */
+.pc-live { display: flex; align-items: center; gap: 12px; }
+.pc-live-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pc-goal { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-live .pc-goal { font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -.1px; }
+.pc-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--ab-ink-2); }
+.pc-paused-tag {
+  padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ab-add) 14%, transparent);
+  color: var(--ab-add); font-size: 10.5px; font-weight: 600;
+}
+/* 计时圆环：64px 外径 / 4px 环带 / 56px 内圈。悬停或聚焦露出动作图标，长按露出危险色累计环 */
+.pc-ring {
+  position: relative; flex: 0 0 auto; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer; user-select: none;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.pc-ring-arc {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(var(--ab-accent) calc(var(--p, 1) * 360deg), var(--ab-raised) 0);
+  transition: opacity 120ms var(--ab-ease);
+}
+.pc-ring-hold {
+  position: absolute; inset: 0; border-radius: 50%; opacity: 0;
+  background: conic-gradient(var(--ab-del) calc(var(--hold, 0) * 360deg), var(--ab-raised) 0);
+  transition: opacity 100ms linear;
+}
+.pc-ring-face {
+  position: absolute; inset: 4px; border-radius: 50%;
+  background: var(--ab-card); box-shadow: inset 0 0 0 1px var(--ab-hairline);
+  display: grid; place-items: center; overflow: hidden;
+}
+.pc-ring-time {
+  grid-area: 1 / 1; font-size: 11px; font-weight: 700; color: var(--ab-ink);
+  font-variant-numeric: tabular-nums; letter-spacing: -.2px;
+  transition: opacity 120ms var(--ab-ease), transform 120ms var(--ab-ease);
+}
+.pc-ring-icon {
+  grid-area: 1 / 1; opacity: 0; transform: scale(.6);
+  display: grid; place-items: center;
+  transition: opacity 120ms var(--ab-ease), transform 120ms var(--ab-ease);
+}
+.pc-ring-icon .icon-svg { width: 20px; height: 20px; }
+.pc-ring-action { color: var(--ab-ink); }
+.pc-ring-stop { color: var(--ab-del); }
+.pc-ring:hover .pc-ring-time,
+.pc-ring:focus-visible .pc-ring-time { opacity: 0; transform: scale(.88); }
+.pc-ring:hover .pc-ring-action,
+.pc-ring:focus-visible .pc-ring-action { opacity: 1; transform: none; }
+.pc-ring.is-holding .pc-ring-arc { opacity: 0; }
+.pc-ring.is-holding .pc-ring-hold { opacity: 1; }
+.pc-ring.is-holding .pc-ring-time,
+.pc-ring.is-holding .pc-ring-action { opacity: 0; transform: scale(.88); }
+.pc-ring.is-holding .pc-ring-stop { opacity: 1; transform: none; }
+
 /* 按钮 */
 .btn {
   height: 28px; padding: 0 10px; border-radius: 6px;
