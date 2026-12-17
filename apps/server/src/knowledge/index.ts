@@ -498,7 +498,7 @@ function slugNormOf(slug: string): string {
 // trigramsOf / bm25Rank 已提取到 ./search.ts（managed 知识页与普通项目文档来源索引共享同一相关度口径）
 
 /** snippet：首个命中位置前 100 字符起、≤1200 字符（照抄旧 JS 截断口径） */
-function snippetOf(body: string, lowerQuery: string): string {
+export function snippetOf(body: string, lowerQuery: string): string {
   const position = body.toLowerCase().indexOf(lowerQuery);
   const start = Math.max(0, position - 100);
   return body.slice(start, start + 1200);

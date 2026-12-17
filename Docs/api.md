@@ -630,6 +630,19 @@ release / done / fail 按是否携带 `workspace_id`（query 或 body）走两�
 | `GET /api/knowledge/sources` | query：`workspace_id`（必填）、`q?`（可选；非空时按标题+正文检索，与 `/search` 同一套 trigram+bm25 相关度：≥3 码点 trigram，1–2 码点子串；空串/缺省 = 全量列表按 `rel_path` 排序）、`limit? 1-200`（默认 50）、`offset? 0-1000000`（默认 0）；未知 query 键 strip | `{ items: DocSource[], total, limit, offset }`；`total` 为检索/全量命中总数（分页前），`items` = `all.slice(offset, offset+limit)` | 400 校验失败；404 `WORKSPACE_NOT_FOUND`（工作区不存在） | knowledgeRoutes.ts |
 | `GET /api/knowledge/sources/detail` | query：`workspace_id`（必填）、`id`（必填，`/sources` 返回的 `id`） | `{ source: DocSource, body_md: string }`；`body_md` 为文件全文。读取前按 realpath 复核：候选路径与 realpath 目标都必须严格位于真实 Docs 根内、扩展名 `.md`、普通文件 | 400 校验失败；404 `WORKSPACE_NOT_FOUND`；404 `KNOWLEDGE_SOURCE_NOT_FOUND`（未知 `id`，或读取前文件被删除/替换为指向根外的 symlink/junction/非普通文件——统一 404，**不回显绝对路径**） | knowledgeRoutes.ts |
 
+#### 项目文档只读合并进知识视图（卡 572e632d）
+
+`<workspacePath>/Docs` 下的普通 `*.md` 在 `scope=workspace|both` 时作为**只读项目文档**并入知识库读路径，与 `.agentboard/Docs` managed 知识卡（`source_kind:'managed'`）区分：项目文档 `source_kind:'project_doc'`、`path:'Docs/<rel_path>'`（POSIX）、`scope:'workspace'`、`status:'active'`、`revision:1`、`title` 取正文首个 H1（缺省文件名去 `.md`）、`slug` 为 Docs 相对路径去 `.md`（保留子目录斜杠）、`id=sha256('docs\n<rel_path>')` 前 16 位（与 `/sources` 来源 id 一致）、`created_at/updated_at=mtime_ms`。`scope=common` 不含项目文档；工作区根目录其它 `.md` 不提升。
+
+- `/pages`：项目文档行与 managed 行合并，按 `updated_at desc, id asc` 排序，统一 `offset/limit/next_offset`；`status=active|all` 才含项目文档（`archived/deleted` 不含），`invalid_only` 仅 managed。
+- `/search`：项目文档命中沿用 managed 口径（≥3 码点 trigram+bm25 负值；1–2 码点 title 命中 `score=-1`、body 命中 `score=0`），合并按 `score` 升序、同分保持既有顺序；无项目命中时保持旧 managed 排序与 `X-Knowledge-Truncated` 口径。项目命中额外带 `source_kind`、`path`。
+- `/pages/:id`：项目文档返回 `body_md`、`sources: []`、`link_info` 与反链/出链/未解析统计。
+- `/resolve`：managed 四态未命中后兜底项目文档，支持 `knowledge:<id>`、≥8 位 id 前缀、slug（剥 `Docs/` 前缀与 `.md`）；歧义 409 `KNOWLEDGE_REF_AMBIGUOUS`。
+- `/backlinks`、`/unresolved`：支持项目文档 id 与引用；managed 与项目文档互链双向合并（同一源页只一行）。
+- `/graph`：项目文档成为页节点，managed↔项目文档互链生成 link 边（双向合并为一条边、weight 求和，与既有图语义一致）。
+- 写入口只有 `PUT /api/knowledge/sources/detail`（body `workspace_id/id/body_md/expected_mtime_ms`）；其它知识写端点不作用于项目文档。
+- Magpie 插件兼容：项目文档 `score` 恒 `<=0`，`link_info.markdown` 为 `[项目文档：<title>](knowledge:<id>)`（managed 仍为 `[知识卡：...]`），`knowledge:<id>` 必须 resolve 成功。
+
 > `link` 形状（show / search / resolve / 列表同源产出）：`{ id, scope, workspace_id, slug, ref: "knowledge:<uuid>", markdown: "[知识卡：标题](knowledge:<uuid>)", text }`。**新引用的输出口径是 `[[wikilink]]`（`kb knowledge link` 默认）**；`knowledge:<uuid>` 保留作稳定标识（改名不变）。
 
 **P2-04 兼容层与写语义（M5/M10/M11）**：

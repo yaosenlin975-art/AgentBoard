@@ -175,6 +175,16 @@ export class DocSourceIndex {
     }
   }
 
+  async entriesOfOrigin(origin: DocSourceOrigin): Promise<Array<{ source: DocSource; body: string }>> {
+    await this.ensureFresh();
+    const index = [...this.entries.values()];
+    const entries: Array<{ source: DocSource; body: string }> = [];
+    for (const entry of index) {
+      if (entry.source.origin === origin) entries.push({ source: entry.source, body: entry.body });
+    }
+    return entries;
+  }
+
   /** 校验路径仍在本根内后写回原始 Markdown；保存前核对 mtime，返回新索引条目。 */
   async writeBody(source: DocSource, body: string): Promise<DocSource> {
     const baseDir = this.roots.find(root => root.origin === source.origin)?.dir ?? this.roots[0]!.dir;

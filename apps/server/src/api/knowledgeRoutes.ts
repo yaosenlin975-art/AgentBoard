@@ -25,7 +25,7 @@ import { KnowledgeErrorCode } from './knowledgeCodes.js';
 import { zhZodIssue } from './zod.js';
 import { GRAPH_MAX_EDGES, GRAPH_MAX_NODES, GRAPH_MAX_PAGES, GRAPH_SOURCE_HASH_MAX_COOCCURRENCE, GRAPH_SOURCE_LOCATOR_MAX_COOCCURRENCE, buildKnowledgeGraph, type GraphInputRow } from '../services/knowledgeGraph.js';
 import { knowledgeLinkFields } from '../services/knowledgeResolve.js';
-import type { KnowledgeResolveResult, ResolveScope } from '../services/knowledgeResolve.js';
+import type { KnowledgeLinkInfo, KnowledgeResolveResult, ResolveScope } from '../services/knowledgeResolve.js';
 import { KNOWLEDGE_IMAGE_MAX_BYTES, type KnowledgeImageStore } from '../services/knowledgeImages.js';
 import {
   defaultFileSystemDeps,
@@ -40,11 +40,12 @@ import { parseMultipart } from '../services/multipart.js';
 import { knowledgeCreateSchema, knowledgeReviseSchema, knowledgeActionSchema, knowledgeImportSchema, knowledgeScopeFields } from './schemas.js';
 import { planImport, buildSources, slugifyTitle } from '../services/knowledgeImport.js';
 import { validateKnowledgeScope } from '../services/knowledge.js';
-import { parseKnowledgeRefs } from '../services/knowledgeLinks.js';
+import { normalizeLinkTarget, parseKnowledgeRefs } from '../services/knowledgeLinks.js';
 import type { KnowledgePageListRow } from '../db/repos/knowledgeSearch.js';
 import { knowledgeDocsStore, type ScopeSelector } from '../knowledge/store.js';
 import { reconcileDocsDir } from '../knowledge/reconcile.js';
 import { DocSourceIndex } from '../knowledge/sourceIndex.js';
+import { ProjectDocKnowledge, type ProjectDocRow, type ProjectDocSearchHit, type ProjectDocPage, type ProjectDocLink, type ProjectDocUnresolved, type ProjectDocBacklink } from '../knowledge/projectDocsKnowledge.js';
 import { ATTACHMENTS_DIR_NAME, assertInsideDocsDir } from '../knowledge/paths.js';
 import { docFileNameFor, type KnowledgeFileMeta } from '@agentboard/shared';
 import type { DocsDirOverrides } from '../knowledge/paths.js';
@@ -119,6 +120,8 @@ function fileCommitMarker(page: KnowledgePage, docsDir: string, workspacePath: s
 
 export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Router {
   const maxGraphPages = options.maxGraphPages ?? GRAPH_MAX_PAGES;
+  /** 合并检索时 managed 全量取数上限（项目文档命中需与 managed 同池按 score 排序，不能只取 limit+1） */
+  const SEARCH_MERGE_FETCH_LIMIT = 100_000;
   const images = options.imageStore;
   const getWorkspaceRow = options.getWorkspaceRow ?? ((): null => null);
   const requireWorkspaceRow = (workspaceId: string | null | undefined): { id: string; name: string; path: string } => {
@@ -192,10 +195,41 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     }
     return index;
   };
+  /** KB-KNOWLEDGE-SERVER：`<workspace>/Docs` 只读项目文档视图（按工作区 id 缓存） */
+  const projectKnowledges = new Map<string, ProjectDocKnowledge>();
+  const projectKnowledgeFor = (workspace: { id: string; path: string }): ProjectDocKnowledge => {
+    let knowledge = projectKnowledges.get(workspace.id);
+    if (knowledge === undefined) {
+      knowledge = new ProjectDocKnowledge(join(workspace.path, 'Docs'), workspace.id);
+      projectKnowledges.set(workspace.id, knowledge);
+    }
+    return knowledge;
+  };
+  /** scope 对应的项目文档视图；common 或未注册工作区返回 null（与「库内无行」一致，不 404） */
+  const projectKnowledgeForScope = (scope: ScopeSelector, workspaceId?: string | null): ProjectDocKnowledge | null => {
+    if (scope.scope === 'common') return null;
+    const id = workspaceId ?? scope.workspace_id ?? undefined;
+    if (id === undefined || id === null) return null;
+    const row = getWorkspaceRow(id);
+    return row === null ? null : projectKnowledgeFor(row);
+  };
+  /** 合并解析器：managed 工作区优先、再公共（M2），最后项目文档；供项目出链/反链/星图使用 */
+  const combinedLookupFor = (view: ReturnType<typeof viewFor>, project: ProjectDocKnowledge | null) => {
+    return async (slugNorm: string): Promise<string | null> => {
+      view.common.ensureFresh();
+      view.workspace?.ensureFresh();
+      const workspaceHit = view.workspace?.lookupTarget(slugNorm) ?? null;
+      if (workspaceHit !== null) return workspaceHit;
+      const commonHit = view.common.lookupTarget(slugNorm);
+      if (commonHit !== null) return commonHit;
+      return project === null ? null : project.lookupTarget(slugNorm);
+    };
+  };
 
   // ---- 检索（bm25 排序 + 1–2 字符子串 + snippet，由 .index.json/内存索引承载）----
-  router.get('/search', (req, res) => {
+  router.get('/search', async (req, res) => {
     const input = parse(z.object({ scope: z.enum(['common', 'workspace', 'both']), workspace_id: z.string().min(1).optional(), q: z.string(), limit: integerQuery(5, 20).refine(n => n > 0) }), req.query);
+    type SearchItem = { page_id: string; title: string; slug: string; scope: string; workspace_id: string | null; revision: number; score: number; source_kind?: string };
     const withLink = (row: { page_id: string; title: string; slug: string; scope: string; workspace_id: string | null; revision: number }) => ({
       ...row,
       ...knowledgeLinkFields({ id: row.page_id, title: row.title, slug: row.slug, scope: row.scope as 'common' | 'workspace', workspace_id: row.workspace_id, revision: row.revision }),
@@ -206,14 +240,31 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
       res.json([]);
       return;
     }
-    const view = knowledgeDocsStore.view(
-      input.scope === 'common' ? { scope: 'common' } : { scope: input.scope, workspace_id: input.workspace_id ?? null },
-      workspacePath,
-      options.docsPaths,
-    );
-    const { items, truncated } = view.search({ query: input.q, limit: input.limit, now: Date.now() });
+    const selector: ScopeSelector = input.scope === 'common' ? { scope: 'common' } : { scope: input.scope, workspace_id: input.workspace_id ?? null };
+    const view = knowledgeDocsStore.view(selector, workspacePath, options.docsPaths);
+    const project = projectKnowledgeForScope(selector, input.workspace_id);
+    const projectHits: SearchItem[] = project === null ? [] : await project.search(input.q, SEARCH_MERGE_FETCH_LIMIT);
+    let items: SearchItem[];
+    let truncated: boolean;
+    if (projectHits.length === 0) {
+      // 无项目文档命中：保持既有 managed 排序与 truncated 口径（旧行为不变）
+      const managed = view.search({ query: input.q, limit: input.limit, now: Date.now() });
+      items = managed.items;
+      truncated = managed.truncated;
+    } else {
+      // 有项目文档命中：managed 全量 + 项目文档同池，按 score 升序（越小越相关），同分保持既有顺序
+      const managed = view.search({ query: input.q, limit: SEARCH_MERGE_FETCH_LIMIT, now: Date.now() });
+      const merged = [...managed.items, ...projectHits]
+        .map((row, index) => ({ row, index }))
+        .sort((left, right) => ((left.row.score - right.row.score) || (left.index - right.index)))
+        .map(entry => entry.row);
+      items = merged.slice(0, input.limit);
+      truncated = merged.length > input.limit;
+    }
     if (input.scope === 'both') res.set('X-Knowledge-Truncated', truncated ? 'true' : 'false');
-    res.json(items.map(withLink));
+    res.json(items.map(item => item.source_kind === 'project_doc'
+      ? { ...item, ...projectDocLinkFields(item as unknown as { id: string; title: string; slug: string; scope: 'workspace'; workspace_id: string; revision: number }) }
+      : withLink(item)));
   });
 
   // ---- 普通项目文档只读来源索引（Docs/**/*.md；.agentboard/Docs managed 知识不并入，KB-DOC-SOURCES-S）----
@@ -259,7 +310,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
   });
 
   // ---- 图聚合（rows 从索引；links/embeds 由正文引用解析，tag/attachment/unresolved 合成节点，P2-03）----
-  router.get('/graph', (req, res) => {
+  router.get('/graph', async (req, res) => {
     const input = parse(z.object({
       scope: z.enum(['common', 'workspace', 'both']).default('both'),
       workspace_id: z.string().min(1).optional(),
@@ -274,14 +325,18 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     if (kinds.length === 0 || kinds.some(kind => !allowedKinds.includes(kind as typeof allowedKinds[number]))) throw new ValidationError('edge_kinds 仅支持 link,source,keyword,embed');
     const uniqueKinds = [...new Set(kinds)] as Array<'link' | 'source' | 'keyword' | 'embed'>;
     const view = viewFor({ scope: input.scope, workspace_id: input.workspace_id ?? null }, input.workspace_id);
-    // rows：两目录合并去重（按 id 排序，对齐旧跨库合并口径），pageTotal 求和
+    const project = projectKnowledgeForScope({ scope: input.scope, workspace_id: input.workspace_id ?? null }, input.workspace_id);
+    const lookup = combinedLookupFor(view, project);
+    // rows：managed 两目录 + 项目文档合并去重（按 id 排序，对齐旧跨库合并口径）
     const workspaceRows = input.scope === 'common' ? null : view.requireWorkspace().graphRows(maxGraphPages);
     const commonRows = input.scope === 'workspace' ? null : view.common.graphRows(maxGraphPages);
-    const mergedRows = [...(workspaceRows?.rows ?? []), ...(commonRows?.rows ?? [])]
+    const projectRows = project === null ? [] : await project.graphRows();
+    const projectIds = new Set(projectRows.map(row => row.id));
+    const mergedRows = [...(workspaceRows?.rows ?? []), ...(commonRows?.rows ?? []), ...projectRows]
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
       .filter((row, index, all) => index === 0 || all[index - 1]!.id !== row.id)
       .slice(0, maxGraphPages);
-    const pageTotal = (workspaceRows?.pageTotal ?? 0) + (commonRows?.pageTotal ?? 0);
+    const pageTotal = (workspaceRows?.pageTotal ?? 0) + (commonRows?.pageTotal ?? 0) + projectRows.length;
     const pagesTruncated = (workspaceRows?.pagesTruncated ?? false) || (commonRows?.pagesTruncated ?? false) || mergedRows.length > maxGraphPages;
     if (pagesTruncated) {
       console.warn('[knowledge-graph] 页面集合被上限截断：图只覆盖已加载页', {
@@ -289,7 +344,10 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
       });
     }
     // P2-03：合成节点（tag/attachment/unresolved）与 tag/attachment 边；unresolved 边并入 links（kind:'link'）
-    const { links, unresolved, tags, attachments } = view.graphLinks();
+    const managedGraph = view.graphLinks();
+    const { links, unresolved } = project === null
+      ? { links: managedGraph.links, unresolved: managedGraph.unresolved }
+      : await mergeProjectGraph(view, project, lookup, managedGraph, projectIds);
     const unresolvedById = new Map<string, { ref: string; raw_target: string }>();
     const unresolvedEdges: Array<{ source: string; target: string; weight: number; kind: 'link' }> = [];
     for (const item of unresolved) {
@@ -298,7 +356,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
       if (existing === undefined) unresolvedById.set(nodeId, { ref: item.ref, raw_target: item.raw_target });
       unresolvedEdges.push({ source: item.source, target: nodeId, weight: item.weight, kind: 'link' });
     }
-    const tagRows: GraphInputRow[] = tags.map(tag => ({
+    const tagRows: GraphInputRow[] = managedGraph.tags.map(tag => ({
       id: `tag:${tag.tag_norm}`,
       title: `#${tag.raw_tag}`,
       scope: 'common' as const,
@@ -310,7 +368,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
       landed: null,
       node_type: 'tag' as const,
     }));
-    const attachmentRows: GraphInputRow[] = attachments.map(attachment => ({
+    const attachmentRows: GraphInputRow[] = managedGraph.attachments.map(attachment => ({
       id: attachment.node_id,
       title: attachment.name,
       scope: attachment.scope,
@@ -334,8 +392,8 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
       landed: null,
       node_type: 'unresolved' as const,
     }));
-    const tagEdges = tags.flatMap(tag => tag.refs.map(ref => ({ source: ref.source, target: `tag:${tag.tag_norm}`, weight: ref.weight, kind: 'link' as const })));
-    const attachmentEdges = attachments.flatMap(attachment => attachment.refs.map(ref => ({ source: ref.source, target: attachment.node_id, weight: ref.weight, kind: 'embed' as const })));
+    const tagEdges = managedGraph.tags.flatMap(tag => tag.refs.map(ref => ({ source: ref.source, target: `tag:${tag.tag_norm}`, weight: ref.weight, kind: 'link' as const })));
+    const attachmentEdges = managedGraph.attachments.flatMap(attachment => attachment.refs.map(ref => ({ source: ref.source, target: attachment.node_id, weight: ref.weight, kind: 'embed' as const })));
     const syntheticRows: GraphInputRow[] = [...tagRows, ...attachmentRows, ...unresolvedRows];
     const graph = buildKnowledgeGraph([...mergedRows, ...syntheticRows], {
       pagesTruncated,
@@ -357,7 +415,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
         scope: input.scope,
         workspace_id: input.workspace_id ?? null,
         skipped_keys: graph.source_skipped_keys,
-        max_cooccurrence: graph.source_max_cooccurrence,
+        source_max_cooccurrence: graph.source_max_cooccurrence,
         limit: { locator: GRAPH_SOURCE_LOCATOR_MAX_COOCCURRENCE, content_hash: GRAPH_SOURCE_HASH_MAX_COOCCURRENCE },
       });
     }
@@ -367,7 +425,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
   // ---- 列表 ----
   // K3：坏页不再被静默吞掉——响应新增 invalid_count 与 invalid[]（只给 slug/文件名/issues，不返回正文），
   // 判据为「本范围内解析或校验失败的文件」。items 结构与既有字段不变。
-  router.get('/pages', (req, res) => {
+  router.get('/pages', async (req, res) => {
     const input = parse(z.object({ scope: z.enum(['common', 'workspace', 'both']), workspace_id: z.string().min(1).optional(), status: z.enum(['active', 'archived', 'deleted', 'all']).default('active'), include_expired: z.enum(['true', 'false']).default('false'), invalid_only: z.enum(['true', 'false']).default('false'), offset: integerQuery(0, Number.MAX_SAFE_INTEGER), limit: integerQuery(20, 100).refine(n => n > 0) }), req.query);
     if (input.scope !== 'both') validateKnowledgeScope(input as KnowledgeScope);
     else if (!input.workspace_id) throw new ValidationError('both 必须提供 workspace_id');
@@ -383,22 +441,34 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
       res.json({ items: [], next_offset: null, invalid_count: 0, invalid: [] });
       return;
     }
-    const view = knowledgeDocsStore.view(
-      input.scope === 'common' ? { scope: 'common' } : { scope: input.scope, workspace_id: input.workspace_id ?? null },
-      workspacePath,
-      options.docsPaths,
-    );
+    const selector: ScopeSelector = input.scope === 'common' ? { scope: 'common' } : { scope: input.scope, workspace_id: input.workspace_id ?? null };
+    const view = knowledgeDocsStore.view(selector, workspacePath, options.docsPaths);
+    const project = projectKnowledgeForScope(selector, input.workspace_id);
     const fetch = (index: DocsIndex) => index.allEntries()
       .filter(entry => entry.issues.length === 0 && statusFilter(entry.meta))
-      .map(entryToRow)
+      .map(entry => ({ ...entryToRow(entry), source_kind: 'managed' as const }))
       .sort((left, right) => (right.updated_at - left.updated_at) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
     // 坏页清单：status 过滤按 meta.status 尽力判断（meta 读不出时 store 侧不过滤，宁可多报不可漏报）
     const invalidRows = view.invalidFiles(meta => input.status === 'all' || statusFilter(meta));
-    const { items, next_offset } = input.invalid_only === 'true'
-      ? { items: [], next_offset: null }
-      : view.listPages(fetch, input.offset, input.limit);
+    if (input.invalid_only === 'true') {
+      res.json({ items: [], next_offset: null, invalid_count: invalidRows.length, invalid: invalidRows });
+      return;
+    }
+    // managed 全量（合并项目文档后重新计算窗口 next_offset）
+    const managed = view.listPages(fetch, 0, Number.MAX_SAFE_INTEGER).items;
+    // 项目文档只读合并：仅 active/all 可见（项目文档没有归档/软删态）
+    const projectRows: ProjectDocRow[] = project === null || (input.status !== 'active' && input.status !== 'all')
+      ? []
+      : await project.rows();
+    const merged = [...managed, ...projectRows]
+      .sort((left, right) => (right.updated_at - left.updated_at) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+    const end = input.offset + input.limit;
+    const items = merged.slice(input.offset, end);
+    const next_offset = merged.length > end ? end : null;
     res.json({
-      items: items.map(row => ({ ...row, ...knowledgeLinkFields(row) })),
+      items: items.map(row => row.source_kind === 'project_doc'
+        ? { ...row, ...projectDocLinkFields(row) }
+        : { ...row, ...knowledgeLinkFields(row) }),
       next_offset,
       invalid_count: invalidRows.length,
       invalid: invalidRows,
@@ -414,7 +484,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
   });
 
   // ---- 引用解析（四态；uuid/短前缀/slug；`knowledge:<uuid|slug>` 输入别名剥前缀后同轨解析）----
-  router.get('/resolve', (req, res) => {
+  router.get('/resolve', async (req, res) => {
     const ref = (typeof req.query.ref === 'string' ? req.query.ref : '').trim().replace(/^knowledge:/i, '').trim();
     if (ref === '') throw new ValidationError('ref 不能为空');
     const rawScope = typeof req.query.scope === 'string' ? req.query.scope : 'both';
@@ -429,6 +499,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
         ? { scope: 'workspace', workspace_id: workspaceId! }
         : { scope: 'both', workspace_id: workspaceId! };
     const view = viewFor(scope, workspaceId);
+    const project = projectKnowledgeForScope(scope, workspaceId);
     const result = resolveRefInFiles(ref, scope, view, options.legacyPageOwner ?? null);
     if (result.state === 'resolved') { res.json(result); return; }
     if (result.state === 'deleted') throw new ApiError(410, KnowledgeErrorCode.DELETED, result.message);
@@ -436,6 +507,31 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     if (result.state === 'invalid') throw new ApiError(422, KnowledgeErrorCode.INVALID, result.message);
     if (result.state === 'ambiguous') {
       throw new ApiError(409, KnowledgeErrorCode.REF_AMBIGUOUS, result.message, result.candidates === undefined ? undefined : { candidates: result.candidates });
+    }
+    // 项目文档兜底：managed 四态未命中时，按 id / ≥8 位前缀 / slug 解析 `<workspace>/Docs/**/*.md`
+    if (project !== null && result.state === 'not_found') {
+      const resolved = await project.resolveRef(ref);
+      if (resolved.state === 'resolved') {
+        const page = await project.pageById(resolved.id);
+        if (page !== null) {
+          res.json({
+            state: 'resolved',
+            id: page.id,
+            title: page.title,
+            scope: 'workspace',
+            workspace_id: page.workspace_id,
+            slug: page.slug,
+            revision: 1,
+            status: 'active',
+            ...projectDocLinkFields(page),
+            redirect_to: null,
+          });
+          return;
+        }
+      }
+      if (resolved.state === 'ambiguous') {
+        throw new ApiError(409, KnowledgeErrorCode.REF_AMBIGUOUS, `引用 ${ref} 命中 ${resolved.candidates.length} 个项目文档，请用完整 id`, { candidates: resolved.candidates });
+      }
     }
     // not_found：uuid 引用若存在但属于别的范围/别的工作区 → 403（**不回显标题**）
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)) {
@@ -489,11 +585,31 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
   });
 
   // ---- 详情 ----
-  router.get('/pages/:id', (req, res) => {
+  router.get('/pages/:id', async (req, res) => {
     const scope = scopeOf(req.query);
     const view = viewFor(scope, scope.workspace_id);
+    const project = projectKnowledgeForScope(scope, scope.workspace_id);
     const found = view.pageById(req.params.id!);
-    if (!found) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+    if (!found) {
+      // 项目文档详情：`body_md` + `link_info`（markdown 前缀「项目文档」）+ 反链/出链/未解析统计
+      if (project !== null) {
+        const projectPage = await project.pageById(req.params.id!);
+        if (projectPage !== null) {
+          const lookup = combinedLookupFor(view, project);
+          const refs = await project.linksAndUnresolved(lookup);
+          const backlinks = await mergedBacklinks(view, project, projectPage.id, lookup);
+          res.json({
+            ...projectPage,
+            ...projectDocLinkFields(projectPage),
+            backlinks_count: backlinks.length,
+            links_out_count: refs.links.length,
+            unresolved_links: refs.unresolved.map(item => ({ raw_target: item.raw_target, alias: item.alias, heading: item.heading })),
+          });
+          return;
+        }
+      }
+      throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+    }
     res.json({
       ...found.page,
       ...knowledgeLinkFields(found.page),
@@ -502,7 +618,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
   });
 
   // ---- 反链 ----
-  router.get('/pages/:id/backlinks', (req, res) => {
+  router.get('/pages/:id/backlinks', async (req, res) => {
     const scope = parse(z.object({
       scope: z.enum(['workspace', 'common', 'both']),
       workspace_id: z.string().min(1).optional(),
@@ -510,19 +626,25 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     const workspaceId = scope.scope === 'common' ? null : scope.workspace_id;
     if (scope.scope !== 'common' && !workspaceId) throw new ValidationError('scope=workspace/both 时必须提供 workspace_id');
     const view = viewFor(scope, workspaceId);
+    const project = projectKnowledgeForScope(scope, workspaceId);
     const found = scope.scope === 'common'
       ? view.common.getById(req.params.id!)
       : scope.scope === 'workspace'
         ? view.requireWorkspace().getById(req.params.id!)
         : (view.common.getById(req.params.id!) ?? view.requireWorkspace().getById(req.params.id!));
-    if (!found || found.issues.length > 0) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+    if (found !== null && found.issues.length > 0) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+    const projectPage = found === null && project !== null ? await project.pageById(req.params.id!) : null;
+    if (found === null && projectPage === null) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
     const input = parse(z.object({
       scope: z.enum(['common', 'workspace', 'both']).optional(),
       workspace_id: z.string().min(1).optional(),
       offset: integerQuery(0, Number.MAX_SAFE_INTEGER),
       limit: integerQuery(20, 100),
     }), req.query);
-    const all = view.backlinks(found.meta.id);
+    const targetId = found?.meta.id ?? projectPage!.id;
+    const all = project === null
+      ? view.backlinks(targetId)
+      : await mergedBacklinks(view, project, targetId, combinedLookupFor(view, project));
     res.json({
       items: all.slice(input.offset, input.offset + input.limit),
       page_total: all.length,
@@ -530,23 +652,36 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
   });
 
   // ---- 未解析出链（S-5：unresolved 端点返回未命中目标；与详情端点 unresolved_links 同口径）----
-  router.get('/pages/:id/unresolved', (req, res) => {
+  router.get('/pages/:id/unresolved', async (req, res) => {
     const scope = scopeOf(req.query);
     const view = viewFor(scope, scope.workspace_id);
+    const project = projectKnowledgeForScope(scope, scope.workspace_id);
     const found = scope.scope === 'common'
       ? view.common.getById(req.params.id!)
       : scope.scope === 'workspace'
         ? view.requireWorkspace().getById(req.params.id!)
         : (view.common.getById(req.params.id!) ?? view.requireWorkspace().getById(req.params.id!));
-    if (!found || found.issues.length > 0) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+    if (found !== null && found.issues.length > 0) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+    if (found === null) {
+      if (project === null) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+      const projectPage = await project.pageById(req.params.id!);
+      if (projectPage === null) throw new ApiError(404, KnowledgeErrorCode.NOT_FOUND, '知识页不存在');
+      const items = await project.unresolved(projectPage.id, combinedLookupFor(view, project));
+      res.json({ items });
+      return;
+    }
     const index = found.meta.scope === 'common' ? view.common : view.requireWorkspace();
     const parsed = parseKnowledgeRefs(found.body, found.meta.slug);
-    const items = [...parsed.links, ...parsed.embeds]
-      .filter(link => index.lookupTarget(link.target_slug_norm) === null
-        && (found.meta.scope === 'common' || view.common.lookupTarget(link.target_slug_norm) === null))
-      .map(link => ({ raw_target: link.raw_target, alias: link.alias, heading: 'heading' in link ? (link.heading as string | null) : null }))
-      .sort((a, b) => a.raw_target.localeCompare(b.raw_target));
-    res.json({ items });
+    const lookup = project === null ? null : combinedLookupFor(view, project);
+    const items: Array<{ raw_target: string; alias: string | null; heading: string | null }> = [];
+    for (const link of [...parsed.links, ...parsed.embeds]) {
+      const managedResolved = index.lookupTarget(link.target_slug_norm) !== null
+        || (found.meta.scope === 'common' ? false : view.common.lookupTarget(link.target_slug_norm) !== null);
+      const projectResolved = lookup !== null && await lookup(link.target_slug_norm) !== null;
+      if (managedResolved || projectResolved) continue;
+      items.push({ raw_target: link.raw_target, alias: link.alias, heading: 'heading' in link ? (link.heading as string | null) : null });
+    }
+    res.json({ items: items.sort((a, b) => a.raw_target.localeCompare(b.raw_target)) });
   });
 
   // ---- P2-03：vault 附件上传（本体落 <Docs>/_attachments/，正文用相对路径 ![[_attachments/x.png]]，§8 #3）----
@@ -868,6 +1003,127 @@ function entryToRow(entry: { meta: KnowledgeFileMeta }): KnowledgePageListRow {
     updated_by: meta.updated_by, created_at: meta.created_at, updated_at: meta.updated_at,
     category: meta.category, landed: meta.landed, domain: meta.domain,
   };
+}
+
+/** 项目文档对外链接字段：`knowledge:<id>` 必须能 resolve；markdown 前缀「项目文档」供 Magpie 区分来源（卡 572e632d） */
+function projectDocLinkFields(page: { id: string; title: string; slug: string; scope: 'workspace'; workspace_id: string; revision: number }): { link: string; link_info: KnowledgeLinkInfo } {
+  const ref = `knowledge:${page.id}`;
+  return {
+    link: ref,
+    link_info: {
+      id: page.id,
+      scope: page.scope,
+      workspace_id: page.workspace_id,
+      slug: page.slug,
+      ref,
+      markdown: `[项目文档：${page.title}](${ref})`,
+      text: `项目文档《${page.title}》 ${ref} · rev:${page.revision}`,
+    },
+  };
+}
+
+/** managed 正文（公共 + 当前工作区）；供 managed→项目文档边与反链扫描使用 */
+async function managedBodiesFor(view: ReturnType<typeof knowledgeDocsStore.view>): Promise<Array<{ id: string; slug: string; title: string; body: string }>> {
+  view.common.ensureFresh();
+  view.workspace?.ensureFresh();
+  const common = view.common.allEntries();
+  const workspace = view.workspace?.allEntries() ?? [];
+  return [...common, ...workspace].map(entry => ({
+    id: entry.meta.id,
+    slug: entry.meta.slug,
+    title: entry.meta.title,
+    body: entry.body,
+  }));
+}
+
+type ManagedGraphLink = { source: string; target: string; weight: number; kind: 'link' | 'embed' };
+type ManagedGraphUnresolved = { source: string; ref: string; raw_target: string; alias: string | null; heading: string | null; weight: number };
+type BacklinkRow = { page_id: string; slug: string; title: string; alias: string | null; heading: string | null };
+type LookupFn = (slugNorm: string) => Promise<string | null>;
+
+/**
+ * 星图合并：managed 出边保持；managed 正文经合并解析器重解析后改指项目文档；
+ * managed unresolved 若被项目解析器命中则移除；项目文档 links/unresolved 追加（按 source+target+kind / source+raw_target 去重）。
+ */
+async function mergeProjectGraph(
+  view: ReturnType<typeof knowledgeDocsStore.view>,
+  project: ProjectDocKnowledge,
+  lookup: LookupFn,
+  managedGraph: { links: ManagedGraphLink[]; unresolved: ManagedGraphUnresolved[] },
+  projectIds: Set<string>,
+): Promise<{ links: ManagedGraphLink[]; unresolved: ManagedGraphUnresolved[] }> {
+  const bodies = await managedBodiesFor(view);
+  const managedToProject: ManagedGraphLink[] = [];
+  for (const body of bodies) {
+    if (projectIds.has(body.id)) continue;
+    const refs = parseKnowledgeRefs(body.body, body.slug);
+    for (const parsed of [...refs.links, ...refs.embeds]) {
+      const target = await lookup(parsed.target_slug_norm);
+      if (target === null || !projectIds.has(target)) continue;
+      managedToProject.push({ source: body.id, target, weight: 1, kind: 'heading' in parsed ? 'link' : 'embed' });
+    }
+  }
+  const remainingUnresolved: ManagedGraphUnresolved[] = [];
+  for (const item of managedGraph.unresolved) {
+    const target = await lookup(normalizeLinkTarget(item.raw_target));
+    if (target !== null && projectIds.has(target)) continue;
+    remainingUnresolved.push(item);
+  }
+  const projectRefs = await project.linksAndUnresolved(lookup);
+  const links: ManagedGraphLink[] = [];
+  const seenLinks = new Set<string>();
+  for (const link of [...managedGraph.links, ...managedToProject, ...projectRefs.links]) {
+    const key = `${link.source}\n${link.target}\n${link.kind}`;
+    if (seenLinks.has(key)) continue;
+    seenLinks.add(key);
+    links.push(link);
+  }
+  const unresolved: ManagedGraphUnresolved[] = [];
+  const seenUnresolved = new Set<string>();
+  for (const item of [...remainingUnresolved, ...projectRefs.unresolved]) {
+    const key = `${item.source}\n${item.raw_target}`;
+    if (seenUnresolved.has(key)) continue;
+    seenUnresolved.add(key);
+    unresolved.push(item);
+  }
+  return { links, unresolved };
+}
+
+/** managed 页 → 项目文档目标的反链（用于项目文档详情/反链端点） */
+async function managedBacklinksTo(view: ReturnType<typeof knowledgeDocsStore.view>, lookup: LookupFn, targetId: string): Promise<BacklinkRow[]> {
+  const bodies = await managedBodiesFor(view);
+  const rows: BacklinkRow[] = [];
+  const seen = new Set<string>();
+  for (const body of bodies) {
+    const refs = parseKnowledgeRefs(body.body, body.slug);
+    let hit: { alias: string | null; heading: string | null } | null = null;
+    for (const parsed of [...refs.links, ...refs.embeds]) {
+      if (await lookup(parsed.target_slug_norm) !== targetId) continue;
+      hit = { alias: parsed.alias, heading: 'heading' in parsed ? (parsed.heading as string | null) : null };
+      break;
+    }
+    if (hit === null || seen.has(body.id)) continue;
+    seen.add(body.id);
+    rows.push({ page_id: body.id, slug: body.slug, title: body.title, alias: hit.alias, heading: hit.heading });
+  }
+  return rows;
+}
+
+/** 反链合并：managed 目标 = managed 反链 + 项目文档反链；项目文档目标 = 上述 + managed→项目文档反链 */
+async function mergedBacklinks(view: ReturnType<typeof knowledgeDocsStore.view>, project: ProjectDocKnowledge, id: string, lookup: LookupFn): Promise<BacklinkRow[]> {
+  const managedRows = view.backlinks(id);
+  const projectRows = await project.backlinks(id, lookup);
+  const rows = [...managedRows, ...projectRows];
+  if (await project.pageById(id) !== null) {
+    const managedToProject = await managedBacklinksTo(view, lookup, id);
+    const seen = new Set(rows.map(row => row.page_id));
+    for (const row of managedToProject) {
+      if (seen.has(row.page_id)) continue;
+      seen.add(row.page_id);
+      rows.push(row);
+    }
+  }
+  return rows.sort((left, right) => (left.page_id < right.page_id ? -1 : left.page_id > right.page_id ? 1 : 0));
 }
 
 /** 文件事实源下的四态 resolve（uuid / ≥8 位短前缀 / slug；歧义不猜第一条） */
