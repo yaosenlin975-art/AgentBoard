@@ -11,7 +11,7 @@
 | 文件 | 行数 | 大小 | 职责 |
 | --- | --- | --- | --- |
 | `index.html` | 183 | 10072 字节 | 页面骨架：控制条、主窗口（首页今日目标区 `#dg-bar`）、桌面浮窗区、圆环/胶囊对照块、确认弹层、系统通知示意 |
-| `styles.css` | 576 | 27593 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页专注区（`.pc-live` / `.pc-ring`）与头部设置按钮、浮窗条、控制条 |
+| `styles.css` | 576 | 27603 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页专注区（`.pc-live` / `.pc-ring`）与头部设置按钮、浮窗条、控制条 |
 | `app.js` | 929 | 46752 字节 | 状态机、渲染、计时、首页专注区与胶囊倒计时共用的按住手势引擎；普通 `defer` 脚本，单 IIFE |
 | `DESIGN-NOTES.md` | 本文件 | 本文件 | 对照说明、U 表、偏差与简化 |
 
@@ -71,6 +71,7 @@
 - 首页不再有番茄钟卡片：`index.html` 的 `#dg-bar` 由 `dailyGoalBarHTML('home')` 渲染成「头部 + 专注区（仅 focus 相位）+ 列表 + 添加 + 设置 popover」，没有 `#pomo-card`、没有卡片标题 / 目标下拉 / 开始专注 / 今日番茄总数 / 提示文案（原 `cardHead` / `renderCard` 已删除）。
 - 专注区结构（`focusBlockHTML`，app.js:327-351）：`.pc-live` 内左侧 `.pc-live-main` = `.pc-goal`（22px / 650 / 单行省略 / 带 `title`）+ `.pc-meta`（`第 N 轮 / 共 M 轮`、`完成后短休 X 分钟` 或 `完成后结束`，暂停时加 `.pc-paused-tag`「已暂停」）；右侧 `#pomo-ring.pc-ring`（`data-testid="pomodoro-toggle"`，64×64）内含 `#pomo-ring-arc`、`[data-testid="pomodoro-stop"]`、`[data-testid="pomodoro-countdown"][data-dyn="countdown"]` 与暂停/播放、停止图标。齿轮不在专注区里。
 - 专注区样式只恢复容器与圆环所需部分（styles.css:248-300）：`.pc-live` / `.pc-live-main` / `.pc-goal` / `.pc-meta` / `.pc-paused-tag` / `.pc-ring*`；未恢复 `.pc-head` / `.pc-row` / `.pc-foot` / `.pc-total` / `.pc-hint` / `.pc-awaiting` / `.pc-actions`。
+- 专注区几何（styles.css:248）：`.pc-live` 用 `align-items:center`，左侧 `.pc-live-main` 垂直中心与右侧 64px `.pc-ring` 对齐；`.pc-live` 加 `margin-bottom:12px`，与下方 `.dg-list` 保持稳定间隔。
 - 设置齿轮保留全部可访问属性：`data-act="settings"`、`data-testid="pomodoro-settings-open"`、`aria-haspopup="dialog"`、`aria-expanded`、`aria-label="番茄钟设置"`、`title="番茄钟设置"`，图标仍是 `SUN_SVG`（app.js:22）。
 - 打开：`toggleSettings()`（app.js:611）切 `hidden` 并 `fillSettingsInputs()`；关闭：完成按钮、Escape、或点 popover 与齿轮以外区域（app.js:834）。
 - 输入：`input` 事件即时 `readSettingsInputs(false)`（app.js:599），更新 `state.settings`、`renderFocusBlock()`（只换专注区，用于刷新休息提示）与 `renderMemo()`，不重建目标列表与 popover，焦点不丢；`change` 时 `readSettingsInputs(true)` 归一化并回写。
@@ -82,6 +83,7 @@
 - 可见规则（`ringVisible`，app.js:502）：无会话（非番茄钟模式）始终显示圆环与数字；有会话且计数为 0 时圆环与数字都不渲染，不留占位。
 - 数字与圆环描边同属 `.tw-ring` 居中容器（`ringHTML`，app.js:393），不会跑到圆环外侧。
 - 胶囊宽度测量 `measurePill(..., showRing)`（app.js:406）与实际渲染一致：隐藏圆环时尺子不量圆环宽度。
+- 胶囊与尺子内边距一致（styles.css:452 / 565）：`.tw-pill` 与 `.pill-ruler` 均为 `padding: 0 8px`，尺子自然宽直接决定胶囊宽度（`ceil+1`），改单侧内边距不会让测宽与真实渲染脱节。
 - 非番茄钟的对照圆环与无会话浮窗都显示 0。
 
 ## 7. 浮窗条（展开面板里的目标下拉与开始专注）
@@ -178,4 +180,5 @@
   - `shortBreak` / `longBreak` / `awaiting`：均无 `#dg-focus` / `#pomo-ring`。
   - 展开浮窗（短休场景）：`#dg-count-panel` 存在，`.dg-settings` / `.dg-viewall` / `#dg-focus` 均不在面板内，行数 6。
   - 设置：打开后改 `set-short=9`，`document.activeElement` 仍是 `set-short`，`.dg-rest` 变为「完成后短休 9 分钟」，`#dg-focus` 与 popover 仍在。
+- 本轮布局复核（卡 107fbb59）：`.pc-live-main` 中心Y 291.63 与 `.pc-ring` 中心Y 291.64，偏差 0.01px；圆环底 323.64 到第一条 `.dg-item` 顶 335.64，间隔 12px；胶囊 `.tw-pill` 与 `.pill-ruler` 左右 padding 均为 8px，尺子自然宽 157.2px、胶囊宽 159px（`ceil+1`），`scrollWidth` 不溢出；console error 0。
 - 真实浏览器目视验收（截图/布局细节）由主会话执行，本节只覆盖脚本可断言项。
