@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>番茄钟 · 高保真原型（POMODORO-PROTO-2026-12-16）</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- 原型控制条：明确不是产品 UI；?clean=1 时隐藏，供截图用 -->
+<div class="proto-bar" id="proto-bar" role="region" aria-label="原型演示控制条（不属于产品界面）">
+  <div class="proto-brand">
+    <span class="proto-dot" aria-hidden="true"></span>
+    <strong>番茄钟原型</strong>
+    <span class="proto-sub">POMODORO-PROTO · 演示控制条（非产品 UI）· <code>?clean=1</code> 隐藏</span>
+  </div>
+  <div class="proto-group" role="group" aria-label="场景切换">
+    <span class="proto-label">场景</span>
+    <button type="button" class="proto-btn" data-scene="idle" aria-pressed="true">未开始</button>
+    <button type="button" class="proto-btn" data-scene="focus" aria-pressed="false">专注中</button>
+    <button type="button" class="proto-btn" data-scene="paused" aria-pressed="false">暂停</button>
+    <button type="button" class="proto-btn" data-scene="shortBreak" aria-pressed="false">短休</button>
+    <button type="button" class="proto-btn" data-scene="longBreak" aria-pressed="false">长休</button>
+    <button type="button" class="proto-btn" data-scene="awaiting" aria-pressed="false">休息结束</button>
+    <span class="proto-sep" aria-hidden="true"></span>
+    <span class="proto-label">目标文本</span>
+    <button type="button" class="proto-btn" data-goallen="short" aria-pressed="false">短</button>
+    <button type="button" class="proto-btn" data-goallen="normal" aria-pressed="true">常规</button>
+    <button type="button" class="proto-btn" data-goallen="long" aria-pressed="false">超长</button>
+  </div>
+  <div class="proto-group" role="group" aria-label="进行中任务数（圆环演示）">
+    <span class="proto-label">进行中</span>
+    <button type="button" class="proto-btn" data-inprogress="0" aria-pressed="true">进行中 0</button>
+    <button type="button" class="proto-btn" data-inprogress="3" aria-pressed="false">进行中 3</button>
+  </div>
+  <div class="proto-group" role="group" aria-label="显隐规则切换">
+    <span class="proto-label">显隐</span>
+    <button type="button" class="proto-btn" data-vis="visible-idle" aria-pressed="true">主窗可见 · 无会话</button>
+    <button type="button" class="proto-btn" data-vis="visible-session" aria-pressed="false">主窗可见 · 有会话</button>
+    <button type="button" class="proto-btn" data-vis="minimized-session" aria-pressed="false">主窗最小化 · 有会话</button>
+    <button type="button" class="proto-btn" data-vis="minimized-idle" aria-pressed="false">主窗最小化 · 无会话</button>
+  </div>
+  <div class="proto-group" role="group" aria-label="演示辅助">
+    <span class="proto-label">加速（非产品 UI）</span>
+    <button type="button" class="proto-btn" data-speed="1" aria-pressed="true">1×</button>
+    <button type="button" class="proto-btn" data-speed="60" aria-pressed="false">60×</button>
+    <button type="button" class="proto-btn" data-speed="600" aria-pressed="false">600×</button>
+    <span class="proto-sep" aria-hidden="true"></span>
+    <button type="button" class="proto-btn" id="btn-expanded" aria-pressed="false">展开浮窗</button>
+    <button type="button" class="proto-btn" id="btn-theme" aria-pressed="false">深色</button>
+    <span class="proto-memo" id="memo"></span>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+
+  <!-- ================= 主窗口（首页 · 今日目标区） ================= -->
+  <div class="col-main">
+    <div class="app-window" id="app-window">
+      <header class="app-titlebar">
+        <span class="app-title">AgentBoard · 任务看板</span>
+        <span class="app-hint">主窗口 · 首页</span>
+      </header>
+
+      <div class="app-body">
+        <nav class="app-sidebar" aria-hidden="true">
+          <span class="sb-item is-active">首页</span>
+          <span class="sb-item">任务</span>
+          <span class="sb-item">会话</span>
+          <span class="sb-item">决策</span>
+          <span class="sb-item">知识</span>
+        </nav>
+
+        <main class="app-main">
+          <div class="home-head">
+            <h1>首页</h1>
+            <span class="home-sub">今日目标区是番茄钟的主入口</span>
+          </div>
+
+          <!-- 今日目标栏由 app.js 的 dailyGoalBarHTML('home') 统一渲染：头部 + 番茄卡 + 设置 popover + 列表 + 添加 -->
+          <section class="home-daily-goal" id="dg-bar" data-testid="home-daily-goal" aria-label="今日目标"></section>
+
+          <section class="home-other" aria-hidden="true">
+            <div class="other-block">
+              <h3>进行中任务</h3>
+              <p>任务分组与任务卡片。与本设计无关，仅作版面参照。</p>
+            </div>
+            <div class="other-block">
+              <h3>最近动态</h3>
+              <p>决策、会话与知识库的动态流。与本设计无关，仅作版面参照。</p>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <!-- 主窗右下浮标：会话 bottom 24 / 创建任务 bottom 84 / 番茄钟 bottom 144（三者不重叠） -->
+      <button type="button" class="fab fab-pomo" id="pomo-fab" data-testid="pomodoro-fab" aria-label="番茄钟倒计时，点击回到首页" title="番茄钟倒计时（点击回到首页）">
+        <span class="fab-pomo-arc" id="pomo-fab-ring" aria-hidden="true"></span>
+        <span class="fab-pomo-inner" data-dyn="countdown"></span>
+      </button>
+      <button type="button" class="fab" id="task-fab" data-testid="chat-task-fab" aria-label="创建任务" title="创建任务">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button type="button" class="fab" id="chat-fab" data-testid="chat-fab" aria-label="打开会话" title="打开会话">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="icon-svg" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z"/></svg>
+      </button>
+
+      <!-- 会话面板（示意）：打开时番茄浮标不渲染（U5） -->
+      <aside class="chat-panel" id="chat-panel" hidden aria-label="会话面板（示意）">
+        <div class="chat-head">
+          <strong>会话</strong>
+          <button type="button" class="btn btn-ghost btn-small" id="chat-close">关闭</button>
+        </div>
+        <p class="chat-body">会话浮窗面板：<code>fixed bottom-6 right-6 w-[420px] h-[600px]</code>。</p>
+        <p class="chat-body">面板打开时，番茄钟浮标不渲染（U5 默认）。</p>
+      </aside>
+
+      <!-- 应用内提示（in-app fallback） -->
+      <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+      <!-- 停止二次确认（浮窗展开条停止用；首页圆环改为长按 3 秒确认） -->
+      <div class="confirm-mask" id="confirm-stop" hidden>
+        <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+          <h3 id="confirm-title">停止本轮专注？</h3>
+          <p>本轮不会计入番茄数（停止会话不涨番茄）。</p>
+          <div class="confirm-foot">
+            <button type="button" class="btn btn-primary" id="confirm-cancel">继续专注</button>
+            <button type="button" class="btn btn-danger" id="confirm-ok">停止</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 主窗最小化遮罩 -->
+      <div class="min-mask" id="min-mask" hidden>
+        <div class="min-box">
+          <strong>主窗口已最小化</strong>
+          <span>示意：主窗不可见，主窗内的浮标也随窗口一起消失。</span>
+        </div>
+      </div>
+    </div>
+    <p class="col-caption">主窗口（首页 · 今日目标区）。浮标：会话 bottom 24 / 创建任务 bottom 84 / 番茄钟 bottom 144。</p>
+  </div>
+
+  <!-- ================= 桌面浮窗（always_on_top）+ 对照 ================= -->
+  <div class="col-widget">
+    <div class="desktop-surface" id="desktop-surface">
+      <div class="desktop-label">桌面（浮窗 always_on_top，此处只示意位置）</div>
+      <div class="widget-slot" id="widget-slot"></div>
+      <div class="widget-hidden" id="widget-hidden" hidden>
+        <strong>当前规则下不显示浮窗</strong>
+        <span>主窗可见 + 无会话：非番茄钟模式沿用现有规则，圆环也不显示。</span>
+      </div>
+      <div class="sys-toast" id="sys-toast" hidden>
+        <div class="sys-toast-tag">系统通知示意 · Windows Toast（原型不发真实通知）</div>
+        <strong id="sys-title"></strong>
+        <span id="sys-body"></span>
+      </div>
+    </div>
+
+    <div class="compare-block">
+      <h3>收起态对照：圆环 28px vs 胶囊（宽 132~240px 随目标文本）</h3>
+      <div class="compare-row">
+        <div class="compare-item">
+          <span class="compare-lbl">圆环（非番茄钟模式）</span>
+          <div id="compare-ring"></div>
+        </div>
+        <div class="compare-item">
+          <span class="compare-lbl">胶囊（番茄钟模式）<span class="compare-width" id="pill-width"></span></span>
+          <div id="compare-pill"></div>
+        </div>
+      </div>
+      <p class="compare-note">胶囊宽 = clamp(132, 内容实测宽, 240)。超长目标在胶囊内截断，短目标收到下限 132。</p>
+    </div>
+  </div>
+</div>
+
+<!-- 隐藏尺子：测胶囊自然宽度（对应设计 §9.3 的 offsetWidth 测宽） -->
+<div id="pill-ruler" class="pill-ruler" aria-hidden="true"></div>
+
+<script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+# 番茄钟原型说明（POMODORO-PROTO-2026-12-16）
+
+对应设计：`Docs/design-pomodoro.md`（§15 原型要点、§16 未决问题默认值、§9 UI 改动点、§11.3 文案）。
+本目录只有静态原型文件，不改 `apps/**`、`desktop/**` 与任何既有文档。
+
+打开方式：浏览器直接打开 `index.html`（`file://` 可用，无外链、无 CDN、无框架、无 ES module）。
+加 `?clean=1` 隐藏顶部控制条，供截图用。
+
+## 0. 文件清单
+
+| 文件 | 行数 | 大小 | 职责 |
+| --- | --- | --- | --- |
+| `index.html` | 183 | 10037 字节 | 页面骨架：控制条、主窗口（首页今日目标区）、桌面浮窗区、圆环/胶囊对照块、确认弹层、系统通知示意 |
+| `styles.css` | 598 | 29126 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页今日目标区、控制条 |
+| `app.js` | 949 | 48221 字节 | 状态机、渲染、计时、圆环与胶囊倒计时共用的按住手势引擎；普通 `defer` 脚本，单 IIFE |
+| `DESIGN-NOTES.md` | 本文件 | 本文件 | 对照说明、U 表、偏差与简化 |
+
+## 1. 控制条（非产品 UI，`?clean=1` 隐藏）
+
+| 分组 | 按钮 | 作用 |
+| --- | --- | --- |
+| 场景 | 未开始 / 专注中 / 暂停 / 短休 / 长休 / 休息结束 | 直接摆出对应会话状态（`applyScene`，app.js:122） |
+| 目标文本 | 短 / 常规 / 超长 | 改 `g1` 文本，用于胶囊宽度演示 |
+| 进行中 | 进行中 0 / 进行中 3 | 切 `state.inProgressCount`，验证圆环显示/隐藏（默认 0） |
+| 显隐 | 主窗可见 · 无会话 / 主窗可见 · 有会话 / 主窗最小化 · 有会话 / 主窗最小化 · 无会话 | 演示浮窗可见规则（见 §8） |
+| 加速 | 1× / 60× / 600× | 只缩放 tick 步长，便于看相位切换，非产品 UI |
+| 其它 | 展开浮窗 / 深色 | 切浮窗展开态；切亮/暗令牌 |
+| 提示条 | `#memo` | 显示当前动作对应的设计口径（3.6 秒后消失） |
+
+场景按钮摆出的初值：`paused` 冻结在时长的 62%，`shortBreak` / `longBreak` 从 60% 起跑，`awaiting` 视为短休刚结束（下一轮第 2 轮），其余场景 `counts.g1 = 0`。
+
+## 2. 今日目标栏：首页与展开浮窗共用
+
+- 渲染入口只有一个：`dailyGoalBarHTML(scope, opts)`（app.js:383）。`scope='home'` 时渲染番茄卡容器与「回看」，`scope='panel'` 时不渲染；两者共用同一个 `goalRowsHTML()` 行列表、计数标题、添加输入与「添加」按钮。
+- 行结构（`goalRowHTML`，app.js:343）：`checkbox.dg-check` + 可编辑 `input.dg-text` + 超时标签 `.dg-overdue`（条件渲染）+ 今日番茄计数 `.dg-count-pill`（`🍅 N`）+ 火焰专注按钮 `.dg-focus` + 垃圾桶删除按钮 `.dg-del`。
+- 计数标题：`今日目标 <span class="dg-count">`，数字为 `state.goals.length`；首页另有「回看」，浮窗没有。
+- 添加：`input#dg-add-<scope>` + `button#dg-addbtn-<scope>`，回车或点「添加」都调 `addGoal(scope)`（app.js:400）；新目标 `overdueDays=0`、未完成，排到未完成组末尾。
+- 事件委托：`document` 上统一处理勾选（`change`）、编辑（`change`/`input`）、删除、专注、添加、设置，首页与浮窗共用；用 `data-*`/scope 区分，不产生重复 DOM id。
+- 浮窗展开面板由 `panelHTML()`（app.js:493）调用 `dailyGoalBarHTML('panel')`，不再有旧版「超时 删除」文字行或 `.dg-text-static` 行。
+
+## 3. 默认目标数据与超时阶梯
+
+默认数据（app.js:52-60）覆盖 5 个等级各一行 + 1 条已完成：
+
+| id | 文本 | overdueDays | data-overdue-level | done |
+| --- | --- | --- | --- | --- |
+| g1 | 写周报大纲 | 0 | 0 | 否 |
+| g2 | 整理需求评审笔记 | 3 | 1 | 否 |
+| g3 | 回复客户邮件 | 6 | 2 | 否 |
+| g4 | 复盘本周发布 | 10 | 3 | 否 |
+| g5 | 整理季度目标草稿 | 15 | 4 | 否 |
+| g6 | 归档旧原型笔记 | 0 | 0 | 是 |
+
+- 阶梯口径（`overdueLevel`，app.js:333）：`0-1 天 → 0`、`2-3 → 1`、`4-6 → 2`、`7-13 → 3`、`>=14 → 4`；已完成一律 0。
+- 整行背景：level 0 用 `--ab-raised`（近白/中性），1-4 用 `--dg-l1..--dg-l4` 逐级加深的红色（styles.css:280-284）。
+- 「超时」标签：`!done && overdueDays > 0` 就渲染（app.js:349），所以 1 天超时也显示红色「超时」，但底色仍是 level 0 白底。
+- level 4 深红档（styles.css:285-295）：文字/输入/图标切浅色 `--dg-l4-ink`；`.dg-count-pill`、`.dg-focus`、`.dg-del`、`.dg-text:focus` 用透明底，`.dg-overdue` 与 `.dg-focus`/`.dg-del` 的 hover 用 `rgba(0,0,0,.28)` 深色半底，边框浅色，避免浅字浅底；亮/暗主题都适用。
+- 未完成且超时的行仍显示「超时」标签、`🍅 N` 计数、火焰专注按钮与垃圾桶删除按钮。
+
+## 4. 完成态：划线变灰并置底
+
+- 排序（`goalRowsHTML`，app.js:362）：未完成保持原顺序在前，已完成统一排到末尾；比较器稳定，取消勾选后回到原未完成顺序。
+- 样式：`.dg-item[data-done="true"]` 文字 `--ab-ink-3` 灰显，`.dg-text` 加 `line-through`，行背景回到中性 `--ab-card`（styles.css:303-304）。
+- `data-overdue-level` 归 0，不渲染「超时」标签，不使用超时红底。
+- 首页与浮窗共用同一排序结果。
+
+## 5. 首页专注态：大标题 + 倒计时
+
+- 专注/暂停/休息会话下，番茄卡 `.pc-live` 显示大号目标标题 `.pc-live .pc-goal`（22px）与 64×64 计时圆环 `.pc-ring`，圆环内 `.pc-ring-time` 显示 `mm:ss`（app.js:278-313；styles.css:233）。
+- 圆环单击暂停/继续，长按 3 秒直接停止；齿轮为太阳形设置图标。
+
+## 6. 浮窗圆环与「进行中任务数」
+
+- `state.inProgressCount` 为可变的演示状态，默认 0；控制条「进行中 0 / 进行中 3」切换（app.js:547、935）。
+- 可见规则（`ringVisible`，app.js:520）：无会话（非番茄钟模式）始终显示圆环与数字；有会话且计数为 0 时圆环与数字都不渲染，不留占位。
+- 数字与圆环描边同属 `.tw-ring` 居中容器（`ringHTML`，app.js:412），不会跑到圆环外侧。
+- 胶囊宽度测量 `measurePill(..., showRing)`（app.js:425）与实际渲染一致：隐藏圆环时尺子不量圆环宽度。
+- 非番茄钟的对照圆环与无会话浮窗都显示 0。
+
+## 7. 图标来源
+
+- 设置：`SUN_SVG`（app.js:22）对齐正式应用 `apps/web/src/components/shell/SideBar.tsx:345-347` 的太阳形 SVG（`circle cx=12 cy=12 r=3` + 8 道光线，`viewBox=0 0 24 24`、`fill=none`、`stroke=currentColor`、`stroke-width=1.6`、round caps/joins）。只换图标，按钮位置/尺寸/`aria-*`/title/popover 行为不变。
+- 垃圾桶：`TRASH_SVG`（app.js:14）对齐正式应用 `DailyGoalList.tsx` 的 trash icon（`M4 7h16` 等）；默认前景 `--ab-del` 红色（styles.css:315），level 4 深红行切浅色。
+- 火焰：`FLAME_SVG`（app.js:13），行内专注按钮。
+
+## 8. 浮窗可见规则（§15 第 4 组）
+
+| 主窗 | 会话 | 遮罩 | 浮窗 |
+| --- | --- | --- | --- |
+| 可见 | 无 | 无 | 只渲染 28px 圆环（数字取 `inProgressCount`，默认 0） |
+| 可见 | 有 | 无 | 胶囊 |
+| 最小化 | 有 | 有 | 胶囊 |
+| 最小化 | 无 | 遮罩 | 无 |
+
+判定式：`visible = !!session || mainMinimized`（app.js:508-515），对应原生 `task_widget_visible = boot_ok && !quitting && (pomodoro_active || !main_visible || main_minimized)`。
+
+## 9. U1-U16 采用表
+
+| # | 默认口径 | 原型 | 说明 |
+| --- | --- | --- | --- |
+| U1 | 休息结束只做应用内提示，不发系统通知 | 体现 | `notifyBreakEnded` 只 `showToast` |
+| U2 | `awaiting` 胶囊右侧显示「休息结束」，徽标「待开始」 | 体现 | `pillHTML` 与 `badgeText` |
+| U3 | `paused` 胶囊显示冻结的 `mm:ss` + 徽标「暂停」 | 体现 | 同上 |
+| U4 | 浮标点击 `setView('home')` | 体现（示意） | 原型内滚动并高亮番茄卡，memo 注明真实行为 |
+| U5 | 会话面板打开时番茄浮标不渲染 | 体现 | `renderFabs` |
+| U6 | 设置入口为首页番茄卡齿轮 popover | 体现 | 四输入 + 恢复默认，置于卡片外的兄弟节点，避免重渲染打断输入 |
+| U7 | 全局唯一会话 | 体现 | 有会话时其它行「专注」禁用 |
+| U8 | 专注结束自动进休息，不确认 | 体现 | `completePhase` 直接切休息 |
+| U9 | 专注相位停止需二次确认，休息/awaiting 直接停 | 体现（范围收窄） | 展开条停止按钮走 `requestStop` + `#confirm-stop`；首页圆环与胶囊倒计时长按满 3 秒直接 `doStop()`，不弹确认、不涨番茄数 |
+| U10 | 会话中目标被勾选完成，会话继续 | 体现 | `toggleGoal` 保留会话并给 memo |
+| U11 | 删除目标的计数保留到 60 天裁剪 | 不体现 | 属存储层，原型无持久化 |
+| U12 | macOS 不纳入验收 | 不体现 | 原型按 Windows 桌面壳演示 |
+| U13 | 浏览器版无胶囊浮窗 | 不体现 | 原型为桌面壳场景 |
+| U14 | 不做键盘快捷键 | 体现 | 只保留 Escape 关浮层与面板 |
+| U15 | 番茄卡显示今日总番茄数 | 体现 | `todayTotal()` 求和；默认 `g2:1 + g6:2 = 3` |
+| U16 | capability remote 端口沿用 8787 | 不体现 | 实现风险，原型无关 |
+
+## 10. 与设计文档的偏差与理由
+
+1. **长休上限**：原型 `set-long` 夹 `[1, 90]`，设计 §6.1 是 `[1, 120]`。理由：让演示输入框步进更小。实施必须按 `[1, 120]`。其余三项（专注 `[1,120]`、短休 `[1,60]`、轮数 `[2,8]`）与设计一致。
+2. **目标文本长度切换会同步改 `session.goalText`**。理由：让胶囊宽度演示跟手。真实实现用文本快照，改目标文本不影响胶囊。原型里手动编辑目标行文本仍遵守快照口径，只给 memo 提示。
+3. **`awaiting` 时番茄浮标内圈显示「待开始」**，不是 `00:00`。理由：与 U2 胶囊口径一致。内圈字号 9px，因为 32px 内圈放不下 10px 的三字「待开始」。
+4. **多加了第 4 个显隐按钮「主窗最小化 · 无会话」**。理由：§15 只列 3 种组合，但原生判定式是 `pomodoro_active || !main_visible || main_minimized`，多出的组合会影响圆环是否显示，需要单独演示。
+5. **设置弹层改用 `hidden` 属性显隐**。理由：设计文档写 `.hidden{display:none}`，但 `hidden` 更语义化；弹层容器在卡片外，重渲染设置内容不会打断输入。
+6. **键盘 Enter/Escape 走 keydown，且长按期间 Esc 只取消长按**。理由：U14 明确不做快捷键；但输入框回车添加、Escape 关浮层是基础可达性，且长按倒计时按 Esc 不应顺手关掉弹层。
+7. **长按期间失焦/窗口 blur 只取消手势**。理由：避免切窗口时误触发 3 秒停止；视觉保持「按住才累计」。
+8. **数字与胶囊倒计时的 `mm:ss` 用 `Math.ceil`**。理由：与 §6.2「剩余 1 秒时显示 01:00 还是 00:59」的未决口径一致（向上取整，最后 1 秒显示 00:01）。
+9. **胶囊目标文本超长省略号的触发时机**：隐藏尺子量自然宽（亚像素），`ceil + 1px` 余量后夹到 `[132, 240]`；`offsetWidth` 口径会提前触发省略号。
+10. **圆环/胶囊倒计时共用同一套按住手势引擎**（`beginHold`/`stepHold`/`endHold`/`.is-holding`/`--hold`，app.js:697-742）。理由：两处视觉与交互完全一致，避免两套实现漂移。
+11. **超时阶梯与「超时」标签为原型演示数据**：`overdueDays` 只存在于原型 `state.goals`，用来摆出 0/3/6/10/15 天五档；正式应用的阶梯口径以设计文档与 `DailyGoalList.tsx` 为准。
+
+## 11. 简化 / 不做的
+
+- 无持久化、无系统通知、无真实 capability 端口；目标增删改只在内存 `state.goals`。
+- 新增目标入口：原型提供添加输入与「添加」按钮（演示用，`addGoal`）；设计文档「不做新增目标入口」的结论以正式应用为准。
+- 设置四档为专注/短休/长休/轮数，间距用 `.pop-row`；无「跳过休息」「自动开始下一轮」等额外开关。
+- 圆环/胶囊的长按累计环、长按停止为原型自建（RW-2 只覆盖 `apps/**`，见 §13 与审查回写记录）。
+- 番茄卡「开始专注」与「停止」间的主按钮切换用显隐，不用同按钮换文案。
+
+## 12. 视觉来源（对齐生产代码）
+
+- 亮/暗令牌：`apps/web/src/index.css:10-63`。
+- 浮窗圆环/胶囊几何：`apps/web/src/components/taskWidget/taskWidget.css:64-141`；灌水层 `waterMask`（`TaskWidgetFloating.tsx:592-602`）。
+- 首页今日目标区：`apps/web/src/components/home/HomeDailyGoalSection.tsx:64-147`（标题计数胶囊、行布局、图标按钮、添加行）。
+- 目标行操作：`apps/web/src/components/tracker/DailyGoalList.tsx:145-172`（`homeActionIcons` 火焰 + 垃圾桶）。
+- 计时圆环：`apps/web/src/components/pomodoro/PomodoroRing.module.css` + `PomodoroPanel.tsx:98-124`（进度弧、计时数字、悬停显停止图标、确认层）。
+- 设置图标：`apps/web/src/components/shell/SideBar.tsx:345-347` 的太阳形 SVG。
+
+## 13. 键盘 / 长按引擎 / 长按与上键
+
+- 键盘长按：Space/Enter `keydown`（非重复）→ `beginHold(kind,'key')`，`keyup` → `endHold(true)`。
+- `Escape` 在 `keydown` 处理，优先级：取消长按 → 关确认层 → 关设置 popover → 关会话面板（app.js:888-895）。
+- 其余按键（Tab/方向键）不拦；`keyup` 的 `allowToggle` 只给 Space/Enter，Ref 明确写「U14 不新增快捷键，只补指针之外的可达等价路径」。
+- 长按累计进度用 rAF 直写 `--hold`（app.js:754-756），满 3 秒直接 `doStop()`；250ms 内松手算单击，250ms-3s 之间松手只取消。
+- 长按 hint 用 `hidden` 显隐，避免打断按住手势（Ref 明确该 hint 不接指针）。
+
+## 14. 本轮验证结论
+
+- `node --check Docs/prototypes/pomodoro-2026-12-16/app.js` 通过；`git diff --check` 无空白错误。
+- 无头 Edge（Edg/159.0.4402.55，`--headless=new` + CDP）短 DOM 核对：
+  - 默认 6 行顺序 `g1..g6`，`data-overdue-level` = `0,1,2,3,4,0`，`g6` 为 `done=true`。
+  - 勾选 `g1` 后顺序变为 `g2,g3,g4,g5,g1,g6`（完成行置底），取消勾选恢复 `g1..g6`。
+  - level 4（`g5`）计算样式：`.dg-text`/`.dg-count-pill`/`.dg-focus`/`.dg-del` 前景 `oklch(0.99 0.005 25)`，底色透明；`.dg-overdue` 底色 `rgba(0,0,0,.28)`；无浅字浅底。
+  - 垃圾桶默认前景 `oklch(0.4987 0.1333 23.24)`（`--ab-del` 红）；设置按钮为太阳形 SVG（`stroke-width=1.6`）。
+  - 专注态有 `.pc-live .pc-goal`（「写周报大纲」）与 64px `.pc-ring`，圆环内 `.pc-ring-time` = `25:00`。
+  - 「进行中 3」时胶囊圆环数字为 3；「进行中 0」且有会话时圆环与数字都不存在；切回无会话后圆环数字显示 0。
+  - 展开浮窗面板渲染 6 行，`.dg-text-static` 数量为 0，无旧「超时 删除」文字行。
+- 完整真实浏览器目视验收（含 `:hover`、暗色主题、超长目标文本、添加/删除流程）由主会话执行；本条只覆盖上述短核对。
