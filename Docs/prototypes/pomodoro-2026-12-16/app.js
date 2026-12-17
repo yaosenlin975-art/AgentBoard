@@ -660,8 +660,13 @@
     if (!interactive) return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
     var canOps = s.phase === 'shortBreak' || s.phase === 'longBreak' || s.status === 'awaiting';
     if (!canOps) return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' + esc(badge) + '</span>';
-    /* 休息/休息结束：悬停或聚焦小胶囊时，文字渐变成两个真实按钮（继续 / 停止） */
-    return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge">' +
+    /* 休息/休息结束：悬停或聚焦小胶囊时，文字渐变成两个真实按钮（继续 / 停止）。
+       awaiting 的倒计时是 span，簇内没有别的可聚焦元素，故让徽标本身可聚焦（group，
+       不套 button），focus-within 展开 ops 后 Tab 才能到达继续/停止 */
+    var focusable = s.status === 'awaiting'
+      ? ' tabindex="0" role="group" aria-label="' + esc(badge) + '，可继续或停止"'
+      : '';
+    return '<span class="tw-pill-badge" data-testid="task-widget-pill-badge"' + focusable + '>' +
       '<span class="tw-pill-badge-text">' + esc(badge) + '</span>' +
       '<span class="tw-pill-ops">' +
         '<button type="button" class="tw-pill-op" data-act="next-round" aria-label="继续下一轮专注" title="继续下一轮专注">继续</button>' +

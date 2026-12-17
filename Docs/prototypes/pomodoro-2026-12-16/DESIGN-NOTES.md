@@ -11,8 +11,8 @@
 | 文件 | 行数 | 大小 | 职责 |
 | --- | --- | --- | --- |
 | `index.html` | 183 | 10072 字节 | 页面骨架：控制条、主窗口（首页今日目标区 `#dg-bar`）、桌面浮窗区、圆环/胶囊对照块、确认弹层、系统通知示意 |
-| `styles.css` | 641 | 32587 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页专注区四相位（`.pc-live` / `.pc-ring` / `.pc-ring-continue`）、休息态胶囊悬停「继续 / 停止」按钮、focus 态隐藏行按钮、往返飞行层盒形/标题字号/圆环外径/时间字号插值（`.focus-fly`，`@property --k`）、头部设置按钮、浮窗条、控制条 |
-| `app.js` | 1133 | 59348 字节 | 状态机、渲染、计时、首页专注区四相位（`focusBlockHTML` app.js:368）、往返飞行层（`focusSnapshot` app.js:460 / `startFly` app.js:473）、胶囊悬停操作按钮、首页专注区与胶囊倒计时共用的按住手势引擎（`LONG_PRESS_MS=1000` app.js:29，`HOLD_SELECTOR` app.js:933）；普通 `defer` 脚本，单 IIFE |
+| `styles.css` | 672 | 32929 字节 | 视觉：`--ab-*` 亮/暗令牌、超时阶梯令牌、计时圆环与胶囊几何（含长按累计环）、首页专注区四相位（`.pc-live` / `.pc-ring` / `.pc-ring-continue`）、休息态胶囊悬停「继续 / 停止」按钮（`:hover` / `:focus-within` 共用，含减弱动效断过渡）、focus 态隐藏行按钮、往返飞行层盒形/标题字号/圆环外径/时间字号插值（`.focus-fly`，`@property --k`）、头部设置按钮、浮窗条、控制条 |
+| `app.js` | 1196 | 59712 字节 | 状态机、渲染、计时、首页专注区四相位（`focusBlockHTML` app.js:368）、往返飞行层（`focusSnapshot` app.js:460 / `startFly` app.js:473）、胶囊操作按钮与 awaiting 徽标键盘入口（`pillBadgeHTML` app.js:659）、首页专注区与胶囊倒计时共用的按住手势引擎（`LONG_PRESS_MS=1000` app.js:29，`HOLD_SELECTOR` app.js:933）；普通 `defer` 脚本，单 IIFE |
 | `DESIGN-NOTES.md` | 本文件 | 本文件 | 对照说明、U 表、偏差与简化 |
 
 ## 1. 控制条（非产品 UI，`?clean=1` 隐藏）
@@ -170,6 +170,9 @@
 - 长按 hint 用 `hidden` 显隐，避免打断按住手势（Ref 明确该 hint 不接指针）。
 - 指针手势按跨端口径过滤非主键（只接受 `event.button === 0`），避免右键/中键误触发。
 
+- 胶囊休息态动作区 `.tw-pill-ops` 由 `.tw-pill-cluster:hover` 与 `.tw-pill-cluster:focus-within` 共用同一套展开规则（styles.css:545-549），鼠标与键盘同一口径。
+- `awaiting` 的倒计时是 `span`，簇内没有别的可聚焦元素：`pillBadgeHTML` 给徽标加 `tabindex="0" role="group" aria-label="…，可继续或停止"`（app.js:659），聚焦即 `focus-within` 展开，`:focus-visible` 给可见焦点环（styles.css:533），Tab 能到达「继续 / 停止」；`shortBreak` / `longBreak` 的 `#pill-timer` 本身是 `button`，聚焦同样触发 `focus-within`。
+- `prefers-reduced-motion: reduce` 下 `.tw-pill-ops { transition: none !important; }`（styles.css:670）：`visibility` 的 160ms `transition-delay` 不会被 `transition-duration: 0ms` 清掉，显式断掉整条过渡，悬停/聚焦直接切换且按钮仍可操作。
 ## 15. 本轮验证结论
 
 - `node --check Docs/prototypes/pomodoro-2026-12-16/app.js` 通过；`git diff --check` 无空白错误。
@@ -185,4 +188,5 @@
 - 本轮布局复核（卡 107fbb59）：`.pc-live-main` 中心Y 291.63 与 `.pc-ring` 中心Y 291.64，偏差 0.01px；圆环底 323.64 到第一条 `.dg-item` 顶 335.64，间隔 12px；胶囊 `.tw-pill` 与 `.pill-ruler` 左右 padding 均为 8px，尺子自然宽 157.2px、胶囊宽 159px（`ceil+1`），`scrollWidth` 不溢出；console error 0。
 - 本轮动画复核（卡 99e9ec39，`check-proto-fly.mjs`，40 项断言 ALL_PASS、console error 0）：从 g3 行开始专注，入场飞行层 `.focus-fly-goal` 等于原行目标「回复客户邮件」、`.focus-fly-time` 为 `25:00`、`.focus-fly-ring` 的 `--p=1.0000` 与真实弧一致；飞行层从原行 top=394.4 移动到 333.6（70ms）→308.3（180ms）→目标 306.4，真实 `#dg-focus` 隐藏、列表剩 5 行且 g3 不在列；到达后飞行层移除、圆环 64×64、中心偏差 0.008px、圆环底到首行 12.00px。退场前把进度推到 `--p=0.9693`，`[data-focus-fly="out"]` 立即带入同一标题、倒计时与 `--p=0.9693`（非默认满环），中段仍显示内容且高度从 64 收缩到 42.0，到达后 6 行与按钮恢复。g1 首行入场同样带入完整内容。确认停止路径：展开浮窗点「停止」弹出「停止本轮专注？」，点确认后回未开始。另跑 `check-proto-focus.mjs`（21 项断言 ALL_PASS、console error 0）：长按圆环 3 秒直接停止回未开始。
  - 本轮四相位与 1 秒长按复核（卡 b2125d97，`check-proto-b2125.mjs`，无头 Edge Edg/159.0.4402.55 + CDP 9333，39 项断言 ALL_PASS、console error 0）：idle 不渲染 `#dg-focus`；focus running 显示 `.pc-live` 与 25:00 倒计时、无继续按钮、圆环 64×64、垂直中心偏差 0.0078px、与列表间距 12px、稳定后无飞行层；paused / shortBreak / longBreak / awaiting 圆环内均显示「继续」且无倒计时，awaiting 元信息为「休息结束 · 第 2 轮待开始 / 随时继续」；点「继续」：paused 恢复倒计时、短休进第 2 轮 focus、长休 / awaiting 进 focus；长按 950ms 时 `--hold=0.950`、约 1.2s 停止回 idle、80ms 短按只暂停；相位切换 left/top 保持 140,149 且无飞行层、无隐藏；入场飞行层中途存在、`aria-hidden=true`、0 按钮、`pointer-events:none`，到达后移除；胶囊 hover 展开 `.tw-pill-ops`（max-width 120px、opacity 1）含「继续 / 停止」，继续进 focus、停止长休直接回 idle，focus 态无 ops；胶囊 `aria-label`/`title` 为「单击暂停，长按 1 秒停止」；页面文案无「3 秒」残留。
+- 本轮键盘可达与减弱动效复核（卡 e9c4c546，`check-proto-e9c4.mjs`，无头 Edge Edg/159.0.4402.55 + CDP 9345，20 项断言 ALL_PASS、console error 0）：awaiting 徽标为 `tabindex=0 role=group aria-label=待开始，可继续或停止`，从展开按钮 Tab 进入后 `.tw-pill-ops` computed `visibility=visible / opacity=1`、徽标 `outline-width=2px`；再 Tab 到「继续」按钮，Space 触发 click 并进第 2 轮 focus（`.pc-meta`=「第 2 轮 / 共 4 轮…」、圆环 25:00）。短休 / 长休 `#pill-timer`（button）聚焦同样展开动作区（opacity 1）。圆环 Space 与 Enter 长按 1150ms 均直接停止回 idle。`prefers-reduced-motion: reduce` 下 `.tw-pill-ops` computed `transition-property=none / duration=0s / delay=0s`，聚焦仍展开且「继续」点击生效。飞行层 12 次采样 `transform` 均为 `matrix(1,0,0,1,…)`（无 scale），`.focus-fly-goal` 字号 12→22px 连续变化（11 档），结束后飞行层移除、`.pc-goal` 22px。对照：CDP 合成的 Enter 对原生 `<button>` 亦不产生 click（rawEnter=0），且继续按钮 Enter keydown `defaultPrevented=false`，故 Enter 激活由原生 button 语义保证，非应用层缺陷。
 - 真实浏览器目视验收（截图/布局细节）由主会话执行，本节只覆盖脚本可断言项。

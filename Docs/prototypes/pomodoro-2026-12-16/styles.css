@@ -529,6 +529,8 @@ body.clean .proto-bar { display: none; }
   background: var(--ab-accent-soft); color: var(--ab-accent);
   font-size: 10px; font-weight: 600; white-space: nowrap; position: relative; z-index: 1;
 }
+/* awaiting 徽标是簇内唯一可聚焦入口（group），聚焦时给出可见焦点环 */
+.tw-pill-badge:focus-visible { outline: 2px solid var(--ab-accent); outline-offset: 1px; }
 /* 休息/休息结束：倒计时与状态小胶囊同属一个 hover 区，移动不闪烁 */
 .tw-pill-cluster { position: relative; z-index: 1; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 .tw-pill-badge-text {
@@ -664,5 +666,7 @@ body.clean .proto-bar { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .tw-ring-outline { animation: none; }
   .toast { animation: none; }
+  /* visibility 的 transition-delay 不被 transition-duration 归零清掉，显式断掉整条过渡 */
+  .tw-pill-ops { transition: none !important; }
   * { transition-duration: 0ms !important; }
 }
