@@ -437,12 +437,11 @@
         : '') + '</div>';
     var s = state.session;
     var hasSession = !!s;
-    var focusPhase = hasSession && s.phase === 'focus';
      var showFocus = (scope === 'home' || scope === 'panel') && hasSession && s.goalId;
      var focus = (showFocus && !skipFocus) ? focusBlockHTML(scope) : '';
-    /* focus 相位：列表隐藏行内火焰/删除按钮，且不再渲染当前专注目标行；休息/休息结束保留目标行 */
-    var listFocus = focusPhase ? ' is-focus' : '';
-    var list = '<ul class="dg-list' + listFocus + '" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML(focusPhase ? s.goalId : null) + '</ul>';
+    /* 存在会话即专注状态：列表隐藏行内火焰按钮（display:none，不占位），删除按钮保持可见；并排除当前会话目标行 */
+    var listFocus = hasSession ? ' is-focus' : '';
+    var list = '<ul class="dg-list' + listFocus + '" id="dg-list-' + scope + '" data-scope="' + scope + '">' + goalRowsHTML(hasSession ? s.goalId : null) + '</ul>';
     var add = '<div class="dg-add">' +
       '<input type="text" id="dg-add-' + scope + '" data-scope="' + scope + '" placeholder="添加新目标后回车" aria-label="新目标文本">' +
       '<button type="button" class="btn btn-small" id="dg-addbtn-' + scope + '" data-act="add" data-scope="' + scope + '">添加</button></div>';
@@ -733,30 +732,14 @@
   function stripIdleHTML() {
     return goalSelectHTML() + '<button type="button" class="btn btn-primary btn-small" data-act="start" data-testid="pomodoro-start">开始专注</button>';
   }
-  function stripSessionHTML(s) {
-    if (s.status === 'awaiting') {
-      return '<span class="strip-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</span>' +
-        '<span class="strip-awaiting">休息结束</span>' +
-        '<button type="button" class="btn btn-primary btn-small" data-act="next-round">开始第 ' + nextRoundNumber(s) + ' 轮</button>' +
-        '<button type="button" class="btn btn-ghost btn-small" data-act="stop">停止</button>';
-    }
-    var roundText = s.phase === 'focus'
-      ? '第 ' + s.round + ' 轮 / 共 ' + state.settings.roundsPerLongBreak + ' 轮'
-      : (s.phase === 'longBreak' ? '长休' : '短休');
-    return '<span class="strip-goal" title="' + esc(s.goalText) + '">' + esc(s.goalText) + '</span>' +
-      '<span class="strip-count" data-dyn="countdown">' + clockText(s) + '</span>' +
-      '<span class="strip-round">' + roundText + '</span>' +
-      '<button type="button" class="btn btn-small" data-act="pause"' + (s.status === 'paused' ? ' disabled' : '') + '>暂停</button>' +
-      '<button type="button" class="btn btn-small" data-act="resume"' + (s.status === 'running' ? ' disabled' : '') + '>继续</button>' +
-      '<button type="button" class="btn btn-ghost btn-small" data-act="stop">停止</button>';
-  }
   function panelHTML() {
     var s = state.session;
-    var strip = s ? stripSessionHTML(s) : stripIdleHTML();
+    /* 活动会话不再渲染顶部重复条：专注区已提供目标、轮次与圆环；仅 idle 保留启动条 */
+    var strip = s ? '' : '<div class="pomodoro-strip" data-testid="pomodoro-strip">' + stripIdleHTML() + '</div>';
     return '<div class="tw-panel" data-testid="task-widget-panel" role="region" aria-label="任务浮窗（展开态）">' +
       '<div class="tw-panel-head"><span class="tw-panel-title">任务浮窗</span>' +
       '<button type="button" class="icon-btn" data-act="collapse" aria-label="收起为胶囊" title="收起为胶囊">' + COLLAPSE_SVG + '</button></div>' +
-      '<div class="pomodoro-strip" data-testid="pomodoro-strip">' + strip + '</div>' +
+      strip +
       '<div class="tw-panel-section" data-testid="task-widget-daily-goal">' + dailyGoalBarHTML('panel') + '</div>' +
       '<div class="tw-panel-section"><h3 class="tw-section-title">进行中 2</h3><ul class="tw-tasks">' +
       '<li class="tw-task">接通番茄钟浮窗显隐</li><li class="tw-task">整理发布清单</li></ul></div>' +

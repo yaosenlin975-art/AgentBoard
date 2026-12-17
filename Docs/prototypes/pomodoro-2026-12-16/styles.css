@@ -196,9 +196,8 @@ body.clean .proto-bar { display: none; }
 
 /* 目标列表 */
 .dg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-/* focus 相位：行内火焰/删除按钮隐藏（保留布局，checkbox/文本/超时/计数仍可见） */
-.dg-list.is-focus .dg-focus,
-.dg-list.is-focus .dg-del { visibility: hidden; }
+/* 活动会话（存在 session 即专注状态）：只隐藏行内火焰按钮，display:none 彻底移出布局与 tab 顺序，不占位；删除按钮保持可见可点 */
+.dg-list.is-focus .dg-focus { display: none; }
 .dg-item {
   display: flex; align-items: center; gap: 8px;
   border: 1px solid var(--ab-hairline); border-radius: 6px;
@@ -617,16 +616,12 @@ body.clean .proto-bar { display: none; }
   padding: 6px 8px; font-size: 12px; background: var(--ab-card);
 }
 
-/* 展开态顶部番茄条 */
+/* 展开态 idle 启动条（活动会话不渲染该条，仅 idle 保留） */
 .pomodoro-strip {
   display: flex; align-items: center; gap: 6px;
   border: 1px solid var(--ab-hairline); border-radius: 8px;
   background: var(--ab-card); padding: 6px 8px; font-size: 12px;
 }
-.strip-goal { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.strip-count { flex: 0 0 auto; font-weight: 600; font-variant-numeric: tabular-nums; }
-.strip-round { flex: 0 0 auto; font-size: 11px; color: var(--ab-ink-2); white-space: nowrap; }
-.strip-awaiting { flex: 0 0 auto; font-weight: 600; }
 .pomodoro-strip .pc-select { flex: 1 1 auto; height: 26px; }
 .pomodoro-strip .btn { flex: 0 0 auto; }
 
