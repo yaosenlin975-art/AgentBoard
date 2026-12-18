@@ -24,7 +24,7 @@ import { useDecisionsScope } from '../../state/useDecisionsScope';
 import { useSidebarShortcut } from './useSidebarShortcut';
 import { DRAWER_ANCHOR_MIN_VIEWPORT } from '../../lib/drawerAnchor';
 
-const ENTRY_ICON: Record<NavView, string> = {
+const ENTRY_ICON: Record<Exclude<NavView, 'dailyGoalCalendar'>, string> = {
   home: 'M3 11l9-8 9 8M5 10v10h14V10M9 20v-6h6v6',
   board: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   decisions: 'M12 3l7 4v10l-7 4-7-4V7zM5 7l7 4 7-4M12 11v10',
@@ -36,7 +36,7 @@ const ENTRY_ICON: Record<NavView, string> = {
   chat: 'M21 12a8 8 0 01-8 8H4l2.5-3A8 8 0 1121 12z',
 };
 
-const ENTRIES: Array<{ view: NavView; label: string }> = [
+const ENTRIES: Array<{ view: Exclude<NavView, 'dailyGoalCalendar'>; label: string }> = [
   { view: 'home', label: '首页' },
   { view: 'board', label: '任务看板' },
   { view: 'decisions', label: '待决策' },

@@ -1,10 +1,12 @@
 /**
- * 今日目标共享列表（主页 / 浮窗 / 回看页复用）。
+ * 今日目标共享列表（主页 / 浮窗 / 日历选中日清单复用）。
  * 纯展示：只接收条目、查看日期和回调；日期过滤、排序、超时判定统一由 lib/dailyGoal.ts 提供。
+ * 传入 onReorder 时每行渲染握柄：指针拖动与键盘 ↑/↓ 共用同一套可见顺序改序规则（§16.3）。
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { entriesForDate, isOverdue, type DailyGoalEntry } from '../../lib/dailyGoal';
 import { focusCountFor } from '../../lib/pomodoro';
+import './DailyGoalList.css';
 
 export interface DailyGoalListProps {
   entries: readonly DailyGoalEntry[];
@@ -16,13 +18,58 @@ export interface DailyGoalListProps {
   emptyText?: string;
   /** 番茄计数：goalId -> 日期 -> 完成数；不传则不渲染番茄列。 */
   pomodoroCounts?: Record<string, Record<string, number>>;
-  /** 番茄计数日期，默认 viewDate。 */
+  /** 今天（本机当日）：用于选中日日期过滤（§16.2），也作番茄计数日期。 */
   today?: string;
   activePomodoroGoalId?: string | null;
   hasActivePomodoro?: boolean;
   onStartPomodoro?: (entry: DailyGoalEntry) => void;
   /** 首页使用紧凑图标按钮；浮窗和回看页保留原有文字操作。 */
   homeActionIcons?: boolean;
+  /** 可见列表改序回调：只传当前列表可见条目 ID；不传则行为与旧版一致（不渲染握柄）。 */
+  onReorder?: (orderedVisibleIds: string[]) => void;
+}
+
+interface DailyGoalRowDrag {
+  onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  dragging: boolean;
+  drop: 'before' | 'after' | null;
+}
+interface DailyGoalDropTarget {
+  id: string;
+  position: 'before' | 'after';
+}
+
+interface DailyGoalDragState {
+  id: string;
+  drop: DailyGoalDropTarget | null;
+}
+
+/** 把 dragId 移到 targetId 前/后；无效或原地返回等长副本。 */
+function moveId(ids: readonly string[], dragId: string, targetId: string, after: boolean): string[] {
+  if (dragId === targetId || !ids.includes(dragId) || !ids.includes(targetId)) return [...ids];
+  const next = ids.filter((id) => id !== dragId);
+  const targetIndex = next.indexOf(targetId);
+  next.splice(after ? targetIndex + 1 : targetIndex, 0, dragId);
+  return next;
+}
+
+/** 键盘 ↑/↓：与相邻可见项交换；越界返回等长副本。 */
+function swapId(ids: readonly string[], id: string, delta: number): string[] {
+  const index = ids.indexOf(id);
+  const swapIndex = index + delta;
+  if (index < 0 || swapIndex < 0 || swapIndex >= ids.length) return [...ids];
+  const next = [...ids];
+  const moved = next[index];
+  const other = next[swapIndex];
+  if (moved === undefined || other === undefined) return [...ids];
+  next[index] = other;
+  next[swapIndex] = moved;
+  return next;
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
 function DailyGoalRow({
@@ -36,6 +83,7 @@ function DailyGoalRow({
   hasActivePomodoro,
   onStartPomodoro,
   homeActionIcons,
+  drag,
 }: Pick<
   DailyGoalListProps,
   | 'viewDate'
@@ -45,9 +93,9 @@ function DailyGoalRow({
   | 'pomodoroCounts'
   | 'today'
   | 'hasActivePomodoro'
-   | 'onStartPomodoro'
+  | 'onStartPomodoro'
   | 'homeActionIcons'
-> & { entry: DailyGoalEntry }) {
+> & { entry: DailyGoalEntry; drag?: DailyGoalRowDrag }) {
   const [draft, setDraft] = useState(entry.text);
 
   useEffect(() => {
@@ -78,10 +126,33 @@ function DailyGoalRow({
   return (
     <li
       data-testid={`daily-goal-item-${entry.id}`}
+      data-dg-row={entry.id}
       data-done={entry.done === true ? 'true' : 'false'}
       data-overdue={overdue ? 'true' : 'false'}
+      data-dragging={drag?.dragging === true ? 'true' : undefined}
+      data-drop={drag?.drop ?? undefined}
       className="dg-item flex items-center gap-2 rounded border border-hairline px-2 py-1.5 text-xs"
     >
+      {drag !== undefined && (
+        <button
+          type="button"
+          data-testid={`daily-goal-grip-${entry.id}`}
+          aria-label={`调整顺序：${entry.text}（拖动或按上、下方向键移动）`}
+          title="拖动调整顺序，或按 ↑/↓ 移动"
+          onPointerDown={drag.onPointerDown}
+          onKeyDown={drag.onKeyDown}
+          className="dg-grip flex shrink-0 cursor-grab touch-none items-center justify-center rounded text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="currentColor">
+            <circle cx="9" cy="6" r="1.5" />
+            <circle cx="15" cy="6" r="1.5" />
+            <circle cx="9" cy="12" r="1.5" />
+            <circle cx="15" cy="12" r="1.5" />
+            <circle cx="9" cy="18" r="1.5" />
+            <circle cx="15" cy="18" r="1.5" />
+          </svg>
+        </button>
+      )}
       <input
         type="checkbox"
         data-testid={`daily-goal-toggle-${entry.id}`}
@@ -106,7 +177,7 @@ function DailyGoalRow({
             event.currentTarget.blur();
           }
         }}
-        className="min-w-0 flex-1 border-0 bg-transparent text-ink focus-visible:outline-2 focus-visible:outline-accent"
+        className="dg-text min-w-0 flex-1 border-0 bg-transparent text-ink focus-visible:outline-2 focus-visible:outline-accent"
       />
       {overdue && (
         <span data-testid={`daily-goal-overdue-${entry.id}`} className="shrink-0 text-red-600 dark:text-red-400">超时</span>
@@ -169,14 +240,101 @@ export function DailyGoalList({
   hasActivePomodoro,
   onStartPomodoro,
   homeActionIcons,
+  onReorder,
 }: DailyGoalListProps) {
   const [draft, setDraft] = useState('');
-  const visibleAll = entriesForDate(entries, viewDate);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [dragState, setDragState] = useState<DailyGoalDragState | null>(null);
+  const endDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => endDragRef.current?.(), []);
+  const visibleAll = entriesForDate(entries, viewDate, today);
   // 卡 7cb50879 §4：活动会话（任何相位，含 awaiting）排除当前目标行；idle 保留全部。
   const visible =
     hasActivePomodoro === true && activePomodoroGoalId != null
       ? visibleAll.filter((entry) => entry.id !== activePomodoroGoalId)
       : visibleAll;
+  const visibleIds = visible.map((entry) => entry.id);
+  const visibleIdsRef = useRef(visibleIds);
+  visibleIdsRef.current = visibleIds;
+  const onReorderRef = useRef(onReorder);
+  onReorderRef.current = onReorder;
+
+  const locateDrop = (clientY: number): DailyGoalDropTarget | null => {
+    const list = listRef.current;
+    if (list === null) return null;
+    let lastId: string | null = null;
+    for (const row of Array.from(list.querySelectorAll<HTMLElement>('[data-dg-row]'))) {
+      const id = row.dataset.dgRow;
+      if (id === undefined) continue;
+      const rect = row.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+      if (clientY < rect.top) return { id, position: 'before' };
+      if (clientY <= rect.bottom) return { id, position: clientY < rect.top + rect.height / 2 ? 'before' : 'after' };
+      lastId = id;
+    }
+    return lastId === null ? null : { id: lastId, position: 'after' };
+  };
+
+  const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, entryId: string): void => {
+    if (onReorderRef.current === undefined) return;
+    // 只接受主键（RW-3）：右键/中键与多指副指针不得启动拖动。
+    if (event.button !== 0 || event.isPrimary === false) return;
+    event.preventDefault();
+    endDragRef.current?.();
+    const pointerId = event.pointerId;
+    let drop: DailyGoalDropTarget | null = null;
+    setDragState({ id: entryId, drop: null });
+
+    function detach(): void {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey, true);
+      if (endDragRef.current === detach) endDragRef.current = null;
+    }
+    function finish(commitOrder: boolean): void {
+      detach();
+      setDragState(null);
+      const reorder = onReorderRef.current;
+      if (!commitOrder || drop === null || drop.id === entryId || reorder === undefined) return;
+      const current = visibleIdsRef.current;
+      const next = moveId(current, entryId, drop.id, drop.position === 'after');
+      if (!sameIds(next, current)) reorder(next);
+    }
+    function onMove(moveEvent: PointerEvent): void {
+      if (moveEvent.pointerId !== pointerId) return;
+      const target = locateDrop(moveEvent.clientY);
+      drop = target !== null && target.id === entryId ? null : target;
+      setDragState({ id: entryId, drop });
+    }
+    function onUp(upEvent: PointerEvent): void {
+      if (upEvent.pointerId !== pointerId) return;
+      finish(true);
+    }
+    function onCancel(cancelEvent: PointerEvent): void {
+      if (cancelEvent.pointerId !== pointerId) return;
+      finish(false);
+    }
+    function onKey(keyEvent: KeyboardEvent): void {
+      if (keyEvent.key !== 'Escape') return;
+      finish(false);
+    }
+    endDragRef.current = detach;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKey, true);
+  };
+
+  const handleGripKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, entryId: string): void => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    const reorder = onReorderRef.current;
+    if (reorder === undefined) return;
+    event.preventDefault();
+    const current = visibleIdsRef.current;
+    const next = swapId(current, entryId, event.key === 'ArrowUp' ? -1 : 1);
+    if (!sameIds(next, current)) reorder(next);
+  };
 
   const add = (): void => {
     const text = draft.trim();
@@ -190,7 +348,11 @@ export function DailyGoalList({
       {visible.length === 0 ? (
         <p data-testid="daily-goal-empty" className="m-0 text-xs text-ink-3">{emptyText}</p>
       ) : (
-        <ul data-testid="daily-goal-list" className={`dg-list m-0 grid list-none gap-1.5 p-0 ${hasActivePomodoro === true ? 'is-focus' : ''}`}>
+        <ul
+          ref={listRef}
+          data-testid="daily-goal-list"
+          className={`dg-list m-0 grid list-none gap-1.5 p-0 ${hasActivePomodoro === true ? 'is-focus' : ''}`}
+        >
           {visible.map((entry) => (
             <DailyGoalRow
               key={entry.id}
@@ -204,6 +366,16 @@ export function DailyGoalList({
               hasActivePomodoro={hasActivePomodoro}
               onStartPomodoro={onStartPomodoro}
               homeActionIcons={homeActionIcons}
+              drag={
+                onReorder === undefined
+                  ? undefined
+                  : {
+                      onPointerDown: (event) => startDrag(event, entry.id),
+                      onKeyDown: (event) => handleGripKeyDown(event, entry.id),
+                      dragging: dragState?.id === entry.id,
+                      drop: dragState?.drop?.id === entry.id ? dragState.drop.position : null,
+                    }
+              }
             />
           ))}
         </ul>

@@ -50,7 +50,7 @@ beforeEach(() => {
 
 describe('视图枚举与守卫', () => {
   it('[0] 视图枚举固定，默认 board', () => {
-    expect(NAV_VIEWS).toEqual(['home', 'board', 'decisions', 'knowledge', 'log', 'guide', 'chat']);
+    expect(NAV_VIEWS).toEqual(['home', 'board', 'decisions', 'knowledge', 'log', 'guide', 'chat', 'dailyGoalCalendar']);
     expect(useNavStore.getState().view).toBe('board');
     expect(DEFAULT_NAV_VIEW).toBe('board');
     expect(isNavView('home')).toBe(true);
@@ -58,6 +58,7 @@ describe('视图枚举与守卫', () => {
 
   it('[0b] isNavView / isNavDrawer / normalizeNavView 的边界', () => {
     expect(isNavView('guide')).toBe(true);
+    expect(isNavView('dailyGoalCalendar')).toBe(true);
     // 聊天回归（3699c9e5）：chat 回归合法视图
     expect(isNavView('chat')).toBe(true);
     expect(isNavView('experts')).toBe(false);

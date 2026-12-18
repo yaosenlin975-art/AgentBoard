@@ -566,6 +566,7 @@ export function TaskWidgetWindow() {
               onToggle={(id) => dailyGoals.toggle(id, today)}
               onEditText={dailyGoals.setText}
               onRemove={dailyGoals.remove}
+              onReorder={dailyGoals.reorder}
               pomodoroCounts={pomodoro.focusCounts}
               today={today}
               activePomodoroGoalId={session?.goalId ?? null}

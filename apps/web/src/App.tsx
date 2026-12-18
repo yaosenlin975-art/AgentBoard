@@ -46,6 +46,9 @@ const GuideView = lazy(() => import('./components/guide/GuideView').then((m) => 
 const HomeView = lazy(() => import('./components/home/HomeView').then((m) => ({ default: m.HomeView })));
 // chat 会话整页（卡 3699c9e5 建，卡 77d1a6b5 全局改名「会话」，左栏入口）
 const ChatPage = lazy(() => import('./components/chat/ChatPage').then((m) => ({ default: m.ChatPage })));
+const DailyGoalCalendar = lazy(() =>
+  import('./components/dailyGoal/DailyGoalHistoryPage').then((m) => ({ default: m.DailyGoalHistoryPage })),
+);
 // chat 浮窗（卡 3699c9e5，⌘J 开关；常驻挂载，自管开关态）
 const FloatingChat = lazy(() => import('./components/chat/FloatingChat').then((m) => ({ default: m.FloatingChat })));
 
@@ -136,7 +139,13 @@ export default function App() {
             <div className="relative flex min-h-0 flex-1">
               <main data-testid="main-content" className="min-w-0 flex-1 overflow-auto">
                 {/* G3：每个视图各包一层边界——单个视图抛错只坏这一块，左栏与其它入口不受影响 */}
-                {view === 'home' ? (
+                {view === 'dailyGoalCalendar' ? (
+                  <ViewErrorBoundary view="daily-goal-calendar">
+                    <Suspense fallback={viewLoading}>
+                      <DailyGoalCalendar />
+                    </Suspense>
+                  </ViewErrorBoundary>
+                ) : view === 'home' ? (
                   <ViewErrorBoundary view="home">
                     <Suspense fallback={viewLoading}>
                       <HomeView />

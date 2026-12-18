@@ -2,7 +2,7 @@
 id: 7e4090bc-82fc-4c17-8ee6-2dc2b4d7bc98
 slug: homepage-daily-goal
 title: "「今日目标」设计：替换我的重点、浮窗置顶、本机存储"
-revision: 3
+revision: 4
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
@@ -13,17 +13,26 @@ sources:
   - source_id: design-daily-goal
     source_type: file
     locator: Docs/design-daily-goal.md
-    captured_at: 1797344457842
-    content_hash: ddac2b27e8cf6e047f358ef21a28c6ac2a5e09ec10b28ad81a0b820e62bd1130
+    captured_at: 1797574325190
+    content_hash: 4edb828b4eea500abf4cad64e0717fbf11d398d80bb8020ec5c666747ca1340b
+  - source_id: daily-goal-implementation
+    source_type: file
+    locator: apps/web/src/lib/dailyGoal.ts
+    captured_at: 1797574325190
+    content_hash: 37131a5020a26478dbdee6f031bb4d785ce061011d85ae95c466b158d9f26199
 evidence:
   - source_id: design-daily-goal
-    locator: Docs/design-daily-goal.md
-content_hash: 4f2337d911cdea4b0bdb83e13d465b5d625312f0d5f0e9ded4241a9e4581ec3c
+    locator: "Docs/design-daily-goal.md §15–17"
+  - source_id: daily-goal-implementation
+    locator: "apps/web/src/lib/dailyGoal.ts; apps/web/src/components/dailyGoal/useDailyGoals.ts; apps/web/src/components/dailyGoal/DailyGoalRouteSync.tsx"
+  - source_id: design-daily-goal
+    locator: "cmd: isolated Chromium formal browser validation, 56 checks passed; issue b33eb9ae-68c2-4a10-916c-6cc508b25360"
+content_hash: c78878319f68f34ed4dd8a1e4bc4dacfe48daf0cd93dcddffb935f2be571926f
 expires_at: null
 created_at: 1797299364273
-updated_at: 1797344457873
+updated_at: 1797574325450
 created_by: lead-goal-03d176fa
-updated_by: lead-goal-03d176fa
+updated_by: pi-d4281c48
 change_note: ""
 ---
 
@@ -320,3 +329,12 @@ toggleEntryDone(e, d):
 - 回看页选中日期记录「选中时的今天」，选中当天时跨零点跟随新日期。
 
 验收口径：web 全量 180 文件 1755 例全过；隔离 Edge 真实浏览器 17 项全过；丢数据反例 F1/F2 旧版失败、新版通过；桌面壳隔离实跑主窗与浮窗渲染正常。未验证：桌面端浮窗内新增后主窗同步。
+
+## 18. 日期日历与共享全局排序（2026-12-18）
+
+- `DailyGoalStore` 仍为 `{version: 1, nextOrder, entries}`；每条 entry 用 `createdDate`、`createdOrder`、`done` 与 `doneDate` 表示日期和完成状态。SQLite `GET/PUT /api/daily-goals` 是权威存储，PUT body 必须为 `{store}`；`agentboard.home.dailyGoals.v1` 只作缓存/迁移。
+- 日期筛选须显式传入真实 `today`：仅真实今天延续 `createdDate <= d` 且未完成或 `doneDate >= d` 的目标；历史和未来都只显示 `createdDate === d`，包括已完成项。
+- 首页、日历和展开浮窗统一按 `(createdOrder, id)` 全局升序，ID 使用直接字符串比较。局部列表重排只传当前可见 ID，并替换全量顺序中的可见槽位；隐藏日期与活动专注排除项保留槽位。重排只改 `createdOrder` 与 `nextOrder`，完整序列重编为 `1..N`，`nextOrder=N+1`，不物理重排 entries 数组或改变业务字段。
+- `entriesForDate(entries, viewDate, today)` 与 `reorderEntries(store, orderedVisibleIds)` 位于 `apps/web/src/lib/dailyGoal.ts`；远端读改写由 `apps/web/src/components/dailyGoal/useDailyGoals.ts` 复用现有持久化/同步路径。
+- 正式日历 URL 为 `/daily-goal/calendar`，内部 navStore 视图为 `dailyGoalCalendar`，不新增侧栏/命令面板导航；旧 `/daily-goal` replace 重定向。日历新增与完成操作使用所选 viewDate。
+- 可复现的正式隔离浏览器验证方法：对独立 APPDATA、SQLite、工作区运行真实 `createApp` 与当前 Web 源码，再用 Chromium 检验首页/日历/浮窗共享排序、SQLite 回读和无缓存读取。不能把原型 localStorage 夹具或用户正式 DB 当作此验证环境。

@@ -1,6 +1,7 @@
 /** 首页「今日目标」区：共享番茄钟专注区 + 往返飞行，数据仅走本机 dailyGoal / pomodoro 模块。 */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { entriesForDate, useLocalToday } from '../../lib/dailyGoal';
+import { useNavStore } from '../../state/navStore';
 import {
   DEFAULT_SETTINGS,
   focusMetaHTML,
@@ -55,7 +56,7 @@ function SettingsIcon() {
 
 export function HomeDailyGoalSection() {
   const today = useLocalToday();
-  const { store, add, setText, toggle, remove } = useDailyGoals(today);
+  const { store, add, setText, toggle, remove, reorder } = useDailyGoals(today);
   const pomodoro = usePomodoro();
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 活动→idle 时保留的旧会话：让退场飞行有仍挂载、可量 rect 的 #dg-focus 节点。 */
@@ -165,11 +166,21 @@ export function HomeDailyGoalSection() {
           {count}
         </span>
         <a
-          href="/daily-goal"
-          data-testid="home-daily-goal-view-all"
-          className="ml-auto shrink-0 text-xs text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          data-testid="home-daily-goal-review"
+          href="/daily-goal/calendar"
+          aria-label="目标日历"
+          title="目标日历"
+          className="inline-flex size-11 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            useNavStore.getState().setView('dailyGoalCalendar');
+          }}
         >
-          回看
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M16 3v4M8 3v4M3 11h18M8 15h2M14 15h2" />
+          </svg>
         </a>
         <button
           type="button"
@@ -210,6 +221,7 @@ export function HomeDailyGoalSection() {
           onToggle={(id) => toggle(id, today)}
           onEditText={setText}
           onRemove={remove}
+          onReorder={reorder}
           pomodoroCounts={pomodoro.focusCounts}
           today={today}
           homeActionIcons

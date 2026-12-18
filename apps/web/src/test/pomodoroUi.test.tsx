@@ -223,12 +223,12 @@ afterEach(() => {
 });
 
 describe('首页今日目标 idle', () => {
-  it('保留计数与回看，去掉番茄总数 pill、专注区与折叠按钮', () => {
+  it('保留计数与目标日历入口，去掉番茄总数 pill、专注区与折叠按钮', () => {
     seedPomodoro({ focusCounts: { g1: { [TODAY]: 2 } } });
     renderHome([entry('g1'), entry('g2')]);
 
     expect(screen.getByTestId('home-daily-goal-count').textContent).toBe('2');
-    expect(screen.getByTestId('home-daily-goal-view-all').getAttribute('href')).toBe('/daily-goal');
+    expect(screen.getByTestId('home-daily-goal-review').getAttribute('href')).toBe('/daily-goal/calendar');
     expect(screen.queryByTestId('home-daily-goal-pomodoro-total')).toBeNull();
     expect(screen.queryByTestId('pomodoro-focus-block')).toBeNull();
     expect(screen.queryByTestId('pomodoro-collapse')).toBeNull();
@@ -404,11 +404,11 @@ describe('行内开始专注与往返飞行', () => {
     expect(readStored().session).toBeNull();
     const outLayer = flightLayer('out');
     expect(outLayer).not.toBeNull();
-    // 退场 destination 必须来自旧目标行 li 的实测 rect（非零）。
-    expect(outLayer?.style.getPropertyValue('--x1')).toBe('100px');
-    expect(outLayer?.style.getPropertyValue('--y1')).toBe('200px');
-    expect(outLayer?.style.getPropertyValue('--w1')).toBe('280px');
-    expect(outLayer?.style.getPropertyValue('--h1')).toBe('28px');
+    // 排序握柄加入后，飞行仍只落到目标文字，不包含行内操作区。
+    expect(outLayer?.style.getPropertyValue('--x1')).toBe('120px');
+    expect(outLayer?.style.getPropertyValue('--y1')).toBe('240px');
+    expect(outLayer?.style.getPropertyValue('--w1')).toBe('150px');
+    expect(outLayer?.style.getPropertyValue('--h1')).toBe('20px');
 
     act(() => {
       vi.advanceTimersByTime(400);

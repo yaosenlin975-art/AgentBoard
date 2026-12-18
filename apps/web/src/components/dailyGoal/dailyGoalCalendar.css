@@ -1,0 +1,607 @@
+/*
+ * 方向 C「日期主屏 · 侧写清单」正式日历页样式。
+ * 规则全部限定在 .dgc-page 内，颜色只用 index.css 的 --ab-* 令牌；共享列表 .dg-* 只在本页局部覆盖。
+ */
+
+.dgc-page {
+  --dgc-check-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8.5' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E");
+  --dgc-check-done: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm-1.65 12.9-3.2-3.2 1.42-1.42 1.78 1.78 4.58-4.58 1.42 1.42-6 6Z'/%3E%3C/svg%3E");
+  --dgc-del-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16'/%3E%3Cpath d='M10 11v6M14 11v6'/%3E%3Cpath d='m6 7 1 14h10l1-14M9 7V4h6v3'/%3E%3C/svg%3E");
+  padding: 16px 24px 40px;
+  color: var(--ab-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.dgc-page :focus-visible {
+  outline: 2px solid var(--ab-accent);
+  outline-offset: 2px;
+}
+
+.dgc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dgc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto;
+}
+
+.dgc-card {
+  background: var(--ab-card);
+  border: 1px solid var(--ab-hairline);
+  border-radius: 8px;
+}
+
+/* ---------- 通用按钮 ---------- */
+
+.dgc-icon-btn {
+  display: inline-flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ab-ink-2);
+  cursor: pointer;
+  transition:
+    background-color var(--ab-dur-base) var(--ab-ease),
+    color var(--ab-dur-base) var(--ab-ease);
+}
+.dgc-icon-btn:hover {
+  background: var(--ab-raised);
+  color: var(--ab-ink);
+}
+.dgc-icon-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.dgc-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--ab-hairline);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ab-ink-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background-color var(--ab-dur-base) var(--ab-ease),
+    color var(--ab-dur-base) var(--ab-ease);
+}
+.dgc-ghost-btn:hover {
+  background: var(--ab-raised);
+  color: var(--ab-ink);
+}
+
+/* ---------- 月历卡（墙历式 1px 网格，日格 58px） ---------- */
+
+.dgc-cal-card {
+  padding: 14px 16px 16px;
+}
+.dgc-cal-scroll {
+  min-width: 0;
+}
+.dgc-cal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dgc-cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.dgc-cal-title {
+  margin: 0;
+  min-width: 128px;
+  text-align: center;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.dgc-cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ab-ink-3);
+  text-align: center;
+}
+.dgc-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 58px;
+  gap: 1px;
+  background: var(--ab-hairline);
+  border: 1px solid var(--ab-hairline);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.dgc-cell {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  justify-items: start;
+  min-width: 0;
+  padding: 8px 8px 6px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ab-card);
+  color: var(--ab-ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--ab-dur-base) var(--ab-ease),
+    box-shadow var(--ab-dur-base) var(--ab-ease);
+}
+.dgc-cell:hover {
+  background: var(--ab-raised);
+}
+.dgc-cell:focus-visible {
+  outline-offset: -3px;
+}
+.dgc-day-num {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.dgc-day-badge {
+  align-self: end;
+  justify-self: end;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ab-accent-soft);
+  color: var(--ab-ink);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.dgc-cell.is-outside {
+  background: var(--ab-page);
+}
+.dgc-cell.is-outside .dgc-day-num {
+  color: var(--ab-ink-3);
+}
+.dgc-cell.is-outside:hover .dgc-day-num {
+  color: var(--ab-ink-2);
+}
+.dgc-cell.is-today::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ab-accent);
+}
+.dgc-cell.is-today .dgc-day-num {
+  color: var(--ab-accent);
+  font-weight: 700;
+}
+.dgc-cell.is-selected {
+  background: var(--ab-accent-soft);
+  box-shadow: inset 0 0 0 2px var(--ab-accent);
+}
+.dgc-cell.is-selected:hover {
+  background: var(--ab-accent-soft);
+}
+.dgc-cell.is-selected .dgc-day-num,
+.dgc-cell.is-selected.is-outside:hover .dgc-day-num {
+  color: var(--ab-ink);
+  font-weight: 700;
+}
+
+/* ---------- 日期页：左侧日期主屏 + 右侧写清单 ---------- */
+
+.dgc-day-sheet {
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  overflow: hidden;
+}
+.dgc-day-slab {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 16px 20px;
+  background: var(--ab-raised);
+  border-right: 1px solid var(--ab-hairline);
+}
+.dgc-slab-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.dgc-slab-year {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ab-ink-3);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.dgc-slab-month {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ab-ink-2);
+  font-weight: 600;
+}
+.dgc-slab-day {
+  font-size: 60px;
+  line-height: 64px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.dgc-slab-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+.dgc-slab-weekday {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ab-ink-2);
+  font-weight: 600;
+}
+.dgc-date-chip {
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--ab-hairline);
+  background: var(--ab-card);
+  color: var(--ab-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dgc-date-chip.is-today {
+  border-color: var(--ab-accent);
+  background: var(--ab-accent-soft);
+  color: var(--ab-ink);
+}
+
+.dgc-day-pane {
+  min-width: 0;
+  padding: 16px 24px 14px;
+}
+.dgc-day-pane > div {
+  row-gap: 12px;
+}
+.dgc-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dgc-pane-label {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 650;
+}
+.dgc-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--ab-raised);
+  color: var(--ab-ink-2);
+  font-size: 12px;
+  line-height: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dgc-agenda-hint {
+  margin: 10px 0 0;
+  color: var(--ab-ink-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* ---------- 局部覆盖共享 DailyGoalList（.dg-*） ---------- */
+
+.dgc-page .dg-list {
+  gap: 0;
+}
+.dgc-page .dg-item {
+  min-height: 48px;
+  padding: 0 2px;
+  gap: 2px;
+  border: 0;
+  border-bottom: 1px solid var(--ab-hairline);
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: grab;
+  transition: background-color var(--ab-dur-base) var(--ab-ease);
+}
+.dgc-page .dg-list > .dg-item:first-child {
+  border-top: 1px solid var(--ab-hairline);
+}
+.dgc-page .dg-item:hover {
+  background: var(--ab-raised);
+}
+.dgc-page .dg-item[data-dragging="true"] {
+  opacity: 0.45;
+}
+.dgc-page .dg-item .dg-grip {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ab-ink-3);
+  cursor: grab;
+}
+.dgc-page .dg-item:hover .dg-grip {
+  color: var(--ab-ink-2);
+}
+.dgc-page .dg-item .dg-grip:focus-visible {
+  outline-offset: -4px;
+}
+.dgc-page .dg-item .dg-grip svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.dgc-page .dg-item input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background-color: var(--ab-ink-3);
+  -webkit-mask: var(--dgc-check-ring) center / 20px 20px no-repeat;
+  mask: var(--dgc-check-ring) center / 20px 20px no-repeat;
+  cursor: pointer;
+  transition: background-color var(--ab-dur-base) var(--ab-ease);
+}
+.dgc-page .dg-item input[type="checkbox"]:hover {
+  background-color: var(--ab-accent);
+}
+.dgc-page .dg-item input[type="checkbox"]:checked {
+  background-color: var(--ab-accent);
+  -webkit-mask: var(--dgc-check-done) center / 20px 20px no-repeat;
+  mask: var(--dgc-check-done) center / 20px 20px no-repeat;
+}
+.dgc-page .dg-item input[type="checkbox"]:focus-visible {
+  outline-offset: -4px;
+  border-radius: 4px;
+}
+
+.dgc-page .dg-item input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ab-ink);
+  font-size: 14px;
+  line-height: 20px;
+  cursor: text;
+}
+.dgc-page .dg-item input[type="text"]:focus-visible {
+  outline-offset: -2px;
+}
+.dgc-page .dg-item[data-done="true"] input[type="text"] {
+  color: var(--ab-ink-2);
+  text-decoration: line-through;
+}
+
+.dgc-page [data-testid^="daily-goal-overdue-"] {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--ab-del);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.dgc-page .dg-item button[data-testid^="daily-goal-remove-"] {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background-color: var(--ab-ink-3);
+  -webkit-mask: var(--dgc-del-icon) center / 16px 16px no-repeat;
+  mask: var(--dgc-del-icon) center / 16px 16px no-repeat;
+  font-size: 0;
+  cursor: pointer;
+  transition: background-color var(--ab-dur-base) var(--ab-ease);
+}
+.dgc-page .dg-item button[data-testid^="daily-goal-remove-"]:hover {
+  background-color: var(--ab-del);
+}
+
+.dgc-page [data-testid="daily-goal-empty"] {
+  margin: 0;
+  padding: 16px 8px;
+  border-top: 1px solid var(--ab-hairline);
+  border-bottom: 1px solid var(--ab-hairline);
+  color: var(--ab-ink-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.dgc-page [data-testid="daily-goal-add-input"] {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--ab-hairline);
+  border-radius: 4px;
+  background: var(--ab-page);
+  color: var(--ab-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+.dgc-page [data-testid="daily-goal-add-input"]::placeholder {
+  color: var(--ab-ink-3);
+  opacity: 1;
+}
+.dgc-page [data-testid="daily-goal-add-input"]:focus-visible {
+  outline-offset: 0;
+}
+.dgc-page [data-testid="daily-goal-add-button"] {
+  flex: 0 0 auto;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--ab-accent);
+  color: var(--ab-accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--ab-dur-base) var(--ab-ease);
+}
+.dgc-page [data-testid="daily-goal-add-button"]:hover {
+  filter: brightness(1.06);
+}
+
+/* ---------- 小屏（≤700px） ---------- */
+
+@media (max-width: 700px) {
+  .dgc-page {
+    padding: 10px 4px 24px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .dgc-stack {
+    gap: 10px;
+  }
+  .dgc-cal-card {
+    padding: 8px 2px 6px;
+  }
+  .dgc-cal-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .dgc-cal-inner {
+    min-width: 320px;
+  }
+  .dgc-cal-head {
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .dgc-cal-title {
+    min-width: 110px;
+    font-size: 18px;
+    line-height: 26px;
+  }
+  .dgc-cal-week {
+    gap: 1px;
+    margin-bottom: 2px;
+  }
+  .dgc-cal-grid {
+    grid-auto-rows: 50px;
+  }
+  .dgc-cell {
+    padding: 4px;
+  }
+  .dgc-day-num {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .dgc-day-badge {
+    min-width: 18px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+  .dgc-cell.is-today::after {
+    top: 5px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+  }
+  .dgc-day-sheet {
+    grid-template-columns: 1fr;
+  }
+  .dgc-day-slab {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--ab-hairline);
+  }
+  .dgc-slab-day {
+    font-size: 30px;
+    line-height: 34px;
+  }
+  .dgc-slab-foot {
+    margin-top: 0;
+    margin-left: auto;
+  }
+  .dgc-slab-weekday {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .dgc-day-pane {
+    padding: 12px 10px 12px;
+  }
+  .dgc-agenda-hint {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .dgc-page .dg-item input[type="text"] {
+    min-width: 96px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .dgc-page [data-testid="daily-goal-empty"] {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .dgc-page [data-testid="daily-goal-add-input"] {
+    min-height: 48px;
+    font-size: 16px;
+  }
+  .dgc-page [data-testid="daily-goal-add-button"] {
+    min-height: 48px;
+    padding: 0 12px;
+  }
+}

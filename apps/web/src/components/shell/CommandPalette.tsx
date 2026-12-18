@@ -23,7 +23,7 @@ import { SMART_CREATE_EVENT } from '../../lib/smartCreateEvents';
 /** 每类动态结果最多渲染条数（本地客户端过滤的截断） */
 const MAX_DYNAMIC = 8;
 
-const VIEW_LABEL: Record<NavView, string> = {
+const VIEW_LABEL: Record<Exclude<NavView, 'dailyGoalCalendar'>, string> = {
   home: '首页',
   board: '任务看板',
   decisions: '待决策',
@@ -137,7 +137,7 @@ export function CommandPalette() {
           无匹配命令
         </Command.Empty>
         <Command.Group heading="命令" className="text-ink-3 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase">
-          {(Object.keys(VIEW_LABEL) as NavView[])
+          {(Object.keys(VIEW_LABEL) as Array<keyof typeof VIEW_LABEL>)
             .filter((view) => needle === '' || matches(VIEW_LABEL[view]))
             .map((view) => (
               <Command.Item

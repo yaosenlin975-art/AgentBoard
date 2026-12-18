@@ -1,7 +1,7 @@
 # 设计文档：主页「今日目标」（Daily Goal）
 
 状态：§1-14 记录原始设计与已实施历史（landed，2026-12-15），保留当时方案、代码位置及验收口径；其中 localStorage-only、「不进服务端」「无服务端接口」等存储表述已被 §15（2026-12-16 事故修订）的「本机 SQLite 服务端主存储 + localStorage 缓存/迁移」取代。当前应用存储契约不回退。
-交付状态：§16 是「今日目标回看日历化与拖拽排序」卡（e4cd0fe7）的设计/静态原型口径。用户已选择 **C 日期主屏 · 侧写清单**，见[方向选择记录](prototypes/daily-goal-calendar-2026-12-18/direction-approved.md)与[C 原型](prototypes/daily-goal-calendar-2026-12-18/directions/c-day-sheet/index.html)，A/B 仅留档。本次选择只放行本卡设计与静态原型完善，不放行正式应用实现。日历图标入口、新路由、旧路由重定向与正式视图保留左栏均待实施。原始实现的差异见 §14，存储事故修订见 §15。
+交付状态：用户已选择 **C 日期主屏 · 侧写清单**，见[方向选择记录](prototypes/daily-goal-calendar-2026-12-18/direction-approved.md)与[C 原型](prototypes/daily-goal-calendar-2026-12-18/directions/c-day-sheet/index.html)，A/B 仅留档。正式入口、App 外壳内日历路由、旧路由重定向、全局排序与首页/浮窗接线已按 §17 落地；本地隔离浏览器、定向测试与构建证据及未覆盖边界均见 §17。原始实现差异见 §14，存储事故修订见 §15，用户规则与方向规格见 §16。
 上游决策：用户在 grill 访谈中已拍板的 7 条决策为硬约束，本文不得更改；带「默认」标注的条目为派工建议，用户未否决即采用。2026-12-18 卡 e4cd0fe7 用户拍板修订回看页形态、未来日期权限与拖拽排序（决策 6 的「独立回看页」由 §16 日历视图替代），后续设计以 §16 为准；当前应用存储仍以 §15 为准。
 
 ## 1. 意图
@@ -364,12 +364,11 @@ toggleEntryDone(e, d):
 - 未来日只含 `createdDate === d` 的目标，无论完成与否，不带入今天或其它日未完成项；未来创建目标也不进入今天清单。
 - 静态原型的未来 CRUD 只改本方向夹具与独立键，刷新后保留；不调用真实 API、不操作真实目标。
 
-### 16.5 入口与路由（待实施，不是应用现状）
+### 16.5 入口与路由
 
-- 主页仅计划将「今日目标」标题旁原「回看」文字链接替换为**内联 SVG 日历图标入口**，可读名称「目标日历」，触区 ≥ 44×44px；实施后指向 `/daily-goal/calendar`。主页今日清单仍在原处，不内嵌月历，不重做主页，不新增侧栏项。
-- 新日历视图计划位于 App 外壳内，保留左栏，由 `/daily-goal/calendar` 替代原回看页。该正式路由、外壳挂载与原回看页替换尚未在应用实施。
-- 旧 `/daily-goal` 计划以 replace 语义重定向到 `/daily-goal/calendar`，避免旧链接与浮窗入口失效；该重定向尚未实施。
-- 本卡只做设计/静态原型。C 已选不构成正式应用实现授权，主页入口、路由与左栏接线需后续实施与验收；原型示意不得写成应用现状。
+- 主页「今日目标」标题旁使用内联 SVG 日历图标入口，可读名称「目标日历」，触区 ≥ 44×44px，指向 `/daily-goal/calendar`。主页今日清单仍在原处，不内嵌月历，不新增侧栏项。
+- 日历视图位于 App 外壳内并保留左栏；旧 `/daily-goal` 以 replace 语义重定向到 `/daily-goal/calendar`。
+- 本节记录用户批准的设计契约；正式应用实现与验证见 §17。
 
 ### 16.6 原型与验证
 
@@ -385,9 +384,8 @@ toggleEntryDone(e, d):
 | C，已选 | `Docs/prototypes/daily-goal-calendar-2026-12-18/directions/c-day-sheet/index.html` | `agentboard.proto.dailyGoalCalendar.cSheet.v1` |
 
 - C 运行验收应覆盖切月、切日、完整新增/编辑/删除/勾选与取消、列表内指针及键盘改序、刷新保留、未来日完整 CRUD；按日期公式精确核对可见 ID 和徽标数，过去/未来不混入延续项。
-- 排序验证须覆盖交错隐藏项例子、全量唯一 `1..N`、`nextOrder=N+1`、再新增末尾追加、id 直接字典序、跨日期相对顺序同步，以及日期集合不变。不能把旧可见项局部编号或旧历史延续预期作为通过依据。
-- 布局与隔离验证须覆盖 C 的上月历下日期大字块 + 侧写清单、左栏常驻示意、正文 14px/窄屏16px、44×44px 触区、375px 无横向溢出、无真实 API 请求与产品键读写。
-- 2026-12-18 本轮实测已完成两轮 C 打磨，最终真实浏览器检查 **91 PASS / 0 FAIL**，覆盖桌面、375px 及 360/320px 窄屏、原生鼠标拖拽、键盘改序、未来日期 CRUD、日期过滤、刷新持久化与存储隔离，见[打磨记录](prototypes/daily-goal-calendar-2026-12-18/polish-log.md)。主会话复跑同一脚本通过；legacy 独立自测 **28/28**、根原型与 A/B/C 共四份 `app.js` 语法检查通过。应用既有四文件 `dailyGoal.test.ts`、`dailyGoalHistory.test.tsx`、`dailyGoalsSync.test.tsx`、`DailyGoalList.test.tsx` 定向回归 **55/55**。这些结果不证明正式日历路由或入口已接入，也未覆盖安装版 Tauri、真实触屏与跨零点行为。
+- 原型阶段的 C 验收口径：切月、切日、CRUD/勾选、指针与键盘改序、刷新、未来日期及日期过滤；原型结果见 §16.6 记录，正式应用另见 §17。
+- 原型排序与隔离口径：交错隐藏项、全量连续编号、跨日期同步、布局、触区及独立存储键。正式应用对这些产品规则的真实浏览器验证见 §17.2，原型不请求真实 API、不读写产品键。
 
 ### 16.7 Apple 参考证据边界
 
@@ -400,3 +398,27 @@ toggleEntryDone(e, d):
 | View your notes in Notes on Mac | https://support.apple.com/guide/notes/view-your-notes-apd8b73d28be/4.13/mac/27 | `notes-view.html` 标题、页面 URL 与 TXT 已核实；选中列表中的笔记查看内容 |
 
 Notes 的 checklist 勾选/取消、拖序与选中项决定内容已有缓存证据，不能再写「Notes 未取证」。上方月网格 + 下方日期页、日期大字块及全局可编辑 createdOrder / 全局槽位重排均属本项目设计推断或用户规则，不称 Apple 原生。Calendar 内 Reminders 的查看/完成与完成态弱化只作补充来源，不能替代 Notes；本项目也不接 Apple 数据或复刻其视觉。
+## 17. C 日历正式接入与验证（2026-12-18）
+
+### 17.1 正式行为
+
+- 正式日历路径为 `/daily-goal/calendar`，挂在 App 主区并保留现有左栏；旧 `/daily-goal` 使用 replace 重定向。`NavView` 增加内部视图 `dailyGoalCalendar`，不加入侧栏或命令面板可见导航项。
+- 首页标题旁使用内联 SVG「目标日历」入口，保留 44px 触区与 URL；普通点击经 navStore 在当前文档内导航，修饰键点击保留浏览器默认链接行为。
+- 月历周一首列，按实际周数生成 28/35/42 格；下方为日期大字块与侧写清单，窄屏纵排。真实今天沿用旧目标，历史/未来仅显示该日新增项（含完成项）。
+- 首页、日历与展开浮窗复用全局 `(createdOrder,id)` 排序。拖拽仅从握柄启动，键盘上下使用相同可见 ID 改序规则；隐藏日期及活动番茄钟目标保留全局槽位。重排仅更改顺序字段并重建连续编号与 `nextOrder`。
+- 日历各日期允许新增、编辑、删除、完成/恢复与排序；新增/完成日期使用所选操作日期。选中当天时跨零点跟随真实今天并跨月/跨年，手选历史或未来日期保持固定。
+- SQLite `GET/PUT /api/daily-goals` 仍为主存储，PUT body 为 `{store}`；localStorage 仍仅作缓存/迁移。无新增产品存储键、运行时依赖或原型夹具。
+
+### 17.2 验证证据与边界
+
+- 隔离 Chromium + 独立 APPDATA/SQLite/工作区 + 当前 Web 源码实测 **56/56**。覆盖首页实际入口与无文档重载、日历左栏/旧新路径/刷新、今天/过去/未来过滤、未来 CRUD、跨页/浮窗鼠标与键盘排序、活动专注隐藏槽位、顺序字段与编号、SQLite 持久化/无缓存读取、1440/375/320px 布局及跨年零点选择。运行时错误与非 favicon HTTP 失败均为 0；Chromium 对隔离 origin 授权通知，仅用于解除无头环境权限提示等待，不修改产品数据或授权设置。
+- Web 定向回归：19 文件 **391/391**；服务端既有 `dailyGoals.test.ts` **14/14**。Web TypeScript 检查与 Vite build 退出码 0；根目录 `git diff --check` 与 `node scripts/check-bom.mjs` 退出码 0。
+- 已生成的 1440px、375px、320px 与桌面隔离截图供本轮验证留档；截图和独立浏览器报告在会话 scratch，不是仓库产品资产。
+- 未验证安装版 Tauri、真实触屏设备/系统原生拖窗，也未运行全仓测试或全仓 lint；隔离浏览器通过不代表这些环境通过。服务端测试是现有接口回归，本次未修改服务端实现。
+
+### 17.3 正式实现位置
+
+- 共享日期筛选与全局重排：`apps/web/src/lib/dailyGoal.ts`；远端写路径：`apps/web/src/components/dailyGoal/useDailyGoals.ts`。
+- 共享清单与日历页：`apps/web/src/components/dailyGoal/DailyGoalList.tsx`、`DailyGoalList.css`、`DailyGoalHistoryPage.tsx`、`dailyGoalCalendar.css`。
+- URL 与内部视图接线：`apps/web/src/components/dailyGoal/DailyGoalRouteSync.tsx`、`apps/web/src/App.tsx`、`apps/web/src/main.tsx`、`apps/web/src/state/navStore.ts`。
+- 首页、浮窗与导航面板：`apps/web/src/components/home/HomeDailyGoalSection.tsx`、`apps/web/src/components/taskWidget/TaskWidgetWindow.tsx`、`apps/web/src/components/shell/SideBar.tsx`、`CommandPalette.tsx`。

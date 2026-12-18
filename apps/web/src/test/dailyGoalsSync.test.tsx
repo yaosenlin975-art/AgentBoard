@@ -1,7 +1,8 @@
 /**
  * 今日目标服务端主存储 + localStorage 缓存/迁移（卡 519a8765）。
  * 覆盖：远端恢复与镜像、空库迁移、本地 mutation 串行 PUT、PUT 失败降级、
- * localStorage 不可用降级、卸载后迟到 GET 不 setState、连续写入顺序。
+ * localStorage 不可用降级、卸载后迟到 GET 不 setState、连续写入顺序，
+ * 以及 §16.3 reorder 沿用同一 commit/锁/远端写路径。
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -177,5 +178,107 @@ describe('useDailyGoals 服务端主存储', () => {
     await waitFor(() => expect(puts).toHaveLength(2));
     expect(putAt(puts, 0).entries.map((item) => item.text)).toEqual(['A']);
     expect(putAt(puts, 1).entries.map((item) => item.text)).toEqual(['A', 'B']);
+  });
+
+  it('reorder 沿用远端写路径：GET 恢复交错条目后重排，本地状态、localStorage 缓存与 PUT 体一致', async () => {
+    const remote: DailyGoalStore = {
+      version: 1,
+      nextOrder: 6,
+      entries: [
+        entry('A', { createdDate: VIEW, createdOrder: 2 }),
+        entry('H1', { createdDate: '2026-12-14', createdOrder: 1 }),
+        entry('H3', { createdDate: '2026-12-14', createdOrder: 5 }),
+        entry('B', { createdDate: VIEW, createdOrder: 4 }),
+        entry('H2', { createdDate: '2026-12-14', createdOrder: 3 }),
+      ],
+    };
+    const puts: DailyGoalStore[] = [];
+    server.use(
+      http.get('/api/daily-goals', () => HttpResponse.json({ store: remote, updatedAt: 1 })),
+      http.put('/api/daily-goals', async ({ request }) => {
+        const body = (await request.json()) as { store: DailyGoalStore };
+        puts.push(body.store);
+        return HttpResponse.json({ store: body.store, updatedAt: Date.now() });
+      }),
+    );
+
+    const { result } = renderHook(() => useDailyGoals(VIEW));
+    await waitFor(() => expect(result.current.store.entries).toHaveLength(5));
+
+    act(() => result.current.reorder(['B', 'A']));
+
+    const orderOf = (s: DailyGoalStore, id: string): number | undefined =>
+      s.entries.find((item) => item.id === id)?.createdOrder;
+    expect(result.current.store.nextOrder).toBe(6);
+    expect(result.current.store.entries).toHaveLength(5);
+    expect(['H1', 'B', 'H2', 'A', 'H3'].map((id) => orderOf(result.current.store, id))).toEqual([1, 2, 3, 4, 5]);
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    const sent = putAt(puts, 0);
+    expect(sent.nextOrder).toBe(6);
+    expect(['H1', 'B', 'H2', 'A', 'H3'].map((id) => orderOf(sent, id))).toEqual([1, 2, 3, 4, 5]);
+    expect(readLocal()).toEqual(sent);
+  });
+
+  it('reorder 顺序未变化时不写盘也不发 PUT', async () => {
+    const remote = store([entry('A', { createdOrder: 1 }), entry('B', { createdOrder: 2 })]);
+    const puts: DailyGoalStore[] = [];
+    server.use(
+      http.get('/api/daily-goals', () => HttpResponse.json({ store: remote, updatedAt: 1 })),
+      http.put('/api/daily-goals', async ({ request }) => {
+        const body = (await request.json()) as { store: DailyGoalStore };
+        puts.push(body.store);
+        return HttpResponse.json({ store: body.store, updatedAt: Date.now() });
+      }),
+    );
+
+    const { result } = renderHook(() => useDailyGoals(VIEW));
+    await waitFor(() => expect(result.current.store.entries).toHaveLength(2));
+    const before = result.current.store;
+    act(() => result.current.reorder(['A', 'B']));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.store).toBe(before);
+    expect(puts).toHaveLength(0);
+  });
+
+  it('reorder 在 Web Locks 可用时按存储 key 串行写远端', async () => {
+    const remote = store([entry('A', { createdOrder: 1 }), entry('B', { createdOrder: 2 })]);
+    const puts: DailyGoalStore[] = [];
+    server.use(
+      http.get('/api/daily-goals', () => HttpResponse.json({ store: remote, updatedAt: 1 })),
+      http.put('/api/daily-goals', async ({ request }) => {
+        const body = (await request.json()) as { store: DailyGoalStore };
+        puts.push(body.store);
+        return HttpResponse.json({ store: body.store, updatedAt: Date.now() });
+      }),
+    );
+    let tail = Promise.resolve();
+    const lockNames: string[] = [];
+    const locks = {
+      request(name: string, callback: () => unknown) {
+        lockNames.push(name);
+        const run = tail.then(callback);
+        tail = run.then(() => undefined, () => undefined);
+        return run;
+      },
+    };
+    const original = Object.getOwnPropertyDescriptor(navigator, 'locks');
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+    try {
+      const { result } = renderHook(() => useDailyGoals(VIEW));
+      await waitFor(() => expect(result.current.store.entries).toHaveLength(2));
+      act(() => result.current.reorder(['B', 'A']));
+      await waitFor(() => expect(puts).toHaveLength(1));
+      expect(new Set(lockNames)).toEqual(new Set([DAILY_GOALS_STORAGE_KEY]));
+      const orderOf = (s: DailyGoalStore, id: string): number | undefined =>
+        s.entries.find((item) => item.id === id)?.createdOrder;
+      expect(['B', 'A'].map((id) => orderOf(putAt(puts, 0), id))).toEqual([1, 2]);
+      expect(['B', 'A'].map((id) => orderOf(result.current.store, id))).toEqual([1, 2]);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'locks', original);
+      else Reflect.deleteProperty(navigator, 'locks');
+    }
   });
 });

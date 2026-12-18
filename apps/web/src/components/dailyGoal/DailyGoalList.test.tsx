@@ -1,6 +1,7 @@
 /**
  * 今日目标共享列表与 hook：主页、浮窗、回看页复用的展示和本机状态。
- * 覆盖 §7 视图过滤/超时/写入日期规则，以及 storage/focus/visibilitychange 重读与隐私模式降级。
+ * 覆盖 §16.2 日期过滤/排序、§16.3 握柄排序（鼠标/触屏/键盘/取消/非主键/非握柄），
+ * 以及 storage/focus/visibilitychange 重读与隐私模式降级。
  */
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,7 +68,7 @@ describe('DailyGoalList（共享展示组件）', () => {
     localStorage.clear();
   });
 
-  it('按 (createdDate, createdOrder) 排序；完成日之后不显示；空态与未来日期不显示', () => {
+  it('按 (createdOrder, id) 全局排序，不按 createdDate 分组；完成日之后不显示；空态与未来日期不显示', () => {
     const entries = [
       entry('b', { createdDate: '2026-12-14', createdOrder: 2 }),
       entry('done', { done: true, doneDate: '2026-12-14' }),
@@ -75,12 +76,12 @@ describe('DailyGoalList（共享展示组件）', () => {
       entry('a', { createdDate: '2026-12-14', createdOrder: 1 }),
       entry('today'),
     ];
-    renderList(entries);
+    renderList(entries, { today: VIEW });
     const list = screen.getByTestId('daily-goal-list');
     expect(within(list).getAllByTestId(/^daily-goal-item-/).map((row) => row.getAttribute('data-testid'))).toEqual([
       'daily-goal-item-a',
-      'daily-goal-item-b',
       'daily-goal-item-today',
+      'daily-goal-item-b',
     ]);
     expect(screen.queryByTestId('daily-goal-item-done')).not.toBeInTheDocument();
     expect(screen.queryByTestId('daily-goal-item-future')).not.toBeInTheDocument();
@@ -97,7 +98,7 @@ describe('DailyGoalList（共享展示组件）', () => {
       entry('old', { createdDate: '2026-12-10' }),
       entry('today'),
       entry('old-done', { createdDate: '2026-12-10', done: true, doneDate: '2026-12-14' }),
-    ]);
+    ], { today: VIEW });
     expect(screen.getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
     expect(screen.getByTestId('daily-goal-overdue-old')).toHaveClass('text-red-600');
     expect(screen.queryByTestId('daily-goal-overdue-today')).not.toBeInTheDocument();
@@ -167,10 +168,10 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(onRemove).toHaveBeenCalledExactlyOnceWith('x');
   });
 
-  it('反向断言：删除 entriesForDate 过滤后，完成日之后条目会显示，本例变红', () => {
+  it('反向断言：删除 entriesForDate 今天分支的完成日过滤后，完成日之后条目会显示，本例变红', () => {
     const done = entry('done', { done: true, doneDate: '2026-12-14' });
-    expect(entriesForDate([done], VIEW)).toEqual([]);
-    renderList([done]);
+    expect(entriesForDate([done], VIEW, VIEW)).toEqual([]);
+    renderList([done], { today: VIEW });
     expect(screen.queryByTestId('daily-goal-item-done')).not.toBeInTheDocument();
   });
 
@@ -414,5 +415,274 @@ describe('useDailyGoals（共享状态 hook）', () => {
       if (original) Object.defineProperty(navigator, 'locks', original);
       else Reflect.deleteProperty(navigator, 'locks');
     }
+  });
+});
+
+describe('§16.2 选中日日期过滤（today prop）', () => {
+  it('今天视图含此前未完成项；过去视图仅显示当日创建项（含已完成）', () => {
+    const entries = [
+      entry('old-open', { createdDate: '2026-12-10', createdOrder: 1 }),
+      entry('old-done', { createdDate: '2026-12-10', createdOrder: 2, done: true, doneDate: '2026-12-10' }),
+      entry('today', { createdDate: VIEW, createdOrder: 3 }),
+      entry('future', { createdDate: '2026-12-16', createdOrder: 4 }),
+    ];
+    const { unmount } = renderList(entries, { today: VIEW });
+    const ids = () => screen.queryAllByTestId(/^daily-goal-item-/).map((row) => row.getAttribute('data-testid'));
+    expect(ids()).toEqual(['daily-goal-item-old-open', 'daily-goal-item-today']);
+    unmount();
+
+    renderList(entries, { today: VIEW, viewDate: '2026-12-10' });
+    expect(ids()).toEqual(['daily-goal-item-old-open', 'daily-goal-item-old-done']);
+  });
+
+  it('未来日期视图只显示该日创建项', () => {
+    const entries = [
+      entry('old-open', { createdDate: '2026-12-10', createdOrder: 1 }),
+      entry('future', { createdDate: '2026-12-16', createdOrder: 2 }),
+    ];
+    renderList(entries, { today: VIEW, viewDate: '2026-12-16' });
+    expect(screen.queryAllByTestId(/^daily-goal-item-/).map((row) => row.getAttribute('data-testid'))).toEqual([
+      'daily-goal-item-future',
+    ]);
+  });
+});
+
+describe('§16.3 排序握柄（DailyGoalList onReorder）', () => {
+  function mockRowRects(rects: Record<string, { top: number; bottom: number }>): void {
+    for (const [id, rect] of Object.entries(rects)) {
+      const row = screen.getByTestId(`daily-goal-item-${id}`);
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: rect.top,
+        bottom: rect.bottom,
+        height: rect.bottom - rect.top,
+        left: 0,
+        right: 0,
+        width: 0,
+        x: 0,
+        y: rect.top,
+        toJSON: () => ({}),
+      } as DOMRect);
+    }
+  }
+
+  it('未传 onReorder 时不渲染握柄，保留 .dg-list/.dg-item/.dg-text 与删除按钮在行末', () => {
+    renderList([entry('a'), entry('b')], { today: VIEW });
+    expect(screen.queryByTestId('daily-goal-grip-a')).not.toBeInTheDocument();
+    const list = screen.getByTestId('daily-goal-list');
+    expect(list).toHaveClass('dg-list');
+    const row = screen.getByTestId('daily-goal-item-a');
+    expect(row).toHaveClass('dg-item');
+    expect(screen.getByTestId('daily-goal-text-a')).toHaveClass('dg-text');
+    expect(row.lastElementChild).toBe(screen.getByTestId('daily-goal-remove-a'));
+  });
+
+  it('传 onReorder 时每行渲染可访问握柄（行首，删除按钮仍在行末）', () => {
+    renderList([entry('a'), entry('b')], { today: VIEW, onReorder: vi.fn() });
+    for (const id of ['a', 'b']) {
+      const grip = screen.getByTestId(`daily-goal-grip-${id}`);
+      expect(grip).toHaveAttribute('aria-label', expect.stringContaining('调整顺序'));
+      expect(grip).toHaveAttribute('type', 'button');
+      expect(grip).toHaveClass('dg-grip');
+      expect(grip.tabIndex).toBe(0);
+    }
+    const row = screen.getByTestId('daily-goal-item-a');
+    expect(row.firstElementChild).toBe(screen.getByTestId('daily-goal-grip-a'));
+    expect(row.lastElementChild).toBe(screen.getByTestId('daily-goal-remove-a'));
+  });
+
+  it('握柄键盘 ↑/↓ 与相邻可见项交换；首项 ↑ 与末项 ↓ 不回调', () => {
+    const onReorder = vi.fn();
+    renderList(
+      [entry('a', { createdOrder: 1 }), entry('b', { createdOrder: 2 }), entry('c', { createdOrder: 3 })],
+      { today: VIEW, onReorder },
+    );
+    const gripB = screen.getByTestId('daily-goal-grip-b');
+    expect(fireEvent.keyDown(gripB, { key: 'ArrowUp' })).toBe(false);
+    expect(onReorder).toHaveBeenNthCalledWith(1, ['b', 'a', 'c']);
+    fireEvent.keyDown(gripB, { key: 'ArrowDown' });
+    expect(onReorder).toHaveBeenNthCalledWith(2, ['a', 'c', 'b']);
+    fireEvent.keyDown(screen.getByTestId('daily-goal-grip-a'), { key: 'ArrowUp' });
+    fireEvent.keyDown(screen.getByTestId('daily-goal-grip-c'), { key: 'ArrowDown' });
+    expect(onReorder).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(gripB, { key: 'Enter' });
+    fireEvent.keyDown(gripB, { key: 'Tab' });
+    expect(onReorder).toHaveBeenCalledTimes(2);
+  });
+
+  it('编辑、勾选、删除、专注按钮不是拖动入口，原回调照常工作', () => {
+    const onReorder = vi.fn();
+    const onToggle = vi.fn();
+    const onEditText = vi.fn();
+    const onRemove = vi.fn();
+    const onStartPomodoro = vi.fn();
+    renderList([entry('a', { createdOrder: 1 }), entry('b', { createdOrder: 2 })], {
+      today: VIEW,
+      onReorder,
+      onToggle,
+      onEditText,
+      onRemove,
+      onStartPomodoro,
+    });
+    mockRowRects({ a: { top: 0, bottom: 40 }, b: { top: 40, bottom: 80 } });
+    const text = screen.getByTestId('daily-goal-text-a');
+    fireEvent.pointerDown(text, { button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientY: 70, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientY: 70, pointerId: 1 });
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-dragging');
+
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-toggle-a'), { button: 0, pointerId: 2 });
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-remove-a'), { button: 0, pointerId: 3 });
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-focus-a'), { button: 0, pointerId: 4 });
+    fireEvent.pointerMove(window, { clientY: 70, pointerId: 2 });
+    fireEvent.pointerUp(window, { clientY: 70, pointerId: 2 });
+    fireEvent.pointerUp(window, { clientY: 70, pointerId: 3 });
+    fireEvent.pointerUp(window, { clientY: 70, pointerId: 4 });
+    expect(onReorder).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('daily-goal-toggle-a'));
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith('a');
+    fireEvent.change(text, { target: { value: '改过' } });
+    fireEvent.blur(text);
+    expect(onEditText).toHaveBeenCalledExactlyOnceWith('a', '改过');
+    fireEvent.click(screen.getByTestId('daily-goal-remove-a'));
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
+    fireEvent.click(screen.getByTestId('daily-goal-focus-a'));
+    expect(onStartPomodoro).toHaveBeenCalledTimes(1);
+  });
+
+  it('鼠标拖动：拖动中标记 data-dragging，落在目标下半区 data-drop=after，松手回调新顺序', () => {
+    const onReorder = vi.fn();
+    renderList(
+      [entry('a', { createdOrder: 1 }), entry('b', { createdOrder: 2 }), entry('c', { createdOrder: 3 })],
+      { today: VIEW, onReorder },
+    );
+    mockRowRects({ a: { top: 0, bottom: 40 }, b: { top: 40, bottom: 80 }, c: { top: 80, bottom: 120 } });
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-grip-a'), { button: 0, pointerId: 7 });
+    expect(screen.getByTestId('daily-goal-item-a')).toHaveAttribute('data-dragging', 'true');
+
+    // 不同 pointerId 的移动被忽略
+    fireEvent.pointerMove(window, { clientY: 110, pointerId: 8 });
+    expect(screen.getByTestId('daily-goal-item-c')).not.toHaveAttribute('data-drop');
+
+    fireEvent.pointerMove(window, { clientY: 110, pointerId: 7 });
+    expect(screen.getByTestId('daily-goal-item-c')).toHaveAttribute('data-drop', 'after');
+    expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-drop');
+
+    fireEvent.pointerUp(window, { clientY: 110, pointerId: 7 });
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(['b', 'c', 'a']);
+    expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-dragging');
+    expect(screen.getByTestId('daily-goal-item-c')).not.toHaveAttribute('data-drop');
+  });
+
+  it('鼠标拖动：落在目标上半区 data-drop=before，松手把条目移到目标之前', () => {
+    const onReorder = vi.fn();
+    renderList(
+      [entry('a', { createdOrder: 1 }), entry('b', { createdOrder: 2 }), entry('c', { createdOrder: 3 })],
+      { today: VIEW, onReorder },
+    );
+    mockRowRects({ a: { top: 0, bottom: 40 }, b: { top: 40, bottom: 80 }, c: { top: 80, bottom: 120 } });
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-grip-c'), { button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientY: 10, pointerId: 1 });
+    expect(screen.getByTestId('daily-goal-item-a')).toHaveAttribute('data-drop', 'before');
+    fireEvent.pointerUp(window, { clientY: 10, pointerId: 1 });
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(['c', 'a', 'b']);
+  });
+
+  it('拖动中按 Escape 取消：不回调，后续 pointerup 也不再生效', () => {
+    const onReorder = vi.fn();
+    renderList([entry('a', { createdOrder: 1 }), entry('b', { createdOrder: 2 })], { today: VIEW, onReorder });
+    mockRowRects({ a: { top: 0, bottom: 40 }, b: { top: 40, bottom: 80 } });
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-grip-a'), { button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientY: 70, pointerId: 1 });
+    expect(screen.getByTestId('daily-goal-item-b')).toHaveAttribute('data-drop', 'after');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-dragging');
+    fireEvent.pointerUp(window, { clientY: 70, pointerId: 1 });
+    expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it('pointercancel 取消拖动；原地松手不回调', () => {
+    const onReorder = vi.fn();
+    renderList([entry('a', { createdOrder: 1 }), entry('b', { createdOrder: 2 })], { today: VIEW, onReorder });
+    mockRowRects({ a: { top: 0, bottom: 40 }, b: { top: 40, bottom: 80 } });
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-grip-a'), { button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientY: 70, pointerId: 1 });
+    fireEvent.pointerCancel(window, { pointerId: 1 });
+    expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-dragging');
+    fireEvent.pointerUp(window, { clientY: 70, pointerId: 1 });
+    expect(onReorder).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(screen.getByTestId('daily-goal-grip-a'), { button: 0, pointerId: 2 });
+    fireEvent.pointerMove(window, { clientY: 10, pointerId: 2 });
+    expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-drop');
+    fireEvent.pointerUp(window, { clientY: 10, pointerId: 2 });
+    expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it('只有主键启动拖动：右键/中键与 isPrimary=false 不进入拖动', () => {
+    const onReorder = vi.fn();
+    renderList([entry('a', { createdOrder: 1 }), entry('b', { createdOrder: 2 })], { today: VIEW, onReorder });
+    mockRowRects({ a: { top: 0, bottom: 40 }, b: { top: 40, bottom: 80 } });
+    const gripA = screen.getByTestId('daily-goal-grip-a');
+    for (const button of [1, 2]) {
+      fireEvent.pointerDown(gripA, { button, pointerId: button });
+      expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-dragging');
+      fireEvent.pointerMove(window, { clientY: 70, pointerId: button });
+      fireEvent.pointerUp(window, { clientY: 70, pointerId: button });
+    }
+    const secondary = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 9 });
+    Object.defineProperty(secondary, 'isPrimary', { value: false });
+    fireEvent(gripA, secondary);
+    expect(screen.getByTestId('daily-goal-item-a')).not.toHaveAttribute('data-dragging');
+    fireEvent.pointerMove(window, { clientY: 70, pointerId: 9 });
+    fireEvent.pointerUp(window, { clientY: 70, pointerId: 9 });
+    expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it('活动会话排除当前目标行后，onReorder 只传可见条目顺序', () => {
+    const onReorder = vi.fn();
+    renderList(
+      [entry('g1', { createdOrder: 1 }), entry('g2', { createdOrder: 2 }), entry('g3', { createdOrder: 3 })],
+      { today: VIEW, hasActivePomodoro: true, activePomodoroGoalId: 'g2', onReorder },
+    );
+    fireEvent.keyDown(screen.getByTestId('daily-goal-grip-g1'), { key: 'ArrowDown' });
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(['g3', 'g1']);
+  });
+
+  it('列表 onReorder 接 useDailyGoals.reorder：写入 storage 并重排后续渲染', () => {
+    const storage = memoryStorage(
+      store([
+        entry('a', { createdOrder: 1 }),
+        entry('b', { createdOrder: 2 }),
+        entry('c', { createdOrder: 3 }),
+      ]),
+    );
+    function Harness() {
+      const { store: current, reorder } = useDailyGoals(VIEW, storage);
+      return (
+        <DailyGoalList
+          entries={current.entries}
+          viewDate={VIEW}
+          today={VIEW}
+          onAdd={() => {}}
+          onToggle={() => {}}
+          onEditText={() => {}}
+          onRemove={() => {}}
+          onReorder={reorder}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.keyDown(screen.getByTestId('daily-goal-grip-c'), { key: 'ArrowUp' });
+    const persisted = parseDailyGoalStore(storage.getItem(DAILY_GOALS_STORAGE_KEY));
+    expect(persisted.nextOrder).toBe(4);
+    expect(Object.fromEntries(persisted.entries.map((item) => [item.id, item.createdOrder]))).toEqual({ a: 1, c: 2, b: 3 });
+    const list = screen.getByTestId('daily-goal-list');
+    expect(within(list).getAllByTestId(/^daily-goal-item-/).map((row) => row.getAttribute('data-testid'))).toEqual([
+      'daily-goal-item-a',
+      'daily-goal-item-c',
+      'daily-goal-item-b',
+    ]);
   });
 });

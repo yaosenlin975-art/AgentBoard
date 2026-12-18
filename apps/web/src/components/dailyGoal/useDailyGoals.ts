@@ -10,6 +10,7 @@ import {
   parseDailyGoalStore,
   readDailyGoals,
   removeEntry,
+  reorderEntries,
   setEntryText,
   toggleEntryDone,
   writeDailyGoals,
@@ -25,6 +26,8 @@ export interface UseDailyGoalsResult {
   /** doneDate 取传入日期，默认 hook 的 viewDate。 */
   toggle: (id: string, viewDate?: string) => void;
   remove: (id: string) => void;
+  /** 全局槽位重排（§16.3）：只传当前列表可见 ID；隐藏项保槽位，完整序列重编号。 */
+  reorder: (orderedVisibleIds: readonly string[]) => void;
 }
 
 function browserStorage(): Storage | null {
@@ -225,5 +228,12 @@ export function useDailyGoals(viewDate: string, storage?: Storage | null): UseDa
     commit((current) => removeEntry(current, id));
   }, [commit]);
 
-  return { store, add, setText, toggle, remove };
+  const reorder = useCallback(
+    (orderedVisibleIds: readonly string[]) => {
+      commit((current) => reorderEntries(current, orderedVisibleIds));
+    },
+    [commit],
+  );
+
+  return { store, add, setText, toggle, remove, reorder };
 }

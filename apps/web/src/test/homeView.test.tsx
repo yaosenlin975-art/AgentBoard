@@ -486,7 +486,7 @@ describe('HOME 首页待决策与今日目标', () => {
     expect(JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!).entries).toHaveLength(0);
   });
 
-  it('③ 今日目标标题与计数不被「回看」挤压；超期标签出现、完成日之后不再显示', async () => {
+  it('③ 今日目标保留标题计数与日历图标入口；超期标签出现、完成日之后不再显示', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-15T10:00:00'));
     seedDailyGoals([
@@ -502,8 +502,11 @@ describe('HOME 首页待决策与今日目标', () => {
     expect(within(section).getByText('今日目标')).toHaveClass('shrink-0');
     expect(screen.getByTestId('home-daily-goal-count')).toHaveClass('shrink-0');
     expect(screen.getByTestId('home-daily-goal-count')).toHaveTextContent('1');
-    expect(screen.getByTestId('home-daily-goal-view-all')).toHaveAttribute('href', '/daily-goal');
-    expect(screen.getByTestId('home-daily-goal-view-all')).toHaveTextContent('回看');
+    const calendarLink = screen.getByTestId('home-daily-goal-review');
+    expect(calendarLink).toHaveAttribute('href', '/daily-goal/calendar');
+    expect(calendarLink).toHaveAccessibleName('目标日历');
+    expect(calendarLink.querySelector('svg')).not.toBeNull();
+    expect(calendarLink).not.toHaveTextContent('回看');
     expect(screen.getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
     expect(screen.queryByTestId('daily-goal-item-done')).not.toBeInTheDocument();
     expect(screen.queryByTestId('daily-goal-item-future')).not.toBeInTheDocument();

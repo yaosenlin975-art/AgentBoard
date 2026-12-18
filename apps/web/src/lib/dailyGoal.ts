@@ -1,11 +1,13 @@
 /**
- * 今日目标（DAILY-GOAL）：手输每日方向，仅本机持久化（localStorage），无服务端接口。
- * 依据 Docs/design-daily-goal.md（已批准）：
- * - 存储 key agentboard.home.dailyGoals.v1；损坏 JSON / version 不符 → 空库。
- * - 视图 V(d)（§7）：createdDate ≤ d ∧ (done=false ∨ doneDate ≥ d)，按 (createdDate, createdOrder, id) 升序。
+ * 今日目标（DAILY-GOAL）：手输每日方向；SQLite 服务端主存储 + localStorage 缓存/迁移（§15），
+ * 写路径与远端同步统一走 useDailyGoals。
+ * 依据 Docs/design-daily-goal.md（§15/§16 为当前契约）：
+ * - 存储 key agentboard.home.dailyGoals.v1 仅作离线缓存与迁移来源；损坏 JSON / version 不符 → 空库。
+ * - 选中日规则（§16.2）：d === today 用 createdDate ≤ d ∧ (done=false ∨ doneDate ≥ d)；
+ *   非今天（过去/未来）仅 createdDate === d，不过滤完成状态。
+ * - 全局排序（§16.2/§16.3）：按 (createdOrder, id) 升序，id 直接字符串字典序，不按 createdDate 分组。
  * - 超时 overdue(e,d) ⟺ d > createdDate ∧ done=false；仅展示态，不改存储。
- * - doneDate 一律取操作时的视图日期（§7 D2）；历史日期仍显示已完成条目（doneDate 当日含），
- *   完成日之后不再带入。
+ * - doneDate 一律取操作时的视图日期（§7 D2）。
  * - done 的布尔与 null 语义归一：序列化统一写 false，读取把 null 归一 false。
  */
 import { useEffect, useState } from 'react';
@@ -83,16 +85,67 @@ export function parseDailyGoalStore(raw: string | null): DailyGoalStore {
   }
 }
 
+/** 全局排序键（§16.2）：先 createdOrder 数值升序，相同则 id 直接字符串字典序（不用 localeCompare）。 */
+function compareEntries(a: DailyGoalEntry, b: DailyGoalEntry): number {
+  if (a.createdOrder !== b.createdOrder) return a.createdOrder - b.createdOrder;
+  if (a.id === b.id) return 0;
+  return a.id < b.id ? -1 : 1;
+}
+
 /**
- * 日期视图 V(d)（§7）：createdDate ≤ d ∧ (done=false ∨ doneDate ≥ d)。
- * 排序按 (createdDate, createdOrder, id) 升序。
+ * 选中日视图（§16.2）：
+ * - d === today：createdDate ≤ d ∧ (done=false ∨ doneDate ≥ d)，仅今天带入此前未完成项；
+ * - d !== today（过去/未来）：仅 createdDate === d，不过滤完成状态。
+ * 结果按全局 (createdOrder, id) 升序（§16.2），不按 createdDate 分组。
  */
-export function entriesForDate(entries: readonly DailyGoalEntry[], d: string): DailyGoalEntry[] {
-  return entries
-    .filter((entry) => entry.createdDate <= d && (!entry.done || (entry.doneDate !== null && entry.doneDate >= d)))
-    .sort(
-      (a, b) => a.createdDate.localeCompare(b.createdDate) || a.createdOrder - b.createdOrder || a.id.localeCompare(b.id),
-    );
+export function entriesForDate(
+  entries: readonly DailyGoalEntry[],
+  d: string,
+  today: string = localDateStr(new Date()),
+): DailyGoalEntry[] {
+  const visible =
+    d === today
+      ? entries.filter((entry) => entry.createdDate <= d && (!entry.done || (entry.doneDate !== null && entry.doneDate >= d)))
+      : entries.filter((entry) => entry.createdDate === d);
+  return visible.sort(compareEntries);
+}
+
+/**
+ * 全局槽位重排（§16.3）：全部 entries 先按全局 (createdOrder, id) 排成序列，
+ * 把这些可见 ID 在全局序列中占用的槽位依次替换为 orderedVisibleIds 的顺序；
+ * 隐藏项槽位与相对次序不变；完整序列唯一重编号 1..N，nextOrder = N + 1。
+ * 未知/重复/过期 ID 忽略，不丢任何条目；只改 createdOrder 与 nextOrder。
+ */
+export function reorderEntries(store: DailyGoalStore, orderedVisibleIds: readonly string[]): DailyGoalStore {
+  const byId = new Map(store.entries.map((entry) => [entry.id, entry]));
+  const requested: string[] = [];
+  const visibleIds = new Set<string>();
+  for (const id of orderedVisibleIds) {
+    if (!byId.has(id) || visibleIds.has(id)) continue;
+    visibleIds.add(id);
+    requested.push(id);
+  }
+  if (requested.length === 0) return store;
+  const rebuilt = [...store.entries].sort(compareEntries);
+  let next = 0;
+  for (let index = 0; index < rebuilt.length; index += 1) {
+    const current = rebuilt[index];
+    if (current === undefined || !visibleIds.has(current.id)) continue;
+    const target = byId.get(requested[next] ?? '');
+    next += 1;
+    if (target !== undefined) rebuilt[index] = target;
+  }
+  const orderById = new Map<string, number>();
+  rebuilt.forEach((entry, index) => orderById.set(entry.id, index + 1));
+  const nextOrder = rebuilt.length + 1;
+  let changed = nextOrder !== store.nextOrder;
+  const entries = store.entries.map((entry) => {
+    const createdOrder = orderById.get(entry.id) ?? entry.createdOrder;
+    if (createdOrder === entry.createdOrder) return entry;
+    changed = true;
+    return { ...entry, createdOrder };
+  });
+  return changed ? { version: 1, nextOrder, entries } : store;
 }
 
 /** 超时判定（§7）：d > createdDate ∧ done=false；仅展示态。 */
