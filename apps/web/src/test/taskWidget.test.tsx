@@ -151,13 +151,24 @@ describe('TaskWidgetWindow', () => {
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
   });
 
-  it('卡 7852f695：胶囊不再铺底色，桌面透出；描边与阴影保留，圆环不受牵连', () => {
+  it('卡 7852f695 + 13149534：胶囊不铺底色、无外投影，只留 1px 描边，圆环不受牵连', () => {
     // jsdom 不加载 Vite CSS，读真实规则守新契约（同 293a1385 的取证方式）。
     const rule = widgetCss.match(/\.task-widget-pill\s*\{([^}]+)\}/)?.[1] ?? '';
     expect(rule).toContain('background: transparent;');
     expect(rule).not.toMatch(/background:[^;]*var\(--ab-page\)/);
-    expect(rule).toContain('box-shadow: inset 0 0 0 1px var(--ab-hairline), var(--shadow-fab);');
+    expect(rule).toContain('box-shadow: inset 0 0 0 1px var(--ab-hairline);');
+    // 外投影会溢出 28px 透明窗口被切成矩形边，胶囊阴影的每一段都必须是 inset。
+    const insetOnly = (block: string) =>
+      (block.match(/box-shadow:\s*([^;]+);/)?.[1] ?? '')
+        .split(/\s*,\s*(?![^()]*\))/)
+        .every((part) => part.trim().startsWith('inset'));
+    expect(insetOnly(rule)).toBe(true);
+    expect(rule).not.toContain('var(--shadow-fab)');
     expect(rule).toContain('border-radius: 999px;');
+    // 键盘焦点环同样只走 inset，不能因为去掉外投影而丢失。
+    const focus = widgetCss.match(/\.task-widget-pill:focus-within\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(focus).toContain('box-shadow: inset 0 0 0 1px var(--ab-accent);');
+    expect(focus).not.toContain('var(--shadow-fab)');
     // 293a1385 的圆环仍需遮住桌面文字，本卡只改胶囊。
     const ring = widgetCss.match(/\.task-widget-ring\s*\{([^}]+)\}/)?.[1] ?? '';
     expect(ring).toContain('background: var(--ab-page);');
