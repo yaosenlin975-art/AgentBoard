@@ -102,7 +102,8 @@
   border: 0;
   border-radius: 999px;
   overflow: hidden;
-  background: var(--ab-page);
+  /* 卡 7852f695：胶囊本身不铺底色，桌面透出；描边与阴影保留以维持可读轮廓。 */
+  background: transparent;
   box-shadow: inset 0 0 0 1px var(--ab-hairline), var(--shadow-fab);
   color: var(--ab-ink);
   text-align: left;
