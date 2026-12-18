@@ -7,6 +7,8 @@
   --dgc-check-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8.5' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E");
   --dgc-check-done: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm-1.65 12.9-3.2-3.2 1.42-1.42 1.78 1.78 4.58-4.58 1.42 1.42-6 6Z'/%3E%3C/svg%3E");
   --dgc-del-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16'/%3E%3Cpath d='M10 11v6M14 11v6'/%3E%3Cpath d='m6 7 1 14h10l1-14M9 7V4h6v3'/%3E%3C/svg%3E");
+  /* 会话浮窗的两个 fixed 按钮钉在视口右下（48px 宽 + 24px 边距），本页内容右侧要给它让出安全区。 */
+  --dgc-fab-safe: 32px;
   padding: 16px 24px 40px;
   color: var(--ab-ink);
   font-size: 14px;
@@ -60,12 +62,14 @@
 }
 
 /* 宽裕时左月历、右所选日目标（容器 ≥ 932px 两列）；窄屏自动单列上下堆叠。 */
+/* 右侧安全区是给浮窗按钮列让位：内容右缘落在按钮列左侧，行尾删除键与添加键才不被浮层吃掉点击区。 */
 .dgc-stack {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
   align-items: start;
   gap: 12px;
   width: 100%;
+  padding-right: var(--dgc-fab-safe);
   max-width: 1060px;
   margin: 0 auto;
 }
@@ -320,11 +324,17 @@
   color: var(--ab-ink);
 }
 
+/*
+ * 选中日清单是单列 grid，隐式轨道按行内文本输入的固有最小宽取尺寸（44 握柄 + 44 删除键 + 输入框
+ * ≈ 341px），比面板内容盒（宽屏约 279px）宽，.dgc-day-sheet 的 overflow:hidden 会把行尾删除键
+ * 和添加键裁掉。显式 minmax(0, 1fr) 让轨道跟随容器宽度，行内输入（min-w-0）才会收缩到面板内。
+ */
 .dgc-day-pane {
   min-width: 0;
   padding: 16px 24px 14px;
 }
 .dgc-day-pane > div {
+  grid-template-columns: minmax(0, 1fr);
   row-gap: 12px;
 }
 .dgc-pane-head {
@@ -362,6 +372,7 @@
 /* ---------- 局部覆盖共享 DailyGoalList（.dg-*） ---------- */
 
 .dgc-page .dg-list {
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
 .dgc-page .dg-item {
@@ -535,6 +546,8 @@
 
 @media (max-width: 700px) {
   .dgc-page {
+    /* 小屏页内边距与面板内边距都更小，内容离视口右缘更近，安全区要相应加宽。 */
+    --dgc-fab-safe: 60px;
     padding: 10px 4px 24px;
     font-size: 16px;
     line-height: 24px;

@@ -4,6 +4,8 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   DAILY_GOALS_STORAGE_KEY,
   parseDailyGoalStore,
@@ -484,5 +486,38 @@ describe('回看页返回首页入口', () => {
     expect(back.closest('.dgc-stack')).toBeNull();
     expect(back.parentElement).toHaveClass('dgc-topbar');
     expect(page.firstElementChild).toBe(back.parentElement);
+  });
+});
+describe('选中日清单不被右侧裁切（单列轨道宽度契约）', () => {
+  /**
+   * jsdom 不应用外部 CSS，这里对日历页样式源码断言。单列 grid 用隐式 auto 轨道时，
+   * 轨道宽度取行内文本输入的固有最小宽（44 握柄 + 44 删除键 + 输入框 ≈ 341px），
+   * 宽屏下超过面板内容盒（≈279px）后被 .dgc-day-sheet 的 overflow:hidden 裁掉，
+   * 行尾删除键不可见、添加键被切一半。删掉这两条 minmax(0, 1fr) 本用例即失败。
+   */
+  it('.dgc-day-pane 内层与 .dg-list 都把单列轨道收敛到容器宽度', () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/components/dailyGoal/dailyGoalCalendar.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.dgc-day-pane > div\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.dgc-page \.dg-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  });
+});
+
+describe('行尾按钮不被浮窗按钮列盖住（右侧安全区契约）', () => {
+  /**
+   * 会话浮窗的两个按钮是 fixed 定位（right: 24px、48px 宽），钉在视口右下，日历页滚动时
+   * 会盖住选中日清单行尾删除键与添加键的右侧点击区。容器右侧按 --dgc-fab-safe 留白，
+   * 让内容右缘落在按钮列左侧；小屏页内边距更小，安全区相应加宽。删掉任一条本用例即失败。
+   */
+  it('.dgc-stack 右侧留出浮窗按钮列安全区，小屏加宽', () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/components/dailyGoal/dailyGoalCalendar.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.dgc-page\s*\{[^}]*--dgc-fab-safe:\s*32px/);
+    expect(css).toMatch(/\.dgc-stack\s*\{[^}]*padding-right:\s*var\(--dgc-fab-safe\)/);
+    expect(css).toMatch(/@media \(max-width: 700px\)[\s\S]*?--dgc-fab-safe:\s*60px/);
   });
 });
