@@ -459,6 +459,8 @@ describe('HOME 首页待决策与今日目标', () => {
     renderWithQuery(<HomeView />);
     await screen.findByTestId('home-daily-goal');
     expect(screen.getByTestId('daily-goal-empty')).toBeInTheDocument();
+    const addInput = screen.getByTestId('daily-goal-add-input');
+    expect(addInput.compareDocumentPosition(screen.getByTestId('daily-goal-empty')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const input = screen.getByTestId('daily-goal-add-input');
     fireEvent.change(input, { target: { value: '  写周报  ' } });
@@ -468,6 +470,9 @@ describe('HOME 首页待决策与今日目标', () => {
     const rows = within(screen.getByTestId('daily-goal-list')).getAllByTestId(/^daily-goal-item-/);
     expect(rows).toHaveLength(1);
     const id = rows[0]!.getAttribute('data-testid')!.replace('daily-goal-item-', '');
+    expect(screen.getByTestId('daily-goal-list')).toHaveClass('is-compact');
+    expect(addInput.compareDocumentPosition(screen.getByTestId('daily-goal-list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId(`daily-goal-focus-${id}`)).toHaveTextContent('🍅');
     expect(screen.getByTestId(`daily-goal-text-${id}`)).toHaveValue('写周报');
     expect(JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!).entries[0]).toMatchObject({
       text: '写周报', createdDate: '2026-12-15', done: false,
@@ -506,6 +511,9 @@ describe('HOME 首页待决策与今日目标', () => {
     expect(calendarLink).toHaveAttribute('href', '/daily-goal/calendar');
     expect(calendarLink).toHaveAccessibleName('目标日历');
     expect(calendarLink.querySelector('svg')).not.toBeNull();
+    expect(calendarLink).toHaveClass('ml-auto');
+    expect(calendarLink.nextElementSibling).toBe(screen.getByTestId('pomodoro-settings-open'));
+    expect(screen.getByTestId('daily-goal-focus-old')).toHaveTextContent('🍅');
     expect(calendarLink).not.toHaveTextContent('回看');
     expect(screen.getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
     expect(screen.queryByTestId('daily-goal-item-done')).not.toBeInTheDocument();

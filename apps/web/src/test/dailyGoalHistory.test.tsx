@@ -472,3 +472,17 @@ describe('主页日历入口', () => {
     expect(screen.queryByText('回看')).not.toBeInTheDocument();
   });
 });
+
+describe('回看页返回首页入口', () => {
+  it('返回首页链接位于两栏容器之外，指向 / 且可访问名称为「返回首页」', () => {
+    seed([goal('a')]);
+    render(<DailyGoalHistoryPage />);
+    const page = screen.getByTestId('daily-goal-history-page');
+    const back = screen.getByTestId('daily-goal-back-home');
+    expect(back).toHaveAttribute('href', '/');
+    expect(back).toHaveAccessibleName('返回首页');
+    expect(back.closest('.dgc-stack')).toBeNull();
+    expect(back.parentElement).toHaveClass('dgc-topbar');
+    expect(page.firstElementChild).toBe(back.parentElement);
+  });
+});

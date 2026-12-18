@@ -25,6 +25,8 @@ export interface DailyGoalListProps {
   onStartPomodoro?: (entry: DailyGoalEntry) => void;
   /** 首页使用紧凑图标按钮；浮窗和回看页保留原有文字操作。 */
   homeActionIcons?: boolean;
+  /** 首页紧凑行（约 1/3 行高、添加栏置顶、🍅 专注图标）；浮窗和回看不传。 */
+  homeCompact?: boolean;
   /** 可见列表改序回调：只传当前列表可见条目 ID；不传则行为与旧版一致（不渲染握柄）。 */
   onReorder?: (orderedVisibleIds: string[]) => void;
 }
@@ -83,6 +85,7 @@ function DailyGoalRow({
   hasActivePomodoro,
   onStartPomodoro,
   homeActionIcons,
+  homeCompact,
   drag,
 }: Pick<
   DailyGoalListProps,
@@ -95,6 +98,7 @@ function DailyGoalRow({
   | 'hasActivePomodoro'
   | 'onStartPomodoro'
   | 'homeActionIcons'
+  | 'homeCompact'
 > & { entry: DailyGoalEntry; drag?: DailyGoalRowDrag }) {
   const [draft, setDraft] = useState(entry.text);
 
@@ -197,7 +201,9 @@ function DailyGoalRow({
           onClick={() => onStartPomodoro(entry)}
           className={`dg-focus flex shrink-0 items-center justify-center rounded text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${homeActionIcons ? 'size-7' : 'px-1'}`}
         >
-          {homeActionIcons ? (
+          {homeCompact === true ? (
+            <span aria-hidden="true" className="dg-tomato">🍅</span>
+          ) : homeActionIcons ? (
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 21c4.2 0 7-2.9 7-6.6 0-2.9-2-5.2-4.7-7.2C14 11 12.5 12 12.5 12c.3-2.9-1-5.7-3.8-8C8.5 8.4 5 10.6 5 14.4 5 18.2 7.8 21 12 21Z" />
               <path d="M12 21c-1.8-1.3-2.2-3.7-.2-5.8 1.8 1.5 2.3 3.5 1.6 5.4" />
@@ -240,6 +246,7 @@ export function DailyGoalList({
   hasActivePomodoro,
   onStartPomodoro,
   homeActionIcons,
+  homeCompact,
   onReorder,
 }: DailyGoalListProps) {
   const [draft, setDraft] = useState('');
@@ -343,15 +350,46 @@ export function DailyGoalList({
     setDraft('');
   };
 
+  const addForm = (
+    <div className="flex gap-2">
+      <input
+        type="text"
+        data-testid="daily-goal-add-input"
+        aria-label="新增今日目标"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          // 卡 c139b5de：组词确认的回车不新增（否则会落下半截目标）
+          if (event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          add();
+        }}
+        placeholder="输入今日目标，回车添加"
+        className="min-w-0 flex-1 rounded border border-hairline bg-surface px-2 py-1 text-xs text-ink focus-visible:outline-2 focus-visible:outline-accent"
+      />
+      <button
+        type="button"
+        data-testid="daily-goal-add-button"
+        aria-label="添加今日目标"
+        onClick={add}
+        className="shrink-0 rounded border border-hairline px-2 py-1 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        添加
+      </button>
+    </div>
+  );
+
   return (
     <div className="grid gap-2">
+      {homeCompact === true ? addForm : null}
       {visible.length === 0 ? (
         <p data-testid="daily-goal-empty" className="m-0 text-xs text-ink-3">{emptyText}</p>
       ) : (
         <ul
           ref={listRef}
           data-testid="daily-goal-list"
-          className={`dg-list m-0 grid list-none gap-1.5 p-0 ${hasActivePomodoro === true ? 'is-focus' : ''}`}
+          className={`dg-list m-0 grid list-none gap-1.5 p-0${hasActivePomodoro === true ? ' is-focus' : ''}${homeCompact === true ? ' is-compact' : ''}`}
         >
           {visible.map((entry) => (
             <DailyGoalRow
@@ -366,6 +404,7 @@ export function DailyGoalList({
               hasActivePomodoro={hasActivePomodoro}
               onStartPomodoro={onStartPomodoro}
               homeActionIcons={homeActionIcons}
+              homeCompact={homeCompact}
               drag={
                 onReorder === undefined
                   ? undefined
@@ -380,33 +419,7 @@ export function DailyGoalList({
           ))}
         </ul>
       )}
-      <div className="flex gap-2">
-        <input
-          type="text"
-          data-testid="daily-goal-add-input"
-          aria-label="新增今日目标"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter') return;
-            // 卡 c139b5de：组词确认的回车不新增（否则会落下半截目标）
-            if (event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            add();
-          }}
-          placeholder="输入今日目标，回车添加"
-          className="min-w-0 flex-1 rounded border border-hairline bg-surface px-2 py-1 text-xs text-ink focus-visible:outline-2 focus-visible:outline-accent"
-        />
-        <button
-          type="button"
-          data-testid="daily-goal-add-button"
-          aria-label="添加今日目标"
-          onClick={add}
-          className="shrink-0 rounded border border-hairline px-2 py-1 text-xs text-ink-2 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          添加
-        </button>
-      </div>
+      {homeCompact !== true ? addForm : null}
     </div>
   );
 }

@@ -422,3 +422,10 @@ Notes 的 checklist 勾选/取消、拖序与选中项决定内容已有缓存�
 - 共享清单与日历页：`apps/web/src/components/dailyGoal/DailyGoalList.tsx`、`DailyGoalList.css`、`DailyGoalHistoryPage.tsx`、`dailyGoalCalendar.css`。
 - URL 与内部视图接线：`apps/web/src/components/dailyGoal/DailyGoalRouteSync.tsx`、`apps/web/src/App.tsx`、`apps/web/src/main.tsx`、`apps/web/src/state/navStore.ts`。
 - 首页、浮窗与导航面板：`apps/web/src/components/home/HomeDailyGoalSection.tsx`、`apps/web/src/components/taskWidget/TaskWidgetWindow.tsx`、`apps/web/src/components/shell/SideBar.tsx`、`CommandPalette.tsx`。
+
+## 18. 首页目标栏紧凑化与回看响应式（2026-12-18 卡 4143103e）
+
+- 首页「今日目标」行高 58px → 20px（约 1/3）：`DailyGoalList` 新增 `homeCompact` 布尔 prop，仅首页传 true；`ul` 追加 `is-compact`，握柄/专注/删除触区 18px、行 padding 0 6px、gap 4px。浮窗与日历不传，保持原尺寸与「删除」文字按钮。
+- 首页头部仅「目标日历」按钮加 `ml-auto`，日历与设置两按钮贴容器右侧；设置 popover 仍相对 header 定位（`right-2 top-11`）。首页专注按钮显示 🍅（`aria-label`/`title`/行为不变），添加输入栏与添加按钮移到列表/空态上方。其余表面不变。
+- 回看页 `.dgc-stack` 改为 `repeat(auto-fit, minmax(min(100%, 460px), 1fr))` 网格：≥932px 左月历右所选日目标两列各 524px，窄屏上下堆叠。`.dgc-topbar` 内新增「返回首页」链接（`href="/"`、44px 触区），普通左键经 navStore 在当前文档内返回首页，修饰键保留默认行为。
+- 隔离 Chromium 实测（1440/375/320，改前/改后对照）：行高 58→20（比例 0.3448）、控件均在行内；375/320 `scrollWidth == innerWidth`；CRUD/键盘与指针排序/🍅 专注飞入飞出（源与目标 `.dg-text` 16px）/日期选择/返回首页与再进入无文档重载全部通过；运行时与控制台错误 0。

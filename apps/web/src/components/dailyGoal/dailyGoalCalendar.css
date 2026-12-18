@@ -30,9 +30,40 @@
   border: 0;
 }
 
-.dgc-stack {
+.dgc-topbar {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto 10px;
+}
+
+.dgc-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 10px 0 6px;
+  border-radius: 8px;
+  color: var(--ab-ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.dgc-back-link:hover {
+  background: var(--ab-raised);
+  color: var(--ab-ink);
+}
+.dgc-back-link svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* 宽裕时左月历、右所选日目标（容器 ≥ 932px 两列）；窄屏自动单列上下堆叠。 */
+.dgc-stack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  align-items: start;
   gap: 12px;
   width: 100%;
   max-width: 1060px;

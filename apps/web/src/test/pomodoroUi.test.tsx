@@ -234,6 +234,19 @@ describe('首页今日目标 idle', () => {
     expect(screen.queryByTestId('pomodoro-collapse')).toBeNull();
   });
 
+  it('首页目标行专注按钮显示 🍅，标题与语义不变，列表为紧凑行', () => {
+    seedPomodoro();
+    renderHome([entry('g1')]);
+
+    const focus = screen.getByTestId('daily-goal-focus-g1');
+    expect(focus.textContent).toBe('🍅');
+    expect(focus.querySelector('svg')).toBeNull();
+    expect(focus.getAttribute('aria-label')).toBe('开始专注目标：目标 g1');
+    expect(focus.getAttribute('title')).toBe('开始专注：目标 g1');
+    expect(focus.classList.contains('dg-focus')).toBe(true);
+    expect(focus.closest('ul')?.classList.contains('is-compact')).toBe(true);
+  });
+
   it('设置按钮是太阳图标，带 aria-label / title / aria-haspopup / aria-expanded', () => {
     seedPomodoro();
     renderHome([entry('g1')]);

@@ -93,6 +93,40 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(screen.queryByTestId('daily-goal-list')).not.toBeInTheDocument();
   });
 
+  it('homeCompact：添加栏置于列表/空态之前、列表带 is-compact、专注按钮为 🍅；默认保持原顺序与火焰图标', () => {
+    const onAdd = vi.fn();
+    const onStartPomodoro = vi.fn();
+    const compactView = renderList([entry('a')], {
+      homeActionIcons: true,
+      homeCompact: true,
+      onAdd,
+      onStartPomodoro,
+    });
+    const compactList = screen.getByTestId('daily-goal-list');
+    expect(compactList).toHaveClass('dg-list', 'is-compact');
+    const compactForm = screen.getByTestId('daily-goal-add-input').parentElement!;
+    expect(compactForm.compareDocumentPosition(compactList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const tomato = screen.getByTestId('daily-goal-focus-a');
+    expect(tomato).toHaveTextContent('🍅');
+    expect(tomato.querySelector('svg')).toBeNull();
+    expect(tomato).toHaveAttribute('aria-label', '开始专注目标：目标 a');
+    fireEvent.click(tomato);
+    expect(onStartPomodoro).toHaveBeenCalledTimes(1);
+    compactView.unmount();
+
+    const emptyView = renderList([], { homeCompact: true, emptyText: '空' });
+    const empty = screen.getByTestId('daily-goal-empty');
+    expect(screen.getByTestId('daily-goal-add-input').compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    emptyView.unmount();
+
+    renderList([entry('a')], { homeActionIcons: true, onStartPomodoro });
+    const plainList = screen.getByTestId('daily-goal-list');
+    expect(plainList).not.toHaveClass('is-compact');
+    const plainForm = screen.getByTestId('daily-goal-add-input').parentElement!;
+    expect(plainForm.compareDocumentPosition(plainList) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(screen.getByTestId('daily-goal-focus-a').querySelector('svg')).not.toBeNull();
+  });
+
   it('早于查看日期且未完成显示红色超时标签；当日与已完成不显示', () => {
     renderList([
       entry('old', { createdDate: '2026-12-10' }),

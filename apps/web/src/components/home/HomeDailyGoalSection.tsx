@@ -170,7 +170,7 @@ export function HomeDailyGoalSection() {
           href="/daily-goal/calendar"
           aria-label="目标日历"
           title="目标日历"
-          className="inline-flex size-11 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="ml-auto inline-flex size-11 items-center justify-center rounded-lg text-ink-2 hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           onClick={(event) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -225,6 +225,7 @@ export function HomeDailyGoalSection() {
           pomodoroCounts={pomodoro.focusCounts}
           today={today}
           homeActionIcons
+          homeCompact
           activePomodoroGoalId={pomodoro.session?.goalId ?? null}
           hasActivePomodoro={pomodoro.session !== null}
           onStartPomodoro={(goal) => {

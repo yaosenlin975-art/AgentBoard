@@ -4,6 +4,7 @@ import { MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from 
 import { DailyGoalRouteSync, DAILY_GOAL_CALENDAR_PATH } from '../components/dailyGoal/DailyGoalRouteSync';
 import { useNavStore } from '../state/navStore';
 import { HomeDailyGoalSection } from '../components/home/HomeDailyGoalSection';
+import { DailyGoalHistoryPage } from '../components/dailyGoal/DailyGoalHistoryPage';
 
 function Probe() {
   const { pathname } = useLocation();
@@ -98,5 +99,34 @@ describe('日历 URL 与应用视图接线', () => {
     mount();
     act(() => useNavStore.getState().setView('dailyGoalCalendar'));
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(DAILY_GOAL_CALENDAR_PATH));
+  });
+
+  it('回看页返回首页链接：href 为 /，普通点击走 SPA 回首页且不提交文档导航', async () => {
+    render(<MemoryRouter initialEntries={[DAILY_GOAL_CALENDAR_PATH]}>
+      <DailyGoalRouteSync />
+      <Probe />
+      <DailyGoalHistoryPage />
+    </MemoryRouter>);
+    const back = screen.getByTestId('daily-goal-back-home');
+    expect(back).toHaveAttribute('href', '/');
+    expect(back).toHaveAccessibleName('返回首页');
+    expect(screen.getByTestId('view')).toHaveTextContent('dailyGoalCalendar');
+    expect(fireEvent.click(back)).toBe(false);
+    await waitFor(() => expect(screen.getByTestId('path').textContent).toBe('/'));
+    expect(screen.getByTestId('view')).toHaveTextContent('home');
+  });
+
+  it('回看页返回首页链接保留修饰键语义：不 preventDefault、不切换视图', () => {
+    render(<MemoryRouter initialEntries={[DAILY_GOAL_CALENDAR_PATH]}>
+      <DailyGoalRouteSync />
+      <Probe />
+      <DailyGoalHistoryPage />
+    </MemoryRouter>);
+    const back = screen.getByTestId('daily-goal-back-home');
+    // 去掉 href 避免 jsdom 对修饰键点击尝试真实文档导航；只验证 onClick 不拦截修饰键。
+    back.removeAttribute('href');
+    expect(fireEvent.click(back, { ctrlKey: true })).toBe(true);
+    expect(screen.getByTestId('view')).toHaveTextContent('dailyGoalCalendar');
+    expect(screen.getByTestId('path')).toHaveTextContent(DAILY_GOAL_CALENDAR_PATH);
   });
 });

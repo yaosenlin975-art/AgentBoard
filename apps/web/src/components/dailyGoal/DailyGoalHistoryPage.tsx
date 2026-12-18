@@ -1,10 +1,11 @@
 /**
- * 今日目标日历页（/daily-goal/calendar）：上方月历网格，下方日期大字块 + 侧写清单。
+ * 今日目标日历页（/daily-goal/calendar）：顶部返回首页；宽屏左月历、右所选日目标，窄屏上下堆叠。
  * 复用 DailyGoalList 与 useDailyGoals；新增/勾选写入选中 viewDate，今天/历史/未来均完整可编辑。
  * 选中日保留 PickedDate 语义：选中的是「选中当天的今天」时跨零点跟随新 today，否则固定所选日期。
  */
 import { useEffect, useMemo, useState } from 'react';
 import { entriesForDate, useLocalToday } from '../../lib/dailyGoal';
+import { useNavStore } from '../../state/navStore';
 import { DailyGoalList } from './DailyGoalList';
 import { useDailyGoals } from './useDailyGoals';
 import './dailyGoalCalendar.css';
@@ -120,6 +121,32 @@ export function DailyGoalHistoryPage() {
 
   return (
     <div data-testid="daily-goal-history-page" className="dgc-page">
+      <div className="dgc-topbar">
+        <a
+          data-testid="daily-goal-back-home"
+          href="/"
+          className="dgc-back-link"
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            useNavStore.getState().setView('home');
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            focusable="false"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m14 6-6 6 6 6" />
+          </svg>
+          返回首页
+        </a>
+      </div>
       <div className="dgc-stack">
         <section className="dgc-card dgc-cal-card" aria-labelledby="dgc-cal-title">
           <header className="dgc-cal-head">
