@@ -163,6 +163,18 @@ describe('TaskWidgetWindow', () => {
     expect(ring).toContain('background: var(--ab-page);');
   });
 
+  it('卡 2ffca1dd：胶囊动作图标固定 14px，不再撑满倒计时按钮', () => {
+    // jsdom 不加载 Vite CSS，直接守原型 styles.css:583 的 14px 口径。
+    const icon = widgetCss.match(/\.task-widget-pill-ticon svg\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(icon).toContain('width: 14px;');
+    expect(icon).toContain('height: 14px;');
+    // 图标层是绝对定位的叠层，胶囊高度仍由 28px 行高决定。
+    const ticon = widgetCss.match(/\.task-widget-pill-ticon\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(ticon).toContain('position: absolute;');
+    expect(ticon).toContain('inset: 0;');
+    expect(widgetCss.match(/\.task-widget-pill\s*\{([^}]+)\}/)?.[1] ?? '').toContain('height: 28px;');
+  });
+
   it('卡 9f7c3218：进行中任务为 0 时圆环补齐且停止旋转', async () => {
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));

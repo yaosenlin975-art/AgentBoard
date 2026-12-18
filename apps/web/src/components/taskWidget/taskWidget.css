@@ -227,6 +227,11 @@
   pointer-events: none;
   transition: opacity 140ms ease, transform 140ms ease;
 }
+/* 卡 2ffca1dd：动作图标按原型 styles.css:583 固定 14px；不限尺寸时内联 SVG 会撑满倒计时按钮（实测悬停 29.55×29.55，比 28px 胶囊还高）。 */
+.task-widget-pill-ticon svg {
+  width: 14px;
+  height: 14px;
+}
 
 .task-widget-pill-act {
   color: var(--ab-ink);
