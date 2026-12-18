@@ -22,6 +22,10 @@
 
 新增 REST 路由、WS 事件、定时器/ticker、CLI 命令或数据库迁移的卡，收尾前必须证明外部能调到：要么起真实 app（如 `createApp`）断言端点非 404 / 事件真发出 / ticker 真跑，要么在卡面写明「接线由哪张卡负责」并建 `blocks` 边。只写实现不接线、又没交代接手方的，不算完成，不能 `kb done`。细则见 `skills/executing-task/SKILL.md` 的「收尾必须证明外部可触达（RULE-3）」。
 
+## 硬规矩：用法文本只写用法（RULE-4）
+
+CLI `--help` 输出（`.description()` / `.option()` / `.argument()` / `.addHelpText()` 的字符串）与 MCP 对 agent 可见文本（initialize `instructions`、tools/list 的 tool description 与 inputSchema description）只写用法：参数与取值、缺省值、约束与互斥、错误条件、示例。不写：设计/任务/规格编号（`P2-04`、`M10`、`KB-PAGE-2`、`US-7` 等）、变更历史与版本叙述（「已反转」「已移除」「已收敛为」）、实测记录（「实测量级」「实测可直接复制」）、解释为什么的括注（「避免转义」「避免…补救」）。原因与设计取舍写进源码注释、`Docs/` 设计文档或知识页，不进用法输出。改 `packages/cli/src/**` 的 help 字符串或 `apps/mcp/src/**` 的 description / instructions 时逐条自查。
+
 1. `skills/using-agentboard/SKILL.md` —— 看板工作流唯一权威：工作区边界（强制）、kb 命令口径、故障分支、收尾提交。
 2. `skills/writing-task/SKILL.md` —— 拆卡 / 建卡流程。
 3. `skills/executing-task/SKILL.md` —— 执行指定卡及主会话在当前工作区开工、续做流程。

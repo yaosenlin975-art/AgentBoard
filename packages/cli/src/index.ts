@@ -267,7 +267,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--workspace <id|名>', '工作空间 id 或名称（缺省按 cwd 解析当前工作区）')
     .option('--all', '聚合全部工作空间；只读盘点，与 --workspace 互斥')
     .option('--status <状态>', '走服务端过滤该状态全貌（含他人占用），不叠加无主筛选；非法值会列出可用状态；派生状态「被阻塞」= 未完成且有未解除前置（与 kb stats 同口径，本地筛，不支持 --tree）')
-    .option('--all-status', '全量，成本高（整区全状态、含他人占用与已关闭；实测量级 2.6 MB）')
+    .option('--all-status', '全量，成本高（整区全状态、含他人占用与已关闭）')
     .option('--limit <n>', '最多显示 n 行（1–500 整数；本地截断不省流量，省的是输出量；配 --all / --all-status 可用；不支持 --tree）')
     .option('--tree', '显示递归任务树；状态筛选保留祖先路径')
     .option('--full', '表格输出完整列（labels/决策/评论/parent_issue_id）；--raw-json 时一并输出 description 正文')
@@ -565,7 +565,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
     .option('--notes-file <path>', '从 UTF-8 文件读取完成备注（与 --notes/--notes-stdin 互斥）')
     .option(
       '--scope <paths...>',
-      '声明本任务改动的路径（文件或目录前缀）。**必须重复传参**：--scope a --scope b；逗号串在 PowerShell 下会被拆成多个参数（已兼容吞下，但不保证顺序与语义）',
+      '声明本任务改动的路径（文件或目录前缀）。**必须重复传参**：--scope a --scope b；逗号串在 PowerShell 下会被拆成多个参数，不保证顺序与语义',
       (value: string, previous: string[] = []) => [...previous, ...value.split(',').map(item => item.trim()).filter(Boolean)],
       [],
     )
@@ -594,7 +594,7 @@ export async function main(argv: string[] = process.argv, io: Io = processIo): P
 变更日志门禁：以下任一即放行 —— ① 先 kb changelog create --issue <卡 id> 写一条归属本卡的变更日志；② --close-record（自带 changelog）；③ --no-changelog 显式声明没有用户可见变更。都没有 → 服务端 400 CHANGELOG_ACK_REQUIRED（done 未执行）。
 退出码：0 成功（状态 → 待验收；带 --close 则 → 已关闭）；2 未被占用 / 非当前占用者 / 占用已改变 / close 阶段冲突；1 参数错误、任务不存在、close-record 子步骤失败（changelog/知识页失败时 done 未执行）、设计页仍为 proposed 且未声明（done 未执行）；5 done 已生效但自动提交未完成（无基线 / 提交失败 / scope 零命中 / 未声明 scope）——状态已是待验收，回执带 COMMIT_NOTE 与补救命令；带 --close 时跳过 close
 自动提交：默认提交 --scope 声明的卡内路径与 .agentboard 看板快照；未声明 scope 时只提交看板快照路径；有卡外脏文件时按 ZERO_HIT 不提交并退出 5；显式 --all 才连同卡外改动一起提交。
-自动提交未完成时 stderr 输出「未提交 + 原因 + 可照抄的补救命令」；带 --close 时该场景会跳过 close（避免未提交的卡被关闭后无法用 done 补救），修复后执行 kb close <issue-id>。
+自动提交未完成时 stderr 输出「未提交 + 原因 + 可照抄的补救命令」；带 --close 时该场景会跳过 close，修复后执行 kb close <issue-id>。
 非 git 工作区（未装 git / 非仓库 / 仓库损坏）只落 stderr 警告、退出码保持 0（结果状态 unavailable）。
 `)
     .action(async (id: string, opts: { notes?: string; notesStdin?: boolean; notesFile?: string; scope?: string[]; all?: boolean; requestId?: string; close?: boolean; closeRecord?: boolean; changelogTitle?: string; type?: string; changelogBody?: string; knowledgePage?: string; designNotAdvanced?: boolean; changelog?: boolean; boardOnly?: boolean; fence?: string }) =>

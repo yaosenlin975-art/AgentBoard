@@ -332,7 +332,7 @@ const CONTENT_GUIDE = `内容口径（写什么 / 不写什么）：
   已有同主题页用 revise 演进，不新建重复页（先 kb knowledge list --status all --include-expired 找同主题）`;
 const GUIDE_POINTER = '详见 skills/using-agentboard 的「知识页写什么（内容口径）」';
 const CREATE_HELP = `${FIELD_HELP}
-示例 A（PowerShell：单引号包 JSON、反引号续行；**PowerShell 不支持 \`<\` 重定向**，正文用管道喂 --stdin；实测可直接复制）：
+示例 A（PowerShell：单引号包 JSON、反引号续行；**PowerShell 不支持 \`<\` 重定向**，正文用管道喂 --stdin）：
   kb knowledge create --scope common --title '缓存策略' --slug cache-policy --domain knowledge --stdin \`
     --sources '[{"source_id":"file:README.md","source_type":"file","locator":"README.md","captured_at":1763000000000,"content_hash":"'"$((Get-FileHash README.md -Algorithm SHA256).Hash.ToLower())"'"}]' \`
     --evidence '[{"source_id":"file:README.md","locator":"README.md:1-20"}]' \`
@@ -413,7 +413,7 @@ const ACTION_HELP = `合法动作（第 2 个位置参数，只能取）：
 
 /** P2-04（M10）：rename 帮助 */
 const RENAME_HELP = `
-P2-04（M10）：重命名知识页 slug——原子 rename 文件 + 全库扫描批量重写 [[old]]→[[new]]（含 [[a|b]] / [[a#h]] / [[a#h|b]] 与页嵌入 ![[a]] 形态），页面 id 不变，revision +1（CAS）。
+重命名知识页 slug——原子 rename 文件 + 全库扫描批量重写 [[old]]→[[new]]（含 [[a|b]] / [[a#h]] / [[a#h|b]] 与页嵌入 ![[a]] 形态），页面 id 不变，revision +1（CAS）。
 必填：<page-id> <new-slug> --expected-revision <n>
       <page-id> 支持完整 UUID / ≥8 位唯一 id 前缀 / slug（前缀先 resolve，多命中 exit 2 不猜）
 可选：--scope <workspace|common>（**可省略**：省略时自动 resolve）、--workspace <id|名>
@@ -431,7 +431,7 @@ P2-04（M10）：重命名知识页 slug——原子 rename 文件 + 全库扫�
 
 /** KB-CLI-IMPORT：P2-04（M11）语义反转：外部 md 规范化为 Docs/<slug>.md 并补齐 front matter */
 const IMPORT_HELP = `
-P2-04（M11）：导入语义已反转——不再是「导入到 DB」，而是把外部 md/txt/json **规范化为 Docs/<slug>.md 并补齐 front matter**（sources/evidence/revision/content_hash 等字段由服务端生成）。
+导入外部 md/txt/json：把内容**规范化为 Docs/<slug>.md 并补齐 front matter**（sources/evidence/revision/content_hash 等字段由服务端生成）。
 
 支持格式：
   md / markdown  → format=md（标题取第一个 # 标题，兜底文件名）
@@ -446,7 +446,7 @@ P2-04（M11）：导入语义已反转——不再是「导入到 DB」，而是
 落盘（文件事实源）：
   服务端把每条内容写成 <Docs>/<slug 归一>.md（front matter 契约见 kb knowledge create --help 与 Docs/api.md「文件事实源」章节）；
   sources 自动构造：{ source_type: 'file', locator: <文件路径>, content_hash: <sha256>, captured_at }，file 来源不带 snapshot。
-  落盘成功即导入成功，不再有 page_commit 快照语义。
+  落盘成功即导入成功。
 
 slug 冲突（409 KNOWLEDGE_EXISTS）怎么办：
   - 传 --title 换标题（标题不同即生成不同 slug）
@@ -473,7 +473,7 @@ const SHOW_HELP = `
 `;
 
 const FIND_SOURCE_HELP = `
-KB-PAGE-2b：只读反查「哪些知识页的 sources 引用了这个文件」——改完代码想知道哪些知识页要同步时用。
+只读反查「哪些知识页的 sources 引用了这个文件」。
 必填：<path>（精确匹配 sources[].locator / content_hash / source_id，如 Docs/api.md）
 可选：--scope workspace|common|both（默认 both）、--workspace <id|名>（scope 含 workspace 时缺省按 cwd 解析）
 输出：agent-v1 输出 SOURCE 单行（path、页数、id:slug）；--raw-json 打印 { path, items }；KB_OUTPUT=legacy 恢复逐页文本
@@ -484,7 +484,7 @@ KB-PAGE-2b：只读反查「哪些知识页的 sources 引用了这个文件」�
 
 /** P2-02 export-legacy：一次性迁移（旧库行集 → Docs/*.md；fan-out 中心库 + 各 localized 工作区库） */
 const EXPORT_HELP = `
-P2-02：把旧库知识页一次性导出为文件事实源 Docs/*.md（§7.7 / M12 / C8 / US-7 / R3 混合态迁移）。
+把旧库知识页一次性导出为文件事实源 Docs/*.md。
 数据源（fan-out，防丢页）：中心库（common 页 + 未下沉工作区的区页）+ 每个 db_mode=localized 的工作区库。
 目标布局：common 页 → ~/.agentboard/Docs；工作区页 → <工作区>/.agentboard/Docs；文件名 = slug 归一.md。
 可选参数：
@@ -534,7 +534,7 @@ const SEARCH_HELP = `
 
 
 const RESOLVE_HELP = `
-KB-PAGE-2：按 id / ≥8 位 id 前缀 / slug 解析知识页引用（统一 resolve，四态固定）。
+按 id / ≥8 位 id 前缀 / slug 解析知识页引用。
 必填：<ref>；--scope <workspace|common> 可省略（省略时按 both 解析，歧义 exit 2 不猜）
 输出：agent-v1 解析成功时回 PAGE 行；--raw-json 打印完整响应；KB_OUTPUT=legacy 恢复 id/scope/revision/title 与 link 文本
 错误码与退出码：404 KNOWLEDGE_NOT_FOUND → 1；409 KNOWLEDGE_REF_AMBIGUOUS → 2（不猜第一条，给候选 id）；
@@ -556,7 +556,7 @@ function prefixHint(ref: string): string {
 }
 
 const RECONCILE_HELP = `
-P2：知识页文件只读检查（**不改任何文件**），是 KNOWLEDGE_FILE_CONFLICT（409）的标准处置入口。
+知识页文件只读检查（**不改任何文件**），是 KNOWLEDGE_FILE_CONFLICT（409）的标准处置入口。
 检查项：front matter 必填/类型、文件名 vs slug 不一致、id 重复、content_hash 不符（外部编辑）、
         [[...]] 目标缺失、残留 tmp / lock。
 必填：无。--scope 缺省 workspace（按 cwd 解析当前工作区，可用 --workspace 覆盖）；both 需 --workspace。
@@ -569,12 +569,12 @@ P2：知识页文件只读检查（**不改任何文件**），是 KNOWLEDGE_FIL
 `;
 
 const LINK_HELP = `
-P2-04（M5）：产出知识页的引用串。wikilink 已是主键形态，**默认 --format wikilink** 输出 [[slug]]；
-uuid 仍是稳定标识（改名不变），token 格式保留给需要跨改名的场景。
+产出知识页的引用串：**默认 --format wikilink** 输出 [[slug]]；
+uuid 是稳定标识（改名不变），token 格式用于需要跨改名的场景。
 可选：--format wikilink|token|markdown|plain（缺省 wikilink，其它值本地报错不请求）
 输出：wikilink = [[slug]]（Obsidian 可点）；token = knowledge:<uuid>；
       markdown = [知识卡：标题](knowledge:<uuid>)；plain = 标题 + 空格 + token
-agent 对外约定（A8 / M5）：
+agent 对外约定：
   看板内/知识正文引用：[[slug]]（wikilink 主键；改名由 kb knowledge rename 全库重写）
   跨改名稳定引用或机器可读：knowledge:<uuid>（uuid 是稳定标识，改名不变）
   禁止用 Docs 文件路径当知识引用。
@@ -774,7 +774,7 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
     });
   // 3de60a24：--scope 可省略，缺省按 cwd 解析当前工作区（与 show/resolve 的缺省解析对齐）；
   // 显式 --scope workspace|common 行为不变
-  knowledge.command('list').description('列出知识页（默认只看 active；--scope 可省略，缺省按当前工作区列出）').option('--scope <scope>', 'workspace|common（省略按 cwd 解析当前工作区）').option('--workspace <id|名>').option('--status <status>', 'active|archived|deleted|all', 'active').option('--invalid', 'K3：只列「文件存在但校验失败」的坏页（排障入口）').option('--offset <n>', '分页偏移', '0').option('--limit <n>', '分页数量（上限 100）', '20').option('--include-expired', '包含过期页面')
+  knowledge.command('list').description('列出知识页（默认只看 active；--scope 可省略，缺省按当前工作区列出）').option('--scope <scope>', 'workspace|common（省略按 cwd 解析当前工作区）').option('--workspace <id|名>').option('--status <status>', 'active|archived|deleted|all', 'active').option('--invalid', '只列「文件存在但校验失败」的坏页（排障入口）').option('--offset <n>', '分页偏移', '0').option('--limit <n>', '分页数量（上限 100）', '20').option('--include-expired', '包含过期页面')
     .addHelpText('after', LIST_HELP)
     .action(async (opts: Partial<ScopeOptions> & { status: string; offset: string; limit: string; includeExpired?: boolean; invalid?: boolean }) => {
       const ctx = context();
@@ -851,12 +851,12 @@ export function registerKnowledgeCommands(program: Command, context: () => Ctx):
   const contentOptions = (cmd: Command) => cmd
     .option('--stdin', '从 UTF-8 stdin 读取正文 body_md（create 必填；revise 只在改正文时用）')
     .option('--sources <json>', '来源数组 JSON（字段见 create --help）')
-    .option('--sources-file <path>', '从 UTF-8 文件读来源数组 JSON（推荐，避免转义）')
+    .option('--sources-file <path>', '从 UTF-8 文件读来源数组 JSON')
     .option('--evidence <json>', '证据数组 JSON（字段见 create --help）')
-    .option('--evidence-file <path>', '从 UTF-8 文件读证据数组 JSON（推荐，避免转义）')
+    .option('--evidence-file <path>', '从 UTF-8 文件读证据数组 JSON')
     .option('--expires-at <ms>', '过期时间 epoch 毫秒；null 表示清除期限')
     .option('--category <分类>', 'design|solved|pinned|open（缺省由服务端归一）')
-    .option('--domain <域>', `${KNOWLEDGE_DOMAIN_HINT}（KB-CR-1：创建必填；修订缺省=不改）`)
+    .option('--domain <域>', `${KNOWLEDGE_DOMAIN_HINT}（创建必填；修订缺省=不改）`)
     .option('--landed <状态>', 'landed|partial|proposed（与 category 独立，任意分类都可显式指定；design 缺省时服务端记 proposed）')
     // Commander 重复同名单值选项默认只留最后一个，这里用累加器显式收集成数组
     .option('--hash-from-file <source_id=path>', '按 source_id 精确匹配，把该文件 sha256 填进对应 sources 条目（可重复）',

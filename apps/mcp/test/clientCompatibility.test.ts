@@ -256,6 +256,10 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
       // 旧文案「scope+domain+category」把可选的 category 说成必填，会让 agent 多传并误解契约。
       expect(instructions).toContain('category 可选');
       expect(instructions).not.toContain('scope+domain+category');
+      // RULE-4：instructions 只写用法，不写版本/变更历史叙述
+      expect(instructions).not.toContain('已移除');
+      expect(instructions).not.toContain('已收敛');
+      expect(instructions).not.toContain('1.0.0');
       const createKnowledge = ((list.result?.tools ?? []) as ListedTool[]).find(tool => tool.name === 'create_knowledge')!;
       const schema = createKnowledge.inputSchema as { required?: string[]; properties?: Record<string, unknown> };
       expect(schema.required).toContain('domain');

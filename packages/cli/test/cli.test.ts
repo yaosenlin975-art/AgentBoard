@@ -2380,6 +2380,38 @@ describe('退出码表（help）', () => {
   });
 });
 
+describe('用法文本只写用法（RULE-4）', () => {
+  const help = async (argv: string[]): Promise<{ code: number; text: string }> => {
+    const stream = makeIo();
+    const code = await main(argv, stream.io);
+    return { code, text: stream.out() };
+  };
+
+  it('CLI help 不写设计编号 / 变更历史 / 实测记录 / 为什么括注', async () => {
+    const cmds: Array<Array<string>> = [
+      ['list-tasks', '--help'],
+      ['done', '--help'],
+      ['knowledge', 'list', '--help'],
+      ['knowledge', 'create', '--help'],
+      ['knowledge', 'revise', '--help'],
+      ['knowledge', 'resolve', '--help'],
+      ['knowledge', 'link', '--help'],
+      ['knowledge', 'find-source', '--help'],
+      ['knowledge', 'reconcile', '--help'],
+      ['knowledge', 'import', '--help'],
+      ['knowledge', 'export-legacy', '--help'],
+      ['knowledge', 'rename', '--help'],
+      ['knowledge', 'action', '--help'],
+    ];
+    const parts: Array<{ code: number; text: string }> = [];
+    for (const argv of cmds) parts.push(await help(['node', 'kb', ...argv]));
+    for (const { code } of parts) expect(code).toBe(0);
+    const joined = parts.map(({ text }) => text).join('\n');
+    const banned = ['实测量级', '已兼容吞下', '避免未提交的卡', 'K3：', 'KB-CR-1', 'KB-PAGE-2', 'P2-04', 'A8 / M5', '实测可直接复制', '避免转义'];
+    for (const pattern of banned) expect(joined).not.toContain(pattern);
+  });
+});
+
 describe('幂等键透传（CLI-IDEM）', () => {
   const KEY = '7f1d2c3b-4a5e-4f60-8b71-9c2d3e4f5a60';
 
