@@ -65,6 +65,8 @@ interface PendingImage {
   attachmentId?: string;
   /** IMG-IN-BODY：上传成功后写进正文的那段 markdown（仅图片）；移除草稿附件时按它精确回删 */
   markdown?: string;
+  /** PASTE-IMAGE-PREVIEW（cf3ffef3）：图片草稿的本地 object URL 缩略图，粘贴即见；移除 / 清草稿时释放 */
+  previewUrl?: string;
   error?: string;
 }
 
@@ -77,6 +79,19 @@ function attachmentBadge(mime: string, fileName: string): string {
   if (isImageMime(mime)) return mime === 'image/png' ? 'PNG' : mime === 'image/webp' ? 'WebP' : '图片';
   const extension = fileName.split('.').at(-1)?.toLowerCase();
   return extension !== undefined && extension !== '' ? extension.toUpperCase() : '文件';
+}
+
+/**
+ * PASTE-IMAGE-PREVIEW（卡 cf3ffef3）：图片草稿的缩略图用本地 object URL——粘贴瞬间可见，不依赖上传完成；
+ * 无 object URL 的环境（jsdom 测试等）降级为无缩略图，释放侧同条件。
+ */
+function createPreviewUrl(file: File): string | undefined {
+  return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : undefined;
+}
+
+function releasePreviewUrl(url: string | undefined): void {
+  if (url === undefined) return;
+  if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
 }
 
 type CreateMode = 'manual' | 'smart';
@@ -194,6 +209,7 @@ export function NewIssueDialog({
   const { data: clis } = useClis(open);
 
   const clearImages = (): void => {
+    for (const item of imagesRef.current) releasePreviewUrl(item.previewUrl);
     imagesRef.current = [];
     setImages([]);
   };
@@ -280,6 +296,7 @@ export function NewIssueDialog({
         file,
         mimeType,
         status: 'uploading' as const,
+        previewUrl: isImageMime(mimeType) ? createPreviewUrl(file) : undefined,
       }));
       const next = [...imagesRef.current, ...created];
       imagesRef.current = next;
@@ -355,6 +372,7 @@ export function NewIssueDialog({
   }, [open, initialImage, targetWorkspace]);
 
   const removeImage = (item: PendingImage): void => {
+    releasePreviewUrl(item.previewUrl);
     const next = imagesRef.current.filter((candidate) => candidate.localId !== item.localId);
     imagesRef.current = next;
     setImages(next);
@@ -772,6 +790,9 @@ export function NewIssueDialog({
                     item.status === 'error' ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300' : 'border-hairline bg-surface-raised text-ink-2'
                   }`}
                 >
+                  {item.previewUrl !== undefined && (
+                    <img src={item.previewUrl} alt={`预览 ${item.file.name}`} className="h-8 w-8 shrink-0 rounded object-cover" />
+                  )}
                   <span aria-hidden className="text-[10px] text-ink-3">{attachmentBadge(item.mimeType, item.file.name)}</span>
                   <span className="max-w-[12rem] truncate">{item.file.name}</span>
                   <span className="text-ink-3" data-testid={`new-issue-image-status-${item.localId}`}>

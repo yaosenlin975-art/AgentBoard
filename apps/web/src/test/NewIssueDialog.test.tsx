@@ -164,12 +164,75 @@ describe('新建任务附图', () => {
 
     const tags = screen.getByTestId('new-issue-image-tags');
     const tag = within(tags).getAllByRole('listitem')[0]!;
-    // tag 里是文件名 + 类型 + 状态 + ×，不是缩略图卡片
+    // PASTE-IMAGE-PREVIEW（卡 cf3ffef3）：tag = 即显缩略图（本地 object URL）+ 文件名 + 类型 + 状态 + ×
     expect(tag.textContent).toContain('dropped.png');
-    expect(tag.querySelector('img')).toBeNull();
+    const thumbnail = tag.querySelector('img');
+    expect(thumbnail).not.toBeNull();
+    expect(thumbnail).toHaveAttribute('src', 'blob:preview');
+    expect(thumbnail).toHaveAttribute('alt', '预览 dropped.png');
     fireEvent.click(within(tag).getByRole('button', { name: /移除附件/ }));
     expect(within(tags).getAllByRole('listitem')).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // 卡 cf3ffef3：粘贴后立即看到图片预览（本地 object URL，不等上传完成）；移除 / 清草稿释放，再粘贴重新生成
+  it('粘贴图片立即出缩略图预览：上传中即可见；移除释放预览；再粘贴重新生成；纯文本粘贴与提交语义不变', async () => {
+    setupHandlers();
+    // 上传挂起：缩略图必须在「上传中」状态就可见
+    let releaseUpload: () => void = () => {};
+    const uploadGate = new Promise<void>((resolve) => {
+      releaseUpload = resolve;
+    });
+    server.use(
+      http.post('/api/workspaces/:workspaceId/attachments', async () => {
+        await uploadGate;
+        return HttpResponse.json(stagedResponse('att-gated'), { status: 201 });
+      }),
+    );
+    const { onClose } = renderDialog();
+    const description = (): HTMLTextAreaElement => screen.getByTestId('new-issue-description') as HTMLTextAreaElement;
+    const tags = (): HTMLElement => screen.getByTestId('new-issue-image-tags');
+
+    pasteImage(pngFile('first.png'));
+    await screen.findByText('上传中…');
+    const firstTag = within(tags()).getAllByRole('listitem')[0]!;
+    const firstThumb = firstTag.querySelector('img');
+    expect(firstThumb).not.toBeNull();
+    expect(firstThumb).toHaveAttribute('src', 'blob:preview');
+    expect(firstThumb).toHaveAttribute('alt', '预览 first.png');
+    // 正文 markdown 只在上传成功后写入
+    expect(description().value).toBe('');
+
+    releaseUpload();
+    await waitFor(() => expect(within(tags()).getByText('已上传')).toBeInTheDocument());
+    expect(description().value).toContain('![first.png]');
+
+    // 移除草稿附件：释放本地预览，正文引用同步回删
+    await userEvent.click(within(firstTag).getByRole('button', { name: /移除附件/ }));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+    expect(screen.queryByTestId('new-issue-image-tags')).toBeNull();
+    expect(description().value).toBe('');
+
+    // 再次粘贴：重新生成缩略图，上传成功后正文写引用
+    pasteImage(pngFile('second.png'));
+    const secondTag = within(tags()).getAllByRole('listitem')[0]!;
+    expect(secondTag.querySelector('img')).toHaveAttribute('alt', '预览 second.png');
+    await waitFor(() => expect(within(tags()).getByText('已上传')).toBeInTheDocument());
+    expect(description().value).toContain('![second.png]');
+
+    // 纯文本粘贴：不拦截、不生成图片 tag、不产生预览
+    const textNotPrevented = fireEvent.paste(description(), { clipboardData: { items: [] } });
+    expect(textNotPrevented).toBe(true);
+    expect(within(tags()).getAllByRole('listitem')).toHaveLength(1);
+
+    // 提交语义不变：正文引用照旧、只传附件 id，本地预览 URL 不外传
+    await userEvent.type(screen.getByTestId('new-issue-title'), '预览任务');
+    await userEvent.click(screen.getByTestId('new-issue-submit'));
+    await waitFor(() => expect(issueCalls).toHaveLength(1));
+    expect(issueCalls[0]!.body.description).toContain('![second.png]');
+    expect(issueCalls[0]!.body.attachment_ids).toEqual(['att-gated']);
+    expect(JSON.stringify(issueCalls[0]!.body)).not.toContain('blob:');
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   // 卡 13ceb8e0：附件支持扩到 txt / json / xlsx 等任意类型（与聊天 CHAT-ATTACH-ANY 同口径）；gif 也按附件接受
