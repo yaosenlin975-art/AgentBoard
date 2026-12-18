@@ -101,6 +101,9 @@
   padding: 0 8px;
   border: 0;
   border-radius: 999px;
+  /* 卡 0fe52a04：原生窗口把胶囊宽度夹到 240px 上限后，绝对定位的胶囊仍按 min-content 铺开，
+     右侧计时与徽标会被窗口硬切；限到容器宽让目标文本省略、右侧完整可见。 */
+  max-width: 100%;
   overflow: hidden;
   /* 卡 7852f695：胶囊本身不铺底色，桌面透出；描边与阴影保留以维持可读轮廓。 */
   background: transparent;

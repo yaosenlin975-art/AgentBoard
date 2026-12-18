@@ -175,6 +175,15 @@ describe('TaskWidgetWindow', () => {
     expect(widgetCss.match(/\.task-widget-pill\s*\{([^}]+)\}/)?.[1] ?? '').toContain('height: 28px;');
   });
 
+  it('卡 0fe52a04：胶囊自然宽超过窗口上限时按窗口宽收缩，右侧计时与徽标不被硬切', () => {
+    // jsdom 不加载 Vite CSS：守真实规则——胶囊限宽到窗口容器；隐藏尺子仍量自然宽，不受限宽影响。
+    const rule = widgetCss.match(/\.task-widget-pill\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(rule).toContain('max-width: 100%;');
+    const ruler = widgetCss.match(/\.task-widget-pill-ruler\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(ruler).toContain('width: max-content;');
+    expect(ruler).toContain('max-width: none;');
+  });
+
   it('卡 9f7c3218：进行中任务为 0 时圆环补齐且停止旋转', async () => {
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
