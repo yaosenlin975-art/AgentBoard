@@ -26,6 +26,16 @@
 }
 
 /*
+ * 完成态：共享列表（首页/浮窗/回看）与日历页同口径——灰字 + 删除线。
+ * 行上已有 data-done；日历页的 .dgc-page 作用域规则只覆盖日历，这里补共享列表缺的那条。
+ * 特异性 (0,4,0) 压过 Tailwind .text-ink，取值同日历页避免两处观感分叉。
+ */
+.dg-list .dg-item[data-done='true'] .dg-text {
+  color: var(--ab-ink-2);
+  text-decoration: line-through;
+}
+
+/*
  * 首页紧凑行（homeCompact）：行高约 1/3（58px → 20px）。
  * 握柄/专注/删除压到 18px，文字行 16px，边框 2px → 20px；浮窗与回看不带 is-compact 不受影响。
  */

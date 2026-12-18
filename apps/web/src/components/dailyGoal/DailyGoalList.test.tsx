@@ -4,6 +4,8 @@
  * 以及 storage/focus/visibilitychange 重读与隐私模式降级。
  */
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DAILY_GOALS_STORAGE_KEY,
@@ -66,6 +68,20 @@ function renderList(entries: DailyGoalEntry[], callbacks: Partial<Parameters<typ
 describe('DailyGoalList（共享展示组件）', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  // jsdom 不加载 Vite CSS（vitest css:false），完成态视觉只能守 CSS 源 + 行上的 DOM 契约。
+  it('完成态：共享列表 CSS 给 data-done 行灰字+删除线（首页/浮窗/回看同一份），未完成行不受影响', () => {
+    const css = readFileSync(join(__dirname, 'DailyGoalList.css'), 'utf8');
+    const rule = css.match(/\.dg-list \.dg-item\[data-done='true'\] \.dg-text \{[^}]*\}/)?.[0] ?? '';
+    expect(rule).toContain('color: var(--ab-ink-2);');
+    expect(rule).toContain('text-decoration: line-through;');
+
+    renderList([entry('done', { done: true, doneDate: VIEW }), entry('open')], { today: VIEW });
+    const doneRow = screen.getByTestId('daily-goal-item-done');
+    expect(doneRow.getAttribute('data-done')).toBe('true');
+    expect(doneRow.querySelector('.dg-text')?.getAttribute('data-testid')).toBe('daily-goal-text-done');
+    expect(screen.getByTestId('daily-goal-item-open').getAttribute('data-done')).toBe('false');
   });
 
   it('按 (createdOrder, id) 全局排序，不按 createdDate 分组；完成日之后不显示；空态与未来日期不显示', () => {
