@@ -109,6 +109,29 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(screen.queryByTestId('daily-goal-list')).not.toBeInTheDocument();
   });
 
+  it('homeCompact：行高至少 26px，文字、图标与按钮保持原紧凑尺寸', () => {
+    const css = readFileSync(join(__dirname, 'DailyGoalList.css'), 'utf8');
+    const compact = css.slice(css.indexOf('.dg-list.is-compact .dg-item {'));
+    const rule = (selector: string) => compact.slice(compact.indexOf(selector)).split('}')[0];
+
+    expect(rule('.dg-list.is-compact .dg-item {')).toContain('min-height: 26px;');
+    expect(rule('.dg-list.is-compact .dg-item {')).toContain('padding: 0 6px;');
+    expect(rule('.dg-list.is-compact .dg-item {')).toContain('line-height: 16px;');
+    for (const selector of ['.dg-list.is-compact .dg-grip {', ".dg-list.is-compact [data-testid^='daily-goal-remove-'] {"]) {
+      expect(rule(selector)).toContain('width: 18px;');
+      expect(rule(selector)).toContain('height: 18px;');
+      expect(rule(selector)).toContain('padding: 0;');
+    }
+    expect(rule('.dg-list.is-compact .dg-focus,')).toContain('font-size: 12px;');
+    expect(rule('.dg-list.is-compact .dg-text {')).toContain('height: 16px;');
+    expect(rule('.dg-list.is-compact .dg-text {')).toContain('line-height: 16px;');
+    for (const selector of ['.dg-list.is-compact .dg-grip svg {', '.dg-list.is-compact .dg-focus svg {']) {
+      expect(rule(selector)).toContain('width: 12px;');
+      expect(rule(selector)).toContain('height: 12px;');
+    }
+    expect(rule('.dg-list.is-compact .dg-tomato {')).toContain('font-size: 12px;');
+  });
+
   it('homeCompact：添加栏置于列表/空态之前、列表带 is-compact、专注按钮为 🍅；默认保持原顺序与火焰图标', () => {
     const onAdd = vi.fn();
     const onStartPomodoro = vi.fn();
