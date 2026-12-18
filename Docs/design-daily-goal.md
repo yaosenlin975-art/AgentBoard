@@ -1,7 +1,8 @@
 # 设计文档：主页「今日目标」（Daily Goal）
 
-状态：已实施（landed，2026-12-15）；2026-12-16 事故后主存储迁至本机 SQLite，修订见 §15。设计与实现的差异见文末「落地记录」。
-上游决策：用户在 grill 访谈中已拍板的 7 条决策为硬约束，本文不得更改；带「默认」标注的条目为派工建议，用户未否决即采用。
+状态：§1-14 记录原始设计与已实施历史（landed，2026-12-15），保留当时方案、代码位置及验收口径；其中 localStorage-only、「不进服务端」「无服务端接口」等存储表述已被 §15（2026-12-16 事故修订）的「本机 SQLite 服务端主存储 + localStorage 缓存/迁移」取代。当前应用存储契约不回退。
+交付状态：§16 是「今日目标回看日历化与拖拽排序」卡（e4cd0fe7）的设计/静态原型口径。用户已选择 **C 日期主屏 · 侧写清单**，见[方向选择记录](prototypes/daily-goal-calendar-2026-12-18/direction-approved.md)与[C 原型](prototypes/daily-goal-calendar-2026-12-18/directions/c-day-sheet/index.html)，A/B 仅留档。本次选择只放行本卡设计与静态原型完善，不放行正式应用实现。日历图标入口、新路由、旧路由重定向与正式视图保留左栏均待实施。原始实现的差异见 §14，存储事故修订见 §15。
+上游决策：用户在 grill 访谈中已拍板的 7 条决策为硬约束，本文不得更改；带「默认」标注的条目为派工建议，用户未否决即采用。2026-12-18 卡 e4cd0fe7 用户拍板修订回看页形态、未来日期权限与拖拽排序（决策 6 的「独立回看页」由 §16 日历视图替代），后续设计以 §16 为准；当前应用存储仍以 §15 为准。
 
 ## 1. 意图
 
@@ -19,7 +20,7 @@
 | 主页组件 | apps/web/src/components/home/HomeFocusSections.tsx：同一文件含「待决策」（106-123 行，保留）与「我的重点」（125-157 行起，移除）两部分；HomeView.tsx:257 挂载 |
 | 服务端测试 | apps/server/test/homeFocus.test.ts（259 行，全文件删除） |
 | 前端测试 | apps/web/src/test/homeView.test.tsx 中 focus 相关 msw handler 与用例（65-66、236-237、450-463、508 行附近） |
-| 浮窗 | apps/web/src/components/taskWidget/TaskWidgetWindow.tsx：`/task-widget` 独立路由（main.tsx:34、76），收起态 28px 圆环（main.rs:1723 TASK_WIDGET_RING_SIZE），展开态按工作区分组（287-300 行） |
+| 浮窗 | apps/web/src/components/taskWidget/TaskWidgetWindow.tsx：`/task-widget` 独立路由（main.tsx:34、76），收起态 28px 圆环（main.rs:1723），展开态顶部为工作区标题与任务列表 |
 | 浮窗窗口创建 | desktop/src-tauri/src/main.rs:1711-1738 |
 | 身份模型 | apps/server/src/services/permission.ts:39-55：无 `X-AgentBoard-Actor` 头即 `user`，服务端无法区分用户与 agent |
 | localStorage 纯函数先例 | apps/web/src/lib/displayOptions.ts（注入 storage 参数 + parse 纯函数 + 隐私模式降级）、commentDraft.ts、planningSort.ts:72-78 |
@@ -176,18 +177,22 @@ toggleEntryDone(e, d):
 
 **换日规则**：主页、浮窗、回看页各自以 `useLocalToday()` 取本机日期；60s tick + 页面重新可见时重取，跨零点后视图自动切到新日期，无需刷新或服务端参与。
 
+2026-12-18 修订（卡 e4cd0fe7 用户拍板）：V(d) 区分今天与所有非今天日期（过去和未来），排序键由 `(createdDate, createdOrder, id)` 改为全局 `(createdOrder, id)`，见 §16.2/§16.3。上述原公式与 I2-I4 的旧跨日延续语义保留为历史，后续实施按 §16.2 的日期分支验收。
+
 ### 默认设计（用户未否决即采用）
 
 - **D1**：今天无目标时，主页与浮窗仍显示「今日目标」标题与空状态文案；浮窗收起态圆环不变（圆环只统计已领取任务，与本功能无关）。
 - **D2（已定稿）**：doneDate 取「操作时的视图日期」：在回看页补记并勾选 2026-12-10 的条目，doneDate=2026-12-10；在主页操作则 doneDate=今天。使「补记某天已完成」语义自洽（I1 成立）。
-- **D3**：回车新增、空行（trim 后）不保存；输入框常驻列表底部。
-- **D4**：回看页为独立路由 `/daily-goal`（主窗口内，带日期切换：前一天/后一天/日期选择器），入口放在主页「今日目标」区标题旁；未来日期禁止选择（只能看 ≤ today）。
+- **D3**：回车新增、空行（trim 后）不保存；输入框常驻列表底部。本条仅定义输入行为，不表示 §16 拟议的新日历图标入口已存在于应用。
+- **D4（2026-12-18 卡 e4cd0fe7 用户拍板修订，待实施设计）**：计划将回看升级为应用内日历视图 `/daily-goal/calendar`（经 App 外壳渲染，SideBar 常驻），并将旧 `/daily-goal` 重定向到 `/daily-goal/calendar`。未来日期与今天同权限（新增/编辑/删除/勾选/拖拽）。拟将主页「今日目标」标题旁的原「回看」文字链接改为日历图标按钮；新图标、新路由和重定向尚未在应用实施。布局与规则见 §16。
 - **D5**：浏览器版与桌面版各存各的（不同 origin），不提示、不同步。
 - **D6（已定稿）**：旧「我的重点」数据不迁移为今日目标条目，也不备份：该功能从未使用，直接删表（见 §11.1）。
 
 ## 8. 形式化规则的单测用例清单
 
 模块：`apps/web/src/test/dailyGoal.test.ts`（纯函数，注入 today/storage）。每条对应上节规则：
+
+口径说明：U1-U16 除 U9 更新外保留原始设计清单，其中 U2/U3/U4/U12 涉及跨日显示的旧预期已被 §16.2 修订。后续实施以 §16.2、§16.3 及新增 U17-U23 验收；本表不是本次测试执行结果。
 
 | # | 用例 | 验证的规则 |
 | --- | --- | --- |
@@ -199,7 +204,7 @@ toggleEntryDone(e, d):
 | U6 | createdDate=2026-12-10、viewDate=2026-12-15、done=false → isOverdue=true | 超时定义 |
 | U7 | 同一条目 viewDate=createdDate → isOverdue=false（当日不超时） | 超时边界 |
 | U8 | done=true 的条目永不超时（任意 d） | 超时定义合取 done=false |
-| U9 | 排序：跨日按 createdDate 升序，同日按 createdOrder 升序，与写入顺序一致 | V(d) 排序，决策 5 |
+| U9 | 排序：所有目标列表统一按全局 `(createdOrder, id)` 升序，不按 createdDate 分组；id 仅为旧数据中重复 createdOrder 的稳定裁决 | §16.2/§16.3 全局排序 |
 | U10 | addEntry 空串/全空白 → 返回原 store（不新增） | D3 |
 | U11 | removeEntry 后任意 V(d) 均不含该条目 | 决策「删除后所有日期不再显示」 |
 | U12 | 补记：addEntry(createdDate=过去日) → 该过去日及之后的 V(d) 都含它，过去日之前不含 | V(d) 过滤，决策 6 |
@@ -207,6 +212,13 @@ toggleEntryDone(e, d):
 | U14 | parseDailyGoalStore：损坏 JSON / version 不符 / 非 null done → 空库或归一 false | 存储健壮性 |
 | U15 | localDateStr 在时区偏移下产生本机日期（构造 UTC 20:00 = 本地次日 04:00 的 Date 断言） | localDateStr |
 | U16 | readDailyGoals storage 抛错/null → 空库不抛异常 | 隐私模式降级 |
+| U17 | 今天保留 `createdDate <= d && (!done || doneDate >= d)`：包含之前未完成项、今天自有项及按原公式应保留的完成项；排除未来创建项与已在今天之前完成项 | §16.2 今天延续 |
+| U18 | 过去日 d 仅含 `createdDate === d` 的条目（无论完成与否），不带入更早未完成项，也不混入更晚条目 | §16.2 历史只含当天目标 |
+| U19 | 未来日 d 仅含 `createdDate === d` 的条目（无论完成与否），不带入今天或其它日期的未完成项 | §16.2 未来只含当天目标 |
+| U20 | 全局 `[H1,A,H2,B,H3]` 中只可见 A/B，将 `[A,B]` 拖为 `[B,A]` 后得到 `[H1,B,H2,A,H3]`；H1/H2/H3 槽位及相对次序不变 | §16.3 交错隐藏项重排 |
+| U21 | 每次重排后完整 entries 的 createdOrder 唯一且为 `1..entries.length`，`nextOrder=entries.length+1 > max(createdOrder)`；随后新增仍用 nextOrder 在全局末尾追加 | §16.3 唯一顺序与全局追加 |
+| U22 | 夹具 A/B 同属某一过去日且未完成；今天将 `[A,B]` 改为 `[B,A]` 后，该过去日也按新全局顺序显示 B 在 A 前，createdDate 与各日可见 ID 集合均不变 | §16.3 跨日期相对顺序同步 |
+| U23 | 拖拽只接受当前可见 ID 集合的排列；跨日期投放不得改变 createdDate，不产生跨日移动 | §16.3 不跨日期拖 |
 
 组件测试（既有框架追加）：
 - homeView.test.tsx：今日目标区的手输→回车→出现条目→勾选→出现已完成态；msw 移除 focus handler。
@@ -217,9 +229,9 @@ toggleEntryDone(e, d):
 
 | 区域 | 改动 |
 | --- | --- |
-| 主页 | HomeFocusSections.tsx 拆分为 HomeDecisionSections.tsx（「待决策」区原样保留，含未选工作区时的排序提示）与 HomeDailyGoalSection.tsx（替换「我的重点」区）：标题旁「回看」入口（指向 `/daily-goal`）、今日列表（勾选框 + 文本 + 超时标签）、底部输入框。空状态显示占位文案。两区同处一行两列栅格，今日目标在左、待决策在右（2026-12-15 用户定稿）。 |
+| 主页 | HomeFocusSections.tsx 拆分为 HomeDecisionSections.tsx（「待决策」区原样保留，含未选工作区时的排序提示）与 HomeDailyGoalSection.tsx（替换「我的重点」区）：标题旁原始实现为「回看」文字入口（指向 `/daily-goal`）；§16 拟改为日历图标并指向 `/daily-goal/calendar`，该新入口及新路由尚未实施。其余为今日列表（勾选框 + 文本 + 超时标签）、底部输入框。空状态显示占位文案。两区同处一行两列栅格，今日目标在左、待决策在右（2026-12-15 用户定稿）。 |
 | 浮窗 | TaskWidgetWindow.tsx 展开态顶部（任务分组之前）加「今日目标」区：标题 + 空状态 + 只读程度条目（勾选可操作，新增入口可选；默认在浮窗可勾选、可新增）。收起态圆环不变。 |
-| 回看页 | 新组件 + 路由 `/daily-goal`（main.tsx Routes 追加，无需独立桌面窗口）。日期 ≤ today；显示 V(d) 与超时标签；可补记（createdDate=所看日期）、可改文字、可勾选。 |
+| 回看页 | 原始设计为新组件 + 路由 `/daily-goal`（main.tsx Routes 追加，无需独立桌面窗口）。日期 ≤ today；显示 V(d) 与超时标签；可补记（createdDate=所看日期）、可改文字、可勾选。2026-12-18 修订：本行原设计由 §16 的待实施日历视图取代（§16.5），独立页与未来日期禁止条款不再作为新设计的实施要求；新日历页及旧路由重定向尚未实施。 |
 
 ## 10. 移除「我的重点」清单
 
@@ -231,7 +243,6 @@ toggleEntryDone(e, d):
 | apps/web/src/test/homeView.test.tsx | 删除 focus 相关 handler 与用例，保留其余 |
 | apps/server/src/services/homeFocus.ts | 删除 |
 | apps/server/src/api/homeFocusRoutes.ts | 删除 |
-| apps/server/src/api/routes.ts | 删除 22 行 import 与 353-358 行挂载（挂载点在 /issues/:id 之前，删除后顺序约束随之消失，需确认无其他依赖此顺序的注释） |
 | apps/server/src/db/migrations/homeFocus.ts | 删除 |
 | apps/server/src/db/schema.ts | 删除 70 行 import 与 230 行 migrateHomeFocus(db) 调用；在原位置新增一次性 drop 迁移（删 user_focus_issue 表 + 索引，见 §11.1） |
 | packages/shared/src/types.ts | 删除 HomeFocusItem / HomeFocusCandidate（241-263 行） |
@@ -270,7 +281,7 @@ toggleEntryDone(e, d):
 
 1. **doneDate 语义——已定稿（2026-12-15 用户批准）**：记操作时的视图日期，即「记所看的那天」（见 D2）。
 2. **旧「我的重点」数据——已定稿（2026-12-15 用户批准）**：不迁移、不备份，直接删表（见 D6、§11.1）。
-3. **回看页挂载方式（默认 D4：独立路由 /daily-goal）**：备选为主窗口 nav view（沿用 useNavStore），省一个路由但挤进现有视图枚举。仅影响实现位置，不影响验收。
+3. **回看页挂载方式——已定稿设计、待实施（2026-12-18 卡 e4cd0fe7 用户拍板）**：拟采用应用内日历视图 `/daily-goal/calendar`（App 外壳内，SideBar 常驻），并将旧 `/daily-goal` 重定向；不是当前应用已有的新入口/新路由，见 §16.5。
 4. **浮窗是否允许新增条目（默认允许）**：备选只读+勾选，新增只在主页做。影响浮窗展开态高度与交互密度。
 
 ---
@@ -279,6 +290,7 @@ toggleEntryDone(e, d):
 定稿记录：2026-12-15 用户豁免本批卡「端到端 100x/整库减半」，验收按双绿+反向断言，父卡收尾核对净减码。
 定稿记录：2026-12-15 用户定稿主页两区顺序为今日目标在左、待决策在右（保持实现现状）。
 定稿记录：2026-12-15 用户豁免本批「端到端 100x / 整库减半」字面指标，实际有效行变化按实测口径记录为净增，不按净减汇报。
+定稿记录：2026-12-18 卡 e4cd0fe7 用户拍板：月历+选中日清单、全局 createdOrder 拖拽排序、未来日期与今天同权限、入口改日历图标、旧 /daily-goal 重定向（见 §16）。
 
 ## 14. 落地记录（2026-12-15）
 
@@ -304,3 +316,87 @@ toggleEntryDone(e, d):
 - 服务端实现：zod schema 与路由在 `apps/server/src/api/routes/dailyGoalRoutes.ts`，repo 在 `apps/server/src/db/repos/dailyGoal.ts`，幂等迁移 `apps/server/src/db/migrations/dailyGoal.ts` 在 `schema.ts` 末尾注册。
 - 验收：`apps/server/test/dailyGoals.test.ts` 14 例（含跨连接关闭重开同一路径的落盘用例、真实 `createApp()` 入口请求体上限用例），真实 createRouter / 真库 HTTP；`pnpm --filter @agentboard/server run build` 通过（实测退出码 0）。
 - 请求体上限已修复（b7c3dc4a）：`apps/server/src/index.ts` 在全局 `express.json()` 之前为 `/api/daily-goals` 单独挂载 `express.json({ limit: '16mb' })`，覆盖 2000 条最坏载荷（2000 × (2000 中文字符 UTF-8 约 6000B + 单条结构约 140B) ≈ 12.3MB），其余端点仍 100kb。验证：真实 `createApp()` 入口下 PUT 2000 条、请求体 439,835 字节的合法 store 返回 200，2001 条（440,056 字节）与超长文本（150,144 字节）返回 400 VALIDATION_ERROR 而非 413。
+
+## 16. 回看日历化与拖拽排序（2026-12-18 卡 e4cd0fe7 用户拍板修订）
+
+修订依据为本卡用户拍板的共同规则及后续真实选择「我选C 日期主屏 · 侧写清单」，见[方向选择记录](prototypes/daily-goal-calendar-2026-12-18/direction-approved.md)。本节是本卡的设计/静态原型口径，**C 已选，A/B 仅留档**。选择只放行本卡设计与静态原型完善，不授权正式应用实现。本节取代 §9「回看页」行与 D4 原文中的独立回看页、未来日期禁止；日期过滤与排序按 §16.2/§16.3。D1/D2/D3 的输入规则/D5/D6 不变，§15 的 SQLite 主存储契约不变。§1-15 保留历史事实，不用旧存储与旧跨日公式覆盖本节。
+
+### 16.1 C 选定布局
+
+- 选定入口为 [C 日期主屏 · 侧写清单](prototypes/daily-goal-calendar-2026-12-18/directions/c-day-sheet/index.html)，[共同规格与 C 验收口径](prototypes/daily-goal-calendar-2026-12-18/directions/spec/spec.md)及[三方向评选历史](prototypes/daily-goal-calendar-2026-12-18/directions/spec/directions.md)保留可追溯链接。
+- 位置为回看日历视图的 App 外壳主区，左栏常驻；原型只示意该外壳。不是首页内嵌月历，不新增侧栏导航项，正式应用的接线仍待实施。
+- 结构为上方月网格，下方日期大字块 + 侧写清单。C 桌面初稿下方为左 188px 日期大字块、右侧目标清单，日数字 60px；清单保留完整日期语义标题、条数、行操作、底部新增与夹具说明。窄屏转为纵向，仍先呈现日期上下文、再呈现目标清单。
+- 月历为 7 列网格，周一为首列（原型口径，实施卡可随系统 locale 调整）；标题行「‹ 年月 ›」+「今天」按钮，前后切月不限，过去/今天/未来月份均可浏览。
+- 日期格显示日期数字 + 当日条目数徽标。徽标数等于该日清单条目数，0 不显示，>9 显示 9+；非本月日期弱化、可点选并切月。C 沿用细线墙历与今天标记、accent-soft 选中态，具体初稿记录见规格。
+- 视觉沿用现有 surface-card / hairline / accent / accent-soft 等令牌、6px 卡与 4px 控件圆角（RADIUS-HALF 刻度）；正文、目标文本、行内提示与夹具说明 ≥ 14px，≤ 700px 窄屏正文与输入 ≥ 16px。标签/徽标 ≥ 12px，不用小字承载正文；可点触区均 ≥ 44×44px。原型控制条在主区顶部文档流内，不固定、不遮挡。
+- 图标一律内联 SVG，不引入第三方资产与运行时依赖。左栏为常驻示意，主页「今日目标」旁日历入口也只作示意，不冒充已接正式路由。
+
+### 16.2 选中日规则
+
+- 点选任意日期（过去/今天/未来）后，清单切换为该日目标；均可新增、编辑文字、勾选/取消、删除、拖拽排序。
+- 视图公式（`today` 为本机当日，`done` 沿用读取后归一的 boolean 语义）：
+  - `d === today`：`createdDate <= d && (!done || (doneDate !== null && doneDate >= d))`。
+  - `d !== today`（所有过去与未来日期）：仅 `createdDate === d`，不带入其它日期未完成项，不附加完成状态过滤。
+- 仅今天带入之前未完成项；完成项是否留在今天仍按上述原公式判断。未来目标（`createdDate > today`）不进今天。过去与未来清单都只含当天自有目标，勾选/取消不会改变其自有日期。
+- 排序适用于主页今日区、日历选中日清单与浮窗。`createdOrder` 是**全局可编辑排序字段**，不再只是 §6.1 历史注释中的创建顺序。统一按全局 `(createdOrder, id)` 升序，不按 createdDate 分组；先比较数值 createdOrder，相同值时 id 直接按字符串字典序比较，不用 `localeCompare`。id 只稳定裁决旧数据重复序号，不作为重排产生重复值的理由。
+- 新增及补记仍用全局 nextOrder 追加到全局序列末尾，再按日期过滤；新增条目的 createdDate = 所看日期。全局重排规则见 §16.3，数据字段不新增。
+- 超时标签不变。`d > createdDate && !done` 时行尾显示红色「超时」；只含当天自有目标的非今天视图不会因更早延续项出现超时。
+- 新增/编辑沿用 D3，回车提交（组词回车不算）、trim 空串不入库、输入框常驻清单底部。勾选沿用 D2，doneDate 取操作时视图日期；取消勾选清为 null。删除移除同一条目，所有日期均不再显示。
+
+### 16.3 拖拽/排序语义
+
+- 可拖列表为主页今日区、日历选中日清单与浮窗今日目标区。这是后续应用实施的一致语义，不代表本卡已修改这些应用组件。
+- 拖拽只在当前可见列表内改上下位置，不把目标拖到别的日期，不改变 createdDate。键盘上下改序与指针入口使用同一排序语义，不接受跨日期投放。
+- 重排算法写回完整全局序列。正式实施沿用 §15 主存储；静态原型只写独立键。
+  1. 按 §16.2 的全局 `(createdOrder, id)` 排出全部 entries，形成重排前的全局序列。旧重复值仅在此按 id 直接字典序稳定裁决。
+  2. 按日期公式取得当前可见 ID 集合，记录这些 ID 在全局序列中的槽位；改序结果必须是同一可见 ID 集合的排列，不漏项、不重复。
+  3. 将改序后的可见 ID 依次填回这些槽位。其它不可见条目的槽位及相对次序不变，不移位。
+  4. 对重建后的**完整全局序列**唯一重编号 `createdOrder = 1..N`，其中 `N = entries.length`，并设 `nextOrder = N+1`。编号覆盖可见与不可见条目；不可见项的数值可更新，但槽位和相对次序不变。
+- 不变量为全部 createdOrder 唯一、nextOrder 始终大于 max(createdOrder)，重排后精确为 `N+1`，后续新增仍在全局末尾追加。不得只把可见项编为 1..N 而保留隐藏项旧数值，该做法会制造重复值，不能靠 id 裁决补救。
+- 验收例为全局 `[H1,A,H2,B,H3]`，只可见 A/B，将 `[A,B]` 改为 `[B,A]` 后全局成为 `[H1,B,H2,A,H3]`，再依次编号 1..5、nextOrder=6。H1/H2/H3 槽位及相对次序不变。
+- 全局共享是用户拍板行为。另一日期按更新后的完整全局序列过滤显示，不维护独立日期顺序；同一批目标的相对先后同步变化，可见日期集合不变。
+- DailyGoalEntry / DailyGoalStore 字段不变（§6.1、§15）。重排只改 createdOrder 与 nextOrder，不改变 id、createdDate、文字或完成状态。
+- 后续实施需同步修改 entriesForDate 的排序键与今天/非今天分支，更新 U9、U17-U23 及相关组件断言；指针入口过滤非主键，键盘与指针共用同一手势规则（RW-2/RW-3）。本次只写 Markdown，不执行该实施工作。
+
+### 16.4 未来日期权限
+
+- 未来日与今天同权限，新增、编辑文字、勾选/取消（doneDate = 操作时视图日期，D2 不变）、删除、改序及持久化均完整可用，不留下只读或禁用状态。
+- 未来日只含 `createdDate === d` 的目标，无论完成与否，不带入今天或其它日未完成项；未来创建目标也不进入今天清单。
+- 静态原型的未来 CRUD 只改本方向夹具与独立键，刷新后保留；不调用真实 API、不操作真实目标。
+
+### 16.5 入口与路由（待实施，不是应用现状）
+
+- 主页仅计划将「今日目标」标题旁原「回看」文字链接替换为**内联 SVG 日历图标入口**，可读名称「目标日历」，触区 ≥ 44×44px；实施后指向 `/daily-goal/calendar`。主页今日清单仍在原处，不内嵌月历，不重做主页，不新增侧栏项。
+- 新日历视图计划位于 App 外壳内，保留左栏，由 `/daily-goal/calendar` 替代原回看页。该正式路由、外壳挂载与原回看页替换尚未在应用实施。
+- 旧 `/daily-goal` 计划以 replace 语义重定向到 `/daily-goal/calendar`，避免旧链接与浮窗入口失效；该重定向尚未实施。
+- 本卡只做设计/静态原型。C 已选不构成正式应用实现授权，主页入口、路由与左栏接线需后续实施与验收；原型示意不得写成应用现状。
+
+### 16.6 原型与验证
+
+- 选定成果为 [C 原型](prototypes/daily-goal-calendar-2026-12-18/directions/c-day-sheet/index.html)，方向选择见[记录](prototypes/daily-goal-calendar-2026-12-18/direction-approved.md)。[历史三方向比较入口](prototypes/daily-goal-calendar-2026-12-18/directions/index.html)与 A/B 保留，不再作为待用户三选一。旧根目录 index.html / styles.css / app.js / DESIGN-NOTES.md / selftest.mjs 也仅作为历史原型记录，不是本轮选定版本。
+- 原型保持静态、无外部依赖、内嵌夹具，含之前未完成、已完成与未来目标。正式应用仍以 §15 的服务端 SQLite 为主存储，localStorage 只作产品缓存/迁移来源；不能把原型持久化方式推广成生产方案。
+- 原型只能用方向独立 localStorage key，不能读写产品键 `agentboard.home.dailyGoals.v1`，不能调用真实应用 API；不同方向不得互写，必须标明非真实数据。
+- 旧根目录原型曾使用产品键，本轮已改为 `agentboard.proto.dailyGoalCalendar.legacy.v1`；A/B/C 也各用独立原型键。最终 C 的浏览器实测确认只写其独立键，产品键保持未写入；历史 legacy 的测试不替代 C 验收。
+
+| 方向与当前状态 | 入口路径 | 独立 localStorage key（规格） |
+| --- | --- | --- |
+| A，仅留档 | `Docs/prototypes/daily-goal-calendar-2026-12-18/directions/a-calendar-ledger/index.html` | `agentboard.proto.dailyGoalCalendar.aLedger.v1` |
+| B，仅留档 | `Docs/prototypes/daily-goal-calendar-2026-12-18/directions/b-compact-desk/index.html` | `agentboard.proto.dailyGoalCalendar.bDesk.v1` |
+| C，已选 | `Docs/prototypes/daily-goal-calendar-2026-12-18/directions/c-day-sheet/index.html` | `agentboard.proto.dailyGoalCalendar.cSheet.v1` |
+
+- C 运行验收应覆盖切月、切日、完整新增/编辑/删除/勾选与取消、列表内指针及键盘改序、刷新保留、未来日完整 CRUD；按日期公式精确核对可见 ID 和徽标数，过去/未来不混入延续项。
+- 排序验证须覆盖交错隐藏项例子、全量唯一 `1..N`、`nextOrder=N+1`、再新增末尾追加、id 直接字典序、跨日期相对顺序同步，以及日期集合不变。不能把旧可见项局部编号或旧历史延续预期作为通过依据。
+- 布局与隔离验证须覆盖 C 的上月历下日期大字块 + 侧写清单、左栏常驻示意、正文 14px/窄屏16px、44×44px 触区、375px 无横向溢出、无真实 API 请求与产品键读写。
+- 2026-12-18 本轮实测已完成两轮 C 打磨，最终真实浏览器检查 **91 PASS / 0 FAIL**，覆盖桌面、375px 及 360/320px 窄屏、原生鼠标拖拽、键盘改序、未来日期 CRUD、日期过滤、刷新持久化与存储隔离，见[打磨记录](prototypes/daily-goal-calendar-2026-12-18/polish-log.md)。主会话复跑同一脚本通过；legacy 独立自测 **28/28**、根原型与 A/B/C 共四份 `app.js` 语法检查通过。应用既有四文件 `dailyGoal.test.ts`、`dailyGoalHistory.test.tsx`、`dailyGoalsSync.test.tsx`、`DailyGoalList.test.tsx` 定向回归 **55/55**。这些结果不证明正式日历路由或入口已接入，也未覆盖安装版 Tauri、真实触屏与跨零点行为。
+
+### 16.7 Apple 参考证据边界
+
+证据归属为主会话对 2026-12-18 缓存原始 HTML 与对应 TXT 的实际核验，本次 PM 未联网、未重新读取 scratch。原文缓存位于 `C:\Users\31633\.pi-desktop\scratch\d4281c48-afa1-46dd-aa94-80b3594833fe\apple-sources\`，来源详见[取证与借鉴记录](prototypes/daily-goal-calendar-2026-12-18/directions/spec/notes.md)。
+
+| 已核实的缓存页面 | URL | 缓存证据与可引用事实 |
+| --- | --- | --- |
+| Change how you view events in Calendar on Mac | https://support.apple.com/guide/calendar/change-how-you-view-events-icl28064/27.0/mac/27 | `calendar-views.html` 标题与 og:url 已核实；TXT 含 Calendar list 的 checkbox 显隐操作 |
+| Add lists in Notes on Mac | https://support.apple.com/guide/notes/add-lists-apd93c815aa0/4.13/mac/27 | `notes-add-lists.html` 标题与 og:url 已核实；TXT 含 check/uncheck 与按住后 drag to a new location 重排 |
+| View your notes in Notes on Mac | https://support.apple.com/guide/notes/view-your-notes-apd8b73d28be/4.13/mac/27 | `notes-view.html` 标题、页面 URL 与 TXT 已核实；选中列表中的笔记查看内容 |
+
+Notes 的 checklist 勾选/取消、拖序与选中项决定内容已有缓存证据，不能再写「Notes 未取证」。上方月网格 + 下方日期页、日期大字块及全局可编辑 createdOrder / 全局槽位重排均属本项目设计推断或用户规则，不称 Apple 原生。Calendar 内 Reminders 的查看/完成与完成态弱化只作补充来源，不能替代 Notes；本项目也不接 Apple 数据或复刻其视觉。

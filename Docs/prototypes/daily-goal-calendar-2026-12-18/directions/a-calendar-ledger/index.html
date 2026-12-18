@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>方向 A · 校历台账 — 今日目标日历原型</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主内容</a>
+  <!-- 左栏：AgentBoard App 外壳示意（常驻，不随主区滚动；不增导航项） -->
+  <aside class="rail" aria-label="应用左栏示意">
+    <span class="rail-logo" role="img" aria-label="AgentBoard">AB</span>
+    <nav class="rail-nav" aria-label="主导航示意（不可操作）">
+      <span class="rail-entry" role="img" aria-label="主页" title="主页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 11 8-7 8 7"/><path d="M6 10v10h12V10"/></svg></span>
+      <span class="rail-entry" role="img" aria-label="看板" title="看板"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="16" rx="1.5"/><rect x="14" y="4" width="6" height="10" rx="1.5"/></svg></span>
+      <span class="rail-entry" role="img" aria-label="知识库" title="知识库"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2z"/><path d="M5 19a2 2 0 0 1 2-2h12"/></svg></span>
+      <span class="rail-entry" role="img" aria-label="决策" title="决策"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v6m0 0-5 9m5-9 5 9"/><circle cx="12" cy="4" r="1.6"/></svg></span>
+      <span class="rail-entry" role="img" aria-label="变更" title="变更"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v5l3 3"/><circle cx="12" cy="12" r="8"/></svg></span>
+      <span class="rail-entry" role="img" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></span>
+    </nav>
+    <div class="rail-ws">
+      <span class="rail-ws-initial" aria-hidden="true">任</span>
+      <span class="rail-ws-name">任务看板</span>
+    </div>
+    <div class="rail-status"><span class="rail-dot" aria-hidden="true"></span>空闲</div>
+  </aside>
+
+  <main class="main" id="main-content">
+    <div class="stack">
+      <!-- 控制条：主区顶部 in-flow 原型条（非产品 UI，?clean=1 隐藏；不放浮层，免挡台账行） -->
+      <div id="demo-bar" class="demo-bar" role="region" aria-label="原型控制（非产品界面）">
+        <span class="demo-bar-label">原型夹具 · 非产品 UI</span>
+        <button id="btn-reset" type="button" class="ghost-btn">重置夹具</button>
+        <button id="btn-dark" type="button" class="ghost-btn">切换深浅色</button>
+        <a class="ghost-link" href="../index.html">全部方向</a>
+        <span class="demo-home-mock" title="主页入口示意：真实产品把「回看」文字链接换成标题旁的日历图标按钮；旧 /daily-goal 的重定向属于后续正式接线，本原型未实现路由">
+          <span class="home-mock" role="img" aria-label="主页入口示意：今日目标标题旁的日历图标按钮">
+            <strong>今日目标</strong>
+            <span class="home-mock-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg></span>
+          </span>
+        </span>
+      </div>
+
+      <!-- 上方：月网格（本方向尺度最大，月历主导） -->
+      <section class="card cal-card" aria-labelledby="cal-title">
+        <header class="cal-head">
+          <div class="cal-nav">
+            <button id="cal-prev" type="button" class="icon-btn" aria-label="上一月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+            <h1 id="cal-title" class="cal-title" aria-live="polite">目标月历</h1>
+            <button id="cal-next" type="button" class="icon-btn" aria-label="下一月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+          </div>
+          <button id="cal-today" type="button" class="ghost-btn">今天</button>
+        </header>
+        <div class="cal-week" aria-hidden="true">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div id="cal-grid" class="cal-grid" role="group" aria-label="月历日期"></div>
+      </section>
+
+      <!-- 下方：选中日目标列表（台账式单行） -->
+      <section class="card agenda-card" aria-labelledby="agenda-title">
+        <header class="agenda-head">
+          <div class="agenda-heading">
+            <h2 id="agenda-title" class="agenda-title">目标清单</h2>
+            <span id="agenda-count" class="count-pill">0</span>
+            <span id="agenda-today-chip" class="today-chip" hidden>今天</span>
+          </div>
+          <div class="agenda-add" role="group" aria-label="新增目标">
+            <input id="agenda-input" type="text" aria-label="新增目标" placeholder="添加今日目标，回车确认">
+            <button id="agenda-add-btn" type="button" class="primary-btn">添加</button>
+          </div>
+        </header>
+        <ul id="agenda-list" class="agenda-list" aria-label="所选日期目标列表"></ul>
+        <p class="agenda-hint">拖动条目左侧把手改上下位置（或聚焦把手按 ↑ / ↓）；顺序写入全局 createdOrder，其它天里同一批条目的先后会同步变化。</p>
+        <p class="proto-note">静态原型夹具（非真实数据）· 不调用真实 API · 仅存于本方向独立键 <code>agentboard.proto.dailyGoalCalendar.aLedger.v1</code></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
