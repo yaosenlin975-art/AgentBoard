@@ -73,9 +73,11 @@ export function NewIssueWindow() {
 
   return (
     <ToastProvider>
+      {/* 整窗兜底拖动：section 内外所有留白（页边、内边距、字段间隙）按下即拖；控件由 startWindowDrag 过滤。 */}
       <main
         data-testid="new-issue-window"
         aria-label="新建任务浮窗"
+        onPointerDown={startWindowDrag}
         className="h-full w-full overflow-auto bg-surface-page text-ink"
       >
         {request.parentIssueId !== null && (workspaceId === null || workspaceId === '') && <div

@@ -37,6 +37,9 @@ function renderWindow() {
   );
 }
 
+/** 只数 start_dragging：同一浮窗里 close_new_issue_window 等命令共用同一个 invokeMock。 */
+const dragCalls = (): number => invokeMock.mock.calls.filter(([command]) => command === 'plugin:window|start_dragging').length;
+
 beforeEach(() => {
   localStorage.clear();
   resetOverlays();
@@ -215,5 +218,59 @@ describe('NewIssueWindow', () => {
     expect(bar).not.toBeNull();
     fireEvent.pointerDown(bar!, { button: 0 });
     expect(invokeMock).toHaveBeenCalledWith('plugin:window|start_dragging');
+  });
+
+  // 卡 67a898a2：拖动原先只挂标题栏，section 内边距 / 字段间隙 / 页边留白按不动；
+  // 修法是整窗容器（main）兜底，交互控件仍由 startWindowDrag 的控件过滤拦下。
+  it('section 外层页边留白按下左键调用 start_dragging', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    fireEvent.pointerDown(screen.getByTestId('new-issue-window'), { button: 0 });
+    expect(dragCalls()).toBe(1);
+  });
+
+  it('section 内边距与标题栏下间隙按下左键调用 start_dragging', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    fireEvent.pointerDown(screen.getByRole('region', { name: '新建任务' }), { button: 0 });
+    expect(dragCalls()).toBe(1);
+  });
+
+  it('表单字段间空白按下左键调用 start_dragging', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    fireEvent.pointerDown(screen.getByTestId('new-issue-form'), { button: 0 });
+    expect(dragCalls()).toBe(1);
+  });
+
+  it('标题栏按下只发一次 start_dragging（冒泡到整窗容器不重复）', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    fireEvent.pointerDown(screen.getByRole('region', { name: '新建任务' }).querySelector('header')!, { button: 0 });
+    expect(dragCalls()).toBe(1);
+  });
+
+  it('交互控件（输入框 / 文本域 / 按钮 / 下拉）按下不触发拖动', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    for (const testId of ['new-issue-title', 'new-issue-description', 'new-issue-workspace', 'new-issue-submit']) {
+      fireEvent.pointerDown(screen.getByTestId(testId), { button: 0 });
+    }
+    expect(dragCalls()).toBe(0);
+  });
+
+  it('留白处右键不触发拖动', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    fireEvent.pointerDown(screen.getByTestId('new-issue-window'), { button: 2 });
+    expect(dragCalls()).toBe(0);
+  });
+
+  it('无 __TAURI_INTERNALS__（浏览器调试）留白按下静默不抛错', async () => {
+    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    renderWindow();
+    await waitFor(() => expect(screen.getByTestId('new-issue-form')).toBeInTheDocument());
+    expect(() => fireEvent.pointerDown(screen.getByTestId('new-issue-window'), { button: 0 })).not.toThrow();
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 });
