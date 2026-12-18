@@ -664,6 +664,8 @@ describe('TaskWidgetWindow', () => {
 describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
   const POMODORO_KEY = 'agentboard.home.pomodoro.v1';
   const SETTINGS = { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, roundsPerLongBreak: 4 };
+  // 冻结时钟常量：会话夹具在 startPomodoroTest 之外构造，必须与 fake timers 的 system time 对齐。
+  const TEST_NOW = new Date('2026-12-15T10:00:00').getTime();
 
   function writePomodoroSession(overrides: Partial<PomodoroSession> = {}): PomodoroSession {
     const now = Date.now();
@@ -710,7 +712,7 @@ describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
 
   function startPomodoroTest(overrides: Partial<PomodoroSession> = {}): void {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    vi.setSystemTime(TEST_NOW);
     writePomodoroSession(overrides);
   }
 
@@ -1143,5 +1145,92 @@ describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
     const [view, ctx] = consume.mock.calls[0]!;
     expect(view?.notice.kind).toBe('focusEnded');
     expect(ctx).toEqual({ settings: SETTINGS, sessionId: 'p-1', surface: 'otherWindow' });
+  });
+
+  // 卡 f0b0e890：胶囊右侧倒计时必须跟随时钟推进，不能停在启动时写入存储的 remainingMs。
+  const pillTime = (): string =>
+    screen.getByTestId('task-widget-pill-countdown').querySelector('.task-widget-pill-time')?.textContent ?? '';
+
+  // 引擎按 250ms tick 刷新 now，文案按秒向上取整：整秒对齐的读数会落在取整边界上，
+  // 因此各用例推进量取「半秒」偏移，tick 误差 ±250ms 时读数不变。
+  async function tick(ms: number): Promise<void> {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  }
+
+  it('F1 专注会话：时钟前进 3 秒胶囊从 25:00 走到 24:57，且不为此每秒写盘', async () => {
+    startPomodoroTest();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    expect(pillTime()).toBe('25:00');
+
+    await tick(3500);
+    expect(pillTime()).toBe('24:57');
+    await tick(7000);
+    expect(pillTime()).toBe('24:50');
+    expect(setItem.mock.calls.filter(([key]) => key === POMODORO_KEY)).toHaveLength(0);
+  });
+
+  it('F2 暂停冻结倒计时，继续后重新跟随相位结束时间', async () => {
+    startPomodoroTest({ status: 'paused', phaseEndsAt: null, remainingMs: 20 * 60_000 });
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    expect(pillTime()).toBe('20:00');
+
+    await tick(5000);
+    expect(pillTime()).toBe('20:00');
+
+    await shortPress(pillTimer());
+    expect(readPomodoroStore().session?.status).toBe('running');
+    await tick(2400);
+    expect(pillTime()).toBe('19:58');
+  });
+
+  it('F3 页面隐藏期间时钟照走，回到可见后胶囊文案与展开面板圆环一致', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    expect(pillTime()).toBe('25:00');
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await tick(4500);
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(pillTime()).toBe('24:56');
+
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    const block = await screen.findByTestId('pomodoro-focus-block-panel');
+    expect(block.querySelector('.pc-ring-time')?.textContent).toBe(pillTime());
+  });
+
+  it('F4 展开后胶囊倒计时继续走，与面板圆环同一时钟', async () => {
+    startPomodoroTest();
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+    const block = await screen.findByTestId('pomodoro-focus-block-panel');
+
+    await tick(2500);
+    expect(pillTime()).toBe('24:58');
+    expect(block.querySelector('.pc-ring-time')?.textContent).toBe('24:58');
+  });
+
+  it('F5 休息相位胶囊显示已过时间，同样随时钟推进', async () => {
+    startPomodoroTest({
+      phase: 'shortBreak',
+      durationMs: 5 * 60_000,
+      phaseEndsAt: TEST_NOW + 5 * 60_000,
+      remainingMs: 5 * 60_000,
+    });
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
+    expect(pillTime()).toBe('00:00');
+
+    await tick(3000);
+    expect(pillTime()).toBe('00:03');
   });
 });

@@ -62,7 +62,8 @@ export function TaskWidgetWindow() {
   const dailyGoals = useDailyGoals(today);
   const goalCount = entriesForDate(dailyGoals.store.entries, today).length;
   const pomodoro = usePomodoro();
-  const session = pomodoro.session;
+  // displaySession 的 remainingMs 由 hook 按 now 派生；直接读 session 会停在启动时写盘的旧值。
+  const session = pomodoro.displaySession;
   const pomodoroActive = session !== null;
   const pillBadge = badgeText(session);
   const workspacesQuery = useQuery({
@@ -215,7 +216,8 @@ export function TaskWidgetWindow() {
       sessionId: session.id,
       surface: 'otherWindow',
     });
-  }, [session, pomodoro.notice, pomodoro.settings]);
+  // 依赖收敛到 session.id：displaySession 每 tick 换引用，用对象做依赖会每秒重跑通知。
+  }, [session?.id, pomodoro.notice, pomodoro.settings]);
 
   // 卡 de597d29：胶囊自然宽 → 原生窗口宽度（仅番茄钟模式且收起态）。
   useLayoutEffect(() => {
