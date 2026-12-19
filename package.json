@@ -23,6 +23,7 @@
     "package:portable": "node scripts/package-portable.mjs",
     "build:desktop:all": "node scripts/desktop/build-all.mjs",
     "report:artifacts": "node scripts/desktop/report-artifacts.mjs",
+    "build:desktop:quick": "node scripts/desktop/quick-package.mjs",
     "shortcut:test-page": "powershell -ExecutionPolicy Bypass -File scripts/create-test-page-shortcut.ps1"
   },
   "devDependencies": {
