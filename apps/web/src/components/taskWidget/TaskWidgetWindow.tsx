@@ -579,6 +579,7 @@ export function TaskWidgetWindow() {
                 pomodoro.startFocus({ id: entry.id, text: entry.text, done: entry.done });
               }}
               homeActionIcons
+              compact
             />
           </section>
           {isLoading && count === 0 && <p role="status" className="m-0 py-3 text-center text-ink-3">正在加载任务…</p>}

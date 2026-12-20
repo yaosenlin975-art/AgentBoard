@@ -619,6 +619,24 @@ describe('TaskWidgetWindow', () => {
     expect(screen.getByTestId('task-widget-summary')).toHaveTextContent('2 项已领取的进行中任务');
   });
 
+  it('卡 5b45c4de：浮窗目标列表与首页同密度——列表带 is-compact、添加栏在列表之前、专注按钮为 🍅', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    writeDailyGoals([dailyGoal('g1', { text: '浮窗目标' })]);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    // 与 homeView.test.tsx 的首页断言成对：两处必须同传 compact。像素级一致性由
+    // apps/web/scripts/check-daily-goal-density.mjs 在真实浏览器里断言，jsdom 不加载 CSS，这里只守 DOM 契约。
+    const goalSection = within(screen.getByTestId('task-widget-content')).getByTestId('task-widget-daily-goal');
+    const list = within(goalSection).getByTestId('daily-goal-list');
+    expect(list).toHaveClass('is-compact');
+    const addForm = within(goalSection).getByTestId('daily-goal-add-input').parentElement!;
+    expect(addForm.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(goalSection).getByTestId('daily-goal-focus-g1')).toHaveTextContent('🍅');
+  });
+
   it('浮窗内可新增、勾选、编辑、删除今日目标，并立即写入本机存储', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-15T10:00:00'));

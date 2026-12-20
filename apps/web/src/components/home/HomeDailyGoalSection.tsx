@@ -225,7 +225,7 @@ export function HomeDailyGoalSection() {
           pomodoroCounts={pomodoro.focusCounts}
           today={today}
           homeActionIcons
-          homeCompact
+          compact
           activePomodoroGoalId={pomodoro.session?.goalId ?? null}
           hasActivePomodoro={pomodoro.session !== null}
           onStartPomodoro={(goal) => {

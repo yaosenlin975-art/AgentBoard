@@ -23,10 +23,10 @@ export interface DailyGoalListProps {
   activePomodoroGoalId?: string | null;
   hasActivePomodoro?: boolean;
   onStartPomodoro?: (entry: DailyGoalEntry) => void;
-  /** 首页使用紧凑图标按钮；浮窗和回看页保留原有文字操作。 */
+  /** 紧凑图标按钮：首页与浮窗传；回看页保留文字操作。 */
   homeActionIcons?: boolean;
-  /** 首页紧凑行（约 1/3 行高、添加栏置顶、🍅 专注图标）；浮窗和回看不传。 */
-  homeCompact?: boolean;
+  /** 紧凑密度（约 1/3 行高、添加栏置顶、🍅 专注图标）：首页与浮窗必须同传，两处列表才同密度；回看页不传。 */
+  compact?: boolean;
   /** 可见列表改序回调：只传当前列表可见条目 ID；不传则行为与旧版一致（不渲染握柄）。 */
   onReorder?: (orderedVisibleIds: string[]) => void;
 }
@@ -85,7 +85,7 @@ function DailyGoalRow({
   hasActivePomodoro,
   onStartPomodoro,
   homeActionIcons,
-  homeCompact,
+  compact,
   drag,
 }: Pick<
   DailyGoalListProps,
@@ -98,7 +98,7 @@ function DailyGoalRow({
   | 'hasActivePomodoro'
   | 'onStartPomodoro'
   | 'homeActionIcons'
-  | 'homeCompact'
+  | 'compact'
 > & { entry: DailyGoalEntry; drag?: DailyGoalRowDrag }) {
   const [draft, setDraft] = useState(entry.text);
 
@@ -201,7 +201,7 @@ function DailyGoalRow({
           onClick={() => onStartPomodoro(entry)}
           className={`dg-focus flex shrink-0 items-center justify-center rounded text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${homeActionIcons ? 'size-7' : 'px-1'}`}
         >
-          {homeCompact === true ? (
+          {compact === true ? (
             <span aria-hidden="true" className="dg-tomato">🍅</span>
           ) : homeActionIcons ? (
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -246,7 +246,7 @@ export function DailyGoalList({
   hasActivePomodoro,
   onStartPomodoro,
   homeActionIcons,
-  homeCompact,
+  compact,
   onReorder,
 }: DailyGoalListProps) {
   const [draft, setDraft] = useState('');
@@ -382,14 +382,14 @@ export function DailyGoalList({
 
   return (
     <div className="grid gap-2">
-      {homeCompact === true ? addForm : null}
+      {compact === true ? addForm : null}
       {visible.length === 0 ? (
         <p data-testid="daily-goal-empty" className="m-0 text-xs text-ink-3">{emptyText}</p>
       ) : (
         <ul
           ref={listRef}
           data-testid="daily-goal-list"
-          className={`dg-list m-0 grid list-none gap-1.5 p-0${hasActivePomodoro === true ? ' is-focus' : ''}${homeCompact === true ? ' is-compact' : ''}`}
+          className={`dg-list m-0 grid list-none gap-1.5 p-0${hasActivePomodoro === true ? ' is-focus' : ''}${compact === true ? ' is-compact' : ''}`}
         >
           {visible.map((entry) => (
             <DailyGoalRow
@@ -404,7 +404,7 @@ export function DailyGoalList({
               hasActivePomodoro={hasActivePomodoro}
               onStartPomodoro={onStartPomodoro}
               homeActionIcons={homeActionIcons}
-              homeCompact={homeCompact}
+              compact={compact}
               drag={
                 onReorder === undefined
                   ? undefined
@@ -419,7 +419,7 @@ export function DailyGoalList({
           ))}
         </ul>
       )}
-      {homeCompact !== true ? addForm : null}
+      {compact !== true ? addForm : null}
     </div>
   );
 }

@@ -425,7 +425,8 @@ Notes 的 checklist 勾选/取消、拖序与选中项决定内容已有缓存�
 
 ## 18. 首页目标栏紧凑化与回看响应式（2026-12-18 卡 4143103e）
 
-- 首页「今日目标」行高 58px → 20px（约 1/3）：`DailyGoalList` 新增 `homeCompact` 布尔 prop，仅首页传 true；`ul` 追加 `is-compact`，握柄/专注/删除触区 18px、行 padding 0 6px、gap 4px。浮窗与日历不传，保持原尺寸与「删除」文字按钮。
-- 首页头部仅「目标日历」按钮加 `ml-auto`，日历与设置两按钮贴容器右侧；设置 popover 仍相对 header 定位（`right-2 top-11`）。首页专注按钮显示 🍅（`aria-label`/`title`/行为不变），添加输入栏与添加按钮移到列表/空态上方。其余表面不变。
+- 首页「今日目标」改用紧凑密度。引入时行高 58px → 20px，卡 b3db65a6 放大到 26px。`DailyGoalList` 的 `compact` 布尔 prop（原名 `homeCompact`，卡 5b45c4de 改名）让 `ul` 追加 `is-compact`，握柄、专注、删除触区 18px，行 padding 0 6px，gap 4px。首页与浮窗都传 `compact`，两处列表同密度。回看页不传，保持 `.dgc-page` 自定密度。
+- 首页头部仅「目标日历」按钮加 `ml-auto`，日历与设置两按钮贴容器右侧；设置 popover 仍相对 header 定位（`right-2 top-11`）。首页与浮窗的专注按钮显示 🍅（`aria-label`/`title`/行为不变），添加输入栏与添加按钮在列表/空态上方。回看页不受影响。
 - 回看页 `.dgc-stack` 改为 `repeat(auto-fit, minmax(min(100%, 460px), 1fr))` 网格：≥932px 左月历右所选日目标两列各 524px，窄屏上下堆叠。`.dgc-topbar` 内新增「返回首页」链接（`href="/"`、44px 触区），普通左键经 navStore 在当前文档内返回首页，修饰键保留默认行为。
 - 隔离 Chromium 实测（1440/375/320，改前/改后对照）：行高 58→20（比例 0.3448）、控件均在行内；375/320 `scrollWidth == innerWidth`；CRUD/键盘与指针排序/🍅 专注飞入飞出（源与目标 `.dg-text` 16px）/日期选择/返回首页与再进入无文档重载全部通过；运行时与控制台错误 0。
+- 浮窗并入同一密度（2026-12-20 卡 5b45c4de）。此前浮窗不传该开关，行高 58px（由 44px 握柄撑开），专注与删除按钮 28px，添加栏在列表之后，12 行时内容高 973px 超过浮窗 700px 上限，添加栏被推出可视区。改名后的 `compact` 由浮窗调用点同传，实测行高 26px、行距 6px、握柄 18px、字号 12px，添加栏置顶，12 行内容高 589px。浮窗删除按钮自 5f401254 起是图标按钮，与首页同一 svg，不是文字按钮。真实浏览器断言入口 `node apps/web/scripts/check-daily-goal-density.mjs`，自起隔离 dev server 与 headless Chromium，量首页 `/`、浮窗 `/task-widget`（main.tsx 的独立路由，无独立 html）、回看页 `/daily-goal/calendar` 三个真实路由。

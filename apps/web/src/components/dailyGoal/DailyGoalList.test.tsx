@@ -109,7 +109,7 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(screen.queryByTestId('daily-goal-list')).not.toBeInTheDocument();
   });
 
-  it('homeCompact：行高至少 26px，文字、图标与按钮保持原紧凑尺寸', () => {
+  it('compact：行高至少 26px，文字、图标与按钮保持原紧凑尺寸', () => {
     const css = readFileSync(join(__dirname, 'DailyGoalList.css'), 'utf8');
     const compact = css.slice(css.indexOf('.dg-list.is-compact .dg-item {'));
     const rule = (selector: string) => compact.slice(compact.indexOf(selector)).split('}')[0];
@@ -132,12 +132,12 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(rule('.dg-list.is-compact .dg-tomato {')).toContain('font-size: 12px;');
   });
 
-  it('homeCompact：添加栏置于列表/空态之前、列表带 is-compact、专注按钮为 🍅；默认保持原顺序与火焰图标', () => {
+  it('compact：添加栏置于列表/空态之前、列表带 is-compact、专注按钮为 🍅；默认保持原顺序与火焰图标', () => {
     const onAdd = vi.fn();
     const onStartPomodoro = vi.fn();
     const compactView = renderList([entry('a')], {
       homeActionIcons: true,
-      homeCompact: true,
+      compact: true,
       onAdd,
       onStartPomodoro,
     });
@@ -153,7 +153,7 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(onStartPomodoro).toHaveBeenCalledTimes(1);
     compactView.unmount();
 
-    const emptyView = renderList([], { homeCompact: true, emptyText: '空' });
+    const emptyView = renderList([], { compact: true, emptyText: '空' });
     const empty = screen.getByTestId('daily-goal-empty');
     expect(screen.getByTestId('daily-goal-add-input').compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     emptyView.unmount();

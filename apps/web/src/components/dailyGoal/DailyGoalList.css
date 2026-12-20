@@ -35,7 +35,7 @@
   text-decoration: line-through;
 }
 
-/* 首页只增加行内留白，保持紧凑控件尺寸；浮窗与日历不带 is-compact，不受影响。 */
+/* 紧凑密度：首页与浮窗同传 compact，行内留白收窄、控件收到 18px；回看页不带 is-compact，由 .dgc-page 自定密度。 */
 .dg-list.is-compact .dg-item {
   min-height: 26px;
   gap: 4px;
