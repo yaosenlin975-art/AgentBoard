@@ -32,14 +32,6 @@ const WORKSPACES = [
   { id: 'ws-2', name: '另一个项目', path: 'D:/ws/other' },
 ];
 
-function draftCard(localId: string, title: string): Record<string, unknown> {
-  return { local_id: localId, title, description: `## 要求\n${title}`, labels: [], warnings: [] };
-}
-
-function mockDraft(cards: Record<string, unknown>[], status = 200): void {
-  server.use(http.post('/api/issues/draft', () => HttpResponse.json({ cards }, { status })));
-}
-
 function renderWindow(
   selection: { pngDataUrl: string; width?: number; height?: number; selection?: { x: number; y: number; width: number; height: number } } | null = null,
   availability: { available: boolean; maxImageDimension: number } = { available: true, maxImageDimension: 4096 },

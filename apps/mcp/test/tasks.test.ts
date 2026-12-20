@@ -4,6 +4,13 @@ import { AgentBoardApiClient } from '../src/apiClient.js';
 import { resetListFieldsFallback } from '../src/tools/tasks.js';
 import { createHarness } from './helpers.js';
 
+type JsonRecord = Record<string, unknown>;
+type ToolSchema = {
+  properties?: Record<string, unknown>;
+  required?: unknown[];
+  [key: string]: unknown;
+};
+
 const baseConfig = { baseUrl: 'http://127.0.0.1:8787', workspaceId: 'workspace-a', agentId: 'codex' };
 const FULL_TASK_ID = '5f1b2c34-0000-4000-8000-00000000b001';
 
@@ -524,7 +531,7 @@ describe('AgentBoard task MCP server', () => {
   });
 
   it('start_task claims atomically and returns a bounded work package', async () => {
-    const requests: Array<{ path: string; method: string; query: URLSearchParams; body: any; fence: string | null }> = [];
+    const requests: Array<{ path: string; method: string; query: URLSearchParams; body: JsonRecord | null; fence: string | null }> = [];
     const task = {
       id: FULL_TASK_ID, workspace_id: 'workspace-a', title: 'Task', description: 'body', priority: '高', labels: ['cli'],
       status: '进行中', parent_issue_id: null, claimed_by: 'codex', claimed_at: 1, comment_count: 7,
@@ -593,7 +600,7 @@ describe('AgentBoard task MCP server', () => {
   });
 
   it('finish_task creates an attributed changelog then completes with fence and scope', async () => {
-    const calls: Array<{ path: string; body: any; requestId: string | null; fence: string | null }> = [];
+    const calls: Array<{ path: string; body: JsonRecord | null; requestId: string | null; fence: string | null }> = [];
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
       calls.push({
@@ -639,11 +646,11 @@ describe('AgentBoard task MCP server', () => {
         client: 'mcp', changelog_ack: false, changelog_id: 'log-1',
       },
     });
-    expect(calls[1]?.body.notes).toContain('close-record: changelog=log-1');
+    expect(calls[1]?.body?.notes).toContain('close-record: changelog=log-1');
   });
 
   it('finish_task defaults an empty changelog body to non-empty text', async () => {
-    const calls: Array<{ path: string; body: any }> = [];
+    const calls: Array<{ path: string; body: JsonRecord }> = [];
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
       calls.push({ path, body: JSON.parse(String(init?.body)) });
@@ -690,7 +697,7 @@ describe('AgentBoard task MCP server', () => {
   });
 
   it('finish_task no_changelog skips the changelog write and uses the board snapshot', async () => {
-    const calls: Array<{ path: string; body: any }> = [];
+    const calls: Array<{ path: string; body: JsonRecord | null }> = [];
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) });
       return Response.json({ id: FULL_TASK_ID, workspace_id: 'workspace-a', status: '待验收', labels: [], priority: '中' });
@@ -963,7 +970,7 @@ describe('AgentBoard task MCP server', () => {
     harnesses.push(harness);
     await harness.start();
 
-    const tools = ((await harness.request('tools/list', {})).result?.tools ?? []) as Array<{ name: string; inputSchema?: Record<string, any> }>;
+    const tools = ((await harness.request('tools/list', {})).result?.tools ?? []) as Array<{ name: string; inputSchema?: ToolSchema }>;
     const schemaOf = (name: string) => tools.find(tool => tool.name === name)?.inputSchema ?? {};
     for (const name of ['create_task', 'update_task']) {
       const schema = schemaOf(name);
@@ -984,7 +991,7 @@ describe('AgentBoard task MCP server', () => {
 
   // BORROW-0.3：收尾工具的 fence 走 x-claim-fence 头透传；旧 fence 错误映射 STALE_FENCE 安全文案
   it('passes the occupancy fence as the x-claim-fence header and maps STALE_FENCE', async () => {
-    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => Response.json({ id: 'task-1', status: '待验收' }));
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ id: 'task-1', status: '待验收' }));
     const harness = createHarness(baseConfig, fetcher as typeof fetch);
     harnesses.push(harness);
     await harness.start();
@@ -1181,7 +1188,7 @@ describe('AgentBoard task MCP server', () => {
   });
 
   it('accept_task 只在待验收卡上写结构化验收记录', async () => {
-    const calls: Array<{ path: string; method: string; body: any }> = [];
+    const calls: Array<{ path: string; method: string; body: JsonRecord | null }> = [];
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
       calls.push({ path, method: init?.method ?? 'GET', body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
@@ -1203,9 +1210,9 @@ describe('AgentBoard task MCP server', () => {
 
     const posted = calls.find((call) => call.method === 'POST')!;
     expect(posted.path).toBe('/api/issues/task-1/comments');
-    expect(posted.body.content).toMatch(/^【验收记录】verdict=pass; reviewer=codex; at=\d{4}-\d{2}-\d{2}T/);
-    expect(posted.body.content).toContain('自验通过');
-    expect(posted.body.agent_id).toBe('codex');
+    expect(posted.body?.content).toMatch(/^【验收记录】verdict=pass; reviewer=codex; at=\d{4}-\d{2}-\d{2}T/);
+    expect(posted.body?.content).toContain('自验通过');
+    expect(posted.body?.agent_id).toBe('codex');
   });
 
   it('accept_task 在非待验收卡上直接拒绝，不发写请求', async () => {

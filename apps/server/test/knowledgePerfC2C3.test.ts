@@ -11,15 +11,13 @@
  * - rename 的 `rewritten` 清单与最终磁盘内容不变
  * - C3 的 stat 次数显著下降（用 spy 计数，不靠墙钟）
  */
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKnowledgeRestFixture } from './helpers.js';
 
 const CTX = '0123456789abcdef';
-const hash = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 describe('R2-C2 搜索不重复小写化', () => {
   let f: ReturnType<typeof createKnowledgeRestFixture>;

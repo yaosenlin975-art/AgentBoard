@@ -35,8 +35,6 @@ afterEach(() => {
   rmSync(spaceDir, { recursive: true, force: true });
 });
 
-interface TriggerRoute { cli: string; run_id: string; coalesced: boolean }
-
 async function createIssue(title = '触发卡'): Promise<string> {
   const res = await request(app).post('/api/issues').send(issuePayload(wsId, { title }));
   expect(res.status).toBe(200);
@@ -51,13 +49,6 @@ async function getRuns(issueId: string): Promise<Array<{ id: string; cli: string
   const res = await request(app).get(`/api/issues/${issueId}/runs`);
   expect(res.status).toBe(200);
   return res.body.runs as Array<{ id: string; cli: string; status: string; trigger_comment_id?: string | null; coalesced_comment_ids?: string | null }>;
-}
-
-async function getCommentId(issueId: string, content: string): Promise<string> {
-  const res = await request(app).get(`/api/issues/${issueId}/comments`);
-  const found = (res.body as Array<{ id: string; content: string }>).find((c) => c.content === content);
-  expect(found).toBeDefined();
-  return found!.id;
 }
 
 /** 每次 runTurn 挂起直到测试放行 */

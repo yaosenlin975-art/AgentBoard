@@ -12,7 +12,6 @@ import { AppErrorBoundary } from '../components/shell/AppErrorBoundary';
 import {
   clearClientErrors,
   getClientErrors,
-  pushClientError,
   setClientErrorSink,
 } from '../lib/errorBuffer';
 import {

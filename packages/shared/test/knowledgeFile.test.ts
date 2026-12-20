@@ -12,7 +12,6 @@ import {
   KNOWLEDGE_FILE_FIELD_ORDER,
   parseKnowledgeDocument,
   renderKnowledgeDocument,
-  validateKnowledgeFileMeta,
   type KnowledgeFileMeta,
 } from '../src/knowledgeFile.js';
 

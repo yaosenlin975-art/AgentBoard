@@ -9,9 +9,9 @@ import request from 'supertest';
 import { WebSocket, type WebSocket as WsClient } from 'ws';
 import type { Express } from 'express';
 import type { AgentAdapter } from '@agentboard/adapters';
-import type { ServerWsEvent, WsEvent } from '@agentboard/shared';
+import type { WsEvent } from '@agentboard/shared';
 import { createTestDb, type TestDb, issuePayload } from './helpers.js';
-import { FakeAdapter, settle } from './fakeAdapter.js';
+import { FakeAdapter } from './fakeAdapter.js';
 import { createApp, type CreatedApp } from '../src/index.js';
 
 let t: TestDb;

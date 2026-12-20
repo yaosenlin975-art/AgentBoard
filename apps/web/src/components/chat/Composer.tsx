@@ -58,11 +58,6 @@ export function detectTrigger(text: string, caret: number): ComposerTrigger | nu
   };
 }
 
-interface MentionTask {
-  id: string;
-  title: string;
-}
-
 interface KbItem {
   page_id: string;
   title: string;

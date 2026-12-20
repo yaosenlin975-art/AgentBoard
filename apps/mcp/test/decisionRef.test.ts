@@ -120,7 +120,7 @@ describe('S6 decision_id 前缀解析', () => {
     const harness = createHarness({ baseUrl: 'http://127.0.0.1:8787', agentId: 'codex' }, fetchMock as unknown as typeof fetch);
     harnesses.push(harness);
     await harness.start();
-    const res = await harness.request('tools/call', { name: 'get_decision', arguments: { decision_id: 'deadbeef' } });
+    await harness.request('tools/call', { name: 'get_decision', arguments: { decision_id: 'deadbeef' } });
     // 未绑定时不做前缀解析：请求直接打到 /decisions/deadbeef，服务端 404
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
     expect(urls.some(url => url.includes('/decisions/deadbeef'))).toBe(true);

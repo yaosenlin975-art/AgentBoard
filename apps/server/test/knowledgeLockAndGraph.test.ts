@@ -12,7 +12,6 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DocsIndex } from '../src/knowledge/index.js';
 
@@ -68,7 +67,7 @@ describe('R3-B3 push 展开不得溢出（graph 聚合路径）', () => {
 describe('R3-A1 锁等待不再长时冻结', () => {
   it('默认锁上限被压到 200ms（原 3000ms），冲突时快速失败而非长时自旋', async () => {
     // 通过构造「锁已被其它活进程持有」的场景，量实际等待时间
-    const { openSync, writeFileSync: write, closeSync, rmSync: rm } = await import('node:fs');
+    const { rmSync: rm } = await import('node:fs');
     const root = mkdtempSync(join(tmpdir(), 'r3-a1-'));
     const docs = join(root, 'Docs');
     mkdirSync(docs, { recursive: true });

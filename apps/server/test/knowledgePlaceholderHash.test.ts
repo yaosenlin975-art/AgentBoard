@@ -19,7 +19,6 @@ const REAL_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b785
 const ALL_ZEROS = '0'.repeat(64);
 const FOUR_CHARS = '1234'.repeat(16);
 const ALL_SIXTEEN = '0123456789abcdef'.repeat(4);
-const ALL_DIGITS_LOW_ENTROPY = '0123456789012345'.repeat(4);
 
 describe('M1-1 写入侧拒绝占位 content_hash（熵下限）', () => {
   const source = (content_hash: string) => ({

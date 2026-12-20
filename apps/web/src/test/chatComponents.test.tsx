@@ -167,7 +167,7 @@ describe('chat 浮窗（3699c9e5）', () => {
         <FloatingChat workspaceId={WS} />
       </QueryClientProvider>,
     );
-    const fab = screen.getByTestId('chat-fab');
+    screen.getByTestId('chat-fab');
     expect(screen.queryByTestId('chat-floating')).toBeNull();
 
     // ⌘J 打开（SHORTCUT_EVENT 动作事件由 App 级 useShortcuts 派发，这里直接派发同一事件）

@@ -6,7 +6,7 @@
  */import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { server } from './server';
 import { KnowledgePanel } from '../components/knowledge/KnowledgePanel';
 const page = { id: 'p', scope: 'workspace', workspace_id: 'A', slug: 'cache', title: '缓存策略', body_md: '知识正文', revision: 1, status: 'active', expires_at: null, sources: [{ source_id: 's', locator: 'Docs/ref.md:1', content_hash: 'a'.repeat(64), captured_at: 1 }], evidence: [{ source_id: 's', locator: 'Docs/ref.md:1' }], created_at: 1, updated_at: 1 };

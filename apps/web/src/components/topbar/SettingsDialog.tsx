@@ -402,7 +402,6 @@ export function SettingsDialog({ open, onClose, variant = 'modal', registerClose
     setMaxTurns(String(data.maxConcurrentTurns));
     setError(null);
     // port/maxTurns 只作「是否被用户改过」的判据，不进依赖（否则每次输入都会被回填覆盖）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, settingsQuery.data]);
 
   const save = useMutation({

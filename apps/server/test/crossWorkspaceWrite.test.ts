@@ -29,6 +29,12 @@ interface IssueRow {
   updated_at: number;
 }
 
+interface ApiResponse {
+  id?: string;
+  error?: { code?: string; message?: string };
+  [key: string]: unknown;
+}
+
 describe('KB-FIX-SRV-2 跨工作区写闸门与 claims 忽略模板', () => {
   let t: TestDb;
   let app: Express;
@@ -45,7 +51,7 @@ describe('KB-FIX-SRV-2 跨工作区写闸门与 claims 忽略模板', () => {
     method: string,
     path: string,
     options: { cwd?: string; allow?: boolean; body?: unknown } = {},
-  ): Promise<{ status: number; body: Record<string, any> }> => {
+  ): Promise<{ status: number; body: ApiResponse }> => {
     const headers: Record<string, string> = {};
     if (options.cwd !== undefined) headers['X-AgentBoard-CWD-Workspace'] = options.cwd;
     if (options.allow === true) headers['X-AgentBoard-Allow-Cross-Workspace'] = '1';
@@ -55,7 +61,7 @@ describe('KB-FIX-SRV-2 跨工作区写闸门与 claims 忽略模板', () => {
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
-    return { status: res.status, body: await res.json() as Record<string, any> };
+    return { status: res.status, body: await res.json() as ApiResponse };
   };
 
   const mkIssue = async (workspaceId: string, title: string): Promise<string> => {

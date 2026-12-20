@@ -13,8 +13,7 @@
  * - 中途校验失败时**一个文件都不落盘**（两阶段）
  * - 只含孤立 CR 的正文保真（不被归一）
  */
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express, { type Express } from 'express';
@@ -22,7 +21,6 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docFileNameFor, parseKnowledgeDocument } from '@agentboard/shared';
 import { createTestDb, type TestDb } from './helpers.js';
-import { createWorkspace } from '../src/db/repos/workspace.js';
 import { createKnowledgeExportRouter } from '../src/api/knowledgeExportRoutes.js';
 import { errorHandler } from '../src/api/routes.js';
 
@@ -30,7 +28,6 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const sources = [{ source_id: 's', source_type: 'agent' as const, locator: 'issue:1', captured_at: 1, content_hash: '0123456789abcdef'.repeat(4), snapshot: 'verified' }];
 const evidence = [{ source_id: 's', locator: 'issue:1' }];
-const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 describe('R1 export-legacy：CRLF 不再中途 500 + 两阶段零丢失', () => {
   let root: string;

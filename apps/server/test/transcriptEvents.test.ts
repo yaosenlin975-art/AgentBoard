@@ -97,7 +97,7 @@ describe('transcript 数据链路（卡 33473e92）', () => {
     const first = await request(app).post(`/api/issues/${issueId}/dispatch`).send({ cli: 'codebuddy', prompt: '跑一下' });
     await waitTerminal(issueId, first.body.run.id as string);
     const second = await request(app).post(`/api/issues/${issueId}/dispatch`).send({ cli: 'codebuddy', prompt: '再跑' });
-    const done = await waitTerminal(issueId, second.body.run.id as string);
+    await waitTerminal(issueId, second.body.run.id as string);
 
     const runs = (await request(app).get(`/api/issues/${issueId}/runs`)).body.runs as Array<{ id: string; status: string; attempt: number }>;
     const run = runs.find((r) => r.id === second.body.run.id)!;

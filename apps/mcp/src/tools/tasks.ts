@@ -64,7 +64,6 @@ const LIST_TASK_FIELDS = [
  * 缺省过滤即这个集合 + `unclaimed=1`，把「已关闭 / 已废弃」挡在首页之外。
  */
 const UNFINISHED_KINDS = ['open', 'started', 'review', 'blocked'] as const;
-const UNFINISHED_KINDS_QUERY = UNFINISHED_KINDS.join(',');
 
 /** 旧服务端不认 `fields`（400）或路由缺失（404）命中一次后，进程内不再尝试 */
 let listFieldsUnsupported = false;
@@ -186,7 +185,13 @@ async function completeForFinish(
 export function registerTaskTools(server: McpServer, config: McpConfig, api: AgentBoardApiClient): void {
   // ponytail: SDK schemas validate inputs; this wrapper keeps every tool's result and error shape identical.
   // CR2-8：注册样板收敛到 registerBoardTool；写工具回执裁剪由 spec.mutation 统一承担
-  const register = (name: string, description: string, inputSchema: z.ZodObject<any>, run: (input: any) => Promise<unknown>, readOnly = true) =>
+  const register = <Schema extends z.ZodTypeAny>(
+    name: string,
+    description: string,
+    inputSchema: Schema,
+    run: (input: z.infer<Schema>) => Promise<unknown>,
+    readOnly = true,
+  ) =>
     registerBoardTool(server, {
       name,
       description,
@@ -553,7 +558,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     ...workspaceField,
     ...taskIdField,
   }).strict(), async ({ workspace_id, task_id }) => {
-    const { workspaceId, taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
+    const { taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     await api.delete(`/issues/${encodeURIComponent(taskId)}`, 'TASK_CONFLICT', 'TASK_NOT_FOUND');
     return { deleted: true, task_id: taskId };
   }, false);

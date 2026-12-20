@@ -13,7 +13,6 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { Issue } from '@agentboard/shared';
-import { openBlockerCount, type DependencyRef } from '../../lib/dependency';
 import { ConfirmInline } from '../ui/ConfirmInline';
 
 const MENU_ITEM =

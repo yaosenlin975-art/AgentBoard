@@ -45,7 +45,7 @@ import type { KnowledgePageListRow } from '../db/repos/knowledgeSearch.js';
 import { knowledgeDocsStore, type ScopeSelector } from '../knowledge/store.js';
 import { reconcileDocsDir } from '../knowledge/reconcile.js';
 import { DocSourceIndex } from '../knowledge/sourceIndex.js';
-import { ProjectDocKnowledge, type ProjectDocRow, type ProjectDocSearchHit, type ProjectDocPage, type ProjectDocLink, type ProjectDocUnresolved, type ProjectDocBacklink } from '../knowledge/projectDocsKnowledge.js';
+import { ProjectDocKnowledge, type ProjectDocRow } from '../knowledge/projectDocsKnowledge.js';
 import { ATTACHMENTS_DIR_NAME, assertInsideDocsDir } from '../knowledge/paths.js';
 import { docFileNameFor, type KnowledgeFileMeta } from '@agentboard/shared';
 import type { DocsDirOverrides } from '../knowledge/paths.js';
@@ -695,7 +695,7 @@ export function createKnowledgeRouter(options: KnowledgeRouterOptions = {}): Rou
     const file = parts.files[0];
     if (!file) throw new ValidationError('multipart 里没有附件文件（字段名任意，需带 filename）');
     const page = requireVisiblePage(req.params.id!, parts.fields.scope, parts.fields.workspace_id);
-    const { repo, docsDir } = targetFor(page.scope, page.workspace_id);
+    const { repo } = targetFor(page.scope, page.workspace_id);
     const attachmentsDir = repo.ensureAttachmentsDir();
     const base = attachmentFileNameFor(file.filename ?? 'attachment');
     // 重名自动加序号（x.png → x-2.png，最多 20 次；vault 内不覆盖既有文件）

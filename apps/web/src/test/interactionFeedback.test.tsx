@@ -13,7 +13,6 @@ import { SideBar } from '../components/shell/SideBar';
 import { LabelFilterBar } from '../components/board/LabelFilterBar';
 import { useAppStore } from '../state/appStore';
 import { useNavStore } from '../state/navStore';
-import { usePanelStore } from '../state/panelStore';
 import { server } from './server';
 
 beforeEach(() => {

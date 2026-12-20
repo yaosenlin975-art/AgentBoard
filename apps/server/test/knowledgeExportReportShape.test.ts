@@ -11,7 +11,7 @@
  * 修法（甲）：`duplicates` 走 `summary.duplicates` 独立字段，不碰 `pages[]`。
  * 本测试锁：`pages[]` 每项 id 非空、等式恒成立、duplicates 独立可读。
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express, { type Express } from 'express';

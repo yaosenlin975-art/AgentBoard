@@ -169,9 +169,7 @@ describe('P4-03 list_tasks.status 不再被客户端枚举拦截', () => {
   };
 
   const listWithStatus = async (status: string): Promise<{ sent: string | null; ok: boolean; message?: string }> => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      return Response.json({ items: [], next_offset: null });
-    });
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json({ items: [], next_offset: null }));
     await start(fetchMock);
     const response = await harnesses[harnesses.length - 1]!.request('tools/call', {
       name: 'list_tasks', arguments: { workspace_id: 'workspace-a', status },

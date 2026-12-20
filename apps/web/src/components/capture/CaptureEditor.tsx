@@ -243,7 +243,6 @@ export function CaptureEditor({ imageSrc, image, selection, onConfirm, onCancel 
   };
 
   const onPointerUp = () => {
-    const start = startRef.current;
     startRef.current = null;
     if (modeRef.current === 'annotation') {
       modeRef.current = 'select';

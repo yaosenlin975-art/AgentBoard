@@ -4,7 +4,7 @@
  * 依赖状态一律取服务端字段（blocked_by_count / blocked_by_open_count / resolved），前端不推断。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
