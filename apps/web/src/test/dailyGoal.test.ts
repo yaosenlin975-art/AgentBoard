@@ -251,7 +251,19 @@ describe('§16.2 日期视图边界（今天 vs 非今天）', () => {
       entry({ id: 'future', createdDate: '2026-12-16', createdOrder: 3 }),
       entry({ id: 'open-old', createdDate: '2026-12-10', createdOrder: 4 }),
     ];
-    expect(entriesForDate(entries, TODAY, TODAY).map((e) => e.id)).toEqual(['done-today', 'open-old']);
+    expect(entriesForDate(entries, TODAY, TODAY).map((e) => e.id)).toEqual(['open-old', 'done-today']);
+  });
+
+  it('已完成项统一置底，组内保持全局 (createdOrder, id) 顺序；取消勾选后回到原全局位置', () => {
+    const s = storeOf([
+      entry({ id: 'done-a', createdDate: TODAY, createdOrder: 1, done: true, doneDate: TODAY }),
+      entry({ id: 'open-b', createdDate: TODAY, createdOrder: 2 }),
+      entry({ id: 'done-c', createdDate: TODAY, createdOrder: 3, done: true, doneDate: TODAY }),
+      entry({ id: 'open-d', createdDate: TODAY, createdOrder: 4 }),
+    ]);
+    expect(entriesForDate(s.entries, TODAY, TODAY).map((e) => e.id)).toEqual(['open-b', 'open-d', 'done-a', 'done-c']);
+    const undone = toggleEntryDone(s, 'done-a', TODAY);
+    expect(entriesForDate(undone.entries, TODAY, TODAY).map((e) => e.id)).toEqual(['done-a', 'open-b', 'open-d', 'done-c']);
   });
 
   it('非今天：过去不延续未完成项，未来仅显示当日创建项，完成状态不过滤', () => {

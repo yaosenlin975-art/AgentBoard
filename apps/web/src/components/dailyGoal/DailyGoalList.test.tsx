@@ -103,6 +103,23 @@ describe('DailyGoalList（共享展示组件）', () => {
     expect(screen.queryByTestId('daily-goal-item-future')).not.toBeInTheDocument();
   });
 
+  it('已完成项置底：渲染顺序未完成在前、已完成在后，组内保持全局顺序', () => {
+    const entries = [
+      entry('done-first', { createdOrder: 1, done: true, doneDate: VIEW }),
+      entry('open-two', { createdOrder: 2 }),
+      entry('open-three', { createdOrder: 3 }),
+      entry('done-last', { createdOrder: 4, done: true, doneDate: VIEW }),
+    ];
+    renderList(entries, { today: VIEW });
+    const list = screen.getByTestId('daily-goal-list');
+    expect(within(list).getAllByTestId(/^daily-goal-item-/).map((row) => row.getAttribute('data-testid'))).toEqual([
+      'daily-goal-item-open-two',
+      'daily-goal-item-open-three',
+      'daily-goal-item-done-first',
+      'daily-goal-item-done-last',
+    ]);
+  });
+
   it('空库显示空态文案', () => {
     renderList([], { emptyText: '暂无今日方向' });
     expect(screen.getByTestId('daily-goal-empty')).toHaveTextContent('暂无今日方向');

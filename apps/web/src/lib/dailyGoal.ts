@@ -96,7 +96,8 @@ function compareEntries(a: DailyGoalEntry, b: DailyGoalEntry): number {
  * 选中日视图（§16.2）：
  * - d === today：createdDate ≤ d ∧ (done=false ∨ doneDate ≥ d)，仅今天带入此前未完成项；
  * - d !== today（过去/未来）：仅 createdDate === d，不过滤完成状态。
- * 结果按全局 (createdOrder, id) 升序（§16.2），不按 createdDate 分组。
+ * 展示顺序：未完成在前、已完成统一置底；各组内仍按全局 (createdOrder, id) 升序，
+ * 取消勾选后回到原全局顺序。
  */
 export function entriesForDate(
   entries: readonly DailyGoalEntry[],
@@ -107,7 +108,12 @@ export function entriesForDate(
     d === today
       ? entries.filter((entry) => entry.createdDate <= d && (!entry.done || (entry.doneDate !== null && entry.doneDate >= d)))
       : entries.filter((entry) => entry.createdDate === d);
-  return visible.sort(compareEntries);
+  return visible.sort((a, b) => {
+    const doneA = a.done === true;
+    const doneB = b.done === true;
+    if (doneA !== doneB) return doneA ? 1 : -1;
+    return compareEntries(a, b);
+  });
 }
 
 /**
