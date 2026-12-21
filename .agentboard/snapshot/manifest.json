@@ -1,10 +1,10 @@
 {
   "format": "agentboard.workspace-snapshot/1",
-  "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+  "workspace_id": "c5b8f2a5-5afa-48ec-9217-324f6777078e",
   "schema_version": 1,
-  "exported_at": "2026-12-20T15:15:58.373Z",
+  "exported_at": "2026-12-21T07:18:13.308Z",
   "generator_version": "agentboard-server/1",
-  "source_db": "C:\\Users\\31633\\AppData\\Roaming\\AgentBoard\\agentboard.db",
+  "source_db": "D:\\Workspaces\\AgentBoard\\.agentboard\\agentboard.db",
   "included_tables": [
     "system",
     "issue",
@@ -26,50 +26,50 @@
     {
       "file": "issues",
       "table": "issue",
-      "rows": 1405,
-      "sha256": "930205d9b41247e82c03ea671572dfa86c688cc9de2daa5eb3f0caf04a11cf56"
+      "rows": 95,
+      "sha256": "2143e9bb5ef333d2d4dc772c7ac969fb3fb046fae2e125d9107ac7334653d4cc"
     },
     {
       "file": "issue_comments",
       "table": "issue_comment",
-      "rows": 5808,
-      "sha256": "4ece0ef1e2ed6f120e6573bcf1ec33ba3dc8ad755b0e57b6223403dbea5d6c32"
+      "rows": 308,
+      "sha256": "1c4d4802d5b7fe6da8a93cb2dea90a4079bb07576ba37f60dcb78ea55d4798ad"
     },
     {
       "file": "issue_dependencies",
       "table": "issue_dependency",
-      "rows": 494,
-      "sha256": "c5d6025d9cdf4b916a49538fdaa5766ea3ad953a044bbbe0619b1eb01c5151e2"
+      "rows": 39,
+      "sha256": "aaa3a9d0e359ed659b91e8ef717c54fc9d48cb602dec0d97036c4add4df1fccb"
     },
     {
       "file": "issue_git_baseline",
       "table": "issue_git_baseline",
-      "rows": 1,
-      "sha256": "f9205336833a6fcde908fabeb9bab45af26b418521eb97ebfaa1e3a12f9d4c16"
+      "rows": 2,
+      "sha256": "9009a94947903b89f7d8d55ee87e268e92c6638b7024cca562d948d68eb8ebdd"
     },
     {
       "file": "issue_draft_audit",
       "table": "issue_draft_audit",
-      "rows": 20,
-      "sha256": "8184649597e82204024568b853d7364fe8ddcb116a5ce54bf2528051c4f308bf"
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
       "file": "workspace_status",
       "table": "workspace_status",
       "rows": 5,
-      "sha256": "b8c3be90090a24504ceafb07fc7a8f7636b946455617a1fb384b4301d2180b62"
+      "sha256": "e4cdc7adc8cc1128d2227d184b814ab2f32b5680f31309f646c8c5a603a4d243"
     },
     {
       "file": "workspace_change_log",
       "table": "workspace_change_log",
-      "rows": 879,
-      "sha256": "71d3febfeac12f1b4c4c4e7e1b6337e6e3aa079d7e5fe442fb39de689a757706"
+      "rows": 69,
+      "sha256": "c2f83573935fa54a374dd34d8dcfaa64305403e43c0f3e1bf2bac722df9c2e01"
     },
     {
       "file": "sessions",
       "table": "session",
-      "rows": 10,
-      "sha256": "46e5a289d574c2a7f78dc79808beb5946891826cffa95631dd8f4f24447cc640"
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     }
   ]
 }
