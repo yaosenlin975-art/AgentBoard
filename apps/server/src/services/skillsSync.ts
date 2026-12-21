@@ -3,7 +3,7 @@
  *
  * 安全边界（不接受任意路径）：
  * - 目标目录只来自本文件的固定清单（`targetDefinitions`），接口只收 target_id；
- * - 源目录固定为仓库 `skills/`（便携包为 `app/rules/skills`），可用 `AGENTBOARD_SKILLS_SRC` 覆盖；
+ * - 源目录固定为仓库 `skills/`（Windows 安装包为 `rules/skills`，便携包为 `app/rules/skills`），可用 `AGENTBOARD_SKILLS_SRC` 覆盖；
  * - 只写/只删 `<目标>/<8 个技能名>`，复制前逐条校验 `..` 与越界。
  *
  * 可逆：同步记录落 `<configDir>/skills-sync.json`（不往 agent 目录写额外文件），
@@ -172,8 +172,10 @@ function readSkillManifest(sourceRoot: string, name: SkillName): SkillManifest {
   return { name, files, hash: digest.digest('hex') };
 }
 
-export function resolveSourceRoot(explicit?: string): string {
-  const moduleRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+export function resolveSourceRoot(
+  explicit?: string,
+  moduleRoot = fileURLToPath(new URL('../../../../', import.meta.url)),
+): string {
   const candidates = [
     explicit,
     process.env.AGENTBOARD_SKILLS_SRC,

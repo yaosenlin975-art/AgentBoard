@@ -32,6 +32,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundleCli, bundleMcp } from '../assemble-payload.mjs';
 import { spawnFailure } from './spawn-failure.mjs';
+import { addWindowsBundleResources, copyRequiredSkills } from './skills-stage.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DESKTOP = join(ROOT, 'desktop');
@@ -56,6 +57,7 @@ const STAGE_MCP = join(STAGE_APPS, 'mcp');
 const STAGE_NODE = join(STAGE_RUNTIME, 'node.exe');
 const STAGE_CLI = join(STAGE_DIR, 'cli');
 const STAGE_CLI_PACKAGE = join(STAGE_DIR, 'package.json');
+const STAGE_RULES = join(STAGE_DIR, 'rules');
 
 const args = process.argv.slice(2);
 const valueOf = (name, fallback) => {
@@ -351,13 +353,14 @@ function prepareCli() {
 
 /** 预置 runtime 树 + 写清单，供 tauri.conf.json 的 bundle.resources 收集 */
 function prepareRuntime() {
-  log('预置运行时树（node + server 部署树 + web 产物 + mcp + cli）');
+  log('预置运行时树（node + server 部署树 + web 产物 + mcp + cli + rules）');
   mkdirSync(STAGE_DIR, { recursive: true });
   const serverBytes = deployServer();
   const webBytes = copyWeb();
   const mcp = prepareMcp();
   const node = copyNode();
   const cli = prepareCli();
+  const skills = copyRequiredSkills(join(ROOT, 'skills'), STAGE_RULES);
   const bundleConfig = prepareBundleConfig();
 
   const manifest = {
@@ -366,8 +369,22 @@ function prepareRuntime() {
     node,
     cli,
     mcp,
-    bundleConfig: { path: relative(TAURI_DIR, bundleConfig), adds: 'bundle.resources[bundle-stage/apps/mcp] = apps/mcp' },
-    sizes: { server: serverBytes, web: webBytes, mcp: mcp.bytes, total: dirSize(STAGE_DIR) },
+    skills: {
+      root: 'rules/skills',
+      required: skills.map(({ name }) => name),
+      files: skills.reduce((total, skill) => total + skill.files.length, 0),
+    },
+    bundleConfig: {
+      path: relative(TAURI_DIR, bundleConfig),
+      adds: ['bundle.resources[bundle-stage/apps/mcp] = apps/mcp', 'bundle.resources[bundle-stage/rules] = rules'],
+    },
+    sizes: {
+      server: serverBytes,
+      web: webBytes,
+      mcp: mcp.bytes,
+      rules: dirSize(STAGE_RULES),
+      total: dirSize(STAGE_DIR),
+    },
   };
   writeFileSync(join(STAGE_DIR, 'runtime-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   log(`运行时树合计 ${mb(manifest.sizes.total)}`);
@@ -383,19 +400,16 @@ function prepareRuntime() {
 function prepareBundleConfig() {
   const base = JSON.parse(readFileSync(join(TAURI_DIR, 'tauri.conf.json'), 'utf8'));
   const resources = base?.bundle?.resources;
-  if (resources !== undefined && (Array.isArray(resources) || typeof resources !== 'object')) {
-    fail(
-      'tauri.conf.json 的 bundle.resources 不是映射表，无法追加 apps/mcp；' +
-        '请手工在映射里加 "bundle-stage/apps/mcp": "apps/mcp"',
-    );
-  }
   const config = {
     ...base,
-    bundle: { ...base.bundle, resources: { ...(resources ?? {}), 'bundle-stage/apps/mcp': 'apps/mcp' } },
+    bundle: {
+      ...base.bundle,
+      resources: addWindowsBundleResources(resources),
+    },
   };
   const file = join(STAGE_DIR, 'tauri.build.conf.json');
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
-  log(`bundle 配置覆盖 ${file}（bundle.resources 追加 apps/mcp）`);
+  log(`bundle 配置覆盖 ${file}（bundle.resources 追加 apps/mcp、rules）`);
   return file;
 }
 

@@ -15,7 +15,11 @@ import type { AgentAdapter } from '@agentboard/adapters';
 import { createTestDb, type TestDb } from './helpers.js';
 import { FakeAdapter } from './fakeAdapter.js';
 import { createApp } from '../src/index.js';
-import { REQUIRED_SKILLS } from '../src/services/skillsSync.js';
+import {
+  readSkillManifests,
+  REQUIRED_SKILLS,
+  resolveSourceRoot,
+} from '../src/services/skillsSync.js';
 
 let t: TestDb;
 let app: Express;
@@ -93,6 +97,22 @@ describe('GET /api/settings/skills-sync/targets', () => {
     const target = (res.body as { targets: Array<{ id: string; path: string; creatable: boolean }> }).targets.find((item) => item.id === 'workspace');
     expect(target).toMatchObject({ path: join(workspaceDir, '.agentboard', 'skills'), creatable: true });
     expect((await request(app).get('/api/settings/skills-sync/targets?workspace_id=missing-id')).status).toBe(404);
+  });
+});
+
+describe('installed desktop layout', () => {
+  it('resolves rules/skills below the installation root', () => {
+    const installRoot = mkdtempSync(join(tmpdir(), 'agentboard-installed-layout-'));
+    try {
+      for (const name of REQUIRED_SKILLS) {
+        writeSkill(join(installRoot, 'rules', 'skills'), name, '正文');
+      }
+      const sourceRoot = resolveSourceRoot(undefined, installRoot);
+      expect(sourceRoot).toBe(join(installRoot, 'rules', 'skills'));
+      expect(readSkillManifests(sourceRoot)).toHaveLength(REQUIRED_SKILLS.length);
+    } finally {
+      rmSync(installRoot, { recursive: true, force: true });
+    }
   });
 });
 
