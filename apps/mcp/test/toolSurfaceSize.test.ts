@@ -7,9 +7,19 @@ const DESC_BUDGET = 3_000;
 // 故只上调上限并保留体积闸语义；新增字段描述已压到最短。
 const SCHEMA_BUDGET = 36_500;
 
-// TOOL-SURFACE：代理身份（AGENTBOARD_AGENT_ID）在注册层不注册的 4 个低频工具。
-// answer_decision 服务端本就 DECISION_HUMAN_ONLY；另三个只有人类/CLI 用得上。
-const AGENT_HIDDEN = ['answer_decision', 'extend_decision_grace', 'find_knowledge_sources', 'get_changelog'];
+// 代理身份下不注册的工具；人类/CLI 身份仍保留完整工具面。
+const AGENT_HIDDEN = [
+  'accept_task',
+  'add_status',
+  'answer_decision',
+  'archive_workspace',
+  'delete_task',
+  'extend_decision_grace',
+  'find_knowledge_sources',
+  'get_changelog',
+  'remove_status',
+  'restore_workspace',
+];
 const TOTAL_TOOLS = 46;
 
 type ListedTool = { name: string; description?: string; inputSchema?: unknown };
@@ -41,7 +51,7 @@ describe('MCP tool surface budget', () => {
     expect(schemaTotal).toBeLessThanOrEqual(SCHEMA_BUDGET);
   });
 
-  it('hides low-frequency tools from agents and keeps them for humans', async () => {
+  it('hides human/admin tools from agents and keeps all tools for humans', async () => {
     const agentNames = (await listTools('codex')).map((tool) => tool.name);
     for (const name of AGENT_HIDDEN) expect(agentNames).not.toContain(name);
     // 代理仍要能自己提问：ask_decision 不属于隐藏面

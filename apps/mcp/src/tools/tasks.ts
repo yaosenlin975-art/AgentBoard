@@ -191,14 +191,16 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     inputSchema: Schema,
     run: (input: z.infer<Schema>) => Promise<unknown>,
     readOnly = true,
+    options: { agentHidden?: boolean } = {},
   ) =>
     registerBoardTool(server, {
       name,
       description,
       inputSchema,
       readOnly,
+      ...options,
       ...(readOnly ? {} : { mutation: true }),
-    }, run);
+    }, run, config.agentId);
 
   register('list_workspaces', 'List workspaces; include_archived adds archived rows. Paths omitted.', z.object({
     ...pageFields,
@@ -561,7 +563,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
     const { taskId } = await resolveTaskContext(config, api, workspace_id, task_id);
     await api.delete(`/issues/${encodeURIComponent(taskId)}`, 'TASK_CONFLICT', 'TASK_NOT_FOUND');
     return { deleted: true, task_id: taskId };
-  }, false);
+  }, false, { agentHidden: true });
 
   register('fail_task', 'Return a task to planning with a required failure reason.', z.object({
     ...workspaceField,
@@ -622,7 +624,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       'WORKSPACE_NOT_FOUND',
     );
     return { id: updated.id, name: updated.name, archived_at: updated.archived_at, archived_reason: updated.archived_reason ?? null };
-  }, false);
+  }, false, { agentHidden: true });
 
   register('restore_workspace', 'Restore an archived workspace with UUID, path, order and data.', z.object({
     ...workspaceField,
@@ -639,7 +641,7 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       'WORKSPACE_NOT_FOUND',
     );
     return { id: updated.id, name: updated.name, archived_at: updated.archived_at };
-  }, false);
+  }, false, { agentHidden: true });
 
   register('accept_task', 'Record an acceptance verdict on a 待验收 task; status does not change.', z.object({
     ...workspaceField,
@@ -663,5 +665,5 @@ export function registerTaskTools(server: McpServer, config: McpConfig, api: Age
       workspace_id: workspaceId, content, agent_id: agentId,
     }, request_id, undefined, undefined, fence);
     return { task_id: taskId, verdict, reviewer: reviewer ?? agentId, comment: response.comment };
-  }, false);
+  }, false, { agentHidden: true });
 }

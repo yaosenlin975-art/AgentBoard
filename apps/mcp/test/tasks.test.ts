@@ -12,6 +12,7 @@ type ToolSchema = {
 };
 
 const baseConfig = { baseUrl: 'http://127.0.0.1:8787', workspaceId: 'workspace-a', agentId: 'codex' };
+const humanConfig = { baseUrl: 'http://127.0.0.1:8787', workspaceId: 'workspace-a' };
 const FULL_TASK_ID = '5f1b2c34-0000-4000-8000-00000000b001';
 
 describe('AgentBoard task MCP server', () => {
@@ -36,12 +37,9 @@ describe('AgentBoard task MCP server', () => {
       .sort();
     expect(names.every((name) => !name.startsWith('agentboard_'))).toBe(true);
     expect(names).toEqual([
-      'accept_task',
       'add_dependency',
-      'add_status',
       'add_task_comment',
       'archive_knowledge',
-      'archive_workspace',
       'ask_decision',
       'claim_task',
       'close_task',
@@ -49,7 +47,6 @@ describe('AgentBoard task MCP server', () => {
       'create_changelog',
       'create_knowledge',
       'create_task',
-      'delete_task',
       'fail_task',
       'finish_task',
       'get_decision',
@@ -67,10 +64,8 @@ describe('AgentBoard task MCP server', () => {
       'read_knowledge',
       'release_task',
       'remove_dependency',
-      'remove_status',
       'reopen_task',
       'restore_knowledge',
-      'restore_workspace',
       'revise_knowledge',
       'search_knowledge',
       'start_task',
@@ -79,8 +74,8 @@ describe('AgentBoard task MCP server', () => {
       'withdraw_decision',
       'workspace_stats',
     ]);
-    expect(tools.find((tool: { name: string }) => tool.name === 'archive_workspace')?.annotations).toMatchObject({ readOnlyHint: false });
-    expect(tools.find((tool: { name: string }) => tool.name === 'restore_workspace')?.annotations).toMatchObject({ readOnlyHint: false });
+    expect(tools.map((tool: { name: string }) => tool.name)).not.toContain('archive_workspace');
+    expect(tools.map((tool: { name: string }) => tool.name)).not.toContain('restore_workspace');
     expect(harness.stdoutMessages).toHaveLength(2);
     expect(harness.stdoutMessages.every((message) => message.jsonrpc === '2.0')).toBe(true);
   });
@@ -149,7 +144,7 @@ describe('AgentBoard task MCP server', () => {
 
   it('deletes a task through DELETE without an idempotency key', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }));
-    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+    const harness = createHarness(humanConfig, fetchMock as typeof fetch);
     harnesses.push(harness);
     await harness.start();
     const response = await harness.request('tools/call', { name: 'delete_task', arguments: { task_id: 'task-1' } });
@@ -165,7 +160,7 @@ describe('AgentBoard task MCP server', () => {
   it('surfaces delete conflicts as isError without retrying', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       Response.json({ error: { code: 'CONFLICT', message: '占用中禁止删除' } }, { status: 409 }));
-    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+    const harness = createHarness(humanConfig, fetchMock as typeof fetch);
     harnesses.push(harness);
     await harness.start();
     const response = await harness.request('tools/call', { name: 'delete_task', arguments: { task_id: 'task-1' } });
@@ -247,84 +242,41 @@ describe('AgentBoard task MCP server', () => {
     expect(JSON.stringify(all)).not.toContain('private');
   });
 
-  it('archive_workspace sends protected PATCH and omits the local path', async () => {
-    const fetchMock = vi.fn(async () => Response.json({
-      id: 'workspace-a', name: 'A', path: 'C:\\private-a', archived_at: 3, archived_reason: null,
-    }));
-    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+  it('archive_workspace is human-visible and retains its agent guard', async () => {
+    const fetchMock = vi.fn() as unknown as typeof fetch;
+    const harness = createHarness(humanConfig, fetchMock as typeof fetch);
     harnesses.push(harness);
     await harness.start();
-    const requestId = '00000000-0000-4000-8000-000000000101';
+    const tools = await harness.request('tools/list');
+    expect((tools.result?.tools ?? []).map((tool: { name: string }) => tool.name)).toContain('archive_workspace');
     const response = await harness.request('tools/call', {
       name: 'archive_workspace',
-      arguments: { request_id: requestId },
-    });
-    expect(response.result?.isError).not.toBe(true);
-    expect(response.result?.structuredContent).toMatchObject({ ok: true, data: {
-      id: 'workspace-a', name: 'A', archived_at: 3, archived_reason: null,
-    } });
-    expect(JSON.stringify(response.result)).not.toContain('private');
-    const [input, init] = fetchMock.mock.calls[0]!;
-    expect(String(input)).toBe('http://127.0.0.1:8787/api/workspaces/workspace-a');
-    expect(init?.method).toBe('PATCH');
-    expect(JSON.parse(String(init?.body))).toEqual({ archived: true });
-    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(requestId);
-  });
-
-  it('archive_workspace trims a force reason and returns the stored audit value', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as { reason?: string };
-      return Response.json({ id: 'workspace-a', name: 'A', path: 'C:\\private-a', archived_at: 4, archived_reason: body.reason });
-    });
-    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
-    harnesses.push(harness);
-    await harness.start();
-    const response = await harness.request('tools/call', {
-      name: 'archive_workspace',
-      arguments: { reason: '  业务确认  ', request_id: '00000000-0000-4000-8000-000000000102' },
-    });
-    expect(response.result?.isError).not.toBe(true);
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ archived: true, reason: '业务确认' });
-    expect(response.result?.structuredContent).toMatchObject({ ok: true, data: { archived_reason: '业务确认' } });
-  });
-
-  it('archive_workspace surfaces protection conflicts without retrying', async () => {
-    const fetchMock = vi.fn(async () => Response.json({
-      error: { code: 'WORKSPACE_ARCHIVE_BLOCKED', message: 'server detail' },
-    }, { status: 409 }));
-    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
-    harnesses.push(harness);
-    await harness.start();
-    const response = await harness.request('tools/call', {
-      name: 'archive_workspace',
-      arguments: { request_id: '00000000-0000-4000-8000-000000000103' },
+      arguments: { request_id: '00000000-0000-4000-8000-000000000101' },
     });
     expect(response.result?.isError).toBe(true);
-    expect(response.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'WORKSPACE_ARCHIVE_BLOCKED' } });
-    expect(JSON.stringify(response.result)).not.toContain('server detail');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(response.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'AGENT_ID_REQUIRED' } });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('restore_workspace sends only archived:false and omits the local path', async () => {
-    const fetchMock = vi.fn(async () => Response.json({
-      id: 'workspace-a', name: 'A', path: 'C:\\private-a', archived_at: null,
-    }));
-    const harness = createHarness(baseConfig, fetchMock as typeof fetch);
+  it('restore_workspace is human-visible and retains its agent guard', async () => {
+    const fetchMock = vi.fn() as unknown as typeof fetch;
+    const harness = createHarness(humanConfig, fetchMock as typeof fetch);
     harnesses.push(harness);
     await harness.start();
+    const tools = await harness.request('tools/list');
+    expect((tools.result?.tools ?? []).map((tool: { name: string }) => tool.name)).toContain('restore_workspace');
     const response = await harness.request('tools/call', {
       name: 'restore_workspace',
       arguments: { request_id: '00000000-0000-4000-8000-000000000104' },
     });
-    expect(response.result?.isError).not.toBe(true);
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ archived: false });
-    expect(response.result?.structuredContent).toMatchObject({ ok: true, data: { id: 'workspace-a', archived_at: null } });
-    expect(JSON.stringify(response.result)).not.toContain('private');
+    expect(response.result?.isError).toBe(true);
+    expect(response.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'AGENT_ID_REQUIRED' } });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('archive_workspace rejects an empty reason before fetching', async () => {
     const fetchMock = vi.fn() as unknown as typeof fetch;
-    const harness = createHarness(baseConfig, fetchMock);
+    const harness = createHarness(humanConfig, fetchMock);
     harnesses.push(harness);
     await harness.start();
     const response = await harness.request('tools/call', {
@@ -1187,37 +1139,27 @@ describe('AgentBoard task MCP server', () => {
     expect(JSON.stringify(response.result)).not.toContain('当前：进行中');
   });
 
-  it('accept_task 只在待验收卡上写结构化验收记录', async () => {
-    const calls: Array<{ path: string; method: string; body: JsonRecord | null }> = [];
-    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const path = new URL(String(input)).pathname;
-      calls.push({ path, method: init?.method ?? 'GET', body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
-      if (path.endsWith('/comments')) {
-        return Response.json({ comment: { id: 'comment-9', issue_id: 'task-1', author: 'agent:codex', ts: 1, content: 'x' }, woke: false });
-      }
-      return Response.json({ id: 'task-1', workspace_id: 'workspace-a', status: '待验收' });
-    });
-    const harness = createHarness(baseConfig, fetcher as typeof fetch);
+  it('accept_task is human-visible and retains its agent guard', async () => {
+    const fetcher = vi.fn() as unknown as typeof fetch;
+    const harness = createHarness(humanConfig, fetcher as typeof fetch);
     harnesses.push(harness);
     await harness.start();
+    const tools = await harness.request('tools/list');
+    expect((tools.result?.tools ?? []).map((tool: { name: string }) => tool.name)).toContain('accept_task');
 
     const accepted = await harness.request('tools/call', {
       name: 'accept_task',
       arguments: { task_id: 'task-1', verdict: 'pass', note: '自验通过', request_id: '00000000-0000-4000-8000-000000000304' },
     });
-    expect(accepted.result?.isError).toBeFalsy();
-    expect(accepted.result?.structuredContent).toMatchObject({ ok: true, data: { task_id: 'task-1', verdict: 'pass', reviewer: 'codex' } });
+    expect(accepted.result?.isError).toBe(true);
+    expect(accepted.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'AGENT_ID_REQUIRED' } });
 
-    const posted = calls.find((call) => call.method === 'POST')!;
-    expect(posted.path).toBe('/api/issues/task-1/comments');
-    expect(posted.body?.content).toMatch(/^【验收记录】verdict=pass; reviewer=codex; at=\d{4}-\d{2}-\d{2}T/);
-    expect(posted.body?.content).toContain('自验通过');
-    expect(posted.body?.agent_id).toBe('codex');
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('accept_task 在非待验收卡上直接拒绝，不发写请求', async () => {
-    const fetcher = vi.fn(async () => Response.json({ id: 'task-1', workspace_id: 'workspace-a', status: '进行中' }));
-    const harness = createHarness(baseConfig, fetcher as typeof fetch);
+    const fetcher = vi.fn() as unknown as typeof fetch;
+    const harness = createHarness(humanConfig, fetcher);
     harnesses.push(harness);
     await harness.start();
     const response = await harness.request('tools/call', {
@@ -1225,7 +1167,7 @@ describe('AgentBoard task MCP server', () => {
       arguments: { task_id: 'task-1', request_id: '00000000-0000-4000-8000-000000000305' },
     });
     expect(response.result?.isError).toBe(true);
-    expect(response.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'ACCEPT_STATUS_NOT_ACCEPTABLE' } });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(response.result?.structuredContent).toMatchObject({ ok: false, error: { code: 'AGENT_ID_REQUIRED' } });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

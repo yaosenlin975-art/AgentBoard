@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHarness } from './helpers.js';
 
-const baseConfig = { baseUrl: 'http://127.0.0.1:8787', workspaceId: 'workspace-a', agentId: 'codex' };
+const baseConfig = { baseUrl: 'http://127.0.0.1:8787', workspaceId: 'workspace-a' };
 const STATUSES = [
   { id: 's-open', workspace_id: 'workspace-a', name: '待规划', kind: 'open', sort_order: 0, is_builtin: 1 },
   { id: 's-custom', workspace_id: 'workspace-a', name: '待复测', kind: 'review', sort_order: 50, is_builtin: 0 },

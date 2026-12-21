@@ -252,6 +252,8 @@ describe('MCP stdio host 与三客户端 profile 兼容', () => {
       expect(typeof instructions).toBe('string');
       expect(instructions!.length).toBeGreaterThan(80);
       expect(instructions).toContain('request_id');
+      expect(instructions).toContain('默认使用 start_task / finish_task');
+      expect(instructions).toContain('需要细控 changelog 或分步提交时使用 claim_task / complete_task / create_changelog');
       // INSTRUCTIONS-PARITY：接线说明不得与 tools/list 真实 required 口径冲突。
       // 旧文案「scope+domain+category」把可选的 category 说成必填，会让 agent 多传并误解契约。
       expect(instructions).toContain('category 可选');

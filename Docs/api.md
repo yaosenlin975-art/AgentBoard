@@ -1030,7 +1030,7 @@ kb ask-extend <decision-id|≥8 位前缀> [--seconds 60] [--by <actor>] [--fenc
 
 口径：`有` = 有等价 MCP 工具（可能一个 CLI 命令对应多个工具）；`无` = 当前没有 MCP 版，但语义上不排斥；`永不提供` = MCP 是**远程语义**，该命令只操作本机文件 / 本机库 / 本机凭据 / 本机操作系统，远程调用没有意义或越权。
 
-**工具面裁剪（TOOL-SURFACE）**：`apps/mcp/src/tools/register.ts` 的 `BoardToolSpec.agentHidden` 标记「只给人类/CLI 用」的工具；配了 `AGENTBOARD_AGENT_ID`（代理身份）时这些工具**不注册**，`tools/list` 里没有、`tools/call` 直接 `-32602 Tool not found`，不留「不可见但可调用」缺口。当前隐藏 4 个：`answer_decision`（服务端本就 `DECISION_HUMAN_ONLY`）、`extend_decision_grace`、`find_knowledge_sources`、`get_changelog`；未配身份时工具面不变（46 个）。过滤按身份而非调用频次，不新增环境变量。
+**MCP 工具可见性**：代理身份下，`accept_task`、`archive_workspace`、`restore_workspace`、`add_status`、`remove_status`、`delete_task`、`answer_decision`、`extend_decision_grace` 不注册；`find_knowledge_sources` 与 `get_changelog` 也不注册。未配置代理身份时这些工具保留。
 
 新增或删除 `kb` 顶层命令时**必须同步本表**：`apps/mcp/test/cliMcpParity.test.ts` 会解析 `packages/cli/src/index.ts`（含 `register*Commands` 模块）与本表并断言命令集合一致，缺行 / 未登记 / 「MCP 版」列取值非法都会失败。演练记录见该用例所在卡 ARCH-01 的完成备注。
 
