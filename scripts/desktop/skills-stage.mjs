@@ -17,6 +17,7 @@ export const REQUIRED_SKILLS = [
   'ask-user',
   'brainstorming',
   'kb-curator',
+  'grill',
 ];
 
 export const WINDOWS_EXTRA_RESOURCES = {

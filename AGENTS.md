@@ -31,15 +31,16 @@ CLI `--help` 输出（`.description()` / `.option()` / `.argument()` / `.addHelp
 3. `skills/executing-task/SKILL.md` —— 执行指定卡及主会话在当前工作区开工、续做流程。
 4. `skills/handoff/SKILL.md` —— 交接流程。
 5. `skills/swing-dev/SKILL.md` —— 机动巡检流程。
-6. `skills/ask-user/SKILL.md` —— 待决策提问流程（宽限 / LOCKED 停止 / 断点续跑）。
+6. `skills/ask-user/SKILL.md` —— 待决策提问流程（可选通道；宽限 / LOCKED 停止 / 断点续跑）。
 7. `skills/brainstorming/SKILL.md` —— 需求澄清 / 方案对比 / 设计批准流程。
 8. `skills/kb-curator/SKILL.md` —— 链接摘要 / 征询入库 / 主题页追加与合并（知识库运营）。
-9. `README.md` —— 运行、端口、默认数据位置、构建与打包。
-10. `Docs/api.md` —— HTTP API 与 CLI 契约（含退出码）。
+9. `skills/grill/SKILL.md` —— 开工前理解闸门：复述目标 / 范围 / 验收，逐问挖清，输出对齐清单后停手等放行。
+10. `README.md` —— 运行、端口、默认数据位置、构建与打包。
+11. `Docs/api.md` —— HTTP API 与 CLI 契约（含退出码）。
 
 ## 对外打包约束
 
-便携包必须携带本文件、`README.md`、`Docs/api.md` 与上述 8 个技能（`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator`），落在包内 `app/rules/`；打包固定入口 `pnpm package:portable`（`scripts/package-portable.mjs`），包内自检 `scripts/portable/verify-rules.mjs` 同样强制要求这 8 个技能齐全。包内 `app/rules-manifest.json` 记录文件清单与 sha256，解压后用 `check-rules.cmd` 自检。
+便携包必须携带本文件、`README.md`、`Docs/api.md` 与上述 9 个技能（`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator` / `grill`），落在包内 `app/rules/`；打包固定入口 `pnpm package:portable`（`scripts/package-portable.mjs`），包内自检 `scripts/portable/verify-rules.mjs` 同样强制要求这 9 个技能齐全。包内 `app/rules-manifest.json` 记录文件清单与 sha256，解压后用 `check-rules.cmd` 自检。
 
 ## 桌面端打包版本号
 

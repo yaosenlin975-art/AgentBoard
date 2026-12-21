@@ -29,11 +29,11 @@ interface ProbeTarget {
 const TARGETS: ProbeTarget[] = [
   {
     id: 'agents', label: '通用技能库 ~/.agents/skills', path: 'C:\\Users\\x\\.agents\\skills', resolved_path: 'C:\\Users\\x\\.agents\\skills',
-    exists: true, creatable: false, shared_with: ['cursor'], is_source: false, status: 'synced', skills_present: 8, synced_at: '2026-11-10T03:20:00.000Z',
+    exists: true, creatable: false, shared_with: ['cursor'], is_source: false, status: 'synced', skills_present: 9, synced_at: '2026-11-10T03:20:00.000Z',
   },
   {
     id: 'cursor', label: 'Cursor ~/.cursor/skills-cursor', path: 'C:\\Users\\x\\.cursor\\skills-cursor', resolved_path: 'C:\\Users\\x\\.agents\\skills',
-    exists: true, creatable: false, shared_with: ['agents'], is_source: false, status: 'synced', skills_present: 8, synced_at: '2026-11-10T03:20:00.000Z',
+    exists: true, creatable: false, shared_with: ['agents'], is_source: false, status: 'synced', skills_present: 9, synced_at: '2026-11-10T03:20:00.000Z',
   },
   {
     id: 'claude', label: 'Claude Code ~/.claude/skills', path: 'C:\\Users\\x\\.claude\\skills', resolved_path: null,
@@ -45,12 +45,12 @@ const TARGETS: ProbeTarget[] = [
   },
   {
     id: 'workspace', label: '当前工作区 .agentboard/skills', path: 'D:\\ws\\.agentboard\\skills', resolved_path: 'D:\\ws\\.agentboard\\skills',
-    exists: true, creatable: false, shared_with: [], is_source: true, status: 'synced', skills_present: 8, synced_at: null,
+    exists: true, creatable: false, shared_with: [], is_source: true, status: 'synced', skills_present: 9, synced_at: null,
   },
 ];
 
 const PROBE = {
-  source: { root: 'D:\\WorkSpaces\\任务看板\\skills', skill_count: 8, file_count: 57, hash: 'abc' },
+  source: { root: 'D:\\WorkSpaces\\任务看板\\skills', skill_count: 9, file_count: 60, hash: 'abc' },
   targets: TARGETS,
 };
 
@@ -79,7 +79,7 @@ describe('SKILLS-SYNC 分区', () => {
     expect(await screen.findByTestId('settings-skills-sync-source')).toHaveTextContent('skills');
     expect(screen.getByTestId('skills-sync-status-agents')).toHaveTextContent('已同步');
     expect(screen.getByTestId('skills-sync-status-claude')).toHaveTextContent('未同步');
-    expect(screen.getByTestId('skills-sync-status-qoder')).toHaveTextContent('有差异 · 1/8');
+    expect(screen.getByTestId('skills-sync-status-qoder')).toHaveTextContent('有差异 · 1/9');
     expect(screen.getByTestId('skills-sync-shared-agents')).toHaveTextContent('Cursor');
     // 来源目录不可勾选、不给移除入口
     expect(screen.getByTestId('skills-sync-check-workspace')).toBeDisabled();

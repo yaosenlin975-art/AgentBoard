@@ -22,13 +22,13 @@
 
 ### 把 skills 放到哪里
 
-8 个 agent 技能在仓库 `skills/` 下：`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator`（详见下文「Skill（agent 自助领任务）」节）。
+9 个 agent 技能在仓库 `skills/` 下：`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator` / `grill`（详见下文「Skill（agent 自助领任务）」节）。
 
 | 形态 | 放哪 | 说明 |
 | --- | --- | --- |
 | Windows / macOS 宿主 | 复制或软链 `skills/<技能名>/` 到 agent 生态的 skills 目录（如 `~/.agents/skills/using-agentboard`），或随工作空间提供 | macOS 用 `ln -s`，Windows 用 `mklink /J`；或设 `AGENTBOARD_SKILL_ROOT` |
 | Docker | 镜像内没有（`.dockerignore` 排除了 `skills/`） | 运行时挂载或宿主 agent 直连，见「Docker（单容器）」节 |
-| Windows 便携包 | 包内 `app/rules/` | 8 技能齐全自检（`check-rules.cmd`），仅 Windows x64 包 |
+| Windows 便携包 | 包内 `app/rules/` | 9 技能齐全自检（`check-rules.cmd`），仅 Windows x64 包 |
 
 ### 使用入口
 
@@ -171,7 +171,7 @@ node apps/server/dist/index.js
 
 - **重启/拉起服务统一用 `pnpm server:ensure`**（= `node scripts/server-detached.mjs`）：探活 `/api/version`，健康则复用不重启进程，未监听则后台拉起并轮询到健康（≤30s），日志追加到 `.logs/server.log`。退出码 0 健康／1 拉起失败／2 端口被非看板服务占用／3 dist 缺失／4 已健康但需重启（dist 早于源码，或运行进程早于 dist／未上报 `started_at`）。不要手工 `Stop-Process` + `start /b`（停止成功而启动失败会留下无人监听且无日志的空窗）。
 - **产物陈旧自检用 `pnpm check:stale`**（= `node scripts/check-stale.mjs`）：跑 5 条 `--help` 冒烟（`kb` / `knowledge` / `create-issue` / `dep` / `list-spaces`），并比对各包 `dist` 与 `src` 的 mtime；产物缺失/陈旧时 exit 1 并打印重建命令（`pnpm -r build` 或单包 `pnpm --filter <包名> build`）。
-- **上下文预算自检用 `pnpm check:agent-context`**（= `node scripts/check-agent-context.mjs`）：读取真实 MCP `tools/list`，检查 8 个技能入口、`references/`、下降比例与引用完整性；`--self-test` 验证超限与跨技能引用解析。
+- **上下文预算自检用 `pnpm check:agent-context`**（= `node scripts/check-agent-context.mjs`）：读取真实 MCP `tools/list`，检查 9 个技能入口、`references/`、下降比例与引用完整性；`--self-test` 验证超限与跨技能引用解析。
 - **工作区初始化默认在 `<工作区>/.agentboard/agentboard.db` 建库**：`kb create-space` 登记后自动启用本地库，任务与评论落工作区；自动启用失败时保留工作区登记并降级为中心库模式，用 `kb workspace-db enable` 补做。中心库仍保存工作区注册表和跨区资源；默认路径是 `%APPDATA%\AgentBoard\agentboard.db`，只受只读环境变量 `AGENTBOARD_DB` 覆盖。启动日志打印实际中心库路径与 `db_source=<env|default>`，附件目录跟随所在库目录的 `attachments/`。
 - 环境变量覆盖：`AGENTBOARD_PORT`、`AGENTBOARD_DB`、`AGENTBOARD_HOST`（监听地址，缺省 `127.0.0.1`；容器里设 `0.0.0.0`，非法值启动即报错）。
 - 附件目录无需单独配置：恒为实际使用库文件所在目录下的 `attachments/`。
@@ -302,9 +302,9 @@ node scripts/package-portable.mjs --skip-build --no-zip  # 只重组装、不构
 
 `package-installer.bat` 是仓库根的一键入口，参数透传给 `scripts/desktop/build-all.mjs`：`--skip-build`（复用现有 dist）、`--nsis-only`、`--portable-only`、`--verify-only`（只校验既有产物不重打）。缺失 Node 时自检报错并 `pause` 等待确认，失败退出码 1。
 
-- 固定携带到包内 `app\rules\`：`AGENTS.md`、`README.md`、`Docs/api.md` 与 8 个技能（`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator`）。
+- 固定携带到包内 `app\rules\`：`AGENTS.md`、`README.md`、`Docs/api.md` 与 9 个技能（`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator` / `grill`）。
 - 技能来源：仓库 `skills/` 优先；缺失项从 `%USERPROFILE%\.agents\skills` 取（外部路径不受 git 跟踪），来源逐条写入 `app/rules-manifest.json`。禁用 `AGENTBOARD_SKILLS_SRC` 可改外部技能根。
-- 包内自检：`app/rules-manifest.json` 记录文件清单与 sha256；解压后跑 `check-rules.cmd`（或 `runtime\node.exe app\verify-rules.mjs`），校验完整性、8 个技能与 `kb --help` 可用性，失败退出码 1。
+- 包内自检：`app/rules-manifest.json` 记录文件清单与 sha256；解压后跑 `check-rules.cmd`（或 `runtime\node.exe app\verify-rules.mjs`），校验完整性、9 个技能与 `kb --help` 可用性，失败退出码 1。
 - 不打包：`node_modules`（仅保留 better-sqlite3 / bindings / file-uri-to-path / sherpa 原生依赖）、测试文件、`.logs`、`Temp`、`Docs` 草稿、`.git`。
 - 冒烟用独立端口，不动 8787 生产实例。
 
@@ -471,14 +471,14 @@ corepack pnpm --config.verify-deps-before-run=false --filter @agentboard/mcp lis
 
 ## Skill（agent 自助领任务）
 
-8 个 agent 技能在仓库 `skills/` 下：`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator`。放置方式按运行形态：
+9 个 agent 技能在仓库 `skills/` 下：`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator` / `grill`。放置方式按运行形态：
 
 | 形态 | 放哪 | 说明 |
 | --- | --- | --- |
 | Windows / macOS 宿主 | 把仓库 `skills/<技能名>/` 复制或软链到 agent 生态的 skills 目录（如 `~/.agents/skills/using-agentboard`），或随工作空间提供 | macOS 用 `ln -s`，Windows 用 `mklink /J` |
 | 任何形态 | 设 `AGENTBOARD_SKILL_ROOT` | 技能权威解析第一优先级环境变量，可指向技能根或 SKILL.md 全路径 |
 | Docker | 镜像内没有（`.dockerignore` 排除了 `skills/`） | 见上文「Docker（单容器）」节 |
-| Windows 便携包 | 包内 `app/rules/` | 8 技能齐全自检，仅 Windows x64 包 |
+| Windows 便携包 | 包内 `app/rules/` | 9 技能齐全自检，仅 Windows x64 包 |
 
 SKILL.md 定义领取 → 执行（以 `kb show` 实时拉取为准）→ `kb comment` 汇报 → `kb done`/`kb fail` 收尾的完整流程与占用规则。
 

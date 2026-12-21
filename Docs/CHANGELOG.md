@@ -1,5 +1,12 @@
 # CHANGELOG.md
 
+## [2026-12-21] 解除 ask-user 唯一提问限制并加入 grill 配套技能
+
+- `skills/ask-user/SKILL.md`：删除「优先级与互斥（硬约束）」，改为「提问通道（可选）」；`kb ask` 仍是落待决策、宽限与 `LOCKED` 停手的流程，但不再规定为唯一通道，也不再禁止对话、宿主内置提问或卡评论。失败分支与禁止项同步改为「同一取舍不重复问 / 宽限期间不另开通道催问」。
+- `skills/brainstorming`、`skills/handoff`、`skills/executing-task`、`skills/using-agentboard` 的提问路由改为可选通道语义。
+- 新增 `skills/grill/`（SKILL.md、ADR-FORMAT.md、CONTEXT-FORMAT.md，LF）：开工前理解闸门，`using-agentboard` 动作路由加入口。
+- 配套技能清单 8 → 9：`AGENTS.md`、`README.md`、`Docs/api.md`、`Docs/DESIGNS.md`、`Docs/PENDING_TESTS.md`、`scripts/package-portable.mjs`、`scripts/portable/verify-rules.mjs`、`scripts/portable/README.txt`、`scripts/desktop/skills-stage.mjs`、`apps/server/src/services/skillsSync.ts`、`apps/web` 设置页文案与测试夹具。
+
 ## [2026-12-03] 删除左侧栏任务树入口及对应界面与逻辑
 
 - 左侧栏移除“任务树”入口；导航视图只保留看板、决策、知识、日志、指南。

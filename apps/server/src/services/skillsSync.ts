@@ -1,10 +1,10 @@
 /**
- * SKILLS-SYNC：把项目自带的 8 份配套技能复制到本机常见 agent skills 目录。
+ * SKILLS-SYNC：把项目自带的 9 份配套技能复制到本机常见 agent skills 目录。
  *
  * 安全边界（不接受任意路径）：
  * - 目标目录只来自本文件的固定清单（`targetDefinitions`），接口只收 target_id；
  * - 源目录固定为仓库 `skills/`（Windows 安装包为 `rules/skills`，便携包为 `app/rules/skills`），可用 `AGENTBOARD_SKILLS_SRC` 覆盖；
- * - 只写/只删 `<目标>/<8 个技能名>`，复制前逐条校验 `..` 与越界。
+ * - 只写/只删 `<目标>/<REQUIRED_SKILLS 里的技能名>`，复制前逐条校验 `..` 与越界。
  *
  * 可逆：同步记录落 `<configDir>/skills-sync.json`（不往 agent 目录写额外文件），
  * 移除入口按记录/固定技能名删除。
@@ -39,6 +39,7 @@ export const REQUIRED_SKILLS = [
   'ask-user',
   'brainstorming',
   'kb-curator',
+  'grill',
 ] as const;
 export type SkillName = (typeof REQUIRED_SKILLS)[number];
 export type ConflictPolicy = 'overwrite' | 'skip' | 'backup';
@@ -189,7 +190,7 @@ export function resolveSourceRoot(
   return resolve(candidates[0] ?? join(moduleRoot, 'skills'));
 }
 
-/** 读取 8 份技能清单；缺任一 SKILL.md 即报来源不完整（不静默复制半套） */
+/** 读取全部技能清单（REQUIRED_SKILLS）；缺任一 SKILL.md 即报来源不完整（不静默复制半套） */
 export function readSkillManifests(sourceRoot: string): SkillManifest[] {
   const missing = REQUIRED_SKILLS.filter((name) => !existsSync(join(sourceRoot, name, 'SKILL.md')));
   if (missing.length > 0) {

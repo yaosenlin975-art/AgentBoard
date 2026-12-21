@@ -15,7 +15,7 @@ apps/mcp/           官方 MCP TypeScript SDK 2.4.0；stdio tool server，仅通
 packages/adapters/  四家 CLI 适配器 + 统一事件协议（text/tool/error/end）
 packages/cli/       kb 命令行（commander；任务、知识、变更日志、聚合工作包与收尾）
 packages/shared/    契约类型（Issue/IssueTreePage/Workspace/Session/Message/Comment、事件协议）
-skills/             8 个技能入口；高频流程留 SKILL.md，细则按 references/ 一跳读取
+skills/             9 个技能入口；高频流程留 SKILL.md，细则按 references/ 一跳读取
 Docs/               设计、变更、待测文档
 ```
 

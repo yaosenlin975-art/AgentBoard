@@ -208,11 +208,11 @@ CLI：`kb workspace-db snapshot center-export` / `center-validate`（不带 `<wo
 
 ### SKILLS-SYNC 配套技能复制到本机 agent 目录
 
-把仓库 `skills/` 下 8 份配套技能（`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator`）复制到本机常见 agent skills 目录。**目标目录只由服务端固定枚举，接口只收 `target_id`，不接受任意路径**；写入/删除范围仅限 `<目标>/<8 个技能名>`。
+把仓库 `skills/` 下 9 份配套技能（`using-agentboard` / `writing-task` / `executing-task` / `handoff` / `swing-dev` / `ask-user` / `brainstorming` / `kb-curator` / `grill`）复制到本机常见 agent skills 目录。**目标目录只由服务端固定枚举，接口只收 `target_id`，不接受任意路径**；写入/删除范围仅限 `<目标>/<9 个技能名>`。
 
 | 方法 路径 | 请求 | 响应 | 错误 |
 | --- | --- | --- | --- |
-| `GET /api/settings/skills-sync/targets` | query：`workspace_id?`（传入时才枚举 `<工作区>/.agentboard/skills`） | `{ source: { root, skill_count, file_count, skills:[{name,files}], hash }, targets:[{ id, label, path, resolved_path, exists, creatable, shared_with:[id], is_source, status, skills_present, synced_at }] }`；`status`：`synced`（8 技能内容与源逐文件一致）｜`stale`（有同名技能但内容不同/不全）｜`never`（不存在或没有同名技能）｜`unavailable`（不存在且祖先生效目录不可用）；`resolved_path` 按 junction/软链接实体路径解析，多个目标同物理目录时互相列进 `shared_with`；`is_source=true` 表示该目标就是技能来源（禁止复制/移除）；`synced_at` 来自 `<configDir>/skills-sync.json`，无记录为 `null` | 404 工作区不存在 |
+| `GET /api/settings/skills-sync/targets` | query：`workspace_id?`（传入时才枚举 `<工作区>/.agentboard/skills`） | `{ source: { root, skill_count, file_count, skills:[{name,files}], hash }, targets:[{ id, label, path, resolved_path, exists, creatable, shared_with:[id], is_source, status, skills_present, synced_at }] }`；`status`：`synced`（9 技能内容与源逐文件一致）｜`stale`（有同名技能但内容不同/不全）｜`never`（不存在或没有同名技能）｜`unavailable`（不存在且祖先生效目录不可用）；`resolved_path` 按 junction/软链接实体路径解析，多个目标同物理目录时互相列进 `shared_with`；`is_source=true` 表示该目标就是技能来源（禁止复制/移除）；`synced_at` 来自 `<configDir>/skills-sync.json`，无记录为 `null` | 404 工作区不存在 |
 | `POST /api/settings/skills-sync` | body（strict）：`target_ids: string[]`（1–16，必须是枚举 id）、`conflict?: 'overwrite'\|'skip'\|'backup'`、`workspace_id?: string` | `{ results:[{ target_id, path, resolved_path, action: 'copied'\|'skipped'\|'nothing', backup_dir, skills:[{name,files,bytes,status: copied\|overwritten\|backup_overwritten\|unchanged\|skipped}], errors:[{skill,file,message}] }], summary:{ targets, copied, skipped, errors, total_files } }`；`backup` 把冲突技能先备份到 `<目标>/.agentboard-backup-<yyyyMMdd-HHmmss>/` 再覆盖；复制后逐文件校验数量/大小/sha256，错误精确到技能与文件；只有整目标无错误才写同步时间 | 400 `VALIDATION_ERROR`（未知 id / 空数组 / 路径穿越式 id）；409 `SKILLS_SYNC_CONFLICT`（目标已有同名技能且未传 `conflict`，details.conflicts 列 `{target_id,skill,reason}`）；409 `SKILLS_SYNC_SOURCE_INCOMPLETE`（源缺任一 `SKILL.md`） |
 | `DELETE /api/settings/skills-sync/:targetId` | query：`workspace_id?` | `{ target_id, path, removed:[技能名], errors:[{skill,file,message}], also_cleared:[同物理目录的其它目标 id], state_cleared }`；只删除本工具真实写入过的技能（记录在 `<configDir>/skills-sync.json` 的 `written` 里），目标里用户原有的 junction / 手工安装不动 | 400 未知目标；409 `SKILLS_SYNC_SOURCE_TARGET` 目标是技能来源目录（拒绝删除） |
 
@@ -220,7 +220,7 @@ CLI：`kb workspace-db snapshot center-export` / `center-validate`（不带 `<wo
 
 - 目标清单（实测本机）：`~/.agents/skills`、`~/.claude/skills`、`~/.cursor/skills-cursor`（本机 Cursor 实际目录，实测为 junction → `~/.agents/skills`；不是网传的 `~/.cursor/skills`）、`~/.trae-cn/skills`、`~/.trae/skills`、`~/.codex/skills`、`~/.qoder/skills`、`~/.codeium/windsurf/skills`，以及传 `workspace_id` 时的 `<工作区>/.agentboard/skills`。
 - 技能来源解析顺序：`AGENTBOARD_SKILLS_SRC` → 仓库 `skills/` → 便携包 `rules/skills` → `~/.agents/skills`。
-- 安全：不写工作区外未声明位置（只写枚举目标）；源/目标同一实体路径时**直接拒绝**，绝不先删后拷；复制前校验源 8 技能齐全。
+- 安全：不写工作区外未声明位置（只写枚举目标）；源/目标同一实体路径时**直接拒绝**，绝不先删后拷；复制前校验源 9 技能齐全。
 - junction/软链接：本机 `~/.agents/skills` 里 7 个技能本身就是指向仓库 `skills/` 的 junction。目标技能目录是链接时，覆盖/备份只删链接本身（不跟进去删真实目录），随后落真实复制；移除只删本工具写入过的条目。
 
 ### 后端改动上线口径（源码新 ≠ 运行新）

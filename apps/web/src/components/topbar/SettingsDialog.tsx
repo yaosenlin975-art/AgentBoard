@@ -634,7 +634,7 @@ export function SettingsDialog({ open, onClose, variant = 'modal', registerClose
       <CaptureShortcutSection />
       {/* MCP：本机 stdio 服务接入配置（mcpServers JSON / 工具清单） */}
       <McpSection />
-      {/* SKILLS-SYNC：一键把 8 份配套技能复制到常见 agent skills 目录（含冲突三选与移除） */}
+      {/* SKILLS-SYNC：一键把配套技能复制到常见 agent skills 目录（含冲突三选与移除） */}
       <SkillsSyncSection />
       <RestartServerPanel />
       {/* SETTINGS-AUTOSTART：开机自启（桌面壳 IPC；浏览器环境显示不可用） */}

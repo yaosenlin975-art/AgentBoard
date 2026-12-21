@@ -1,5 +1,5 @@
 /**
- * SKILLS-SYNC 设置分区：把项目自带的 8 份配套技能一键复制到本机常见 agent skills 目录。
+ * SKILLS-SYNC 设置分区：把项目自带的配套技能（数量以服务端 source.skill_count 为准）一键复制到本机常见 agent skills 目录。
  *
  * - 目标目录由服务端固定枚举（GET /api/settings/skills-sync/targets），前端只做勾选与状态展示；
  * - 复制（POST）遇 409 SKILLS_SYNC_CONFLICT 时弹「覆盖 / 跳过 / 备份后覆盖」三选再重提；
@@ -159,7 +159,7 @@ export function SkillsSyncSection() {
     <section data-testid="settings-section-skills-sync" aria-labelledby="settings-section-skills-sync-title" className="mt-4 border-t border-hairline pt-3">
       <h3 id="settings-section-skills-sync-title" className="mb-1 text-xs font-medium text-ink-2">配套技能同步</h3>
       <p className="text-xs text-ink-3">
-        把项目自带的 {probe.data?.source.skill_count ?? 8} 份看板技能（{probe.data?.source.file_count ?? '—'} 个文件）复制到本机常见 agent 的 skills 目录。目标目录由服务端枚举，不接受任意路径。
+        把项目自带的 {probe.data?.source.skill_count ?? 9} 份看板技能（{probe.data?.source.file_count ?? '—'} 个文件）复制到本机常见 agent 的 skills 目录。目标目录由服务端枚举，不接受任意路径。
       </p>
       {probe.data !== undefined && (
         <p data-testid="settings-skills-sync-source" className="mt-0.5 truncate font-mono text-[10px] text-ink-3" title={probe.data.source.root}>
@@ -193,7 +193,7 @@ export function SkillsSyncSection() {
                 <span className="text-sm text-ink">{target.label}</span>
                 <span data-testid={`skills-sync-status-${target.id}`} className={statusBadgeCls(target.status)}>
                   {STATUS_LABEL[target.status]}
-                  {target.status === 'stale' ? ` · ${target.skills_present}/${probe.data?.source.skill_count ?? 8}` : ''}
+                  {target.status === 'stale' ? ` · ${target.skills_present}/${probe.data?.source.skill_count ?? 9}` : ''}
                 </span>
                 {syncedAt !== null && <span className="ml-auto text-[10px] text-ink-3">同步于 {syncedAt}</span>}
                 {(target.status === 'synced' || target.status === 'stale') && !target.is_source && (

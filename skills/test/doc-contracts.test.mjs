@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -8,6 +8,11 @@ const commands = read('using-agentboard/references/commands.md');
 const git = read('using-agentboard/references/workspace-and-git.md');
 const ask = read('ask-user/SKILL.md');
 const executing = read('executing-task/SKILL.md');
+const using = read('using-agentboard/SKILL.md');
+const handoff = read('handoff/SKILL.md');
+const brainstorming = read('brainstorming/SKILL.md');
+const grill = read('grill/SKILL.md');
+const readRepo = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 for (const reason of ['NO_BASELINE', 'COMMIT_FAILED', 'ZERO_HIT', 'NO_SCOPE', 'PARALLEL_UNDECLARED']) {
   test(`done commit failure ${reason}: exit 5 after state change, never retry done`, () => {
@@ -45,4 +50,44 @@ test('work startup replaces duplicate requests, not ownership or safety gates', 
   assert.match(executing, /work 请求失败不能推定未领取/);
   assert.match(executing, /同文件单 owner/);
   assert.doesNotMatch(executing, /成功领取后重拉 `kb show`/);
+});
+
+test('ask-user is an optional channel, never the only one', () => {
+  assert.match(ask, /## 提问通道（可选）/);
+  assert.doesNotMatch(ask, /优先级与互斥/);
+  for (const [name, doc] of [['ask-user', ask], ['using-agentboard', using], ['handoff', handoff], ['executing-task', executing], ['brainstorming', brainstorming]]) {
+    for (const banned of [/唯一通道/, /唯一提问通道/, /一律让位/, /不得混用/, /不走别的提问通道/, /其它 ask 类工具/, /唯一通道硬约束/]) {
+      assert.doesNotMatch(doc, banned, `${name} 残留独占措辞：${banned}`);
+    }
+  }
+  // 流程语义仍在：宽限、断点、LOCKED、stop-check。
+  assert.match(ask, /默认宽限 180 秒/);
+  assert.match(ask, /先写断点/);
+  assert.match(ask, /返回 `LOCKED`：\*\*立即停止\*\*/);
+  assert.match(ask, /kb stop-check/);
+  // handoff 的章节引用指向存在的章节名。
+  assert.match(handoff, /`ask-user` 的「提问通道（可选）」/);
+});
+
+test('grill ships with its two format companions and is routed everywhere', () => {
+  assert.match(grill, /^name: grill$/m);
+  assert.match(grill, /\[CONTEXT-FORMAT\.md\]\(\.\/CONTEXT-FORMAT\.md\)/);
+  assert.match(grill, /\[ADR-FORMAT\.md\]\(\.\/ADR-FORMAT\.md\)/);
+  assert.match(using, /\| `grill` \|/);
+  assert.match(using, /开工前需求访谈、理解闸门/);
+  // 便携包 / 自检 / NSIS / skills-sync 四处同源清单都含 grill。
+  for (const [name, path] of [
+    ['package-portable', 'scripts/package-portable.mjs'],
+    ['verify-rules', 'scripts/portable/verify-rules.mjs'],
+    ['skills-stage', 'scripts/desktop/skills-stage.mjs'],
+    ['skillsSync', 'apps/server/src/services/skillsSync.ts'],
+  ]) {
+    assert.match(readRepo(path), /'grill'/, `${name} 清单缺 grill`);
+  }
+  // grill 目录只带运行所需三个文件，不带 .bak 与 test-prompts.json。
+  for (const file of ['SKILL.md', 'ADR-FORMAT.md', 'CONTEXT-FORMAT.md']) {
+    assert.ok(existsSync(new URL(`../grill/${file}`, import.meta.url)), `skills/grill/${file} 缺失`);
+  }
+  assert.equal(existsSync(new URL('../grill/SKILL.md.bak', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../grill/test-prompts.json', import.meta.url)), false);
 });

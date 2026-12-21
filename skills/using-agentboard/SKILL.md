@@ -1,6 +1,6 @@
 ---
 name: using-agentboard
-description: AgentBoard 看板技能族入口：技能路由、工作区边界、无卡不动手、kb CLI 高频命令与收尾提交。触发词：AgentBoard、任务看板、看板、领卡、建卡、拆卡、依赖、kb 命令、kb CLI、工作区绑定、待决策。不适用：纯咨询、只读调研、单条命令查询；执行已派卡用 executing-task。
+description: AgentBoard 看板技能族入口：技能路由、工作区边界、无卡不动手、kb CLI 高频命令与收尾提交。触发词：AgentBoard、任务看板、看板、领卡、建卡、拆卡、依赖、kb 命令、kb CLI、工作区绑定、待决策、需求访谈。不适用：纯咨询、只读调研、单条命令查询；执行已派卡用 executing-task。
 ---
 
 # Using AgentBoard
@@ -27,12 +27,13 @@ AgentBoard 用 `kb` 管理「工作空间」下的任务。本文件是技能族
 
 | 目标 | 技能 |
 | --- | --- |
+| 开工前需求访谈、理解闸门（先复述目标 / 范围 / 验收，再逐问挖清，输出对齐清单后停手等放行） | `grill` |
 | 需求澄清、设计批准 | `brainstorming` |
 | 把已批准设计拆成卡 | `writing-task` |
 | 执行指定卡、主会话在当前工作区开工或续做 | `executing-task` |
 | 交接、暂停、换人 | `handoff` |
 | 批量清理待规划卡 | `swing-dev` |
-| 需要用户拍板 | `ask-user` |
+| 需要落待决策、宽限停手（可选通道；也可直接在对话里问或用宿主内置提问） | `ask-user` |
 | 知识页运营 | `kb-curator` |
 | 命令、绑定、故障排查 | 本技能 |
 

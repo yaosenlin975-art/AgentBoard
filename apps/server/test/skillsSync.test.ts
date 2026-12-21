@@ -77,8 +77,8 @@ describe('GET /api/settings/skills-sync/targets', () => {
       source: { root: string; skill_count: number; file_count: number; skills: Array<{ name: string }> };
       targets: Array<{ id: string; creatable: boolean; exists: boolean; status: string; is_source: boolean; shared_with: string[]; synced_at: string | null }>;
     };
-    expect(body.source.skill_count).toBe(8);
-    expect(body.source.file_count).toBe(16);
+    expect(body.source.skill_count).toBe(REQUIRED_SKILLS.length);
+    expect(body.source.file_count).toBe(REQUIRED_SKILLS.length * 2);
     expect(body.source.root).toBe(source);
     const byId = new Map(body.targets.map((target) => [target.id, target]));
     expect(byId.get('claude')).toMatchObject({ exists: false, creatable: true, status: 'never', is_source: false });
@@ -124,11 +124,11 @@ describe('POST /api/settings/skills-sync', () => {
       results: Array<{ target_id: string; action: string; errors: unknown[]; skills: Array<{ name: string; files: number; status: string }> }>;
       summary: { copied: number; errors: number; total_files: number };
     };
-    expect(body.summary).toMatchObject({ copied: 2, errors: 0, total_files: 32 });
+    expect(body.summary).toMatchObject({ copied: 2, errors: 0, total_files: REQUIRED_SKILLS.length * 4 });
     for (const id of ['agents', 'claude']) {
       const target = body.results.find((item) => item.target_id === id);
       expect(target?.action).toBe('copied');
-      expect(target?.skills).toHaveLength(8);
+      expect(target?.skills).toHaveLength(REQUIRED_SKILLS.length);
       expect(target?.skills.every((skill) => skill.status === 'copied' && skill.files === 2)).toBe(true);
     }
     // 真实落盘可核对
@@ -159,7 +159,7 @@ describe('POST /api/settings/skills-sync', () => {
     const res = await request(app).post('/api/settings/skills-sync').send({ target_ids: ['qoder'], conflict: 'skip' });
     expect(res.status).toBe(200);
     const result = (res.body as { results: Array<{ action: string; skills: Array<{ name: string; status: string }> }> }).results[0]!;
-    // 其余 7 个技能照常复制，只有冲突项被跳过
+    // 其余技能照常复制，只有冲突项被跳过
     expect(result.action).toBe('copied');
     expect(result.skills.find((skill) => skill.name === 'using-agentboard')?.status).toBe('skipped');
     expect(readFileSync(join(home, '.qoder', 'skills', 'using-agentboard', 'SKILL.md'), 'utf8')).toBe('旧版本\n');
