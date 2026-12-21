@@ -310,6 +310,7 @@ for (const file of [
   copyFileSync(join(TEMPLATES, file), join(file === 'verify-rules.mjs' ? appDir : stageRoot, file));
 }
 copyFileSync(join(TEMPLATES, 'kb.cmd'), join(appDir, 'cli', 'kb.cmd'));
+copyFileSync(join(TEMPLATES, 'kb'), join(appDir, 'cli', 'kb'));
 
 const manifest = writeManifest(appDir, sources, head);
 verify(stageRoot, appDir);

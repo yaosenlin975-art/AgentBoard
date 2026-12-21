@@ -339,14 +339,19 @@ function prepareCli() {
   mkdirSync(STAGE_CLI, { recursive: true });
   const entry = join(STAGE_CLI, 'index.js');
   const wrapper = join(STAGE_CLI, 'kb.cmd');
+  const shim = join(STAGE_CLI, 'kb');
   bundleCli(entry);
   // NSIS keeps cli/ and runtime/ as siblings; the portable wrapper has one extra parent level.
   writeFileSync(wrapper, '@echo off\r\n"%~dp0..\\runtime\\node.exe" "%~dp0index.js" %*\r\n', 'utf8');
+  // MSYS/Git Bash resolves the extensionless `kb` before `kb.cmd`, avoiding cmd.exe
+  // re-parsing the space-containing Program Files path.
+  writeFileSync(shim, readFileSync(join(ROOT, 'scripts', 'portable', 'kb'), 'utf8'), 'utf8');
 
   const record = (path, file) => ({ path, bytes: statSync(file).size, sha256: sha256(file) });
   return {
     entry: record('cli/index.js', entry),
     wrapper: record('cli/kb.cmd', wrapper),
+    shim: record('cli/kb', shim),
     package: prepareCliPackage(),
   };
 }

@@ -230,6 +230,7 @@ try {
   check('静默安装 #1 退出码 0', res.status === 0, `exit=${res.status}`);
   check('安装落进临时目录（/D 未被劫持）', existsSync(join(INSTALL_DIR, 'uninstall.exe')), INSTALL_DIR);
   check('cli\\kb.cmd 与 runtime\\node.exe 就位', existsSync(join(CLI_DIR, 'kb.cmd')) && existsSync(join(INSTALL_DIR, 'runtime', 'node.exe')));
+  check('cli\\kb（MSYS shim）就位', existsSync(join(CLI_DIR, 'kb')));
   const expectedRun = `"${join(INSTALL_DIR, 'agentboard-desktop.exe')}" --autostart`;
   const runAfterInstall = tryReadValue(RUN_KEY, 'AgentBoard');
   check('安装后 Run 指向临时桌面 exe 并带 --autostart', runAfterInstall?.type === 'REG_SZ' && runAfterInstall.data.toLowerCase() === expectedRun.toLowerCase(), `type=${runAfterInstall?.type ?? 'missing'} data=${runAfterInstall?.data ?? ''}`);

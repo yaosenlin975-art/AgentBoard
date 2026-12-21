@@ -1,0 +1,13 @@
+#!/bin/sh
+# AgentBoard CLI launcher for MSYS/Git Bash.
+# Avoids cmd.exe re-parsing the space-containing CLI path from kb.cmd.
+basedir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+entry="$basedir/index.js"
+node="$basedir/../runtime/node.exe"
+if [ ! -x "$node" ]; then
+  node="$basedir/../../runtime/node.exe"
+fi
+if [ -x "$node" ]; then
+  exec "$node" "$entry" "$@"
+fi
+exec node "$entry" "$@"

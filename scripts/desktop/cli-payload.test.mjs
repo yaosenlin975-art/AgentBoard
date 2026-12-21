@@ -29,6 +29,7 @@ describe('bundled CLI', () => {
       join(TEMP_DIR, 'package.json'),
       `${JSON.stringify({ name, version, private: true, type: 'module' }, null, 2)}\n`,
     );
+    copyFileSync(join(ROOT, 'scripts', 'portable', 'kb'), join(cliDir, 'kb'));
   });
 
   test('shared CLI bundler produces a runnable kb entry', () => {
@@ -46,5 +47,37 @@ describe('bundled CLI', () => {
     const result = spawnSync('cmd.exe', ['/d', '/s', '/c', 'kb.cmd', '--version'], { cwd: cliDir, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), version);
+  });
+
+  test('cmd wrapper keeps the repro matrix out of cmd re-parsing', { skip: process.platform !== 'win32' }, () => {
+    const runtimeDir = join(TEMP_DIR, 'runtime');
+    mkdirSync(runtimeDir, { recursive: true });
+    copyFileSync(process.execPath, join(runtimeDir, 'node.exe'));
+    writeFileSync(join(cliDir, 'kb.cmd'), '@echo off\r\n"%~dp0..\\runtime\\node.exe" "%~dp0index.js" %*\r\n');
+
+    const argSets = [
+      ['--help'],
+      ['--help', 'ascii'],
+      ['--help', '中文:全角：冒号'],
+      ['--help', 'D:\\Workspaces\\AgentBoard'],
+      ['--help', 'a^b'],
+    ];
+    for (const args of argSets) {
+      const result = spawnSync('cmd.exe', ['/d', '/s', '/c', 'kb.cmd', ...args], { cwd: cliDir, encoding: 'utf8' });
+      assert.equal(result.status, 0, `${args.join(' ')} stderr=${result.stderr}`);
+      assert.match(result.stdout, /Usage: kb/, args.join(' '));
+      assert.doesNotMatch(result.stderr, /is not recognized|不是内部或外部命令/, args.join(' '));
+    }
+  });
+
+  test('MSYS shim is generated and quotes its own paths', () => {
+    const shim = join(cliDir, 'kb');
+    const content = readFileSync(shim, 'utf8');
+    assert.match(content, /^#!\/bin\/sh/);
+    assert.match(content, /exec "\$node" "\$entry" "\$@"/);
+    const buildSource = readFileSync(join(ROOT, 'scripts', 'desktop', 'build-windows.mjs'), 'utf8');
+    assert.match(buildSource, /writeFileSync\(shim, readFileSync\(join\(ROOT, 'scripts', 'portable', 'kb'\)/);
+    const portableSource = readFileSync(join(ROOT, 'scripts', 'package-portable.mjs'), 'utf8');
+    assert.match(portableSource, /join\(TEMPLATES, 'kb'\), join\(appDir, 'cli', 'kb'\)/);
   });
 });
