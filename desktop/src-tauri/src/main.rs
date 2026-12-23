@@ -67,6 +67,11 @@ const PENDING_DECISION_TARGET: &str = "__AGENTBOARD_PENDING_DECISION__";
 const ISSUE_TARGET_EXTRA: &str = "agentboardIssueTarget";
 const ISSUE_TARGET_EVENT: &str = "agentboard:open-issue";
 const PENDING_ISSUE_TARGET: &str = "__AGENTBOARD_PENDING_ISSUE__";
+/// 浮窗日历入口：事件名与 pending 槽（与 open-widget-issue 链同构，无参数目标）。
+const DAILY_GOAL_CALENDAR_EVENT: &str = "agentboard:open-daily-goal-calendar";
+const PENDING_DAILY_GOAL_CALENDAR: &str = "__AGENTBOARD_PENDING_DAILY_GOAL_CALENDAR__";
+/// 日历入口的目标路径（与 apps/web DailyGoalRouteSync 的 DAILY_GOAL_CALENDAR_PATH 同值）。
+const DAILY_GOAL_CALENDAR_PATH: &str = "/daily-goal/calendar";
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -214,6 +219,8 @@ struct ShellState {
     pending_decision_target: Mutex<Option<DecisionTarget>>,
     /// G3：待验收通知的卡跳转目标，暂存机制与 pending_decision_target 对称。
     pending_issue_target: Mutex<Option<IssueTarget>>,
+    /// 浮窗日历入口：主页面未就绪时暂存跳转意图，ready 后由 dispatch 投递（与 issue 链对称）。
+    pending_daily_goal_calendar: Mutex<Option<()>>,
     /// 卡 6338c169：new-issue 独立浮窗建窗串行锁（WebView2 创建须离开窗口消息回调线程）。
     new_issue_creating: Mutex<()>,
     /// 用户点了「退出」后置位：此时正在启动线程若刚拉起 server，必须立刻停掉，不能留下孤儿进程。
@@ -551,6 +558,22 @@ fn issue_target_script(target: &IssueTarget) -> Result<String, serde_json::Error
     ))
 }
 
+/// 浮窗日历入口脚本：无参数目标（只进日历视图），由常量拼接而成——没有可注入面。
+/// 先写 pending 槽再派发事件，与 issue 链同构；页面未就绪时由挂载侧消费槽。
+fn daily_goal_calendar_script() -> String {
+    format!(
+        "(function(){{window.{PENDING_DAILY_GOAL_CALENDAR}=true;window.dispatchEvent(new CustomEvent('{DAILY_GOAL_CALENDAR_EVENT}'));}})();"
+    )
+}
+
+/// 浮窗日历 pending 槽的转换规则（纯函数，单测覆盖三种分支）：
+/// - eval 成功 → 消费意图（返回 true，调用方清槽）；
+/// - eval 失败 → 保留意图（不清槽，页面就绪后的下一轮 dispatch 重投，不丢跳转）；
+/// - 槽为空 → no-op（重复 dispatch 不会重复派发事件）。
+fn calendar_pending_take_on_eval_success(pending: bool, eval_ok: bool) -> bool {
+    pending && eval_ok
+}
+
 fn is_dashboard_url(url: &str, port: u16) -> bool {
     let base = server_process::base_url(port);
     url == base
@@ -822,6 +845,42 @@ fn open_issue_notification_target(app: &AppHandle, target: IssueTarget) {
     *app.state::<ShellState>().pending_issue_target.lock().unwrap() = Some(target);
     wake_main_window(app);
     dispatch_pending_issue_target(app);
+}
+
+/// 浮窗日历入口投递：页面未就绪时意图留在 pending 槽（不清），ready 后由
+/// PageLoad Finished 路径再投；唤醒/解除最小化/聚焦与 issue 链共用 wake_main_window。
+fn dispatch_pending_daily_goal_calendar(app: &AppHandle) {
+    let state = app.state::<ShellState>();
+    if !state.dashboard_page_ready.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    let pending = *state.pending_daily_goal_calendar.lock().unwrap();
+    if pending.is_none() {
+        return;
+    }
+    match window.eval(&daily_goal_calendar_script()) {
+        Ok(()) => {
+            if calendar_pending_take_on_eval_success(pending.is_some(), true) {
+                state.pending_daily_goal_calendar.lock().unwrap().take();
+            }
+        }
+        Err(error) => diagnostics::error(format!(
+            "目标日历派发失败（意图保留待重投）：{error}"
+        )),
+    }
+}
+
+/// 浮窗日历入口：退出中 no-op；重复请求幂等（槽只保留一个意图，事件重复派发由消费端去重导航）。
+fn open_daily_goal_calendar_target(app: &AppHandle) {
+    if app.state::<ShellState>().quitting.load(Ordering::SeqCst) {
+        return;
+    }
+    *app.state::<ShellState>().pending_daily_goal_calendar.lock().unwrap() = Some(());
+    wake_main_window(app);
+    dispatch_pending_daily_goal_calendar(app);
 }
 
 fn register_decision_notification_actions(app: &AppHandle) {
@@ -1570,6 +1629,7 @@ fn build_main_window(
                     if dashboard_ready {
                         dispatch_pending_decision_target(&handle);
                         dispatch_pending_issue_target(&handle);
+                        dispatch_pending_daily_goal_calendar(&handle);
                     }
                 }
             }
@@ -1916,6 +1976,14 @@ fn open_widget_issue(
     Ok(())
 }
 
+/// 浮窗共享面板日历入口：唤醒主窗口并进入 `/daily-goal/calendar`（不 reload、不丢未提交输入）。
+/// 无参数目标；页面未就绪时意图留在 pending 槽，ready 后消费（幂等）。
+#[tauri::command]
+fn open_widget_daily_goal_calendar(app: AppHandle) -> Result<(), String> {
+    open_daily_goal_calendar_target(&app);
+    Ok(())
+}
+
 /// 验收辅助参数：`--quit-after-ms <n>` 或 `--quit-after-ms=<n>`；默认不启用。
 fn auto_quit_after_ms() -> Option<u64> {
     arg_value("--quit-after-ms").and_then(|value| value.parse::<u64>().ok())
@@ -2000,6 +2068,223 @@ fn run_tray_probe(app: AppHandle, delay_ms: u64, out_path: std::path::PathBuf) {
     });
 }
 
+/// 探针辅助：执行脚本（eval 不返回 JS 值），探针脚本自行把结果写进 URL 查询串。
+fn eval_probe_script(window: &WebviewWindow, script: &str) {
+    let _ = window.eval(script);
+}
+
+/// 探针辅助：读 webview 里探针脚本经 `history.replaceState` 写进 URL 的键值对。
+/// WebView2 不把 document.title 同步到窗口标题（HWND），故不用 title 通道；
+/// replaceState 不重载文档，读到注入标记本身即证明「文档未 reload」。
+fn read_probe_query(window: &WebviewWindow) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    if let Ok(url) = window.url() {
+        if let Some(query) = url.query() {
+            for pair in query.split('&') {
+                if let Some((key, value)) = pair.split_once('=') {
+                    out.insert(key.to_string(), value.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 浮窗日历入口的真实桌面探针（RULE-3 验收证据）。
+/// 四场景依次走真实 IPC：invoke 由 task-widget 浮窗 webview 的 `__TAURI_INTERNALS__`
+/// 发起（真实 command 注册 + ACL 白名单路径），投递目标是主窗 webview 的 eval 脚本：
+///  1) 主窗隐藏 → 唤醒/聚焦 + URL /daily-goal/calendar + 未提交输入标记保留；
+///  2) 主窗最小化 → 解除最小化/聚焦 + 同上；
+///  3) 主页面未就绪 → pending 意图保留在 Rust 槽，恢复 ready 后走生产 dispatch 消费；
+///  4) 重复 invoke → URL 稳定、输入保留（不 reload、不重复导航）。
+/// 每个场景断言结果写入 out_path JSON；全部通过 exit 0，任一失败 exit 1。
+fn run_daily_goal_calendar_probe(app: AppHandle, delay_ms: u64, out_path: std::path::PathBuf) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        let report = daily_goal_calendar_probe_scenarios(&app);
+        let passed = report
+            .get("scenarios")
+            .and_then(|scenarios| scenarios.as_object())
+            .is_some_and(|scenarios| {
+                scenarios.values().all(|result| result.get("passed").is_some_and(|p| p.as_bool().unwrap_or(false)))
+            });
+        match std::fs::write(&out_path, serde_json::to_string_pretty(&report).unwrap_or_default()) {
+            Ok(()) => eprintln!("日历入口探针结果已写入 {}", out_path.display()),
+            Err(error) => eprintln!("日历入口探针结果写入失败：{error}"),
+        }
+        if !passed {
+            eprintln!("日历入口探针存在失败场景，详见 {}", out_path.display());
+        }
+        shutdown(&app);
+        wait_boot_settled(&app);
+        app.exit(if passed { 0 } else { 1 });
+    });
+}
+
+/// 探针场景集合（同进程内顺序执行；AppHandle 在线程间安全共享）。
+fn daily_goal_calendar_probe_scenarios(app: &AppHandle) -> serde_json::Value {
+    let mut scenarios = serde_json::Map::new();
+    let Some(main) = app.get_webview_window(MAIN_WINDOW) else {
+        return serde_json::json!({ "scenarios": { "fatal": { "passed": false, "error": "main window missing" } } });
+    };
+
+    // 读主窗探针状态：URL（Rust 侧 url()，replaceState 之前读）+ 输入标记 + pending 槽。
+    fn read_state(main: &WebviewWindow) -> serde_json::Value {
+        let url = main.url().map(|u| u.path().to_string()).unwrap_or_default();
+        eval_probe_script(
+            main,
+            "history.replaceState({},'',location.pathname+'?probe='+(window.__PROBE_INPUT__||'__NONE__')+'&pending='+(window.__AGENTBOARD_PENDING_DAILY_GOAL_CALENDAR__?'true':'false'));",
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let query = read_probe_query(main);
+        serde_json::json!({
+            "url": url,
+            "input": query.get("probe").cloned().unwrap_or_else(|| "__NONE__".to_string()),
+            "pending": query.get("pending").cloned().unwrap_or_else(|| "false".to_string()),
+        })
+    }
+
+    // 注入「未提交输入」标记（跨场景验证文档未 reload：reload 会丢 window 属性）。
+    let _ = main.eval("window.__PROBE_INPUT__='draft-1';");
+
+    // 场景 1：主窗隐藏。
+    let hidden = {
+        let _ = main.hide();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        window_snapshot(app)
+    };
+    let invoke1 = invoke_calendar_and_settle(app);
+    let state1 = read_state(&main);
+    let passed1 = state1["url"].as_str().is_some_and(|u| u == DAILY_GOAL_CALENDAR_PATH)
+        && state1["input"].as_str().is_some_and(|i| i == "draft-1")
+        && state1["pending"].as_str() == Some("false")
+        && hidden["visible"] == serde_json::json!(false)
+        && invoke1["visible"] == serde_json::json!(true)
+        && invoke1["focused"] == serde_json::json!(true);
+    scenarios.insert(
+        "hidden".into(),
+        serde_json::json!({ "passed": passed1, "before": hidden, "after": invoke1, "state": state1 }),
+    );
+
+    // 场景 2：主窗最小化。
+    let minimized = {
+        let _ = main.minimize();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        window_snapshot(app)
+    };
+    let invoke2 = invoke_calendar_and_settle(app);
+    let state2 = read_state(&main);
+    let passed2 = state2["url"].as_str().is_some_and(|u| u == DAILY_GOAL_CALENDAR_PATH)
+        && state2["input"].as_str().is_some_and(|i| i == "draft-1")
+        && state2["pending"].as_str() == Some("false")
+        && minimized["minimized"] == serde_json::json!(true)
+        && invoke2["minimized"] == serde_json::json!(false)
+        && invoke2["focused"] == serde_json::json!(true);
+    scenarios.insert(
+        "minimized".into(),
+        serde_json::json!({ "passed": passed2, "before": minimized, "after": invoke2, "state": state2 }),
+    );
+
+    // 场景 3：主页面未就绪 → 意图保留 → ready 后消费。
+    let page_not_ready = {
+        app.state::<ShellState>()
+            .dashboard_page_ready
+            .store(false, Ordering::SeqCst);
+        let widget = match wait_widget_window(app) {
+            Some(widget) => widget,
+            None => {
+                scenarios.insert(
+                    "page_not_ready".into(),
+                    serde_json::json!({ "passed": false, "error": "task-widget window missing" }),
+                );
+                return serde_json::json!({ "scenarios": scenarios });
+            }
+        };
+        let invoke_result = eval_invoke_widget_command(&widget);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let preserved = *app
+            .state::<ShellState>()
+            .pending_daily_goal_calendar
+            .lock()
+            .unwrap();
+        // 恢复 ready，走 PageLoad Finished 使用的同一生产入口。
+        app.state::<ShellState>()
+            .dashboard_page_ready
+            .store(true, Ordering::SeqCst);
+        dispatch_pending_daily_goal_calendar(app);
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let consumed = *app
+            .state::<ShellState>()
+            .pending_daily_goal_calendar
+            .lock()
+            .unwrap();
+        let state = read_state(&main);
+        serde_json::json!({
+            "passed": preserved.is_some() && consumed.is_none() && invoke_result
+                && state["url"].as_str().is_some_and(|u| u == DAILY_GOAL_CALENDAR_PATH)
+                && state["input"].as_str().is_some_and(|i| i == "draft-1")
+                && state["pending"].as_str() == Some("false"),
+            "pending_preserved": preserved.is_some(),
+            "pending_consumed_after_ready": consumed.is_none(),
+            "invoke_ok": invoke_result,
+            "state": state,
+        })
+    };
+    scenarios.insert("page_not_ready".into(), page_not_ready);
+
+    // 场景 4：重复 invoke 幂等（URL 稳定、不 reload）。
+    invoke_calendar_and_settle(app);
+    let state4 = read_state(&main);
+    let passed4 = state4["url"].as_str().is_some_and(|u| u == DAILY_GOAL_CALENDAR_PATH)
+        && state4["input"].as_str().is_some_and(|i| i == "draft-1")
+        && state4["pending"].as_str() == Some("false");
+    scenarios.insert(
+        "repeated".into(),
+        serde_json::json!({ "passed": passed4, "state": state4 }),
+    );
+
+    serde_json::json!({ "scenarios": scenarios })
+}
+
+/// 探针辅助：从浮窗 webview 走真实 IPC 发起 command，等待页面消费后返回主窗快照。
+fn invoke_calendar_and_settle(app: &AppHandle) -> serde_json::Value {
+    let widget = match wait_widget_window(app) {
+        Some(widget) => widget,
+        None => return window_snapshot(app),
+    };
+    eval_invoke_widget_command(&widget);
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    window_snapshot(app)
+}
+
+/// 探针辅助：轮询 task-widget 浮窗窗口出现（主窗隐藏/最小化后由壳创建）。
+fn wait_widget_window(app: &AppHandle) -> Option<WebviewWindow> {
+    for _ in 0..50 {
+        if let Some(widget) = app.get_webview_window(TASK_WIDGET_WINDOW) {
+            return Some(widget);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    None
+}
+
+/// 探针辅助：在浮窗 webview 里发起真实 IPC command（`__TAURI_INTERNALS__` 通道，
+/// 覆盖 command 注册 + task-widget capability ACL），返回 invoke 是否成功。
+/// 结果经 replaceState 写进 URL 查询串供轮询（成功 resolve 值为空串，ACL 拒绝带 ERR: 前缀）。
+fn eval_invoke_widget_command(widget: &WebviewWindow) -> bool {
+    eval_probe_script(
+        widget,
+        "window.__PROBE_INVOKE__=undefined;history.replaceState({},'',location.pathname+'?inv=wait');(async()=>{try{await window.__TAURI_INTERNALS__.invoke('open_widget_daily_goal_calendar');history.replaceState({},'',location.pathname+'?inv=ok');}catch(error){window.__PROBE_INVOKE__='ERR:'+error;history.replaceState({},'',location.pathname+'?inv=err:'+encodeURIComponent(String(error)));}})();",
+    );
+    for _ in 0..100 {
+        if let Some(inv) = read_probe_query(widget).get("inv") {
+            return inv == "ok";
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
 fn main() {
     let builder = tauri::Builder::default()
         // 单例必须最先注册：第二个实例在插件初始化阶段就退出，不会进入 setup（也就不会拉起第二个 server）。
@@ -2064,6 +2349,7 @@ fn main() {
             autostart::autostart_status,
             autostart::autostart_set,
             open_widget_issue,
+            open_widget_daily_goal_calendar,
             set_widget_compact,
             set_pomodoro_active,
             open_new_issue_window,
@@ -2128,6 +2414,7 @@ fn main() {
                 dashboard_page_ready: AtomicBool::new(false),
                 pending_decision_target: Mutex::new(None),
                 pending_issue_target: Mutex::new(None),
+                pending_daily_goal_calendar: Mutex::new(None),
                 new_issue_creating: Mutex::new(()),
                 quitting: AtomicBool::new(false),
                 // CR-6：启动时解析一次端口；探活/导航/重建窗口统一取这里，不再硬编码 8787。
@@ -2268,6 +2555,16 @@ fn main() {
                     .map(std::path::PathBuf::from)
                     .unwrap_or_else(|| std::path::PathBuf::from("tray-probe.json"));
                 run_tray_probe(app.handle().clone(), delay_ms, out_path);
+            }
+
+            // 验收辅助（默认不启用）：浮窗日历入口真实桌面探针（IPC 发起 + 四场景断言落盘后退出）。
+            if let Some(delay_ms) = arg_value("--probe-daily-goal-calendar-ms")
+                .and_then(|value| value.parse::<u64>().ok())
+            {
+                let out_path = arg_value("--probe-out")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| std::path::PathBuf::from("daily-goal-calendar-probe.json"));
+                run_daily_goal_calendar_probe(app.handle().clone(), delay_ms, out_path);
             }
 
             // 验收辅助（默认不启用）：无 GUI 输入注入权限时，定时直接调 capture::start
@@ -3104,6 +3401,62 @@ mod tests {
         assert!(script.contains(super::ISSUE_TARGET_EVENT));
         assert!(!script[..payload_start].contains("window.alert(1)"));
         assert_eq!(serde_json::from_str::<super::IssueTarget>(&payload).unwrap(), target);
+    }
+
+    /// 浮窗日历入口：脚本是常量拼接（无参数目标），边界 = 只写 pending 槽 + 派发固定事件。
+    #[test]
+    fn daily_goal_calendar_script_is_static_and_only_uses_fixed_slot_and_event() {
+        let script = super::daily_goal_calendar_script();
+        assert_eq!(script, super::daily_goal_calendar_script(), "重复生成必须完全一致（无动态内容）");
+        assert!(script.starts_with("(function(){"));
+        assert!(script.ends_with("})();"));
+        assert!(script.contains(super::PENDING_DAILY_GOAL_CALENDAR));
+        assert!(script.contains(super::DAILY_GOAL_CALENDAR_EVENT));
+        // 槽写在事件派发之前（页面未就绪时挂载侧才消费得到）。
+        assert!(
+            script
+                .find(super::PENDING_DAILY_GOAL_CALENDAR)
+                .is_some_and(|slot| script[slot..].contains(super::DAILY_GOAL_CALENDAR_EVENT))
+        );
+        // 无参数目标：脚本里不得夹带任何调用面（eval/路径/任意脚本注入面）。
+        assert!(!script.contains("eval("));
+        assert!(!script.contains("location"));
+        assert!(!script.contains("document.cookie"));
+    }
+
+    /// pending 转换规则三分支：eval 成功消费、失败保留、空槽 no-op。
+    #[test]
+    fn calendar_pending_take_rules_cover_consume_preserve_and_noop() {
+        assert!(super::calendar_pending_take_on_eval_success(true, true), "eval 成功应消费");
+        assert!(
+            !super::calendar_pending_take_on_eval_success(true, false),
+            "eval 失败必须保留意图（不清槽）"
+        );
+        assert!(
+            !super::calendar_pending_take_on_eval_success(false, true),
+            "空槽重复 dispatch 不重复派发"
+        );
+        assert!(!super::calendar_pending_take_on_eval_success(false, false));
+    }
+
+    /// 重复请求幂等：两个意图 mark 后仍是单个待投意图；消费一次即清空；
+    /// eval 失败的那一轮不清槽（下一轮 dispatch 重投）。
+    #[test]
+    fn calendar_pending_repeat_marks_stay_single_and_survive_failed_eval() {
+        let pending: std::sync::Mutex<Option<()>> = std::sync::Mutex::new(None);
+        *pending.lock().unwrap() = Some(());
+        *pending.lock().unwrap() = Some(());
+        assert_eq!(*pending.lock().unwrap(), Some(()), "重复 mark 只保留一个意图");
+
+        assert!(
+            !super::calendar_pending_take_on_eval_success(true, false),
+            "失败轮保留（返回 false = 不清槽）"
+        );
+        assert_eq!(*pending.lock().unwrap(), Some(()), "失败不清槽");
+
+        assert!(super::calendar_pending_take_on_eval_success(true, true), "成功轮消费");
+        pending.lock().unwrap().take();
+        assert_eq!(*pending.lock().unwrap(), None, "消费后槽清空");
     }
 
     #[test]

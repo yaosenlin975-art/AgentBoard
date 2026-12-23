@@ -4,6 +4,11 @@ description = "允许任务浮窗按工作区和任务 ID 打开原卡"
 commands.allow = ["open_widget_issue"]
 
 [[permission]]
+identifier = "allow-open-widget-daily-goal-calendar"
+description = "允许任务浮窗打开主窗口目标日历"
+commands.allow = ["open_widget_daily_goal_calendar"]
+
+[[permission]]
 identifier = "allow-set-widget-compact"
 description = "允许任务浮窗切换圆环尺寸或按内容调整展开高度"
 commands.allow = ["set_widget_compact"]

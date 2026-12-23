@@ -9,6 +9,7 @@ import { WindowTitleBar } from './components/shell/WindowTitleBar';
 import { Board } from './components/board/Board';
 import { DecisionNotifier } from './components/decisions/DecisionNotifier';
 import { IssueNotifier } from './components/board/IssueNotifier';
+import { DailyGoalCalendarNotifier } from './components/board/DailyGoalCalendarNotifier';
 import { VoiceInputProvider } from './components/voice/useLongPressVoice';
 import { OnboardingTour } from './components/onboarding';
 import { ViewErrorBoundary } from './components/shell/ViewErrorBoundary';
@@ -131,6 +132,8 @@ export default function App() {
             <DecisionNotifier />
             {/* AUTO-3：待验收系统通知点击跳转消费端（无事件时零渲染） */}
             <IssueNotifier />
+            {/* 浮窗日历入口：主窗口消费壳派发的 open-daily-goal-calendar 事件与启动 pending 槽 */}
+            <DailyGoalCalendarNotifier />
             {archived && (
               <p role="status" className="border-b border-hairline bg-surface-raised px-4 py-2 text-sm text-ink-2">
                 工作区已归档。暂停新建和领取任务，已有任务可继续查看和收尾。
