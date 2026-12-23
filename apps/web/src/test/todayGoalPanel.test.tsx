@@ -58,18 +58,6 @@ function seedDailyGoals(entries: DailyGoalEntry[]): void {
   window.localStorage.setItem(DAILY_GOALS_STORAGE_KEY, JSON.stringify(store));
 }
 
-function seedPomodoro(store: Partial<PomodoroStore> = {}): void {
-  const full: PomodoroStore = {
-    version: 1,
-    settings: { ...DEFAULT_SETTINGS },
-    session: null,
-    focusCounts: {},
-    lastCompletedAt: null,
-    ...store,
-  };
-  window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(full));
-}
-
 function readStored(): PomodoroStore {
   return JSON.parse(window.localStorage.getItem(POMODORO_STORAGE_KEY) || '{}') as PomodoroStore;
 }
@@ -175,7 +163,6 @@ function panelProps(overrides: Partial<TodayGoalPanelProps> = {}): TodayGoalPane
     pomodoroCounts: {},
     session: pomodoroSession,
     displaySession: pomodoroSession === null ? null : { ...pomodoroSession, remainingMs: pomodoroSession.remainingMs },
-    remainingMs: pomodoroSession?.remainingMs ?? 0,
     settings: DEFAULT_SETTINGS,
     activePomodoroGoalId: pomodoroSession?.goalId ?? null,
     hasActivePomodoro: pomodoroSession !== null,

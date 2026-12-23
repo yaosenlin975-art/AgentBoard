@@ -36,7 +36,6 @@ export function HomeDailyGoalSection() {
       pomodoroCounts={pomodoro.focusCounts}
       session={pomodoro.session}
       displaySession={pomodoro.displaySession}
-      remainingMs={pomodoro.remainingMs}
       settings={pomodoro.settings}
       activePomodoroGoalId={pomodoro.session?.goalId ?? null}
       hasActivePomodoro={pomodoro.isActive}

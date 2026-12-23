@@ -71,7 +71,6 @@ function makeProps(overrides: Partial<TodayGoalPanelProps> = {}): TodayGoalPanel
     onReorder: () => {},
     session: null,
     displaySession: null,
-    remainingMs: 0,
     settings: DEFAULT_SETTINGS,
     onStartFocus: () => {},
     onToggleFocus: () => {},
@@ -200,7 +199,6 @@ describe('共享面板跨端集成（b3582e23）', () => {
           displaySession={session({ goalId: 'a', goalText: '目标 a' })}
           activePomodoroGoalId="a"
           hasActivePomodoro
-          remainingMs={60_000}
         />,
       );
     });
@@ -215,7 +213,6 @@ describe('共享面板跨端集成（b3582e23）', () => {
           {...props}
           session={session({ phase: 'shortBreak', status: 'running' })}
           displaySession={session({ phase: 'shortBreak', status: 'running' })}
-          remainingMs={30_000}
         />,
       );
     });

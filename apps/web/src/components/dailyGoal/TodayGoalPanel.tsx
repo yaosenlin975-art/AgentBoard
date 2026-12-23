@@ -39,7 +39,6 @@ export interface TodayGoalPanelProps {
   session: PomodoroSession | null;
   /** 宿主 hook 已按 now 派生的会话；休息相位显示已过时间。 */
   displaySession: PomodoroSession | null;
-  remainingMs: number;
   settings: PomodoroSettings;
   /** 活动会话目标行：从可见列表排除（DailyGoalList §4）。 */
   activePomodoroGoalId?: string | null;
@@ -107,7 +106,6 @@ export function TodayGoalPanel({
   pomodoroCounts,
   session,
   displaySession,
-  remainingMs,
   settings,
   activePomodoroGoalId = null,
   hasActivePomodoro = false,
