@@ -1,6 +1,6 @@
 ---
 name: writing-task
-description: 把已批准的需求/设计拆成有序的 AgentBoard 任务卡（验收标准、依赖、父子层级、落板顺序）。触发词：拆卡、建卡、写任务、任务树、依赖、验收标准、writing-task。不适用：单步小改、需求未批准（先 brainstorming）或只需执行已派卡（用 executing-task）。
+description: 把已批准的需求/设计拆成有序的 AgentBoard 任务卡（验收标准、依赖、父子层级、落板顺序）。触发词：拆卡、建卡、写任务、任务树、依赖、验收标准、writing-task。主动触发：用户要求实现功能或修复缺陷，且改动涉及多个文件或多个步骤时，即使用户没有说拆卡，也要用本技能。不适用：单步小改、需求未批准（先 brainstorming）或只需执行已派卡（用 executing-task）。
 ---
 
 # Writing Task
@@ -56,7 +56,18 @@ Read the AgentBoard operating guide before preparing board work. 该文档的定
     - **卡面写到的每个数字后面各附一行复算命令**（耗时、条数、比例、行数、通过数）。看板计数类优先写成 `kb stats --workspace <id>` 可复算的一项（OPT-11：一条命令给五状态 + 未完成无主 + 被阻塞，agent-v1 输出工作区 id 与这些计数）；需要逐状态精确计数时显式读取 raw JSON，如 `待规划 32 条 —— 复算：kb list-tasks --workspace <id> --status 待规划 --raw-json | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8').replace(/^\uFEFF/, '')).items.length"`；执行侧与收尾回报按同一命令重算，不引用他人转述的数字，也不得照抄卡面旧数字。
    - 若该 issue 改动运行时语义（异常处理、返回值语义、调用契约）：卡面必须先列**影响面扫描清单**再写实现步骤——① 全部调用点（`grep -rn <符号/命令> apps packages packages/cli/src/commands`）、② 现有断言与用例（`kb` 之外的测试目录同样扫）、③ 验收探针怎么打（真实请求 / 真实退出码 / 真实 stderr 文案）。列不出清单就先把扫描单独成步，不得凭印象落卡。
    - 若该 issue 涉及其他工作区：单独标注「跨工作区步骤（需用户授权）」，写明目标工作区 id/path 与影响面，不混进常规步骤。
-5. Self-review against this fixed checklist: (a) every issue states ≥1 observable acceptance line; (b) every prerequisite is recorded as a structured edge (`kb dep add`) and verified with `kb dep ls`; (c) no issue trips a 拆分子任务 threshold without an explicit parent/child split; (d) cross-workspace steps sit under 「跨工作区步骤（需用户授权）」, not in normal steps; (e) every number on the card carries its own rerun command and every runtime-semantics card carries the 影响面扫描清单 (调用点 / 断言 / 探针). Keep implementation choices open where the spec does not decide them.
+   - 可派工卡三问：改哪些文件（确切路径）、第一步改什么、怎么判断改完了（可复算验收）；父卡豁免。
+5. Self-review against this fixed checklist: (a) every issue states ≥1 observable acceptance line; (b) every prerequisite is recorded as a structured edge (`kb dep add`) and verified with `kb dep ls`; (c) no issue trips a 拆分子任务 threshold without an explicit parent/child split; (d) cross-workspace steps sit under 「跨工作区步骤（需用户授权）」, not in normal steps; (e) every number on the card carries its own rerun command and every runtime-semantics card carries the 影响面扫描清单 (调用点 / 断言 / 探针); (f) every issue that will be dispatched answers the 可派工卡三问（改哪些文件 / 第一步改什么 / 怎么判断改完了），父卡豁免. Keep implementation choices open where the spec does not decide them.
+
+## 可派工卡三问（强制）
+
+每张要派给执行子代理的卡，卡面必须答全三个问题：改哪些文件、第一步改什么、怎么判断改完了。父卡只承载汇总与顺序，可豁免。任何一问答不出，就不得派工；先补设计或先拆卡，不把「到时候再看」留在卡面。
+
+1. **改哪些文件**：写确切路径（相对工作区根），不写「相关模块」。
+2. **第一步改什么**：写第一个可动手的改动，执行侧据此开工。
+3. **怎么判断改完了**：写可复算的验收命令或可观察结果，不写「功能正常」。
+
+三问同时是第 4 步的准备项与第 5 步的自检项：准备时答一遍，自检时再查一遍，卡面缺任一项视为计划未完成。
 
 ## 拆分子任务（强制）
 
