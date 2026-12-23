@@ -11,7 +11,9 @@
  * 拖动后的 click 被吞掉不展开；短按仍是普通单击展开。
  * pointerup / pointercancel / lostpointercapture 清理待拖拽状态。
  *
- * 卡 de597d29：番茄钟活动时收起态切换为胶囊（设计 §9.3），展开态顶部加番茄条（§9.4）。
+ * 卡 c5f98ee0：展开内容只挂载共享 `TodayGoalPanel`（与首页同一份卡 DOM），
+ * 浮窗自建的 dg-head/count/list 与 idle 专属下拉启动条全部移除；
+ * 外壳保留独立工具条与「收起为胶囊」按钮（位于滚动区外、始终可见）。
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -19,12 +21,12 @@ import type { Issue, Workspace, WorkspaceStatus } from '@agentboard/shared';
 import { api } from '../../api/client';
 import { listIssues } from '../../api/endpoints';
 import { useWsEvents } from '../../api/useWsEvents';
-import { entriesForDate, useLocalToday } from '../../lib/dailyGoal';
+import { useLocalToday } from '../../lib/dailyGoal';
 import { pillWidthFor, badgeText, pillRightText, pillTimerIconMode, pillTimerLabel } from '../../lib/pomodoro';
+import { DEFAULT_SETTINGS } from '../../lib/pomodoro';
 import { fallbackStatuses, statusesKey } from '../../lib/workspaceStatuses';
-import { DailyGoalList } from '../dailyGoal/DailyGoalList';
+import { TodayGoalPanel } from '../dailyGoal/TodayGoalPanel';
 import { useDailyGoals } from '../dailyGoal/useDailyGoals';
-import { PomodoroFocusBlock } from '../pomodoro/PomodoroFocusBlock';
 import { consumePomodoroNotice } from '../pomodoro/notifyPhase';
 import { useHoldGesture } from '../pomodoro/useHoldGesture';
 import { usePomodoro } from '../pomodoro/usePomodoro';
@@ -60,7 +62,6 @@ export function TaskWidgetWindow() {
   useWsEvents();
   const today = useLocalToday();
   const dailyGoals = useDailyGoals(today);
-  const goalCount = entriesForDate(dailyGoals.store.entries, today).length;
   const pomodoro = usePomodoro();
   // displaySession 的 remainingMs 由 hook 按 now 派生；直接读 session 会停在启动时写盘的旧值。
   const session = pomodoro.displaySession;
@@ -96,7 +97,6 @@ export function TaskWidgetWindow() {
   const [expanded, setExpanded] = useState(false);
   const [inside, setInside] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
-  const [stripGoalId, setStripGoalId] = useState('');
   const focusPanel = useRef(false);
   const ring = useRef<HTMLButtonElement>(null);
   const pillOpen = useRef<HTMLButtonElement>(null);
@@ -205,8 +205,8 @@ export function TaskWidgetWindow() {
     || statusQueries.some((query) => query.isPending);
   const hasError = workspacesQuery.isError || issueQueries.some((query) => query.isError)
     || statusQueries.some((query) => query.isError);
-  const visibleGoals = entriesForDate(dailyGoals.store.entries, today).filter((entry) => !entry.done);
-  const stripGoal = visibleGoals.find((entry) => entry.id === stripGoalId) ?? null;
+
+  // 卡 c5f98ee0：圆环单击动作与首页宿主同一套规则（toggle/continue/startNext）。
 
   // 卡 de597d29：任务浮窗先推进相位时按 §11.1 发通知 / 跨窗 toast（otherWindow 面）。
   useEffect(() => {
@@ -300,6 +300,18 @@ export function TaskWidgetWindow() {
 
   const openIssue = (issue: Issue): void => {
     invokeWidget('open_widget_issue', { workspaceId: issue.workspace_id, issueId: issue.id });
+  };
+
+  const handleToggleFocus = (): void => {
+    const action = pomodoro.timerAction;
+    if (action === 'toggle') {
+      if (pomodoro.isPaused) pomodoro.resume();
+      else pomodoro.pause();
+    } else if (action === 'continue') {
+      pomodoro.resume();
+    } else {
+      pomodoro.startNextFocus();
+    }
   };
 
   const onExpandClick = (event: React.MouseEvent<HTMLButtonElement>): void => {
@@ -488,124 +500,79 @@ export function TaskWidgetWindow() {
           if (!event.currentTarget.contains(event.relatedTarget)) setKeyboard(false);
         }}
       >
-        <div ref={content} className="grid gap-3 p-3" data-testid="task-widget-content" data-active={session !== null ? 'true' : 'false'}>
-          {session === null && (
-            <section
-              data-testid="pomodoro-strip"
-              aria-label="番茄钟"
-              className="task-widget-panel-section pomodoro-strip select-text"
+        <div className="task-widget-shell">
+          {/* 卡 c5f98ee0：外壳工具条在滚动区外、始终可见，不遮挡共享头部。 */}
+          <div className="task-widget-toolbar">
+            <button
+              type="button"
+              data-testid="task-widget-collapse"
+              data-act="collapse"
+              aria-label="收起为胶囊"
+              title="收起为胶囊"
+              className="task-widget-collapse"
+              onClick={() => {
+                setKeyboard(false);
+                setExpanded(false);
+              }}
             >
-              <select
-                data-testid="pomodoro-strip-goal"
-                aria-label="选择专注目标"
-                className="pomodoro-strip-select"
-                value={stripGoal === null ? '' : stripGoal.id}
-                onChange={(event) => setStripGoalId(event.target.value)}
-              >
-                <option value="">未选择</option>
-                {visibleGoals.map((entry) => (
-                  <option key={entry.id} value={entry.id}>{entry.text}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                data-testid="pomodoro-strip-start"
-                className="pomodoro-strip-button"
-                disabled={stripGoal === null}
-                onClick={() => {
-                  if (stripGoal === null) return;
-                  pomodoro.startFocus({ id: stripGoal.id, text: stripGoal.text, done: stripGoal.done });
-                }}
-              >
-                开始专注
-              </button>
-            </section>
-          )}
-          <section
-            data-testid="task-widget-daily-goal"
-            aria-label="今日目标"
-            className="task-widget-panel-section select-text rounded-xl border border-hairline bg-surface-card p-3"
-          >
-            <div className="dg-head">
-              <h2 data-tauri-drag-region="deep" className="dg-head-title m-0 text-xs font-semibold text-ink">
-                今日目标
-                <span data-testid="task-widget-daily-goal-count" className="dg-count">{goalCount}</span>
-              </h2>
-              <button
-                type="button"
-                data-testid="task-widget-collapse"
-                data-act="collapse"
-                aria-label="收起为胶囊"
-                title="收起为胶囊"
-                className="task-widget-collapse dg-collapse"
-                onClick={() => {
-                  setKeyboard(false);
-                  setExpanded(false);
-                }}
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 5h16" />
-                  <path d="M4 12h10" />
-                  <path d="M4 19h16" />
-                  <path d="M17 9.5l3 2.5-3 2.5" />
-                </svg>
-              </button>
-            </div>
-            {session !== null && (
-              <PomodoroFocusBlock
-                session={session}
-                remainingMs={pomodoro.remainingMs}
-                settings={pomodoro.settings}
-                scope="panel"
-                onToggle={togglePomodoro}
-                onStop={() => pomodoro.stop()}
-              />
-            )}
-            <DailyGoalList
-              entries={dailyGoals.store.entries}
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 5h16" />
+                <path d="M4 12h10" />
+                <path d="M4 19h16" />
+                <path d="M17 9.5l3 2.5-3 2.5" />
+              </svg>
+            </button>
+          </div>
+          <div ref={content} className="task-widget-content grid gap-3 p-3" data-testid="task-widget-content" data-active={session !== null ? 'true' : 'false'}>
+            <TodayGoalPanel
+              scope="panel"
               viewDate={today}
+              today={today}
+              entries={dailyGoals.store.entries}
               onAdd={(text) => dailyGoals.add(text, today)}
               onToggle={(id) => dailyGoals.toggle(id, today)}
               onEditText={dailyGoals.setText}
               onRemove={dailyGoals.remove}
               onReorder={dailyGoals.reorder}
               pomodoroCounts={pomodoro.focusCounts}
-              today={today}
-              activePomodoroGoalId={session?.goalId ?? null}
+              session={pomodoro.session}
+              displaySession={pomodoro.displaySession}
+              remainingMs={pomodoro.remainingMs}
+              settings={pomodoro.settings}
+              activePomodoroGoalId={pomodoro.session?.goalId ?? null}
               hasActivePomodoro={pomodoro.isActive}
-              onStartPomodoro={(entry) => {
-                if (entry.done) return;
-                if (pomodoro.isActive && session?.goalId === entry.id) return;
-                pomodoro.startFocus({ id: entry.id, text: entry.text, done: entry.done });
-              }}
-              homeActionIcons
-              compact
+              onStartFocus={(goal) => pomodoro.startFocus({ id: goal.id, text: goal.text, done: goal.done === true })}
+              onToggleFocus={handleToggleFocus}
+              onStopFocus={() => pomodoro.stop()}
+              onOpenCalendar={() => invokeWidget('open_widget_daily_goal_calendar', {})}
+              onUpdateSettings={(patch) => pomodoro.updateSettings(patch)}
+              onResetSettings={() => pomodoro.updateSettings({ ...DEFAULT_SETTINGS })}
             />
-          </section>
-          {isLoading && count === 0 && <p role="status" className="m-0 py-3 text-center text-ink-3">正在加载任务…</p>}
-          {!isLoading && count === 0 && <p data-tauri-drag-region="deep" className="m-0 py-3 text-center text-[13px] text-ink-3">暂无已领取的进行中任务</p>}
-          {groups.map(({ workspace, issues }) => (
-            <section key={workspace.id} data-testid="task-widget-group" className="grid min-w-0 gap-2">
-              <h2 data-tauri-drag-region="deep" className="m-0 select-none text-xs font-medium text-ink-2">{workspace.name}</h2>
-              <div className="grid min-w-0 gap-1">
-                {issues.map((issue) => (
-                  <button
-                    key={issue.id}
-                    type="button"
-                    data-testid={`task-widget-issue-${issue.id}`}
-                    aria-label={`${issue.title}，负责人 ${issue.claimed_by}`}
-                    className="flex min-h-11 w-full items-center justify-between gap-2.5 rounded-xl border border-hairline px-[9px] py-[7px] text-left text-ink hover:border-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                    style={{ backgroundColor: 'color-mix(in srgb, var(--ab-card) 58%, transparent)' }}
-                    onClick={() => openIssue(issue)}
-                  >
-                    <span className="min-w-0 [overflow-wrap:anywhere] font-medium">{issue.title}</span>
-                    <span className="max-w-[40%] truncate rounded-[2px] bg-surface-raised px-[5px] py-px text-xs text-ink-2">{issue.claimed_by}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          ))}
-          {hasError && <p role="alert" className="m-0 text-xs text-ink-2">部分工作区任务暂时无法加载</p>}
+            {isLoading && count === 0 && <p role="status" className="m-0 py-3 text-center text-ink-3">正在加载任务…</p>}
+            {!isLoading && count === 0 && <p data-tauri-drag-region="deep" className="m-0 py-3 text-center text-[13px] text-ink-3">暂无已领取的进行中任务</p>}
+            {groups.map(({ workspace, issues }) => (
+              <section key={workspace.id} data-testid="task-widget-group" className="grid min-w-0 gap-2">
+                <h2 data-tauri-drag-region="deep" className="m-0 select-none text-xs font-medium text-ink-2">{workspace.name}</h2>
+                <div className="grid min-w-0 gap-1">
+                  {issues.map((issue) => (
+                    <button
+                      key={issue.id}
+                      type="button"
+                      data-testid={`task-widget-issue-${issue.id}`}
+                      aria-label={`${issue.title}，负责人 ${issue.claimed_by}`}
+                      className="flex min-h-11 w-full items-center justify-between gap-2.5 rounded-xl border border-hairline px-[9px] py-[7px] text-left text-ink hover:border-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      style={{ backgroundColor: 'color-mix(in srgb, var(--ab-card) 58%, transparent)' }}
+                      onClick={() => openIssue(issue)}
+                    >
+                      <span className="min-w-0 [overflow-wrap:anywhere] font-medium">{issue.title}</span>
+                      <span className="max-w-[40%] truncate rounded-[2px] bg-surface-raised px-[5px] py-px text-xs text-ink-2">{issue.claimed_by}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+            {hasError && <p role="alert" className="m-0 text-xs text-ink-2">部分工作区任务暂时无法加载</p>}
+          </div>
         </div>
       </section>
     </main>

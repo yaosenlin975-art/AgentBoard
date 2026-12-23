@@ -22,7 +22,8 @@
   width: 100%;
   height: 100%;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--ab-page) 92%, transparent);
+  /* 卡 c5f98ee0：展开底板不透明，与首页页面底色一致。 */
+  background: var(--ab-page);
   box-shadow: inset 0 0 0 1px var(--ab-hairline);
 }
 
@@ -61,15 +62,35 @@
   inset: 0 auto 0 0;
   width: 400px;
   overflow: hidden;
-  scrollbar-gutter: stable;
   opacity: 0;
   transition: opacity var(--widget-motion) ease;
 }
 
 .task-widget[data-expanded='true'] .task-widget-panel {
   pointer-events: auto;
-  overflow: auto;
   opacity: 1;
+}
+
+/* 卡 c5f98ee0：外壳工具条在滚动区外、始终可见；滚动只发生在内容区。 */
+.task-widget-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.task-widget-toolbar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 8px 0;
+}
+
+.task-widget-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .task-widget[data-expanded='true'] .task-widget-ring {
@@ -292,93 +313,25 @@
   transition: none;
 }
 
-/* 面板分区：原型 .tw-panel-section；活动会话无 idle 启动条时首个分区去掉残留分隔，idle 首个 section 保留分隔。 */
-.task-widget-panel-section {
-  border-top: 1px solid var(--ab-hairline);
-  padding-top: 8px;
-}
-
-.task-widget-content[data-active='true'] > .task-widget-panel-section:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-
-/* 今日目标头部：折叠按钮下移到此行靠右（卡 84cf8452，原型 .dg-head）。 */
-.dg-head {
+.task-widget-collapse {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.dg-head-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.dg-count {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 2px;
-  border-radius: 999px;
-  padding: 0 6px;
-  background: var(--ab-raised);
-  color: var(--ab-ink-2);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.dg-collapse {
-  margin-left: auto;
-}
-
-/* 展开态 idle 启动条（活动会话不渲染，仅 idle 保留）。 */
-.pomodoro-strip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--ab-hairline);
-  border-radius: 8px;
-  background: var(--ab-card);
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.pomodoro-strip-button {
-  flex: none;
-  padding: 2px 8px;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ab-accent) 14%, transparent);
-  color: inherit;
-  font: inherit;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ab-ink-2);
   cursor: pointer;
 }
 
-.pomodoro-strip-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ab-accent) 24%, transparent);
+.task-widget-collapse:hover {
+  background: var(--ab-raised);
+  color: var(--ab-ink);
 }
 
-.pomodoro-strip-button:focus-visible,
-.pomodoro-strip-select:focus-visible {
+.task-widget-collapse:focus-visible {
   outline: 2px solid var(--ab-accent);
   outline-offset: 1px;
-}
-
-.pomodoro-strip-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.pomodoro-strip-select {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 2px 6px;
-  border: 1px solid var(--ab-hairline);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
 }
