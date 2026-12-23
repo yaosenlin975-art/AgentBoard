@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generated_at": "2026-12-20T09:41:47.215Z",
+ "generated_at": "2026-12-23T13:19:05.614Z",
  "files": {
   "agent-skill-context-budget.md": {
    "mtimeMs": 1795945844773.0544,
@@ -165,6 +165,10 @@
   "task-fetch-convergence.md": {
    "mtimeMs": 1795945844793.9456,
    "size": 13711
+  },
+  "task-granularity-and-start-gate.md": {
+   "mtimeMs": 1798031945611.8728,
+   "size": 13260
   },
   "trial-power-user-critic-20261209.md": {
    "mtimeMs": 1796821103473.4326,
@@ -3167,6 +3171,78 @@
     "change_note": ""
    },
    "body_md": "# 任务取数收敛：agent 默认不再拉整区全量\n\n- status: proposed\n- date: 2026-11-24\n- card: 0973c3b0-2d51-4b57-9dee-c633575dae7d（父卡）｜子卡 520c5ac9 / 9990c1e1 / 7f06a288 / 4e33a9ba / b8630a2c / fab43112\n- supersedes: 无（延续 `agent-token-efficient-workflow` 的「精简默认」路线，不重复其结论）\n\n## 1. 问题与需求\n\n现象：agent 调用看板取任务时习惯「把当前工作区所有任务一次拉出来」，而不是只取未完成。\n\n实测定性（工作区 `e41eb0fb-c367-43cf-a99d-6dc5239a5694`，966 张卡：待规划 3 / 进行中 0 / 待验收 77 / 已关闭 874 / 已废弃 12）：\n\n| 入口 | 向服务端取数 | 交付给 agent |\n| --- | --- | --- |\n| `kb list-tasks` | 80 行 / 17.1 KB | 12.9 KB |\n| `kb list-tasks --status 待规划` | 966 行 / 646 KB | 3 行 / 409 B |\n| `kb list-tasks --tree` | 966 行 / 646 KB | 183 KB |\n| `kb list-tasks --all-status --full --json` | 966 行 / 950 KB | 2.62 MB |\n| `kb next` | 966 行 / 2.36 MB | 3 张卡 |\n| `kb stats` | 966 行 / 64.7 KB | 425 B |\n| `kb show <父卡>` | 966 行 / 2.36 MB | 1 张卡 |\n| MCP `list_tasks` 缺省（每页 50） | 50 行 / 35 KB × 20 页 | 首页 44 已关闭 + 6 待验收，待规划出现在第 16 行 |\n| MCP `next_tasks` | 966 行 / 2.36 MB + N 次依赖请求 | 同 `kb next` |\n\n对照：服务端 `GET /api/issues?status=待规划&fields=…` 实测 3 行 / 605 B / 4 ms，比 CLI 现路径小 1068 倍。\n\n根因（七条，均有代码位置）：\n\n1. `packages/cli/src/commands/listTasks.ts:292` 收敛条件为 `allStatus !== true && status === undefined && tree !== true`；给 `--status` 即 `filterQuery` 变空（:348），拉整区再本地 `.filter()`（:352）。服务端 `status=` 能力从未被调用。\n2. `--tree` 无条件全量（:138 `readWorkspaceTree` 调 `readWorkspaceIssues` 不传 filterQuery，:168 本地筛）。\n3. `--help`（`packages/cli/src/index.ts:187`）与 skill 速查只讲工作区不收敛；收敛提示只写 stderr 且只在真正收敛分支打印。\n4. `skills/swing-dev/SKILL.md:76` 明确教 `--all-status --full --json` 找在飞卡，单次 2.62 MB。\n5. MCP `list_tasks`（`apps/mcp/src/tools/tasks.ts:223-237`）无 `kinds` / `unclaimed` / `unfinished`，分页走 `ORDER BY i.id ASC`（`apps/server/src/db/repos/issue.ts:394`），首页 0 张待规划。\n6. 窄命令取数同样全量：`packages/cli/src/commands/next.ts:51`、`apps/mcp/src/tools/boardViews.ts:50`（无 kinds / 无 fields）、`packages/cli/src/commands/show.ts:80`（父卡子卡统计拉整区）、`packages/cli/src/commands/stats.ts:29`（整区 3 列投影 64.7 KB）。\n7. 缺省收敛集合含 `review`，本区 80 行里 77 行是待验收——对「我该干什么」无用，正确入口是 `kb next`；两个命令的分工没有写在任何入口。\n\n需求：\n\n- agent 侧默认取数只覆盖「当前要决策的行」，精确查询的代价必须随命中数下降，而不是随整区规模上升。\n- 不改变任何命令的**输出格式**与退出码；改动只发生在取数路径。\n- 保留可自证的体量证据，防止后续反弹。\n\n## 2. 方案比较\n\n| 方案 | 做法 | 取舍 | 结论 |\n| --- | --- | --- | --- |\n| A 只改文档 | 在 skill 里要求「别拉全量」 | 零代码；命令本身仍教全量，agent 照做仍付 646 KB～2.36 MB | 否决（不解决根因） |\n| B 服务端过滤 + 窄命令投影 | `--status` 走 `status=`；`next` / `stats` / `show` 加 `kinds` + `fields`；MCP `list_tasks` 补收敛参数 | 改动集中在取数层，输出逐字不变；复用既有 query 参数（`status` / `kinds` / `unclaimed` / `fields`），无新端点、无新依赖、无迁移 | **采用** |\n| C 全局改分页排序为 `sort_order,created_at,id` | 让 MCP 首页更「有用」 | 破坏既有契约（`Docs/api.md` 写「分页模式 id 升序」，`apps/server/test/pagination.test.ts` 断言 id 序，web 分页消费方按 id 序去重） | 否决（收益可由 B 的 `kinds` + `unclaimed` 拿到：收敛后首页 50 行内含待规划，实测第 16 行；真正的「找活」入口是 `next_tasks`） |\n| D 新增 `children_by_status` 投影替换 `show` 的整区请求 | 服务端少一次整区读 | 需要改 `GET /api/issues/:id` 响应契约与 CLI/MCP/web 三处消费 | 暂缓（B 的 `kinds` + `fields` 已把 2.36 MB 降到 8.2 KB，够用；等有第二个消费方再议） |\n\n开源选型：本改动只调整既有 REST 查询参数的使用方，不引入第三方库、不新增依赖，故不做库对比。\n\n## 3. 接口设计（只新增调用方式，不改契约）\n\n已存在的服务端参数，本轮第一次被 CLI / MCP 使用：\n\n| 参数 | 语义（既有） | 本轮使用方 |\n| --- | --- | --- |\n| `status=<状态名>` | 该工作区已定义任意状态名；分页与非分页都生效（`apps/server/src/api/routes/issueRoutes.ts:374,390`） | `kb list-tasks --status`（平铺 + 树） |\n| `kinds=open,started,review,blocked` | kind 白名单，比对状态字典（`issueRoutes.ts:141-152`） | `kb next`、`kb stats`、`kb show` 父卡、MCP `next_tasks` / `workspace_stats` / `list_tasks` |\n| `unclaimed=1` | `claimed_by IS NULL`（`issueRoutes.ts:155-160`） | MCP `list_tasks` 缺省 |\n| `fields=<白名单>` | 字段投影，未请求 `description` 时响应不含正文（`issueRoutes.ts:376-381`） | 上述全部 |\n\nCLI 侧口径（新增，写进 `--help`）：\n\n- `kb list-tasks`：缺省 = 当前工作区 · 未完成无主（不变）。\n- `kb list-tasks --status X`：服务端过滤 `status=X`，**不叠加** `unclaimed` / `kinds`（显式状态必须给出该状态全貌，含他人占用）。\n- `kb list-tasks --tree --status X`：两段式——① `status=X` 取命中行；② 对命中行缺的祖先 id 逐个 `GET /api/issues/:id?workspace_id=` 补链；任一步失败回落一次整区全量（输出与改前逐行一致）。\n- `kb list-tasks --all-status` / `--tree` / `--all`：保留全量路径，但 stderr 增一行成本提示（实测行数），提示精确查询的下一步。\n\nMCP 侧（新增可选参数，缺省即收敛）：\n\n- `list_tasks`：新增 `unfinished`（默认 `true`）、`kinds`、`unclaimed`、`all_status`（`true` 恢复旧全量）。缺省请求 = `kinds=open,started,review,blocked&unclaimed=1`。\n- `next_tasks` / `workspace_stats`：取数改带 `kinds` + `fields`，返回结构不变。\n\n## 4. 关键流程\n\n平铺 `--status`：\n```\nkb list-tasks --status 待规划\n  → GET /api/issues?workspace=<id>&status=待规划&fields=<LIST_TASK_FIELDS>\n  → 3 行 / 605 B → 渲染\n  （旧服务端 400/404 → 回落整区 + 本地 .filter()，输出不变）\n```\n\n树 `--status` 两段式：\n```\n① GET /api/issues?workspace=<id>&status=待规划&fields=<LIST_TASK_FIELDS>   → 命中集\n② 对命中集缺失的祖先 id → GET /api/issues/<id>?workspace_id=<id>          → 补链\n③ 仍缺祖先（脏数据/跨库）→ 整区回落一次，行为同改前\n```\n\nstats：\n```\nGET /api/issues/counts?workspace_ids=<id>                       → 五状态计数 + total（150 B）\nGET /api/issues?workspace=<id>&kinds=open,started,review,blocked\n    &fields=status,claimed_by,blocked_by_open_count             → unclaimed_open / blocked_open（5.4 KB）\n（counts 端点 404 → 回落单次整区 3 列投影，与改前口径一致）\n```\n\n## 5. 数据结构\n\n不改任何表、任何响应结构、任何 CLI JSON 字段。改动只影响「发起哪条查询、带哪些 query 参数」。\n\n## 6. 验收与证伪\n\n- 体量：`--status 待规划` 服务端回包 ≤ 2 KB；`kb next` ≤ 60 KB；`kb stats` ≤ 10 KB；`kb show <父卡>` ≤ 12 KB；MCP `list_tasks` 缺省首页含待规划且首屏 ≤ 40 KB。\n- 一致性：上述命令的输出在改前改后逐字相同（除 stderr 新增成本提示行）。\n- 变异：去掉 C1 的 `status=` 参数 → 对应体量用例必须红。\n- 旧服务端兼容：`fields` / `kinds` / `counts` 返回 400/404 时回落一次，输出不变。\n\n## 6.1 kb next 选取口径变更（FETCHC-6，用户 2026-11-24 指定）\n\nkb next / MCP \next_tasks 从「待规划 · 无主 · 前置全解除」扩为「**待规划 或 进行中(无主)** · 前置全解除」：\n\n- 进行中且 claimed_by 为空 = worker 掉线遗留卡，skills/swing-dev/SKILL.md:65 已把它定性为可续做卡；此前 \next 看不到，只能靠 --all-status 全量扫描发现。\n- 排序：进行中在前、待规划在后（续做的上下文切换成本低于新开）；组内保持服务端顺序，不 sort。\n- 不改 NextItem 结构、不改 --json 信封；摘要行改为给分组计数（续做 x / 新开 y）。\n- 服务端 claim 已允许「进行中 + 无人占用」（\u0007pps/server/src/services/claim.ts:194），无需改服务端。\n- 待验收不纳入（等人验收不是可派活）。\n\n\n## 6.2 实际接口口径\n\n- 按决策 abe9b253 保留 kb next 原有同标签结果。只排除内置「已关闭」，已废弃及自定义终态仍参与。\n- CLI 读取状态字典。只有内置「已关闭」属于 done 时，按其余 kind 读取七字段投影。存在自定义 done、状态字典不可用或筛选参数被拒时回退整区投影。旧服务端拒绝投影参数时回退原请求。\n- CLI 待规划列表体量门槛仍待达成。FETCHC-5 待真实数据验收，父卡在子卡关闭并复算后验收。\n\n## 7. 文件所有权（避免同文件双 owner）\n\n- `packages/cli/src/commands/listTasks.ts`：C1（取数）+ C3（导出 `LIST_TASK_FIELDS`、stderr 成本提示）；C4 不碰此文件。\n- `apps/mcp/src/**`：仅 C2。\n- `packages/cli/src/commands/{stats,show}.ts`：仅 C3。`next.ts` 的请求 URL 一行归 C3，其余（选取口径、摘要文案）归 C6，两卡串行。\n- `packages/cli/src/index.ts`、`README.md`、`Docs/api.md`、`skills/**`：仅 C4。\n- 新增测试文件：C5。\n\n## 8. 坑与约束\n\n- `--status` 不能叠加 `unclaimed`：否则 `--status 进行中` 恒空（卡都被占着），agent 会误判「没人干活」。\n- 树模式过滤必须补祖先，否则层级路径断裂；`readWorkspaceTree` 的 `visibleIds` 依赖完整 `issueById`，补链缺失会静默丢行。\n- `show` 父卡三态计数只统计未完成三态，用 `kinds` 过滤不会丢被统计的行；但 `children_total` / `children_closed` 仍以详情投影为准，不得由过滤结果反推。\n- `stats` 的已关闭 / 已废弃计数不能由 `kinds=open,…` 集合推出，必须走 counts 端点或保留整区读。\n- pnpm 在本机 `--filter … exec` 会触发 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`；直接跑 `packages/cli/node_modules/.bin/vitest run`。\n## 6.3 待规划列表紧凑响应\n\n决策 d0cb0dbe rev1 采用可选紧凑响应。非分页 GET /api/issues 同时指定 status、fields、format=compact 时返回 {\"fields\":[列名],\"rows\":[[列值]]}。列名顺序沿用字段投影，空列表仍返回字段。普通数组、分页信封与回滚开关维持原行为。CLI 先请求紧凑格式，识别旧服务的数组响应；服务不接受时重试原投影并沿用已有 status 回退。状态过滤、树祖先、字段顺序和 CLI 输出保持。真实待规划数据按未压缩的 HTTP 响应体测量 2000 B 门槛。\n"
+  },
+  {
+   "fileName": "task-granularity-and-start-gate.md",
+   "meta": {
+    "id": "d1c4402e-3c5e-4d34-a873-618130bcae06",
+    "slug": "task-granularity-and-start-gate",
+    "title": "拆卡粒度与开工门槛设计",
+    "revision": 3,
+    "scope": "workspace",
+    "workspace_id": "e41eb0fb-c367-43cf-a99d-6dc5239a5694",
+    "status": "active",
+    "domain": "knowledge",
+    "category": "design",
+    "landed": "landed",
+    "sources": [
+     {
+      "source_id": "design-doc",
+      "source_type": "file",
+      "locator": "D:\\WorkSpaces\\任务看板\\Docs\\design-task-granularity-and-start-gate.md",
+      "captured_at": 1798031321976,
+      "content_hash": "095255408b68ef8719d7ea4bfc3ed5ec86c7f411d17e76e39a208513105d7a26"
+     },
+     {
+      "source_id": "writing-task-skill",
+      "source_type": "file",
+      "locator": "D:\\WorkSpaces\\任务看板\\skills\\writing-task\\SKILL.md",
+      "captured_at": 1798031321976,
+      "content_hash": "2fd2f1b765e0517a3c973965e69825975e6e906101839ac422e73660937b0583"
+     },
+     {
+      "source_id": "executing-task-skill",
+      "source_type": "file",
+      "locator": "D:\\WorkSpaces\\任务看板\\skills\\executing-task\\SKILL.md",
+      "captured_at": 1798031321976,
+      "content_hash": "7411465cbd74bbae441b80af9011fd5237f72221ec6eb7fc1a5f71a7bb28b97f"
+     },
+     {
+      "source_id": "user-report",
+      "source_type": "agent",
+      "locator": "pi-d4281c48",
+      "captured_at": 1798031321976,
+      "content_hash": "11a124b0aa487aa6dc1fc80436b674836cff34b15832574e4bab87dfaf684313"
+     }
+    ],
+    "evidence": [
+     {
+      "source_id": "design-doc",
+      "locator": "D:\\WorkSpaces\\任务看板\\Docs\\design-task-granularity-and-start-gate.md"
+     },
+     {
+      "source_id": "writing-task-skill",
+      "locator": "D:\\WorkSpaces\\任务看板\\skills\\writing-task\\SKILL.md"
+     },
+     {
+      "source_id": "executing-task-skill",
+      "locator": "D:\\WorkSpaces\\任务看板\\skills\\executing-task\\SKILL.md"
+     },
+     {
+      "source_id": "user-report",
+      "locator": "D:\\WorkSpaces\\任务看板\\pi-d4281c48",
+      "snapshot": "用户陈述：子代理领卡后观察规划超过两小时未动手；用户选定方案 A 并同意 20 分钟兜底"
+     }
+    ],
+    "content_hash": "0e362bdf491d4dd796d0acc1d81769e5dc4f14f70c49e8b222d1dfd19d79901e",
+    "expires_at": null,
+    "created_at": 1798031363162,
+    "updated_at": 1798031945610,
+    "created_by": "pi-d4281c48",
+    "updated_by": "pi-d4281c48",
+    "change_note": ""
+   },
+   "body_md": "# 拆卡粒度与开工门槛设计\n\n状态：已批准\n日期：2026-12-19\n工作区：任务看板（e41eb0fb-c367-43cf-a99d-6dc5239a5694）\n\n## 1. 意图与为何现在做\n\n主会话收到任务后只建一张卡，子代理领到卡后长时间观察和规划，不动手。最长一次超过两小时没有实际改动。\n\n本设计要达到的最终状态有三条。\n\n1. 主会话写出的每张可派工卡，子代理读完就知道要改哪些文件、第一步改什么。\n2. 子代理领卡后的只读调查有可自查的终点，到终点必须动手或回报，不能继续读。\n3. 主会话加载 `executing-task` 后只做协调，不自己领取、写代码或收尾；派工后会核对子代理是否已经动手。\n\n## 2. 目标、非目标、反目标\n\n### 目标\n\n- 给「可派工卡」定义一个下限标准，而不是只给「必须拆」的上限阈值。\n- 给子代理一个不需要时钟也能判断的调查终点。\n- 把 `executing-task` 按角色分开，主会话和执行子代理各读各的步骤。\n- 主会话派工后核对子代理是否已有第一次写入。\n\n### 非目标\n\n- 不改 AgentBoard 的数据结构、CLI 或服务端。\n- 不改子代理定义文件。本次只改技能文档和全局规则。\n- 不引入自动计时器或看门狗进程。\n\n### 反目标\n\n- 不把卡拆到每张只改一个文件。卡太碎会增加重复阅读和收尾开销。\n- 不用时间盒强迫子代理在没理解的情况下改产品代码。时间只做兜底。\n- 不让执行子代理拆卡。拆卡是主会话的职责。\n\n## 3. 约束与既有系统事实\n\n- `skills/writing-task/SKILL.md` 已有「拆分子任务（强制）」，阈值是跨 2 个包或端、3 个独立验收步骤、超过 8 文件或 400 行、5 个独立验收项。这是上限，没有下限。\n- `skills/executing-task/SKILL.md` 第 69 到 79 行重复了同一套阈值，并要求执行者自己建子卡。\n- `skills/executing-task/SKILL.md` 同时写给主会话和执行子代理，没有区分角色。收尾一节直接给出 `kb done` 命令。\n- `skills/executing-task/SKILL.md` 第 83 行写死「最多同时调度 3 个执行子会话」，与全局规则第 17 条「不设总并发上限」冲突。\n- 全局规则第 15 条已要求主会话只协调，但技能文档未与之对齐。\n- `C:\\Users\\31633\\.agents\\skills\\executing-task` 和 `writing-task` 是指向本工作区的 junction。改本工作区即同时生效。\n- 本次会话的实测数据：实现类子代理从领卡到交付约 5 分钟，真实验收类约 15 分钟。\n\n## 4. 方案\n\n### 方案 A（用户已选定）\n\n三处同时改：拆卡下限、执行侧调查终点、主会话角色分离与派工后核对。\n\n### 方案 B（未选）\n\n只改拆卡粒度。不解决「知道了也不动手」和「主会话自己动手」。\n\n### 方案 C（未选）\n\n只加执行侧时间盒。卡太大时会逼子代理乱改。\n\n## 5. 设计\n\n### 5.1 拆卡侧：可派工卡的三问\n\n在 `writing-task` 的卡面要求里增加一节。每张将要派给执行子代理的卡，卡面必须回答三个问题。\n\n1. **改哪些文件**。列出目标文件路径。允许写「新增 `path/to/file`」。\n2. **第一步改什么**。一句话，指向上面清单里的某个文件。\n3. **怎么判断改完了**。至少一条可观察的验收行，带重跑命令。\n\n三问有一问答不出，这张卡不能派工。处理方式是继续拆，或者在卡面写明「需要先查明 X，查明后再拆」。父卡可以不答三问，因为父卡只承载汇总与顺序。\n\n现有的五个拆分阈值保留，作为上限。三问是下限。一张卡没碰到上限阈值，也要满足三问才能派工。\n\n#### 主会话主动拆卡\n\n现有 `writing-task` 的 description 只列被动触发词（拆卡、建卡、写任务等）。用户说「做个 X」而不提这些词时，技能不会被加载，主会话直接建一张大卡或自己动手。补两处。\n\n- `writing-task` 的 description 增加主动触发条件：用户要求实现功能或修复缺陷，且改动涉及多个文件或多个步骤时，即使用户没有说拆卡，也要用本技能。单步小改仍然不用。\n- 全局规则第 15 条在「主会话负责协调、规划、拆分、按子智能体派发、验收与汇报」之后加一句：收到实现类任务时，先按 `writing-task` 拆卡再派工；不先建单张大卡，也不先自己动手。\n\n技能描述是模糊匹配，不是硬规则。真正每次会话都生效的是全局规则那一句。\n\n### 5.2 执行侧：调查名单与终点\n\n执行子代理领卡后的只读调查按名单进行，不按时间进行。\n\n1. 领卡后读卡面，取出「改哪些文件」清单。\n2. 卡面没有这份清单，不开工。向主会话回报「卡面缺目标文件清单」，由主会话补卡面或重新拆卡。\n3. 只读调查范围等于清单内文件，加上这些文件的直接引用，最多再加 5 个文件。\n4. 名单读满即到达调查终点。终点的下一个动作必须是写入，二选一。\n   - 修改清单内的某个文件。\n   - 在会话 scratch 目录写一次性探针，用运行结果决定下一步。\n5. 名单读满后仍说不出第一步改什么，停止调查。向主会话回报「卡太大」或「缺哪个具体事实」，附已读文件清单。不自行扩大调查范围，不自行拆卡。\n6. 时间兜底 20 分钟。子代理用卡面的 `claimed_at` 自算已过多久。超过 20 分钟仍无写入，按第 5 条回报。\n\n#### 一次性探针的定义\n\n探针是放在会话 scratch 目录的一次性脚本，只回答一个具体问题，跑完即弃，不进仓库，不是产品代码。\n\n探针和调查的区别：调查是读已存在的东西，目的是理解。探针是制造一个可观察的结果，目的是在两条路之间做选择。\n\n探针算第一次写入。这样子代理不必等到完全理解才能跨过首改门槛。\n\n本会话中真实出现过的三个探针例子：\n\n- `spawn('pnpm')` 是否可用。结果 `ENOENT`，据此改用 `node` 调 corepack 的 `pnpm.js`。\n- `utimesSync` 失败时主流程是否非零退出。用临时配置文件加抛错的时间戳回调，跑一次得到确定答案。\n- `finalizeRun` 在日志关闭失败时是否仍恢复配置。同样是一次运行得结论。\n\n探针的限制：探针只能读或写 scratch 目录。探针不得修改工作区文件、不得调用写操作的看板命令、不得安装或卸载任何东西。\n\n### 5.3 `executing-task` 按角色分离\n\n把 `skills/executing-task/SKILL.md` 改成三段结构。\n\n**开头加角色声明**。第一段写明：主会话读本技能时只做选卡、查占用、派工、核对回报。不领取、不写代码、不调用 `kb done`。需要动手的步骤一律派给执行子代理。\n\n**主会话一节**。只包含主会话的动作。\n\n- 选卡：按现有「主会话选卡」内容。\n- 派工前：逐卡 `kb show` 核对状态、占用、决策锁、依赖。核对目标文件与其他在飞卡不重叠。\n- 派工：按角色选子代理，简报写明卡 UUID、工作区、卡面三问、禁止事项。\n- 派工后核对：子代理回报时，或主会话从等待中恢复时，核对三件事。子代理是否已有该卡的写入，写入是否在卡面清单内，是否已超过 20 分钟仍无写入。超时无写入则介入，方式是向该子代理发一条指令，要求它立即按 5.2 第 4 或第 5 条行动。\n- 收到回报后：`kb show` 核对状态，待验收的卡不重派，失败的卡看原因再决定续做或重派。\n\n**执行子代理一节**。只包含执行子代理的动作。\n\n- 领取：`kb work` 或续做时 `kb show`。保存 fence。\n- 调查：按 5.2 的名单和终点执行。\n- 运行：进展写 `kb comment`。需要用户拍板走 `ask-user`。\n- 超范围：发现要改卡面清单外的文件，或卡太大，停下回报主会话。不自己建子卡。\n- 收尾：`kb done` 及 notes 要求，内容沿用现有「收尾」一节。\n\n**删除的内容**。\n\n- 「超范围时拆卡」整节。执行者不再拆卡，阈值只在 `writing-task` 保留一处。\n- 第 83 行的「最多同时调度 3 个执行子会话」。改为「并发与实例复用按全局规则第 17 条」。\n\n`references/parallel-dispatch.md` 里「最多同时运行 3 个执行子会话」同样改为引用全局规则。「父代理续派」一节保留，它属于主会话动作。\n\n### 5.4 全局规则\n\n在 `~/.pi/agent/AGENTS.md` 第二部分增加一条规则，名「先动手再想全」。\n\n- 只读调查按卡面目标文件清单进行，名单读满必须动手或回报。\n- 一次性探针算动手。\n\n同时在第 15 条「主会话只协调」末尾加两句。第一句：收到实现类任务时，先按 `writing-task` 拆卡再派工；不先建单张大卡，也不先自己动手。第二句：加载 `executing-task` 后，技能里标为执行子代理的步骤不得由主会话执行。\n\n## 6. 验收方式\n\n1. 打开 `skills/executing-task/SKILL.md`，确认存在「主会话」和「执行子代理」两个独立小节，开头有角色声明。\n2. 全文搜索 `kb done`，只出现在「执行子代理」一节或其引用的收尾清单中。\n3. 全文搜索「最多同时」，不存在写死的数字。\n4. 打开 `skills/writing-task/SKILL.md`，确认存在「可派工卡三问」一节，且写明父卡可不答。\n5. 打开 `skills/writing-task/SKILL.md` 的 frontmatter，确认 description 含主动触发条件，且保留单步小改不适用的说明。\n6. 全局规则新增条目存在，且能通过 `git diff --check`。\n7. 打开全局规则第 15 条，确认含「先按 `writing-task` 拆卡再派工」。\n8. 用一个真实场景试跑：让主会话加载 `executing-task` 并处理一张待规划卡。预期结果是主会话派出子代理，自己不调用 `kb work`、不改产品文件、不调用 `kb done`。\n\n## 7. 风险与回滚\n\n**风险 1**：三问让主会话写卡变慢。写不出目标文件清单时，主会话可能先把任务搁置。这是预期行为，写不出清单说明任务还没到可派工程度。\n\n**风险 2**：主会话仍可能自己动手。技能文档只能引导，不能强制。本次不改子代理定义或宿主程序，所以这一条靠第 6 节第 6 项试跑来验证。如果试跑失败，后续可以考虑在宿主层面加硬拦截，那是另一张卡。\n\n**风险 3**：20 分钟兜底依赖子代理自查。主会话挂起期间无法计时。这是已知限制，兜底只在该子代理下一次动作或回报时生效。\n\n**回滚**：三处改动都是文本文件，用 git 还原对应提交即可。junction 不需要处理。\n\n## 8. 留给实现者的决定\n\n- 三问在卡面里的排版格式。\n- 「主会话」和「执行子代理」两节的小节标题用词。\n- 全局规则新条目的编号位置。\n\n## 9. 不在本次范围\n\n- 修改子代理定义文件。按全局规则第 19 条，改定义文件后需要重启 PI-Desktop 才生效，本次不引入这个依赖。\n- 宿主层面的硬拦截。\n- AgentBoard 的自动计时或看门狗功能。\n\n"
   },
   {
    "fileName": "trial-power-user-critic-20261209.md",
