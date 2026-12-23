@@ -2,13 +2,13 @@
 id: d1c4402e-3c5e-4d34-a873-618130bcae06
 slug: task-granularity-and-start-gate
 title: "拆卡粒度与开工门槛设计"
-revision: 1
+revision: 2
 scope: workspace
 workspace_id: e41eb0fb-c367-43cf-a99d-6dc5239a5694
 status: active
 domain: knowledge
 category: design
-landed: proposed
+landed: landed
 sources:
   - source_id: design-doc
     source_type: file
@@ -40,10 +40,10 @@ evidence:
   - source_id: user-report
     locator: "D:\\WorkSpaces\\任务看板\\pi-d4281c48"
     snapshot: "用户陈述：子代理领卡后观察规划超过两小时未动手；用户选定方案 A 并同意 20 分钟兜底"
-content_hash: cd48e96fc358db5fb77b19a95fe3d339d891cd8a7cc424ccad0f34b90b847105
+content_hash: c1e2c5c880a487df07a91e92bbacc5ba42fe6e898dbbee7e52ad642c7bfeab95
 expires_at: null
 created_at: 1798031363162
-updated_at: 1798031363162
+updated_at: 1798031523775
 created_by: pi-d4281c48
 updated_by: pi-d4281c48
 change_note: ""
