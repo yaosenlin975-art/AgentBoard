@@ -48,6 +48,7 @@
 | knowledge | 2026-11-03 | [knowledge-images-and-history.md](Docs/designs/knowledge/2026-11-03-knowledge-images-and-history.md) | proposed | — | KB-IMG-1~3 |
 | ui | 2026-11-03 | [local-voice-input.md](Docs/designs/ui/2026-11-03-local-voice-input.md) | proposed | — | VOICE-5 |
 | ui | 2026-11-03 | [unslop-direction.md](Docs/designs/ui/2026-11-03-unslop-direction.md) | proposed | — | UNSLOP |
+| home | 2026-12-16 | [design-pomodoro.md](Docs/design-pomodoro.md) | approved | — | — |
 
 ## 4. 调研 / 决策 / 证据
 
@@ -109,6 +110,7 @@
 |---|---|
 | `Docs/drafts/` | 闲时任务草稿 3 篇（[续做三条线](Docs/drafts/2026-11-01-续做三条线.md)、[完成全部待规划](Docs/drafts/2026-11-02-完成工作区全部待规划任务.md)、[动态决策](Docs/drafts/2026-11-02-推进待规划任务-动态决策.md)） |
 | `Docs/prototypes/` | 账号页原型（[DESIGN-NOTES.md](Docs/prototypes/accounts-redesign-2026-11-04/DESIGN-NOTES.md) + 3 个 HTML） |
+| `Docs/prototypes/pomodoro-2026-12-16/` | 番茄钟可交互原型（2026-12-16：[DESIGN-NOTES.md](Docs/prototypes/pomodoro-2026-12-16/DESIGN-NOTES.md) + index.html / styles.css / app.js） |
 | `Docs/external/` | 外部资料冻结区（[README.md](Docs/external/README.md) 说明来源与取得日期） |
 
 ## 5. 应用内知识页（按域）
