@@ -1,0 +1,48 @@
+{
+  "configPath": "C:\\Users\\31633\\.dsh\\profiles\\desktop\\cordis.patch.yml",
+  "before": {
+    "bytes": 53685,
+    "sha256": "032210d8028a722f432616581907a3e281e9d67766d17e4367e36d08d8462677",
+    "lines": 1534,
+    "ids": 171,
+    "mtime": "2026-12-13T01:38:49.344Z"
+  },
+  "install": {
+    "status": 200,
+    "changed": true,
+    "backup_path": "C:\\Users\\31633\\.dsh\\profiles\\desktop\\cordis.patch.yml.bak-agentboard-20261213093849",
+    "backup_created": true,
+    "backup_sha256": "032210d8028a722f432616581907a3e281e9d67766d17e4367e36d08d8462677"
+  },
+  "after": {
+    "bytes": 54004,
+    "sha256": "391bb864394f4dd666752dcac64dcc2cb261b3dee7e4cba86e287da6d0c8099f",
+    "lines": 1544,
+    "ids": 172,
+    "prefixPreserved": true
+  },
+  "entry": {
+    "command": "node",
+    "args": [
+      "D:\\WorkSpaces\\任务看板\\apps\\mcp\\dist\\index.js"
+    ],
+    "env": {
+      "AGENTBOARD_BASE_URL": "http://127.0.0.1:8787"
+    },
+    "entry_missing": false
+  },
+  "block": "- insert:\n    - id: agentboard-mcp\n      name: \"@deepseek-ai/dsh-mcp-client\"\n      config:\n        serverName: \"agentboard\"\n        transport: \"stdio\"\n        command: \"node\"\n        args: [ \"D:\\\\WorkSpaces\\\\任务看板\\\\apps\\\\mcp\\\\dist\\\\index.js\" ]\n        env:\n          AGENTBOARD_BASE_URL: \"http://127.0.0.1:8787\"\n",
+  "idempotentSecondInstall": {
+    "changed": false,
+    "bytesUnchanged": true
+  },
+  "statusAfter": {
+    "exists": true,
+    "configured": true,
+    "requiresRestart": true,
+    "error": null
+  },
+  "restartPerformed": false,
+  "mountVerified": false,
+  "backupExists": true
+}

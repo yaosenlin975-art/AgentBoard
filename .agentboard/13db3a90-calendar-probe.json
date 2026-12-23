@@ -1,0 +1,63 @@
+{
+  "scenarios": {
+    "hidden": {
+      "after": {
+        "exists": true,
+        "focused": true,
+        "minimized": false,
+        "visible": true
+      },
+      "before": {
+        "exists": true,
+        "focused": false,
+        "minimized": false,
+        "visible": false
+      },
+      "passed": true,
+      "state": {
+        "input": "draft-1",
+        "pending": "false",
+        "url": "/daily-goal/calendar"
+      }
+    },
+    "minimized": {
+      "after": {
+        "exists": true,
+        "focused": true,
+        "minimized": false,
+        "visible": true
+      },
+      "before": {
+        "exists": true,
+        "focused": false,
+        "minimized": true,
+        "visible": true
+      },
+      "passed": true,
+      "state": {
+        "input": "draft-1",
+        "pending": "false",
+        "url": "/daily-goal/calendar"
+      }
+    },
+    "page_not_ready": {
+      "invoke_ok": true,
+      "passed": true,
+      "pending_consumed_after_ready": true,
+      "pending_preserved": true,
+      "state": {
+        "input": "draft-1",
+        "pending": "false",
+        "url": "/daily-goal/calendar"
+      }
+    },
+    "repeated": {
+      "passed": true,
+      "state": {
+        "input": "draft-1",
+        "pending": "false",
+        "url": "/daily-goal/calendar"
+      }
+    }
+  }
+}

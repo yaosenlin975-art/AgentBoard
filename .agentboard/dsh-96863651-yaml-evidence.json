@@ -1,0 +1,37 @@
+{
+  "parser": "yaml@2.9.1 (ISC) extracted from local DSH archive",
+  "parseOk": true,
+  "topLevelOps": {
+    "before": 24,
+    "after": 25
+  },
+  "rowIds": {
+    "before": 24,
+    "after": 25,
+    "allPreserved": true
+  },
+  "ourRow": {
+    "id": "agentboard-mcp",
+    "name": "@deepseek-ai/dsh-mcp-client",
+    "config": {
+      "serverName": "agentboard",
+      "transport": "stdio",
+      "command": "node",
+      "args": [
+        "D:\\WorkSpaces\\任务看板\\apps\\mcp\\dist\\index.js"
+      ],
+      "env": {
+        "AGENTBOARD_BASE_URL": "http://127.0.0.1:8787"
+      }
+    }
+  },
+  "currentFile": {
+    "bytes": 54004,
+    "sha256": "391bb864394f4dd666752dcac64dcc2cb261b3dee7e4cba86e287da6d0c8099f",
+    "mtime": "2026-12-13T01:38:49.344Z"
+  },
+  "backupFile": {
+    "bytes": 53685,
+    "sha256": "032210d8028a722f432616581907a3e281e9d67766d17e4367e36d08d8462677"
+  }
+}
