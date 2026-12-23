@@ -430,3 +430,11 @@ Notes 的 checklist 勾选/取消、拖序与选中项决定内容已有缓存�
 - 回看页 `.dgc-stack` 改为 `repeat(auto-fit, minmax(min(100%, 460px), 1fr))` 网格：≥932px 左月历右所选日目标两列各 524px，窄屏上下堆叠。`.dgc-topbar` 内新增「返回首页」链接（`href="/"`、44px 触区），普通左键经 navStore 在当前文档内返回首页，修饰键保留默认行为。
 - 隔离 Chromium 实测（1440/375/320，改前/改后对照）：行高 58→20（比例 0.3448）、控件均在行内；375/320 `scrollWidth == innerWidth`；CRUD/键盘与指针排序/🍅 专注飞入飞出（源与目标 `.dg-text` 16px）/日期选择/返回首页与再进入无文档重载全部通过；运行时与控制台错误 0。
 - 浮窗并入同一密度（2026-12-20 卡 5b45c4de）。此前浮窗不传该开关，行高 58px（由 44px 握柄撑开），专注与删除按钮 28px，添加栏在列表之后，12 行时内容高 973px 超过浮窗 700px 上限，添加栏被推出可视区。改名后的 `compact` 由浮窗调用点同传，实测行高 26px、行距 6px、握柄 18px、字号 12px，添加栏置顶，12 行内容高 589px。浮窗删除按钮自 5f401254 起是图标按钮，与首页同一 svg，不是文字按钮。真实浏览器断言入口 `node apps/web/scripts/check-daily-goal-density.mjs`，自起隔离 dev server 与 headless Chromium，量首页 `/`、浮窗 `/task-widget`（main.tsx 的独立路由，无独立 html）、回看页 `/daily-goal/calendar` 三个真实路由。
+
+## 19. 共享面板统一与跨端集成验收（2026-12-23 卡 d6b1c0e7 / c5f98ee0 / 13db3a90 / b3582e23）
+
+- 首页与浮窗不再各自实现今日目标区：唯一 `TodayGoalPanel`（`apps/web/src/components/dailyGoal/TodayGoalPanel.tsx`）纯 props 契约，首页经 `HomeDailyGoalSection`、浮窗经 `TaskWidgetWindow` 挂载同一份卡 DOM，仅 `scope`（`home-daily-goal` / `today-goal-panel` testid）区分。浮窗自建 dg-head 与 idle 下拉启动条已移除，收起态圆环不变。
+- 紧凑密度沿用 §18：首页与浮窗同传 `compact`，行高 26px、行距 6px、握柄/专注/删除触区 18px、条目字号 12px。
+- 真实 Chromium 实测（隔离 dev server，1440x900 首页 / 400x700 浮窗，同一夹具 0/12/30 条）：首页 12 条面板高 490px、30 条 1066px（超出 900px 视口由 main 滚动区承担）；浮窗 12 条内容高 517px、30 条 1066px 由浮窗内容区滚动（首屏 17/30 行可见，末行可达）；0 条两处均为空态「今天还没有目标」+ 添加栏。设置弹层两宿主均完整落在视口内（浮窗 400x700 实测 right 367 / bottom 309）。
+- 浮窗日历入口 IPC（卡 13db3a90）：`open_widget_daily_goal_calendar` 命令 + `__AGENTBOARD_PENDING_DAILY_GOAL_CALENDAR__` pending 槽 + 主窗消费端 `DailyGoalCalendarNotifier`（App 层常驻，setView + URL 更新，不 reload）。真实 Windows Tauri 隔离探针四场景全绿：主窗隐藏/最小化唤醒并聚焦、URL 落 `/daily-goal/calendar`、未提交输入 `draft-1` 保留、页面未就绪时 pending 保留并在就绪后消费、重复事件幂等。
+- 跨端集成测试：`apps/web/src/test/sharedDailyGoalPanel.integration.test.tsx` 6 例平价断言（两宿主 testid 集、0/12/30 计数、CRUD/排序、相位渲染、设置弹层、日历入口），与 todayGoalPanel/taskWidget/pomodoroUi 合计 131 例全绿。证据 JSON/截图存 `.agentboard/b3582e23-*`。

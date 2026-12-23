@@ -1,0 +1,13 @@
+{
+  "viewport": "400x700",
+  "widget0": {
+    "addInputPresent": true,
+    "emptyPresent": true,
+    "emptyText": "今天还没有目标",
+    "homePanelCount": 0,
+    "panelFont": "16px",
+    "panelHeight": 336,
+    "pillPresent": false,
+    "rows": 0
+  }
+}

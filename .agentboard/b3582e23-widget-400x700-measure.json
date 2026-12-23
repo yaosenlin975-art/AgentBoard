@@ -1,0 +1,101 @@
+{
+  "viewport": "400x700",
+  "widget": {
+    "0": {
+      "seeded": 0,
+      "seedOk": false,
+      "contentClipped": false,
+      "contentRect": {
+        "bottom": 700,
+        "h": 668
+      },
+      "count": "30",
+      "focusRect": {
+        "h": 18,
+        "w": 18
+      },
+      "gripRect": {
+        "h": 18,
+        "w": 18
+      },
+      "homePanelCount": 0,
+      "listOverflowY": "visible",
+      "listScroll": {
+        "clientHeight": 954,
+        "scrollHeight": 954
+      },
+      "panelHeight": 1066,
+      "panelTop": 44,
+      "pillPresent": false,
+      "rowGap": 6,
+      "rowHeight": 26,
+      "rows": 30,
+      "textFont": "12px",
+      "viewportH": 700
+    },
+    "12": {
+      "seeded": 12,
+      "seedOk": true,
+      "contentClipped": false,
+      "contentRect": {
+        "bottom": 700,
+        "h": 668
+      },
+      "count": "12",
+      "focusRect": {
+        "h": 18,
+        "w": 18
+      },
+      "gripRect": {
+        "h": 18,
+        "w": 18
+      },
+      "homePanelCount": 0,
+      "listOverflowY": "visible",
+      "listScroll": {
+        "clientHeight": 378,
+        "scrollHeight": 378
+      },
+      "panelHeight": 517,
+      "panelTop": 44,
+      "pillPresent": false,
+      "rowGap": 6,
+      "rowHeight": 26,
+      "rows": 12,
+      "textFont": "12px",
+      "viewportH": 700
+    },
+    "30": {
+      "seeded": 30,
+      "seedOk": true,
+      "contentClipped": false,
+      "contentRect": {
+        "bottom": 700,
+        "h": 668
+      },
+      "count": "30",
+      "focusRect": {
+        "h": 18,
+        "w": 18
+      },
+      "gripRect": {
+        "h": 18,
+        "w": 18
+      },
+      "homePanelCount": 0,
+      "listOverflowY": "visible",
+      "listScroll": {
+        "clientHeight": 954,
+        "scrollHeight": 954
+      },
+      "panelHeight": 1066,
+      "panelTop": 44,
+      "pillPresent": false,
+      "rowGap": 6,
+      "rowHeight": 26,
+      "rows": 30,
+      "textFont": "12px",
+      "viewportH": 700
+    }
+  }
+}
