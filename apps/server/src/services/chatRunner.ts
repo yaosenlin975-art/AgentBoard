@@ -64,6 +64,8 @@ interface ChatEntry {
   handle: TurnHandle | null;
   killRequested: boolean;
   text: string;
+  /** 适配器 error 事件最新一条（stderr 为空时兜底进终态错误，避免裸「退出码 1」掩盖真实原因） */
+  lastErrorEvent: string | null;
 }
 
 export interface ChatRunner {
@@ -99,7 +101,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
     const runId = randomUUID();
     const entry: ChatEntry = {
       rdb: input.rdb, runId, chatSessionId: input.chatSessionId, workspaceId: input.workspaceId,
-      sessionId: '', handle: null, killRequested: false, text: '',
+      sessionId: '', handle: null, killRequested: false, text: '', lastErrorEvent: null,
     };
     input.rdb.transaction(() => {
       // 懒建/复用 session（issue_id=NULL）：chat_session.session_id 指向的行被删时重建
@@ -151,6 +153,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
     }
     entry.handle.onEvent((event: UnifiedEvent) => {
       if (event.type === 'text') entry.text += event.delta;
+      if (event.type === 'error') entry.lastErrorEvent = event.message;
       const message = toTaskEventMessage(event);
       if (message !== null) {
         deps.broadcast({
@@ -173,7 +176,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
     const cancelled = entry.killRequested;
     const failed = !cancelled && (executorError !== undefined || result.exitCode !== 0);
     const errorText = executorError
-      ?? ((result.stderrTail ?? []).join('\n').trim() || (failed ? `退出码 ${result.exitCode}` : ''));
+      ?? ((result.stderrTail ?? []).join('\n').trim() || entry.lastErrorEvent || (failed ? `退出码 ${result.exitCode}` : ''));
     const status = cancelled ? 'cancelled' : failed ? 'failed' : 'completed';
     entry.rdb.transaction(() => {
       entry.rdb.prepare(

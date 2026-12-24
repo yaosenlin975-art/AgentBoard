@@ -8,7 +8,7 @@ import { assertImageInputSupported } from './imageInput.js';
 
 export const DSH_CMD = 'dsh';
 /** 已适配的主次版本系列；runTurn 前校验，不符首轮明确报错。 */
-export const DSH_SUPPORTED_SERIES = '0.2';
+export const DSH_SUPPORTED_SERIES: readonly string[] = ['0.2', '0.3'];
 export const DSH_DESKTOP_CLI_RELATIVE = join('resources', 'runtime', 'cli', 'bin', 'dsh.cmd');
 
 /** DSH Desktop 自带的 CLI 不在 PATH；Windows 上按安装目录探测。 */
@@ -206,9 +206,9 @@ export function parseDshVersion(lines: string[]): string | null {
   return null;
 }
 
-/** 主次版本是否在已适配系列（0.2.x）内。 */
+/** 主次版本是否在任一已适配系列（0.2.x / 0.3.x）内。 */
 export function isSupportedDshVersion(version: string): boolean {
-  return version.startsWith(`${DSH_SUPPORTED_SERIES}.`);
+  return DSH_SUPPORTED_SERIES.some((series) => version.startsWith(`${series}.`));
 }
 
 /** 不可用原因里的输出片段上限（避免把整段 loader 堆栈灌进 UI/日志） */
@@ -285,7 +285,10 @@ export const dshAdapter: AgentAdapter = {
       }
       const version = parseDshVersion(vlines);
       if (version !== null && !isSupportedDshVersion(version)) {
-        runner.emit({ type: 'error', message: `dsh 版本 ${version} 不在已适配范围 0.2.x，接口可能已变更` });
+        runner.emit({
+          type: 'error',
+          message: `dsh 版本 ${version} 不在已适配范围 ${DSH_SUPPORTED_SERIES.map((series) => `${series}.x`).join(' / ')}，接口可能已变更`,
+        });
         runner.finish(1);
         return;
       }

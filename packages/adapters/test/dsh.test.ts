@@ -94,9 +94,9 @@ describe('dsh runTurn', () => {
     expect(result).toEqual<TurnResult>({ exitCode: 0, adapterSessionId: null });
   });
 
-  it('版本非 0.2.x → 版本 error 事件 + 非零结束，主进程不 spawn', async () => {
+  it('版本非 0.2.x/0.3.x → 版本 error 事件 + 非零结束，主进程不 spawn', async () => {
     const calls: RecordedSpawn[] = [];
-    setSpawnFn(dshSpawnRouter(calls, [{ source: 'stdout', text: 'dsh 0.3.1\n' }]));
+    setSpawnFn(dshSpawnRouter(calls, [{ source: 'stdout', text: 'dsh 0.4.0\n' }]));
     const handle = dshAdapter.runTurn({ cwd: '.', prompt: 'hi' });
     const events: UnifiedEvent[] = [];
     handle.onEvent((e) => events.push(e));
@@ -104,11 +104,34 @@ describe('dsh runTurn', () => {
     const result = await handle.result;
 
     expect(events).toEqual([
-      { type: 'error', message: 'dsh 版本 0.3.1 不在已适配范围 0.2.x，接口可能已变更' },
+      { type: 'error', message: 'dsh 版本 0.4.0 不在已适配范围 0.2.x / 0.3.x，接口可能已变更' },
       { type: 'end', exitCode: 1 },
     ]);
     expect(result).toEqual<TurnResult>({ exitCode: 1, adapterSessionId: null });
     expect(calls.some((c) => c.args[0] === '--profile')).toBe(false);
+  });
+
+  it('版本 0.3.x（含 prerelease）在已适配范围 → 照常起轮', async () => {
+    const child = makeFakeChild();
+    const calls: RecordedSpawn[] = [];
+    setSpawnFn(dshSpawnRouter(calls, [{ source: 'stdout', text: 'dsh 0.3.0-rc.5\n' }], child));
+    const handle = dshAdapter.runTurn({ cwd: '.', prompt: 'hi' });
+    const events: UnifiedEvent[] = [];
+    handle.onEvent((e) => events.push(e));
+    const resultPromise = handle.result;
+    await vi.waitFor(() => expect(child.listenerCount('close')).toBeGreaterThan(0));
+
+    child.stdout.emit('data', Buffer.from('{"type":"text","text":"OK"}\n'));
+    closeChild(child, 0);
+
+    const result = await resultPromise;
+    expect(events).toEqual([
+      { type: 'text', delta: 'OK' },
+      { type: 'end', exitCode: 0 },
+    ]);
+    expect(result).toEqual<TurnResult>({ exitCode: 0, adapterSessionId: null });
+    expect(calls.filter((c) => c.args[0] === '--version')).toHaveLength(1);
+    expect(calls.some((c) => c.args[0] === '--profile')).toBe(true);
   });
 
   it('版本探测无输出/解析失败 → 不阻断，照常起轮', async () => {
@@ -541,10 +564,12 @@ describe('parseDshVersion / isSupportedDshVersion', () => {
     expect(parseDshVersion(['Node.js v24.11.1'])).toBeNull(); // 非行首版本不误报
   });
 
-  it('主次版本判定 0.2.x；0.3/0.20 不通过', () => {
+  it('主次版本判定 0.2.x / 0.3.x；0.4/0.20 不通过', () => {
     expect(isSupportedDshVersion('0.2.0')).toBe(true);
     expect(isSupportedDshVersion('0.2.99')).toBe(true);
-    expect(isSupportedDshVersion('0.3.0')).toBe(false);
+    expect(isSupportedDshVersion('0.3.0')).toBe(true);
+    expect(isSupportedDshVersion('0.3.0-rc.5')).toBe(true);
+    expect(isSupportedDshVersion('0.4.0')).toBe(false);
     expect(isSupportedDshVersion('0.20.1')).toBe(false);
     expect(isSupportedDshVersion('1.0.0')).toBe(false);
   });

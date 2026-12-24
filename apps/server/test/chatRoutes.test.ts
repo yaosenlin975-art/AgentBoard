@@ -140,6 +140,23 @@ describe('chat 私聊域 REST', () => {
     const run = t.db.prepare('SELECT status FROM chat_run WHERE id = ?').get(sent.body.run_id) as { status: string };
     expect(run.status).toBe('cancelled');
   });
+
+  it('验收 1f：适配器 error 事件 + stderr 为空 → 终态错误落库为事件文本，不落裸「退出码」', async () => {
+    const { body: chat } = await createSession();
+    adapter.script = (control) => {
+      control.emit({ type: 'error', message: 'dsh 版本 0.4.0 不在已适配范围 0.2.x / 0.3.x，接口可能已变更' });
+      control.finish(1);
+    };
+    const sent = await sendMessage(chat.id, 'test');
+    expect(sent.status).toBe(201);
+    await settle();
+    const messages = await request(app).get(`/api/chat/sessions/${chat.id}/messages`).query({ workspace_id: ws });
+    const error = messages.body.messages.find((m: { role: string }) => m.role === 'error');
+    expect(error?.content).toBe('dsh 版本 0.4.0 不在已适配范围 0.2.x / 0.3.x，接口可能已变更');
+    const status = events.find((e) => e.type === 'chat:status') as { status: string; error?: string } | undefined;
+    expect(status?.status).toBe('failed');
+    expect(status?.error).toBe('dsh 版本 0.4.0 不在已适配范围 0.2.x / 0.3.x，接口可能已变更');
+  });
 });
 
 describe('卡 78654cab：聊天图片附件完整投递', () => {
