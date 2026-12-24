@@ -151,6 +151,17 @@ describe('TaskWidgetWindow', () => {
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
   });
 
+  it('卡 c5f98ee0：展开底板不透明 var(--ab-page)，收起环与胶囊继续透明', async () => {
+    // jsdom 不加载 Vite CSS，读真实规则守新契约（同 293a1385 的取证方式）。
+    const frameExpanded = widgetCss.match(/\.task-widget\[data-expanded='true'\] \.task-widget-frame\s*\{([^}]+)\}/)?.[1];
+    expect(frameExpanded).toContain('background: var(--ab-page);');
+    expect(frameExpanded).not.toMatch(/background:[^;]*(?:transparent|color-mix)/);
+    const frameCollapsed = widgetCss.match(/\.task-widget-frame\s*\{([^}]+)\}/)?.[1];
+    expect(frameCollapsed).toContain('background: transparent;');
+    expect(widgetCss).not.toContain('.pomodoro-strip');
+    expect(widgetCss).not.toContain('.dg-head');
+  });
+
   it('卡 7852f695 + 13149534：胶囊不铺底色、无外投影，只留 1px 描边，圆环不受牵连', () => {
     // jsdom 不加载 Vite CSS，读真实规则守新契约（同 293a1385 的取证方式）。
     const rule = widgetCss.match(/\.task-widget-pill\s*\{([^}]+)\}/)?.[1] ?? '';
@@ -568,7 +579,7 @@ describe('TaskWidgetWindow', () => {
     expect(invoke).not.toHaveBeenCalledWith('plugin:window|start_dragging');
   });
 
-  it('展开面板最顶部是今日目标：零任务时仍显示，且目标不计入收起圆环', async () => {
+  it('展开面板最顶部是共享今日目标面板：零任务时仍显示，且目标不计入收起圆环', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-15T10:00:00'));
     issues = [];
@@ -583,15 +594,15 @@ describe('TaskWidgetWindow', () => {
 
     fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
     const content = screen.getByTestId('task-widget-content');
-    const goalSection = within(content).getByTestId('task-widget-daily-goal');
-    // 卡 de597d29：番茄条占内容区首位，今日目标紧随其后。
-    expect(content.firstElementChild).toBe(within(content).getByTestId('pomodoro-strip'));
-    expect(within(content).getByTestId('pomodoro-strip').nextElementSibling).toBe(goalSection);
-    expect(within(goalSection).getByText('今日目标')).toBeInTheDocument();
-    expect(within(goalSection).getByTestId('task-widget-daily-goal-count')).toHaveTextContent('2');
-    expect(within(goalSection).getByTestId('daily-goal-text-g1')).toHaveValue('写周报');
-    expect(within(goalSection).getByTestId('daily-goal-text-g2')).toHaveValue('复盘');
-    expect(goalSection).toHaveClass('select-text');
+    const goalPanel = within(content).getByTestId('today-goal-panel');
+    // 卡 c5f98ee0：浮窗只挂载唯一共享面板，idle 无下拉启动条。
+    expect(content.firstElementChild).toBe(goalPanel);
+    expect(within(content).queryAllByTestId('today-goal-panel')).toHaveLength(1);
+    expect(within(content).queryByTestId('pomodoro-strip')).toBeNull();
+    expect(within(goalPanel).getByText('今日目标')).toBeInTheDocument();
+    expect(within(goalPanel).getByTestId('home-daily-goal-count')).toHaveTextContent('2');
+    expect(within(goalPanel).getByTestId('daily-goal-text-g1')).toHaveValue('写周报');
+    expect(within(goalPanel).getByTestId('daily-goal-text-g2')).toHaveValue('复盘');
     expect(await within(content).findByText('暂无已领取的进行中任务')).toBeInTheDocument();
     expect(within(content).queryAllByTestId('task-widget-group')).toHaveLength(0);
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('0');
@@ -606,13 +617,13 @@ describe('TaskWidgetWindow', () => {
     fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
 
     const content = screen.getByTestId('task-widget-content');
-    const goalSection = within(content).getByTestId('task-widget-daily-goal');
-    expect(within(content).getByTestId('pomodoro-strip').nextElementSibling).toBe(goalSection);
+    const goalPanel = within(content).getByTestId('today-goal-panel');
+    expect(within(content).queryByTestId('pomodoro-strip')).toBeNull();
     const groups = await within(content).findAllByTestId('task-widget-group');
     expect(groups).toHaveLength(2);
-    expect(goalSection.compareDocumentPosition(groups[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(goalSection).queryByText('已领取任务')).toBeNull();
-    expect(within(goalSection).getByTestId('daily-goal-text-g1')).toHaveValue('浮窗目标');
+    expect(goalPanel.compareDocumentPosition(groups[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(goalPanel).queryByText('已领取任务')).toBeNull();
+    expect(within(goalPanel).getByTestId('daily-goal-text-g1')).toHaveValue('浮窗目标');
     expect(within(content).getByText('已领取任务')).toBeInTheDocument();
     expect(within(content).getByText('另一个工作区任务')).toBeInTheDocument();
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
@@ -629,12 +640,12 @@ describe('TaskWidgetWindow', () => {
 
     // 与 homeView.test.tsx 的首页断言成对：两处必须同传 compact。像素级一致性由
     // apps/web/scripts/check-daily-goal-density.mjs 在真实浏览器里断言，jsdom 不加载 CSS，这里只守 DOM 契约。
-    const goalSection = within(screen.getByTestId('task-widget-content')).getByTestId('task-widget-daily-goal');
-    const list = within(goalSection).getByTestId('daily-goal-list');
+    const goalPanel = within(screen.getByTestId('task-widget-content')).getByTestId('today-goal-panel');
+    const list = within(goalPanel).getByTestId('daily-goal-list');
     expect(list).toHaveClass('is-compact');
-    const addForm = within(goalSection).getByTestId('daily-goal-add-input').parentElement!;
+    const addForm = within(goalPanel).getByTestId('daily-goal-add-input').parentElement!;
     expect(addForm.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(goalSection).getByTestId('daily-goal-focus-g1')).toHaveTextContent('🍅');
+    expect(within(goalPanel).getByTestId('daily-goal-focus-g1')).toHaveTextContent('🍅');
   });
 
   it('浮窗内可新增、勾选、编辑、删除今日目标，并立即写入本机存储', async () => {
@@ -644,32 +655,32 @@ describe('TaskWidgetWindow', () => {
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
     fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
 
-    const goalSection = within(screen.getByTestId('task-widget-content')).getByTestId('task-widget-daily-goal');
-    expect(within(goalSection).getByTestId('daily-goal-empty')).toBeInTheDocument();
-    const input = within(goalSection).getByTestId('daily-goal-add-input');
+    const goalPanel = within(screen.getByTestId('task-widget-content')).getByTestId('today-goal-panel');
+    expect(within(goalPanel).getByTestId('daily-goal-empty')).toBeInTheDocument();
+    const input = within(goalPanel).getByTestId('daily-goal-add-input');
     fireEvent.change(input, { target: { value: '  完成验收  ' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(within(goalSection).getByTestId('task-widget-daily-goal-count')).toHaveTextContent('1');
+    expect(within(goalPanel).getByTestId('home-daily-goal-count')).toHaveTextContent('1');
 
     let saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
     expect(saved.entries).toHaveLength(1);
     expect(saved.entries[0]).toMatchObject({ text: '完成验收', createdDate: '2026-12-15', done: false });
     const id = saved.entries[0]!.id;
 
-    fireEvent.click(within(goalSection).getByTestId(`daily-goal-toggle-${id}`));
+    fireEvent.click(within(goalPanel).getByTestId(`daily-goal-toggle-${id}`));
     saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
     expect(saved.entries[0]).toMatchObject({ done: true, doneDate: '2026-12-15' });
 
-    const text = within(goalSection).getByTestId(`daily-goal-text-${id}`);
+    const text = within(goalPanel).getByTestId(`daily-goal-text-${id}`);
     fireEvent.change(text, { target: { value: '完成最终验收' } });
     fireEvent.blur(text);
     saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
     expect(saved.entries[0]!.text).toBe('完成最终验收');
 
-    fireEvent.click(within(goalSection).getByTestId(`daily-goal-remove-${id}`));
+    fireEvent.click(within(goalPanel).getByTestId(`daily-goal-remove-${id}`));
     saved = JSON.parse(localStorage.getItem(DAILY_GOALS_STORAGE_KEY)!) as { entries: DailyGoalEntry[] };
     expect(saved.entries).toHaveLength(0);
-    expect(within(goalSection).getByTestId('daily-goal-empty')).toBeInTheDocument();
+    expect(within(goalPanel).getByTestId('daily-goal-empty')).toBeInTheDocument();
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
   });
 
@@ -681,9 +692,9 @@ describe('TaskWidgetWindow', () => {
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
     fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
 
-    const goalSection = within(screen.getByTestId('task-widget-content')).getByTestId('task-widget-daily-goal');
-    expect(within(goalSection).getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
-    expect(within(goalSection).getByTestId('daily-goal-overdue-old')).toHaveClass('text-red-600');
+    const goalPanel = within(screen.getByTestId('task-widget-content')).getByTestId('today-goal-panel');
+    expect(within(goalPanel).getByTestId('daily-goal-overdue-old')).toHaveTextContent('超时');
+    expect(within(goalPanel).getByTestId('daily-goal-overdue-old')).toHaveClass('text-red-600');
 
     // 模拟主窗写入：storage 已是新值，浮窗侧只会收到 storage 事件。
     writeDailyGoals([
@@ -693,10 +704,10 @@ describe('TaskWidgetWindow', () => {
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: DAILY_GOALS_STORAGE_KEY }));
     });
-    expect(within(goalSection).getByTestId('daily-goal-text-old')).toHaveValue('外部更新目标');
-    expect(within(goalSection).getByTestId('daily-goal-text-today')).toHaveValue('外部新增目标');
-    expect(within(goalSection).getByTestId('task-widget-daily-goal-count')).toHaveTextContent('2');
-    expect(within(goalSection).getByTestId('daily-goal-overdue-old')).toHaveClass('text-red-600');
+    expect(within(goalPanel).getByTestId('daily-goal-text-old')).toHaveValue('外部更新目标');
+    expect(within(goalPanel).getByTestId('daily-goal-text-today')).toHaveValue('外部新增目标');
+    expect(within(goalPanel).getByTestId('home-daily-goal-count')).toHaveTextContent('2');
+    expect(within(goalPanel).getByTestId('daily-goal-overdue-old')).toHaveClass('text-red-600');
 
     writeDailyGoals([
       dailyGoal('old', { createdDate: '2026-12-10', text: '外部更新目标', done: true, doneDate: '2026-12-15' }),
@@ -705,8 +716,8 @@ describe('TaskWidgetWindow', () => {
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: DAILY_GOALS_STORAGE_KEY }));
     });
-    await waitFor(() => expect(within(goalSection).getByTestId('daily-goal-toggle-old')).toBeChecked());
-    expect(within(goalSection).queryByTestId('daily-goal-overdue-old')).not.toBeInTheDocument();
+    await waitFor(() => expect(within(goalPanel).getByTestId('daily-goal-toggle-old')).toBeChecked());
+    expect(within(goalPanel).queryByTestId('daily-goal-overdue-old')).not.toBeInTheDocument();
     expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2');
   });
 });
@@ -1051,24 +1062,82 @@ describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
     expect(readPomodoroStore().session).toMatchObject({ phase: 'focus', status: 'running', round: 2 });
   });
 
-  it('idle 启动条仅无会话时渲染：展开后可选目标并开始专注', async () => {
+  it('idle 相位无下拉启动条：展开后只有一份共享面板，目标行专注按钮可启动会话', async () => {
     writeDailyGoals([dailyGoal('g1', { text: '写周报' })]);
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
 
     fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
 
-    const strip = await screen.findByTestId('pomodoro-strip');
-    expect(strip).toHaveClass('task-widget-panel-section');
-    fireEvent.change(within(strip).getByTestId('pomodoro-strip-goal'), { target: { value: 'g1' } });
-    fireEvent.click(within(strip).getByTestId('pomodoro-strip-start'));
+    expect(screen.queryByTestId('pomodoro-strip')).toBeNull();
+    expect(screen.queryAllByTestId('today-goal-panel')).toHaveLength(1);
+    expect(screen.queryAllByTestId('task-widget-daily-goal')).toHaveLength(0);
+    const goalPanel = screen.getByTestId('today-goal-panel');
+    fireEvent.click(within(goalPanel).getByTestId('daily-goal-focus-g1'));
     await flushWrites();
     expect(readPomodoroStore().session).toMatchObject({ goalId: 'g1', goalText: '写周报', status: 'running', phase: 'focus' });
-    await waitFor(() => expect(screen.queryByTestId('pomodoro-strip')).toBeNull());
     await waitFor(() => expect(screen.getByTestId('task-widget')).toHaveAttribute('data-compact-mode', 'pill'));
   });
 
-  it('活动会话展开面板：无 idle 启动条，专注区唯一 id，折叠按钮在 dg-head', async () => {
+  it('外壳收起按钮在共享卡外（工具条）：可操作且不随内容滚动移出', async () => {
+    writeDailyGoals([
+      dailyGoal('g1', { text: '目标一' }),
+      dailyGoal('g2', { text: '目标二', createdOrder: 2 }),
+      dailyGoal('g3', { text: '目标三', createdOrder: 3 }),
+    ]);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const collapse = screen.getByTestId('task-widget-collapse');
+    expect(collapse).toBeInTheDocument();
+    expect(collapse).toHaveAttribute('aria-label', '收起为胶囊');
+    expect(collapse).toHaveAttribute('data-act', 'collapse');
+    // 工具条在滚动内容区之外：收起按钮不是共享卡的后代。
+    expect(within(screen.getByTestId('today-goal-panel')).queryByTestId('task-widget-collapse')).toBeNull();
+    expect(within(screen.getByTestId('task-widget-content')).queryByTestId('task-widget-collapse')).toBeNull();
+    const widget = screen.getByTestId('task-widget');
+    expect(widget.querySelector('.task-widget-toolbar')?.contains(collapse)).toBe(true);
+    expect(widget.querySelector('.task-widget-toolbar')?.parentElement?.contains(collapse)).toBe(true);
+
+    fireEvent.click(collapse);
+    expect(widget).toHaveAttribute('data-expanded', 'false');
+  });
+
+  it('日历入口调用 invoke open_widget_daily_goal_calendar，不走浮窗 navStore', async () => {
+    writeDailyGoals([dailyGoal('g1', { text: '写周报' })]);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    invoke.mockClear();
+    fireEvent.click(screen.getByTestId('home-daily-goal-review'));
+    expect(invoke).toHaveBeenCalledWith('open_widget_daily_goal_calendar', {});
+    expect(invoke).not.toHaveBeenCalledWith('set_widget_compact');
+  });
+
+  it('0/12/30 条目标：共享面板唯一，添加栏在顶部，全部条目渲染', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00'));
+    const many = Array.from({ length: 30 }, (_, index) =>
+      dailyGoal(`g${index + 1}`, { text: `目标 ${index + 1}`, createdOrder: index + 1 }));
+    writeDailyGoals(many);
+    renderWidget();
+    await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+
+    const goalPanel = screen.getByTestId('today-goal-panel');
+    expect(screen.queryAllByTestId('today-goal-panel')).toHaveLength(1);
+    const content = screen.getByTestId('task-widget-content');
+    expect(content.firstElementChild).toBe(goalPanel);
+    // 添加栏在列表之前（共享面板结构），30 条全部渲染；真实滚动由 Chromium 探针复算。
+    expect(within(goalPanel).getByTestId('daily-goal-add-input')).toBeInTheDocument();
+    expect(within(goalPanel).getAllByTestId(/^daily-goal-text-g\d+$/)).toHaveLength(30);
+    expect(within(goalPanel).getAllByTestId(/^daily-goal-focus-g\d+$/)).toHaveLength(30);
+    expect(within(goalPanel).getByTestId('home-daily-goal-count')).toHaveTextContent('30');
+  });
+
+  it('活动会话展开面板：无 idle 启动条，专注区唯一 id，折叠按钮在外壳工具条', async () => {
     startPomodoroTest();
     renderWidget();
     await waitFor(() => expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('写周报'));
@@ -1080,12 +1149,11 @@ describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
     expect(document.querySelectorAll('#dg-focus-panel')).toHaveLength(1);
     expect(screen.queryByTestId('pomodoro-focus-block')).toBeNull();
 
-    const head = document.querySelector('.dg-head') as HTMLElement;
-    expect(head).not.toBeNull();
-    const collapse = within(head).getByTestId('task-widget-collapse');
+    const collapse = screen.getByTestId('task-widget-collapse');
     expect(collapse).toHaveAttribute('aria-label', '收起为胶囊');
     expect(collapse).toHaveAttribute('data-act', 'collapse');
-    expect(within(screen.getByTestId('task-widget-content')).getByTestId('task-widget-daily-goal-count')).toBeInTheDocument();
+    expect(within(screen.getByTestId('today-goal-panel')).queryByTestId('task-widget-collapse')).toBeNull();
+    expect(within(screen.getByTestId('task-widget-content')).getByTestId('home-daily-goal-count')).toBeInTheDocument();
   });
 
   it('折叠按钮点击收起并恢复圆环', async () => {
@@ -1148,9 +1216,11 @@ describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
     expect(readPomodoroStore().session).toMatchObject({ phase: 'focus', status: 'running', round: 1 });
   });
 
-  it('首 section 分隔：活动面板首个分区无残留 border-top，idle 首个 section 保留分隔', async () => {
-    expect(widgetCss).toContain('.task-widget-content[data-active=\'true\'] > .task-widget-panel-section:first-child');
-    expect(widgetCss).not.toContain('.task-widget-content > .task-widget-panel-section:first-child');
+  it('卡 c5f98ee0：idle 启动条与分区分隔死规则已随共享面板移除', async () => {
+    // 旧契约：活动面板首个分区去掉残留 border-top（依赖 idle strip 存在）。strip 删除后规则为死代码。
+    expect(widgetCss).not.toContain('.task-widget-panel-section');
+    expect(widgetCss).not.toContain('.task-widget-content[data-active');
+    expect(widgetCss).not.toContain('.pomodoro-strip');
 
     startPomodoroTest();
     renderWidget();

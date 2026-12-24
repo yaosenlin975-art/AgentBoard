@@ -2,7 +2,7 @@
 
 本文件是 kb 命令的首选口径。先查本文件；仅在命令或选项缺失、语义不明确、CLI 返回用法错误时，执行一次 `kb <cmd> --help`。同一会话复用已读 help；不得预先或重复查询已知命令。
 
-Windows 下从 Git Bash 直接调 `"D:\Program Files\...` 等含空格的 `kb.cmd` 路径会被拆词（报 `'D:\Program' is not recognized`）；推荐 `node "<安装目录>\cli\index.js" <cmd>`（路径加引号），或在 cmd / PowerShell 里调 `kb.cmd`。
+Windows 下 `kb.cmd` 是 `node index.js %*`：路径含空格会被拆词（报 `'D:\Program' is not recognized`），argv 里的 `|` `;` `&` 也会被 cmd 拆散（可能 exit 255，或外层 exit 0 但落库为空）。本仓库提供 `scripts/kb-agent.ps1`：参数数组直交 node，中文与 `|` `;` 及空格路径原样转发，安装目录可用 `AGENTBOARD_HOME` 覆盖。用法 `powershell -NoProfile -Command "& .\scripts\kb-agent.ps1 <kb 子命令> <参数...>"`。正文/评论走 stdin 通道（`--title-stdin` / `--description-stdin` / `comment --stdin`，管道前先设 `$OutputEncoding`，片段见 `Docs/proposals/2026-12-15-kb-cli-mcp-usability.md` 的 P4）。只有 node 可用时退路是 `node "<安装目录>\cli\index.js" <cmd>`（路径加引号）。
 
 ## 参数与退出码
 

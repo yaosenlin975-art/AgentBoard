@@ -35,6 +35,7 @@ Get-Content body.md -Raw |
 - `--domain`：`accounts|knowledge|board|chat|ui|infra`。
 - `sources` 与 `evidence` 各至少 1 条。
 - `revise` 必须带当前 `--expected-revision`；旧值退出 2。
+- `--stdin` 正文不得以空行开头；从 Docs 文件提取正文时跳过结束线后的全部空行。以空行开头的正文写入后页面即判 `content_hash` 不符，`revise` 与 `show` 均不可用。
 - 写完 `kb knowledge show <page-id>` 回读 id、scope、revision、正文。
 
 ## 来源与证据

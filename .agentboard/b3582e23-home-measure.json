@@ -1,0 +1,58 @@
+{
+  "viewport": "1440x900",
+  "source": "real Chromium via IAB, computed styles + getBoundingClientRect",
+  "home": {
+    "0": {
+      "seeded": 0,
+      "seedOk": false,
+      "count": "0",
+      "docScrollHeight": 900,
+      "docScrollable": false,
+      "listOverflowY": null,
+      "listScroll": null,
+      "panelHeight": 128,
+      "panelTop": 52,
+      "rowGap": null,
+      "rows": 0,
+      "textFont": null
+    },
+    "12": {
+      "seeded": 12,
+      "seedOk": true,
+      "count": "12",
+      "docScrollHeight": 900,
+      "docScrollable": false,
+      "gripH": 18,
+      "listOverflowY": "visible",
+      "listScroll": {
+        "clientHeight": 378,
+        "scrollHeight": 378
+      },
+      "panelHeight": 490,
+      "panelTop": 52,
+      "rowGap": 6,
+      "rowHeight": 26,
+      "rows": 12,
+      "textFont": "12px"
+    },
+    "30": {
+      "seeded": 30,
+      "seedOk": true,
+      "count": "30",
+      "docScrollHeight": 900,
+      "docScrollable": false,
+      "gripH": 18,
+      "listOverflowY": "visible",
+      "listScroll": {
+        "clientHeight": 954,
+        "scrollHeight": 954
+      },
+      "panelHeight": 1066,
+      "panelTop": 52,
+      "rowGap": 6,
+      "rowHeight": 26,
+      "rows": 30,
+      "textFont": "12px"
+    }
+  }
+}
