@@ -148,6 +148,9 @@ export function getIssueDepth(source: readonly Issue[] | IssueTreeIndex, issueId
 /**
  * 把某列的卡片按全局父子关系排成先序节点：父卡紧邻其在列内的第一个后代，子树不交错。
  * 不在本列但处于路径上的祖先只提供深度/分组，不产出节点；跨列子树的后代仍按全局深度缩进。
+ * 同级与根的顺序跟随调用方传入的 columnIssues（列头排序模式已由调用方排好）：
+ * 列内卡按自身位置排序；父/祖先不在本列的容器按其列内后代的最小位置归组；
+ * 与列内顺序无关的节点回退 (sort_order, created_at, id) 兜底，保证确定性。
  */
 export function buildColumnTreeNodes(
   allIssues: readonly Issue[],
@@ -157,9 +160,37 @@ export function buildColumnTreeNodes(
 ): ColumnTreeNode[] {
   const idx = index ?? buildIssueTreeIndex(allIssues);
   const byId = idx.byId;
+  const displayPos = new Map(columnIssues.map((issue, i) => [issue.id, i] as const));
+  const orderKey = new Map<string, number>();
+  const resolveOrderKey = (id: string, path: ReadonlySet<string>): number => {
+    const cached = orderKey.get(id);
+    if (cached !== undefined) return cached;
+    if (path.has(id)) return Number.POSITIVE_INFINITY;
+    const own = displayPos.get(id);
+    if (own !== undefined) {
+      orderKey.set(id, own);
+      return own;
+    }
+    const nextPath = new Set(path);
+    nextPath.add(id);
+    let best = Number.POSITIVE_INFINITY;
+    for (const child of idx.childrenByParent.get(id) ?? []) {
+      const value = resolveOrderKey(child.id, nextPath);
+      if (value < best) best = value;
+    }
+    orderKey.set(id, best);
+    return best;
+  };
+  for (const issue of allIssues) resolveOrderKey(issue.id, new Set());
+  const compareByDisplayOrder = (left: Issue, right: Issue): number => {
+    const leftKey = orderKey.get(left.id) ?? Number.POSITIVE_INFINITY;
+    const rightKey = orderKey.get(right.id) ?? Number.POSITIVE_INFINITY;
+    if (leftKey !== rightKey) return leftKey - rightKey;
+    return compareIssueOrder(left, right);
+  };
   const childrenByParent = new Map<string | null, Issue[]>();
   for (const [key, kids] of idx.childrenByParent) {
-    childrenByParent.set(key, [...kids].sort(compareIssueOrder));
+    childrenByParent.set(key, [...kids].sort(compareByDisplayOrder));
   }
 
   const columnIds = new Set(columnIssues.map((issue) => issue.id));
@@ -195,7 +226,7 @@ export function buildColumnTreeNodes(
   const roots = [
     ...(childrenByParent.get(null) ?? []),
     ...allIssues.filter((issue) => issue.parent_issue_id !== null && !byId.has(issue.parent_issue_id)),
-  ].sort(compareIssueOrder);
+  ].sort(compareByDisplayOrder);
   for (const root of roots) visit(root, new Set());
   // 环内节点没有根入口：按列内顺序补齐，保证任何输入都不丢卡片
   for (const issue of columnIssues) if (!emitted.has(issue.id)) visit(issue, new Set());

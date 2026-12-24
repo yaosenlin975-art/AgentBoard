@@ -7,6 +7,7 @@ import type { Issue } from '@agentboard/shared';
 import { Board } from '../components/board/Board';
 import { buildColumnTreeNodes, getIssueDepth } from '../lib/issueTree';
 import { resolveDrop } from '../lib/dnd';
+import { PLANNING_SORT_KEY } from '../lib/planningSort';
 import { useAppStore } from '../state/appStore';
 import { useNavStore } from '../state/navStore';
 import { usePanelStore } from '../state/panelStore';
@@ -80,25 +81,25 @@ describe('列内树纯函数', () => {
     expect(getIssueDepth(treeIssues, 'D')).toBe(1);
   });
 
-  it('同级按 (sort_order, created_at, id) 排序，父卡紧邻首个子孙且子树不交错', () => {
+  it('树序跟随调用方传入的列内顺序，父卡紧邻首个子孙且子树不交错', () => {
     const byId = new Map(treeIssues.map((issue) => [issue.id, issue]));
     const nodes = buildColumnTreeNodes(
       treeIssues,
       ['D', 'A', 'C', 'G'].map((id) => byId.get(id)!),
       () => false,
     );
-    expect(nodes.map((node) => node.issue.id)).toEqual(['A', 'C', 'D', 'G']);
-    expect(nodes.map((node) => node.depth)).toEqual([1, 3, 1, 1]);
+    expect(nodes.map((node) => node.issue.id)).toEqual(['D', 'A', 'C', 'G']);
+    expect(nodes.map((node) => node.depth)).toEqual([1, 1, 3, 1]);
   });
 
-  it('同 sort_order 时按 created_at、再按 id 定序', () => {
+  it('调用方顺序就是展示顺序（并列字段不再重排）', () => {
     const same = [
       makeIssue('z', { sort_order: 0, created_at: 1 }),
       makeIssue('y', { sort_order: 0, created_at: 1 }),
       makeIssue('x', { sort_order: 0, created_at: 2 }),
     ];
     const nodes = buildColumnTreeNodes(same, same, () => false);
-    expect(nodes.map((node) => node.issue.id)).toEqual(['y', 'z', 'x']);
+    expect(nodes.map((node) => node.issue.id)).toEqual(['z', 'y', 'x']);
   });
 
   it('父子成环时不死循环，列内卡片不丢', () => {
@@ -122,6 +123,21 @@ describe('列内树 DOM', () => {
     expect(screen.getByTestId('issue-card-C').parentElement).toHaveStyle({ marginLeft: '24px' });
     expect(screen.queryByTestId('tree-toggle-D')).not.toBeInTheDocument();
     expect(screen.getByTestId('tree-toggle-A')).toBeInTheDocument();
+  });
+
+  it('列头排序模式在树列生效：za 时根与同级按调用方（排序后）顺序展开', async () => {
+    window.localStorage.setItem(PLANNING_SORT_KEY, 'za');
+    try {
+      renderBoard();
+      // za 标题降序（zh 拼音序）：叶子C、同级G、父任务A、独立D → 列内 C,G,A,D；
+      // 树序保持父子链：A 是 C 的祖先，先序里 A 必须在 C 前，D 保持自身位置
+      await screen.findByTestId('issue-card-C');
+      expect(cardIds('待规划')).toEqual(['G', 'A', 'C', 'D']);
+      expect(screen.getByTestId('issue-card-A')).toHaveAttribute('data-depth', '1');
+      expect(screen.getByTestId('issue-card-C')).toHaveAttribute('data-depth', '3');
+    } finally {
+      window.localStorage.removeItem(PLANNING_SORT_KEY);
+    }
   });
 
   it('后代进度按全后代统计，未关闭时有警告文案', async () => {
@@ -327,7 +343,10 @@ describe('拖拽排序与树结构', () => {
     const reordered = treeIssues.map((issue) =>
       issue.id === drop!.id ? { ...issue, sort_order: drop!.patch.sort_order } : issue,
     );
-    const planning = reordered.filter((issue) => issue.status === '待规划');
+    // 树序跟随调用方顺序：模拟调用方传入手动（sort_order 升序）排好的列内数组
+    const planning = reordered
+      .filter((issue) => issue.status === '待规划')
+      .sort((left, right) => left.sort_order - right.sort_order);
     const nodes = buildColumnTreeNodes(reordered, planning, () => false);
     expect(nodes.map((node) => node.issue.id)).toEqual(['D', 'G', 'A', 'C']);
     expect(nodes.map((node) => node.depth)).toEqual([1, 1, 1, 3]);
