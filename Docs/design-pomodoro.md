@@ -811,6 +811,19 @@ commands.allow = ["set_pomodoro_active"]
 - 位置：`components/pomodoro/notifyPhase.ts` 的 `dispatchPomodoroNotice` 内部。通知消费方
   （主窗 `PomodoroFab.tsx`、浮窗 `TaskWidgetWindow.tsx`）都不改。
 
+「任意休息状态」的路径覆盖（会话相位只有三处赋值：`startFocus` / `advancePhase` / `startNextFocus`）：
+
+| 路径 | 产出通知 | 是否发声 |
+| --- | --- | --- |
+| focus → shortBreak（第 1 到 N-1 轮） | `focusEnded` | 是 |
+| focus → longBreak（第 N 轮到顶） | `focusEnded` | 是 |
+| longBreak → focus（轮次归 1） | 无通知 | 否 |
+| shortBreak → focus（轮次 +1） | 无通知 | 否 |
+| shortBreak / longBreak 结束 | `breakEnded` | 否 |
+
+实查结论：不存在「手动跳过专注直接进休息」的入口 —— `startFocus` 永远开 `focus` 相位，
+进休息只有 `advancePhase` 的 focus 分支一条路径，因此上表覆盖了全部可能。
+
 #### 声音实现
 
 - WebAudio 合成（`components/pomodoro/pomodoroSound.ts`），不引入二进制音频资源：
@@ -829,6 +842,14 @@ commands.allow = ["set_pomodoro_active"]
 | `soundVolume` | `60` | 音量 0-100，0 为静音 |
 
 设置在 `PomodoroSettingsPopover` 里暴露：开关、音色下拉、音量滑杆、试听按钮。
+
+默认值由用户拍板（2026-12-25）：默认音色 `chime` 叮咚，默认音量 60%。
+
+资源落点由用户拍板（2026-12-25）：WebAudio 合成，不在 `apps/web/public` 放音频文件。
+代价是电子合成音观感不如真实采样音色，换来零包体、无许可风险、跨端一致。
+
+未拍板的项按现状实现并可在设置里调整：休息结束不发声（保持 U1）、免打扰时段本次不做
+（仓库内无既有勿扰实现）、双窗抢权由先到者发声。
 
 #### 自动播放限制与降级
 
@@ -860,6 +881,7 @@ commands.allow = ["set_pomodoro_active"]
 | 组件 | `apps/web/src/test/taskWidget.test.tsx`（追加） | 胶囊渲染、`pillWidth` 传参、圆环态不传 `pillWidth`、展开态番茄条 |
 | 组件 | `apps/web/src/test/pomodoroFab.test.tsx` | 浮标显隐、点击导航、与会话面板避让 |
 | 单元 | `apps/web/src/test/pomodoroNotify.test.ts` | 三通道选择与降级、通知只发一次 |
+| 单元 | `apps/web/src/test/pomodoroSound.test.ts`（卡 67a7af12） | 声音合成、进入休息态各路径发声、跨窗只响一次、失败降级可见、老数据升级 |
 | Rust | `main.rs` `#[cfg(test)]`（`:2313` 起） | R1-R6 |
 | 人工 | §8 的 A1-A14 | 真机端到端 |
 
