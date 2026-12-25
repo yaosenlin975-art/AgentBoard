@@ -362,12 +362,14 @@ describe('TaskWidgetWindow', () => {
     vi.useFakeTimers();
     const widget = screen.getByTestId('task-widget');
     const content = screen.getByTestId('task-widget-content');
-    const bounds = vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 400));
+    // 卡 75852e5f：展开高度改用滚动区自然高（scrollHeight），jsdom 无布局，桩这个量而不是盒子高。
+    let contentNatural = 400;
+    Object.defineProperty(content, 'scrollHeight', { configurable: true, get: () => contentNatural });
     fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
     fireEvent.pointerOver(widget);
     expect(widget).toHaveAttribute('data-expanded', 'true');
     expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 400 });
-    bounds.mockReturnValue(new DOMRect(0, 0, 400, 800));
+    contentNatural = 800;
     act(() => resizeContent());
     expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 700 });
     fireEvent.pointerOut(widget);
@@ -1419,5 +1421,127 @@ describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
 
     await tick(3000);
     expect(pillTime()).toBe('00:03');
+  });
+});
+
+describe('卡 75852e5f：短休结束点击胶囊的展开高度回归', () => {
+  const POMODORO_KEY = 'agentboard.home.pomodoro.v1';
+  const SETTINGS = {
+    focusMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+    roundsPerLongBreak: 4,
+    soundEnabled: true,
+    soundId: 'chime',
+    soundVolume: 60,
+  };
+
+  // 短休自然到期后 advancePhase 的落盘态：phase 仍是 shortBreak，只把 status 改成 awaiting。
+  function seedBreakEnded(): void {
+    const now = Date.now();
+    localStorage.setItem(POMODORO_KEY, JSON.stringify({
+      version: 1,
+      settings: SETTINGS,
+      session: {
+        id: 'p-1',
+        goalId: 'g1',
+        goalText: '小组年报',
+        round: 1,
+        phase: 'shortBreak',
+        status: 'awaiting',
+        durationMs: 5 * 60_000,
+        phaseStartedAt: now,
+        phaseEndsAt: null,
+        remainingMs: 0,
+        startedAt: now,
+        notifiedFor: `p-1:shortBreak:${now}`,
+      },
+      focusCounts: {},
+      lastCompletedAt: null,
+    }));
+  }
+
+  // 胶囊态原生窗口只有 28px：content 是 shell 里 min-height:0 的滚动盒，盒子高被夹到只剩
+  // 上下 padding（CDP 实测 24），而 scrollHeight 仍是内容自然高（CDP 实测 706）。
+  // 按这组真实数值桩，才能区分「自指测量」与「自然高测量」。
+  function stubPanelHeights(naturalStart: number) {
+    const content = screen.getByTestId('task-widget-content');
+    const toolbar = document.querySelector<HTMLElement>('.task-widget-toolbar');
+    expect(toolbar).not.toBeNull();
+    let natural = naturalStart;
+    vi.spyOn(content, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 400, 24));
+    Object.defineProperty(content, 'scrollHeight', { configurable: true, get: () => natural });
+    vi.spyOn(toolbar as HTMLElement, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 400, 32));
+    return {
+      setNatural(next: number) { natural = next; },
+      content,
+    };
+  }
+
+  async function expandCapsule() {
+    fireEvent.pointerDown(screen.getByTestId('task-widget-expand'), { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(screen.getByTestId('task-widget-expand'), { pointerId: 1 });
+    fireEvent.click(screen.getByTestId('task-widget-expand'), { detail: 1 });
+  }
+
+  it('短休结束时胶囊仍是待开始态，点左侧展开不会推进番茄钟', async () => {
+    seedBreakEnded();
+    renderWidget();
+    await screen.findByTestId('task-widget-pill');
+    expect(screen.getByTestId('task-widget-pill-goal')).toHaveTextContent('小组年报');
+    expect(screen.getByTestId('task-widget-pill-badge')).toHaveTextContent('待开始');
+
+    expandCapsule();
+
+    expect(screen.getByTestId('task-widget')).toHaveAttribute('data-expanded', 'true');
+    const store = JSON.parse(localStorage.getItem(POMODORO_KEY) ?? '{}');
+    expect(store.session.phase).toBe('shortBreak');
+    expect(store.session.status).toBe('awaiting');
+  });
+
+  it('展开高度取滚动区自然高，而不是被原生窗口夹住的盒子高', async () => {
+    seedBreakEnded();
+    renderWidget();
+    await screen.findByTestId('task-widget-pill');
+    stubPanelHeights(432);
+
+    expandCapsule();
+
+    // 32 工具条 + 432 内容自然高；旧实现量盒子高会得到 24，原生窗口被改成 400x24 → 浮窗看不见
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 464 });
+  });
+
+  it('内容自然高超过上限时夹紧到浮窗最大高', async () => {
+    seedBreakEnded();
+    renderWidget();
+    await screen.findByTestId('task-widget-pill');
+    stubPanelHeights(900);
+
+    expandCapsule();
+
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 700 });
+  });
+
+  it('展开后内容增长会重发高度，即使盒子高仍被窗口夹住（ResizeObserver 看不到）', async () => {
+    seedBreakEnded();
+    renderWidget();
+    await screen.findByTestId('task-widget-pill');
+    const probe = stubPanelHeights(432);
+
+    expandCapsule();
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 464 });
+    invoke.mockClear();
+
+    act(() => {
+      probe.setNatural(612);
+      const row = document.createElement('div');
+      row.textContent = '新增目标行';
+      probe.content.appendChild(row);
+    });
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    });
+
+    expect(invoke).toHaveBeenLastCalledWith('set_widget_compact', { compact: false, height: 644 });
   });
 });

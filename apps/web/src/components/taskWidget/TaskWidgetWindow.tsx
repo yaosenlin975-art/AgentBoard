@@ -103,6 +103,8 @@ export function TaskWidgetWindow() {
   const pillRuler = useRef<HTMLDivElement>(null);
   const pillWidthRef = useRef<number | null>(null);
   const panel = useRef<HTMLElement>(null);
+  // 卡 75852e5f：展开高度 = 工具条高 + 内容滚动区自然高（scrollHeight），不再取自被窗口高夹住的盒子高。
+  const toolbar = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   // dragging 保留到 click，避免原生拖动结束后误展开。
   const dragging = useRef(false);
@@ -229,20 +231,35 @@ export function TaskWidgetWindow() {
   // tabular-nums 下倒计时每秒变化不改变自然宽，故不依赖 countdown，避免每秒重复调原生命令。
   }, [pomodoroActive, expanded, session?.goalText, pomodoro.status, pillBadge]);
 
+  // 卡 75852e5f：展开高度必须与「当前原生窗口高度」无关，否则是自指测量。
+  // 卡 c5f98ee0 之后 content 是 shell 里 flex:1 1 auto; min-height:0 的滚动盒，
+  // 盒子高 = 窗口高 - 工具条，被夹到只剩它自己的上下 padding：
+  // 胶囊态（窗口 28px）实测 content rect=24 而 scrollHeight=706，
+  // 于是原生窗口被改成 400x24，再量仍是 24，浮窗永远撑不开（只露出工具条收起图标）。
+  // scrollHeight 是滚动区的自然高，与被夹住的盒子高无关，故改用它 + 工具条实测高。
   useLayoutEffect(() => {
-    if (!expanded || !content.current) return;
     const element = content.current;
+    if (!expanded || !element) return;
     let lastHeight = 0;
     const resize = () => {
-      const height = Math.min(MAX_HEIGHT, Math.max(1, Math.ceil(element.getBoundingClientRect().height)));
+      const toolbarHeight = toolbar.current?.getBoundingClientRect().height ?? 0;
+      const natural = toolbarHeight + element.scrollHeight;
+      const height = Math.min(MAX_HEIGHT, Math.max(1, Math.ceil(natural)));
       if (height === lastHeight) return;
       lastHeight = height;
       invokeWidget('set_widget_compact', { compact: false, height });
     };
     resize();
+    // 盒子高变化（窗口被改 / 被工作区夹紧）用 ResizeObserver；
+    // 内容增减但盒子仍被夹住时盒子尺寸不变，Observer 看不到，故再加 MutationObserver 兜底。
     const observer = new ResizeObserver(resize);
     observer.observe(element);
-    return () => observer.disconnect();
+    const mutations = new MutationObserver(resize);
+    mutations.observe(element, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      mutations.disconnect();
+    };
   }, [expanded]);
 
   useLayoutEffect(() => {
@@ -502,7 +519,7 @@ export function TaskWidgetWindow() {
       >
         <div className="task-widget-shell">
           {/* 卡 c5f98ee0：外壳工具条在滚动区外、始终可见，不遮挡共享头部。 */}
-          <div className="task-widget-toolbar">
+          <div ref={toolbar} className="task-widget-toolbar">
             <button
               type="button"
               data-testid="task-widget-collapse"
