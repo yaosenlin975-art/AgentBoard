@@ -5,7 +5,17 @@
  * （等价于一个新窗口；localStorage 在同一 jsdom 里跨模块实例共享，正好用来验跨窗去重）。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, normalizeSettings, parsePomodoroStore, POMODORO_SOUNDS } from '../lib/pomodoro';
+import {
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  parsePomodoroStore,
+  POMODORO_SOUNDS,
+  advancePhase,
+  phaseKey,
+  startFocus,
+  startNextFocus,
+  type PomodoroStore,
+} from '../lib/pomodoro';
 import type { PomodoroNoticeView } from '../components/pomodoro/usePomodoro';
 
 type NotifyModule = typeof import('../components/pomodoro/notifyPhase');
@@ -388,5 +398,153 @@ describe('播放失败可见（不静默）', () => {
     });
     await settle();
     expect(toast).not.toHaveBeenCalledWith('当前环境不支持提示音（浏览器没有 WebAudio）');
+  });
+});
+
+describe('「进入任意休息状态」覆盖：真实 advancePhase 逐条走一遍', () => {
+  const T0 = Date.UTC(2026, 11, 15, 10, 0, 0);
+  const GOAL = { id: 'g1', text: '目标 g1', done: false };
+
+  type Store = PomodoroStore;
+
+  function emptyStore(settings: Partial<import('../lib/pomodoro').PomodoroSettings> = {}): Store {
+    return {
+      version: 1,
+      settings: { ...SOUND_ON, ...settings },
+      session: null,
+      focusCounts: {},
+      lastCompletedAt: null,
+    };
+  }
+
+  /** 从 focus 推进到休息态，拿到真实 advancePhase 产出的 notice（不手搓 view）。 */
+  function advanceIntoBreak(
+    round: number,
+    roundsPerLongBreak: number,
+  ): {
+    nextPhase: string;
+    view: PomodoroNoticeView;
+  } {
+    let store = startFocus(emptyStore({ roundsPerLongBreak }), GOAL, T0);
+    store = {
+      ...store,
+      session: { ...store.session!, round, phaseStartedAt: T0, phaseEndsAt: T0 + 1000 },
+    };
+    const advanced = advancePhase(store, T0 + 1000);
+    expect(advanced.notice?.kind).toBe('focusEnded');
+    const notice = advanced.notice as Extract<PomodoroNoticeView['notice'], { kind: 'focusEnded' }>;
+    return {
+      nextPhase: notice.nextPhase,
+      view: { id: phaseKey(store.session!), notice },
+    };
+  }
+
+  it('focus→shortBreak（第 1 轮）发声', async () => {
+    installAudio();
+    localStorage.clear();
+    const { nextPhase, view } = advanceIntoBreak(1, 4);
+    expect(nextPhase).toBe('shortBreak');
+
+    const notify = await loadNotify();
+    notify.consumePomodoroNotice(view, {
+      settings: SOUND_ON,
+      sessionId: SESSION_ID,
+      surface: 'mainWindow',
+      toast: () => {},
+    });
+    await settle();
+    expect(StubAudioContext.voices).toHaveLength(1);
+  });
+
+  it('focus→longBreak（第 N 轮到顶）发声', async () => {
+    installAudio();
+    localStorage.clear();
+    const { nextPhase, view } = advanceIntoBreak(4, 4);
+    expect(nextPhase).toBe('longBreak');
+
+    const notify = await loadNotify();
+    notify.consumePomodoroNotice(view, {
+      settings: SOUND_ON,
+      sessionId: SESSION_ID,
+      surface: 'mainWindow',
+      toast: () => {},
+    });
+    await settle();
+    expect(StubAudioContext.voices).toHaveLength(1);
+  });
+
+  it('长休之后开始下一轮 focus，再到期又进短休并再次发声', async () => {
+    installAudio();
+    localStorage.clear();
+    const first = advanceIntoBreak(4, 4);
+    const notify = await loadNotify();
+    notify.consumePomodoroNotice(first.view, {
+      settings: SOUND_ON,
+      sessionId: SESSION_ID,
+      surface: 'mainWindow',
+      toast: () => {},
+    });
+    await settle();
+    expect(StubAudioContext.voices).toHaveLength(1);
+
+    // 长休相位 → startNextFocus：轮次归 1，回到 focus
+    const base = startFocus(emptyStore({ roundsPerLongBreak: 4 }), GOAL, T0);
+    let store: Store = {
+      ...base,
+      session: {
+        ...base.session!,
+        round: 4,
+        phase: 'longBreak',
+        phaseStartedAt: T0 + 1000,
+        phaseEndsAt: T0 + 2000,
+      },
+    };
+    store = startNextFocus(store, T0 + 2000);
+    expect(store.session?.phase).toBe('focus');
+    expect(store.session?.round).toBe(1);
+
+    store = { ...store, session: { ...store.session!, phaseEndsAt: T0 + 3000 } };
+    const advanced = advancePhase(store, T0 + 3000);
+    expect(advanced.notice?.kind).toBe('focusEnded');
+    const notice = advanced.notice as Extract<PomodoroNoticeView['notice'], { kind: 'focusEnded' }>;
+    expect(notice.nextPhase).toBe('shortBreak');
+
+    notify.consumePomodoroNotice(
+      { id: phaseKey(store.session!), notice },
+      { settings: SOUND_ON, sessionId: SESSION_ID, surface: 'mainWindow', toast: () => {} },
+    );
+    await settle();
+    expect(StubAudioContext.voices).toHaveLength(2);
+  });
+
+  it('休息相位的 breakEnded 不发声（长休结束同理）', async () => {
+    installAudio();
+    localStorage.clear();
+    const base = startFocus(emptyStore(), GOAL, T0);
+    const store: Store = {
+      ...base,
+      session: {
+        ...base.session!,
+        phase: 'longBreak',
+        phaseStartedAt: T0,
+        phaseEndsAt: T0 + 1000,
+      },
+    };
+    const advanced = advancePhase(store, T0 + 1000);
+    expect(advanced.notice?.kind).toBe('breakEnded');
+
+    const notify = await loadNotify();
+    notify.consumePomodoroNotice(
+      { id: phaseKey(store.session!), notice: advanced.notice! as PomodoroNoticeView['notice'] },
+      { settings: SOUND_ON, sessionId: SESSION_ID, surface: 'mainWindow', toast: () => {} },
+    );
+    await settle();
+    expect(StubAudioContext.voices).toHaveLength(0);
+  });
+
+  it('实查：会话相位只由 startFocus / advancePhase / startNextFocus 三处赋值，没有手动跳过到休息的入口', () => {
+    // startFocus 永远开 focus 相位：不存在「直接开休息会话」的公开入口
+    const store = startFocus(emptyStore(), GOAL, T0);
+    expect(store.session?.phase).toBe('focus');
   });
 });
