@@ -9,6 +9,7 @@ import { DAILY_GOALS_STORAGE_KEY, type DailyGoalEntry } from '../lib/dailyGoal';
 import type { PomodoroSession } from '../lib/pomodoro';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { contrast, oklchToLinearSrgb, readThemeColors } from '../../scripts/design-token-contrast.mjs';
 
 // 卡 de597d29：通知出口由 usePomodoro 的相位推进驱动，这里只验证任务浮窗把它接到了 otherWindow 面。
 vi.mock('../components/pomodoro/notifyPhase', () => ({
@@ -151,7 +152,7 @@ describe('TaskWidgetWindow', () => {
     await waitFor(() => expect(screen.getByTestId('task-widget-compact-count')).toHaveTextContent('2'));
   });
 
-  it('卡 c5f98ee0：展开底板不透明 var(--ab-page)，收起环与胶囊继续透明', async () => {
+  it('卡 c5f98ee0：展开底板不透明 var(--ab-page)，收起底板仍透明（窗口不铺矩形）', async () => {
     // jsdom 不加载 Vite CSS，读真实规则守新契约（同 293a1385 的取证方式）。
     const frameExpanded = widgetCss.match(/\.task-widget\[data-expanded='true'\] \.task-widget-frame\s*\{([^}]+)\}/)?.[1];
     expect(frameExpanded).toContain('background: var(--ab-page);');
@@ -162,11 +163,12 @@ describe('TaskWidgetWindow', () => {
     expect(widgetCss).not.toContain('.dg-head');
   });
 
-  it('卡 7852f695 + 13149534：胶囊不铺底色、无外投影，只留 1px 描边，圆环不受牵连', () => {
+  it('卡 7852f695 + 13149534 + ebcd909c：胶囊铺不透明面色、无外投影，只留 1px 描边，圆环不受牵连', () => {
     // jsdom 不加载 Vite CSS，读真实规则守新契约（同 293a1385 的取证方式）。
     const rule = widgetCss.match(/\.task-widget-pill\s*\{([^}]+)\}/)?.[1] ?? '';
-    expect(rule).toContain('background: transparent;');
-    expect(rule).not.toMatch(/background:[^;]*var\(--ab-page\)/);
+    // 卡 ebcd909c 反转了 7852f695 的「胶囊不铺底色」：桌面透出把读数与标题压成不可读，
+    // 这里钉住「不得再出现 transparent 底色」，并保留 13149534 的无外投影契约。
+    expect(rule).not.toMatch(/background[^;]*:\s*transparent/);
     expect(rule).toContain('box-shadow: inset 0 0 0 1px var(--ab-hairline);');
     // 外投影会溢出 28px 透明窗口被切成矩形边，胶囊阴影的每一段都必须是 inset。
     const insetOnly = (block: string) =>
@@ -183,6 +185,56 @@ describe('TaskWidgetWindow', () => {
     // 293a1385 的圆环仍需遮住桌面文字，本卡只改胶囊。
     const ring = widgetCss.match(/\.task-widget-ring\s*\{([^}]+)\}/)?.[1] ?? '';
     expect(ring).toContain('background: var(--ab-page);');
+  });
+
+  it('卡 ebcd909c：胶囊内部铺不透明应用面色（纯色回退 + var(--ab-page)），窗口与胶囊外仍透明', () => {
+    // jsdom 不加载 Vite CSS 且不解析 CSS 变量（measured：background: var(--ab-page) 的 computed
+    // 是 rgba(0, 0, 0, 0)，var() 的 fallback 也不被 jsdom 解析），故断言取 CSS 源文本 +
+    // index.css 的 token 真值；真实层叠与深色桌面渲染留待统一正式页实测。
+    const rule = widgetCss.match(/\.task-widget-pill\s*\{([^}]+)\}/)?.[1] ?? '';
+    const colors = rule.match(/background-color:\s*([^;]+);/g) ?? [];
+    // 第一条是纯色回退：token 缺失时 var() 整条声明按 unset 退到 transparent，
+    // 不会回落到上一条同名声明，所以回退必须自带不透明色。
+    expect(colors[0]).toBe('background-color: #f7f4ee;');
+    expect(colors[1]).toBe('background-color: var(--ab-page, #f7f4ee);');
+    // 不得退回透明或半透明混合：桌面会从胶囊底下透出来。
+    expect(rule).not.toMatch(/background[^;]*:\s*transparent/);
+    expect(rule).not.toMatch(/background[^;]*color-mix/);
+    // 色口径与 .task-widget-ring / 展开态 .task-widget-frame 一致（同 --ab-page）。
+    const ring = widgetCss.match(/\.task-widget-ring\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(ring).toContain('background: var(--ab-page);');
+    const frameExpanded =
+      widgetCss.match(/\.task-widget\[data-expanded='true'\] \.task-widget-frame\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(frameExpanded).toContain('background: var(--ab-page);');
+    // 透明窗口本身不动：收起态 frame 仍 transparent，胶囊圆角外才透出桌面。
+    const frameCollapsed = widgetCss.match(/\.task-widget-frame\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(frameCollapsed).toContain('background: transparent;');
+    // 胶囊内圆环读数画在胶囊底色上，同为不透明面色，避免二次透出。
+    const pillRing = widgetCss.match(/\.task-widget-pill-ring\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(pillRing).toContain('background: var(--ab-page);');
+    // 过渡口径不变。
+    expect(rule).toContain('transition: opacity var(--widget-motion) ease;');
+  });
+
+  it('卡 ebcd909c：胶囊底色用 --ab-page 时 ink / ink-2 / ink-3 在亮暗两套主题都 ≥ 4.5:1', () => {
+    // 复用 94dcf400 的 oklch 解析与 WCAG 比值（仓库既有取证方式，同 designTokens.test.ts）。
+    const colors = readThemeColors();
+    for (const block of [':root', '.dark']) {
+      const page = colors[`${block}|--ab-page`];
+      expect(page).toBeTruthy();
+      for (const ink of ['--ab-ink', '--ab-ink-2', '--ab-ink-3']) {
+        expect(contrast(colors[`${block}|${ink}`], page)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // 纯色回退值必须等于 --ab-page 在 :root 的实际渲染色，否则 token 缺失时底色会跳变。
+    const rootPage = colors[':root|--ab-page'];
+    const toHex = (v: number): string => {
+      const n = Math.min(1, Math.max(0, v));
+      return Math.round((n <= 0.0031308 ? 12.92 * n : 1.055 * n ** (1 / 2.4) - 0.055) * 255)
+        .toString(16)
+        .padStart(2, '0');
+    };
+    expect(`#${oklchToLinearSrgb(...rootPage).map(toHex).join('')}`).toBe('#f7f4ee');
   });
 
   it('卡 2ffca1dd：胶囊动作图标固定 14px，不再撑满倒计时按钮', () => {
