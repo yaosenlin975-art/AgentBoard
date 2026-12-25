@@ -218,16 +218,22 @@ describe('TaskWidgetWindow', () => {
 
   it('卡 ebcd909c：胶囊底色用 --ab-page 时 ink / ink-2 / ink-3 在亮暗两套主题都 ≥ 4.5:1', () => {
     // 复用 94dcf400 的 oklch 解析与 WCAG 比值（仓库既有取证方式，同 designTokens.test.ts）。
+    // 取色用显式守卫而不是 as 硬转：token 缺失必须直接失败，不能被类型断言藏成 undefined。
     const colors = readThemeColors();
+    const token = (key: string): [number, number, number] => {
+      const value = colors[key];
+      if (!value) throw new Error(`index.css 缺少 token：${key}`);
+      return value;
+    };
     for (const block of [':root', '.dark']) {
-      const page = colors[`${block}|--ab-page`];
-      expect(page).toBeTruthy();
+      const page = token(`${block}|--ab-page`);
       for (const ink of ['--ab-ink', '--ab-ink-2', '--ab-ink-3']) {
-        expect(contrast(colors[`${block}|${ink}`], page)).toBeGreaterThanOrEqual(4.5);
+        const ratio = contrast(token(`${block}|${ink}`), page);
+        expect(ratio, `${block} ${ink} on --ab-page = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
       }
     }
     // 纯色回退值必须等于 --ab-page 在 :root 的实际渲染色，否则 token 缺失时底色会跳变。
-    const rootPage = colors[':root|--ab-page'];
+    const rootPage = token(':root|--ab-page');
     const toHex = (v: number): string => {
       const n = Math.min(1, Math.max(0, v));
       return Math.round((n <= 0.0031308 ? 12.92 * n : 1.055 * n ** (1 / 2.4) - 0.055) * 255)
