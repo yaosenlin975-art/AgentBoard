@@ -8,7 +8,10 @@
  * - §11.2 双通道：focusEnded 保留系统通知，同时始终发一次应用内提示。主窗用注入的 useToast 出口；
  *   浮窗（卡5 任务浮窗）没有自己的 ToastProvider，用 toast.tsx 既有 postToastToOtherWindows 投递回主窗。
  *   Windows 可能已接收 Toast 但横幅被勿扰 / 全屏 / 前台状态抑制，应用无法可靠感知，所以应用内提示不能省。
- * - §11.3 文案时长从 settings 取，不写死；U1：休息结束不发系统通知，只发应用内提示；不做声音。
+ * - §11.3 文案时长从 settings 取，不写死；U1：休息结束不发系统通知，只发应用内提示。
+ * - 卡 67a7af12：进入休息态（focusEnded，shortBreak / longBreak 都算）发声音提醒；
+ *   声音由 pomodoroSound.ts 的 WebAudio 合成，跨窗只响一次（claim 按 notice id 去重）。
+ *   声音不可用（无 AudioContext / 自动播放策略未解锁）时降级为应用内提示，不静默失败。
  * - §11.4 权限申请由 usePomodoro（hook）在「开始专注」手势里负责，本模块不二次求权。
  *
  * 给卡5 的复用出口：consumePomodoroNotice(view, { settings, sessionId, surface: 'otherWindow' })，
@@ -18,6 +21,7 @@ import { isNotificationGranted, notificationChannel } from '../decisions/notify'
 import { postToastToOtherWindows } from '../../lib/toast';
 import type { PomodoroSettings } from '../../lib/pomodoro';
 import type { PomodoroNoticeView } from './usePomodoro';
+import { claimPomodoroSound, playPomodoroSoundOnce } from './pomodoroSound';
 
 /** 通知呈现面：主窗直弹 toast；浮窗把提示投递回主窗 */
 export type PomodoroNoticeSurface = 'mainWindow' | 'otherWindow';
@@ -104,10 +108,7 @@ function notifyInApp(message: string, ctx: PomodoroDispatchContext): void {
  * - breakEnded：U1 只发应用内提示，不发系统通知。
  * 幂等由 consumePomodoroNotice 负责；本函数每次调用都会发（需要自行去重的调用方直接用）。
  */
-export async function dispatchPomodoroNotice(
-  view: PomodoroNoticeView,
-  ctx: PomodoroDispatchContext,
-): Promise<void> {
+export async function dispatchPomodoroNotice(view: PomodoroNoticeView, ctx: PomodoroDispatchContext): Promise<void> {
   const texts = noticeTexts(view, ctx.settings);
   if (view.notice.kind === 'breakEnded') {
     notifyInApp(texts.inapp, ctx);
@@ -115,6 +116,32 @@ export async function dispatchPomodoroNotice(
   }
   await trySystemNotification(texts.title, texts.body, ctx.sessionId);
   notifyInApp(texts.inapp, ctx);
+  // 声音在应用内提示之后独立发起：不阻塞提示投递（claim 需要跨窗互斥，会等待一个沉降窗口）。
+  void playRestSound(view, ctx);
+}
+
+/**
+ * 卡 67a7af12：进入休息态发声音。
+ * - 只有 focusEnded（进入 shortBreak / longBreak）触发；breakEnded 不发声。
+ * - 跨窗去重：按 notice id（= phaseKey）claim，赢家播放，落败窗口安静。
+ * - 播放不可用（无 AudioContext / 自动播放未解锁 / 抛错）时不静默：
+ *   追加一句应用内提示说明声音没响，用户看得见失败。
+ */
+async function playRestSound(view: PomodoroNoticeView, ctx: PomodoroDispatchContext): Promise<void> {
+  const settings = ctx.settings;
+  if (!settings.soundEnabled) return;
+  if (settings.soundVolume <= 0) return;
+  const won = await claimPomodoroSound(view.id);
+  if (!won) return;
+  const result = playPomodoroSoundOnce(settings);
+  if (result === 'played') return;
+  if (result === 'blocked') {
+    notifyInApp('休息提醒音被浏览器拦截，请在番茄钟设置里试听一次以解锁音频', ctx);
+  } else if (result === 'unsupported') {
+    notifyInApp('当前环境不支持提示音（浏览器没有 WebAudio）', ctx);
+  } else if (result === 'error') {
+    notifyInApp('休息提醒音播放失败', ctx);
+  }
 }
 
 /** 已分发过的 notice id（= phaseKey）；模块级集合，保证同一 id 在本窗口只发一次（§11.1）。 */
@@ -124,10 +151,7 @@ const dispatchedNoticeIds = new Set<string>();
  * 幂等消费：同一 id 只分发一次，返回本次是否真的发出。
  * 主窗 App（PomodoroPhaseNotifier）与卡5 任务浮窗共用此出口。
  */
-export function consumePomodoroNotice(
-  view: PomodoroNoticeView | null,
-  ctx: PomodoroDispatchContext,
-): boolean {
+export function consumePomodoroNotice(view: PomodoroNoticeView | null, ctx: PomodoroDispatchContext): boolean {
   if (view === null || dispatchedNoticeIds.has(view.id)) return false;
   dispatchedNoticeIds.add(view.id);
   void dispatchPomodoroNotice(view, ctx);

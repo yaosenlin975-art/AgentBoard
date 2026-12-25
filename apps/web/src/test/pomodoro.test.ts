@@ -447,7 +447,16 @@ describe('P19-P21 解析容错与设置夹紧', () => {
     });
     const parsed = parsePomodoroStore(raw, T0);
     expect(parsed.session).toBeNull();
-    expect(parsed.settings).toEqual({ focusMinutes: 30, shortBreakMinutes: 6, longBreakMinutes: 20, roundsPerLongBreak: 5 });
+    expect(parsed.settings).toEqual({
+      focusMinutes: 30,
+      shortBreakMinutes: 6,
+      longBreakMinutes: 20,
+      roundsPerLongBreak: 5,
+      // 卡 67a7af12：老数据缺声音字段时回默认
+      soundEnabled: true,
+      soundId: 'chime',
+      soundVolume: 60,
+    });
     expect(parsed.focusCounts).toEqual({ g1: { [TODAY]: 2 } });
     expect(parsed.lastCompletedAt).toBe(T0);
   });

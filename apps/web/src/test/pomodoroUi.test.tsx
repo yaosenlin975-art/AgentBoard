@@ -288,6 +288,31 @@ describe('首页今日目标 idle', () => {
     expect(readStored().settings.focusMinutes).toBe(45);
     expect(readStored().session?.durationMs).toBe(25 * 60 * 1000);
   });
+
+  // 卡 67a7af12：休息提示音设置（开关 / 音色 / 音量）落到 settings 并持久化
+  it('声音设置：开关关闭、音色切换、音量调整都写进 settings 并持久化', async () => {
+    seedPomodoro();
+    renderHome([entry('g1')]);
+
+    fireEvent.click(screen.getByTestId('pomodoro-settings-open'));
+    await flush();
+
+    expect(readStored().settings.soundEnabled).toBe(true);
+    expect(readStored().settings.soundId).toBe('chime');
+    expect(readStored().settings.soundVolume).toBe(60);
+
+    fireEvent.click(screen.getByTestId('pomodoro-setting-sound-enabled'));
+    await flush();
+    expect(readStored().settings.soundEnabled).toBe(false);
+
+    fireEvent.change(screen.getByTestId('pomodoro-setting-sound-id'), { target: { value: 'drop' } });
+    await flush();
+    expect(readStored().settings.soundId).toBe('drop');
+
+    fireEvent.change(screen.getByTestId('pomodoro-setting-sound-volume'), { target: { value: '20' } });
+    await flush();
+    expect(readStored().settings.soundVolume).toBe(20);
+  });
 });
 
 describe('首页活动会话', () => {

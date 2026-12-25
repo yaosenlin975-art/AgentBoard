@@ -11,11 +11,51 @@ import { localDateStr } from './dailyGoal';
 export type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
 export type PomodoroStatus = 'running' | 'paused' | 'awaiting';
 
+/* ---------------- 声音（卡 67a7af12） ---------------- */
+
+/** 内置音色 id：合成音，无二进制资源，跨端一致。 */
+export const POMODORO_SOUND_IDS = ['chime', 'bell', 'blip', 'drop', 'wave'] as const;
+export type PomodoroSoundId = (typeof POMODORO_SOUND_IDS)[number];
+export const DEFAULT_SOUND_ID: PomodoroSoundId = 'chime';
+
+/** 音色参数：wave 决定波形，freq 起始频率，freq2 终止频率（下滑音用），dur 秒，gain 峰值增益。 */
+export interface PomodoroSoundSpec {
+  id: PomodoroSoundId;
+  label: string;
+  wave: 'sine' | 'triangle' | 'square';
+  freq: number;
+  freq2?: number;
+  dur: number;
+  gain: number;
+}
+
+export const POMODORO_SOUNDS: readonly PomodoroSoundSpec[] = Object.freeze([
+  { id: 'chime', label: '叮咚', wave: 'sine', freq: 880, freq2: 1320, dur: 0.7, gain: 0.5 },
+  { id: 'bell', label: '钟声', wave: 'triangle', freq: 660, dur: 1.2, gain: 0.45 },
+  { id: 'blip', label: '短哔', wave: 'square', freq: 740, dur: 0.18, gain: 0.22 },
+  { id: 'drop', label: '水滴', wave: 'sine', freq: 1200, freq2: 420, dur: 0.45, gain: 0.4 },
+  { id: 'wave', label: '柔波', wave: 'sine', freq: 520, freq2: 780, dur: 0.9, gain: 0.35 },
+]);
+
+export function isPomodoroSoundId(value: unknown): value is PomodoroSoundId {
+  return typeof value === 'string' && (POMODORO_SOUND_IDS as readonly string[]).includes(value);
+}
+
+export function pomodoroSoundSpec(id: unknown): PomodoroSoundSpec {
+  return POMODORO_SOUNDS.find((sound) => sound.id === id) ?? POMODORO_SOUNDS[0]!;
+}
+
 export interface PomodoroSettings {
   focusMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;
   roundsPerLongBreak: number;
+  /** 卡 67a7af12：进入休息态是否发声音提醒 */
+  soundEnabled: boolean;
+  /** 音色 id（见 POMODORO_SOUND_IDS） */
+  soundId: string;
+  /** 音量 0-100 */
+  soundVolume: number;
 }
 
 export interface PomodoroSession {
@@ -72,6 +112,9 @@ export const DEFAULT_SETTINGS: PomodoroSettings = Object.freeze<PomodoroSettings
   shortBreakMinutes: 5,
   longBreakMinutes: 15,
   roundsPerLongBreak: 4,
+  soundEnabled: true,
+  soundId: DEFAULT_SOUND_ID,
+  soundVolume: 60,
 });
 
 // 共享单例：冻结防止调用方误改这份「空库」，它会被 readPomodoro 与解析失败分支多次返回。
@@ -111,7 +154,16 @@ export function normalizeSettings(raw: unknown): PomodoroSettings {
     shortBreakMinutes: clampSetting(source.shortBreakMinutes, DEFAULT_SETTINGS.shortBreakMinutes, 1, 60),
     longBreakMinutes: clampSetting(source.longBreakMinutes, DEFAULT_SETTINGS.longBreakMinutes, 1, 120),
     roundsPerLongBreak: clampSetting(source.roundsPerLongBreak, DEFAULT_SETTINGS.roundsPerLongBreak, 2, 8),
+    soundEnabled: typeof source.soundEnabled === 'boolean' ? source.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    soundId: isPomodoroSoundId(source.soundId) ? source.soundId : DEFAULT_SETTINGS.soundId,
+    soundVolume: clampVolume(source.soundVolume),
   };
+}
+
+/** 音量 0-100：0 是合法值（静音），与其它字段的「非正数回默认」口径不同，单独处理。 */
+function clampVolume(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SETTINGS.soundVolume;
+  return Math.min(100, Math.max(0, Math.round(value)));
 }
 
 /** T8：只换 settings；session 原样保留，所以 durationMs / phaseEndsAt 不被改动（I9）。 */
@@ -149,7 +201,11 @@ export function pruneFocusCounts(counts: PomodoroStore['focusCounts'], now: numb
   return result;
 }
 
-function withFocusCount(counts: PomodoroStore['focusCounts'], goalId: string, date: string): PomodoroStore['focusCounts'] {
+function withFocusCount(
+  counts: PomodoroStore['focusCounts'],
+  goalId: string,
+  date: string,
+): PomodoroStore['focusCounts'] {
   const byDate = counts[goalId] ?? {};
   return { ...counts, [goalId]: { ...byDate, [date]: focusCountFor(counts, goalId, date) + 1 } };
 }
@@ -254,7 +310,10 @@ export function advancePhase(store: PomodoroStore, now: number): PomodoroAdvance
     const round = Math.min(session.round, settings.roundsPerLongBreak);
     const nextPhase: 'shortBreak' | 'longBreak' = round >= settings.roundsPerLongBreak ? 'longBreak' : 'shortBreak';
     const breakMs = (nextPhase === 'longBreak' ? settings.longBreakMinutes : settings.shortBreakMinutes) * MINUTE_MS;
-    const counts = pruneFocusCounts(withFocusCount(store.focusCounts, session.goalId, localDateStr(new Date(now))), now);
+    const counts = pruneFocusCounts(
+      withFocusCount(store.focusCounts, session.goalId, localDateStr(new Date(now))),
+      now,
+    );
     return {
       store: {
         ...store,
@@ -318,18 +377,33 @@ function sanitizeSession(value: unknown, settings: PomodoroSettings): PomodoroSe
   if (typeof goalText !== 'string') return null;
   if (phase !== 'focus' && phase !== 'shortBreak' && phase !== 'longBreak') return null;
   if (status !== 'running' && status !== 'paused' && status !== 'awaiting') return null;
-  if (typeof round !== 'number' || !Number.isInteger(round) || round < 1 || round > settings.roundsPerLongBreak) return null;
+  if (typeof round !== 'number' || !Number.isInteger(round) || round < 1 || round > settings.roundsPerLongBreak)
+    return null;
   if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) return null;
   if (typeof phaseStartedAt !== 'number' || !Number.isFinite(phaseStartedAt)) return null;
   if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) return null;
-  if (typeof remainingMs !== 'number' || !Number.isFinite(remainingMs) || remainingMs < 0 || remainingMs > durationMs) return null;
+  if (typeof remainingMs !== 'number' || !Number.isFinite(remainingMs) || remainingMs < 0 || remainingMs > durationMs)
+    return null;
   const rawEndsAt = raw.phaseEndsAt;
   const phaseEndsAt = typeof rawEndsAt === 'number' && Number.isFinite(rawEndsAt) ? rawEndsAt : null;
   if (status === 'running' && (phaseEndsAt === null || phaseEndsAt <= phaseStartedAt)) return null;
   if (status === 'paused' && rawEndsAt !== null) return null;
   if (status === 'awaiting' && (phase === 'focus' || rawEndsAt !== null || remainingMs !== 0)) return null;
   const notifiedFor = typeof raw.notifiedFor === 'string' ? raw.notifiedFor : null;
-  return { id, goalId, goalText, round, phase, status, durationMs, phaseStartedAt, phaseEndsAt, remainingMs, startedAt, notifiedFor };
+  return {
+    id,
+    goalId,
+    goalText,
+    round,
+    phase,
+    status,
+    durationMs,
+    phaseStartedAt,
+    phaseEndsAt,
+    remainingMs,
+    startedAt,
+    notifiedFor,
+  };
 }
 
 /**

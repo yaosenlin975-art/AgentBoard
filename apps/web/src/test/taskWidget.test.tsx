@@ -724,7 +724,16 @@ describe('TaskWidgetWindow', () => {
 
 describe('卡 84cf8452：任务浮窗胶囊与展开面板', () => {
   const POMODORO_KEY = 'agentboard.home.pomodoro.v1';
-  const SETTINGS = { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, roundsPerLongBreak: 4 };
+  const SETTINGS = {
+    focusMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+    roundsPerLongBreak: 4,
+    // 卡 67a7af12：声音字段随 settings 一起下发
+    soundEnabled: true,
+    soundId: 'chime',
+    soundVolume: 60,
+  };
   // 冻结时钟常量：会话夹具在 startPomodoroTest 之外构造，必须与 fake timers 的 system time 对齐。
   const TEST_NOW = new Date('2026-12-15T10:00:00').getTime();
 

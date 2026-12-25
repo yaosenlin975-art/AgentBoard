@@ -41,6 +41,7 @@ import {
   type PomodoroTimerIconMode,
 } from '../../lib/pomodoro';
 import { isNotificationGranted, notificationChannel, requestNotificationPermission } from '../decisions/notify';
+import { bindPomodoroAudioUnlock } from './pomodoroSound';
 
 const TICK_MS = 250;
 
@@ -321,6 +322,8 @@ async function ensureNotificationPermission(): Promise<void> {
 }
 
 async function actionStartFocus(goal: PomodoroGoalRef | null | undefined): Promise<void> {
+  // 卡 67a7af12：休息提示音要在用户手势里解锁 AudioContext（§11.4 同处申请权限的口径）。
+  bindPomodoroAudioUnlock();
   // 预检只用于避免无意义的权限弹窗；能否真的开会话由 commit 内的纯函数判定
   if (current.session === null && goal !== null && goal !== undefined && goal.done !== true) {
     await ensureNotificationPermission();
