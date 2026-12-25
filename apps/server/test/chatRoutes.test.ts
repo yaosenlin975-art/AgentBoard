@@ -1,6 +1,7 @@
 /**
  * chat 私聊域 REST 全链路（卡 3699c9e5 验收 1）：
- * 1) 会话创建幂等（UNIQUE 收敛）；未装 CLI 400；
+ * 1) 会话创建：同 (workspace,user,cli) 每次新建独立会话（卡 e2fd21e5 去掉旧 upsert 复用；归档不复活、
+ *    model 落新行）；未装 CLI 400；
  * 2) 消息 → FakeAdapter run → chat:message/chat:status WS → assistant 落库（带 run_id）；
  * 3) 二次消息续接同一 adapter_session_id；
  * 4) 同会话上一轮未终态 409；停止未产出轮 → 退款（user message 删除 + content 回填）。
@@ -54,20 +55,46 @@ async function sendMessage(sessionId: string, content: string) {
 }
 
 describe('chat 私聊域 REST', () => {
-  it('验收 1a：创建幂等——同 (workspace,user,cli) 二次创建回同一会话；未装 CLI 400', async () => {
+  it('验收 1a（卡 e2fd21e5）：同 (workspace,user,cli) 二次创建得到两条独立新会话，不复用旧行；未装 CLI 400', async () => {
     const first = await createSession();
     expect(first.status).toBe(201);
     expect(first.body.agent_cli).toBe('codebuddy');
     const second = await createSession();
     expect(second.status).toBe(201);
-    expect(second.body.id).toBe(first.body.id);
+    expect(second.body.id).not.toBe(first.body.id);
     const list = await request(app).get('/api/chat/sessions').query({ workspace_id: ws });
-    expect(list.body.sessions).toHaveLength(1);
+    expect(list.body.sessions.map((s: { id: string }) => s.id).sort()).toEqual([first.body.id, second.body.id].sort());
 
     adapter.detectedInstalled = false;
     const bad = await request(app).post('/api/chat/sessions').send({ workspace_id: ws, agent_cli: 'codebuddy' });
     expect(bad.status).toBe(400);
     expect(bad.body.error.code).toBe('CLI_NOT_INSTALLED');
+  });
+
+  it('卡 e2fd21e5：同配置新建携带的 model 落到新会话行，不改写旧会话的 model', async () => {
+    const first = await request(app).post('/api/chat/sessions').send({ workspace_id: ws, agent_cli: 'codebuddy', model: 'model-a' });
+    expect(first.status).toBe(201);
+    const second = await request(app).post('/api/chat/sessions').send({ workspace_id: ws, agent_cli: 'codebuddy', model: 'model-b' });
+    expect(second.status).toBe(201);
+    expect(second.body.id).not.toBe(first.body.id);
+    expect(second.body.model).toBe('model-b');
+    const list = await request(app).get('/api/chat/sessions').query({ workspace_id: ws });
+    const models = Object.fromEntries(list.body.sessions.map((s: { id: string; model: string | null }) => [s.id, s.model]));
+    expect(models).toEqual({ [first.body.id]: 'model-a', [second.body.id]: 'model-b' });
+  });
+
+  it('卡 e2fd21e5：已归档的旧会话不被新建拉回复用，新会话 archived=false、旧行保持归档', async () => {
+    const first = await createSession();
+    const arch = await request(app).patch(`/api/chat/sessions/${first.body.id}`).send({ workspace_id: ws, archived: true });
+    expect(arch.status).toBe(200);
+    expect(arch.body.archived).toBe(true);
+    const second = await request(app).post('/api/chat/sessions').send({ workspace_id: ws, agent_cli: 'codebuddy' });
+    expect(second.status).toBe(201);
+    expect(second.body.id).not.toBe(first.body.id);
+    expect(second.body.archived).toBe(false);
+    const list = await request(app).get('/api/chat/sessions').query({ workspace_id: ws });
+    const byId = Object.fromEntries(list.body.sessions.map((s: { id: string; archived: boolean }) => [s.id, s.archived]));
+    expect(byId).toEqual({ [first.body.id]: true, [second.body.id]: false });
   });
 
   it('验收 1b：消息 → run 完成 → assistant 落库（run_id 关联）→ WS chat:message/chat:status', async () => {

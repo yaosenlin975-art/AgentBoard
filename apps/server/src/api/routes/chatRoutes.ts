@@ -2,7 +2,8 @@
  * chat 私聊域路由（卡 3699c9e5）：挂 `/chat`。与 issue 绑定会话域（sessionRoutes 等）完全隔离。
  * 卡 30827ee1/f57aac5a：PATCH /sessions/:id（title/archived/pinned/model 局部更新）；GET 列表响应补 meta（archived/pinned → boolean）。
  *
- * - `chat_session` 每用户 × 每 CLI 一个（UNIQUE 收敛），upsert 幂等；
+ * - POST /sessions 每次新建一行（卡 e2fd21e5：去掉旧「每用户 × 每 CLI 一个」的 upsert 复用，
+ *   同工作区同 CLI 同模型可并存多会话；「继续上次会话」由客户端自己查列表决定，不由服务端吞掉新建）；
  * - POST /:id/messages：reclaim 重启遗留 → DB 串行守卫（queued/running 计数）→ runner.start；
  * - POST /runs/:id/stop：取消；若 run 尚无 assistant/error 落库 → `{refunded:true, content}`
  *   （user message 由 runner.finalize 退款删除，前端把 content 回填输入框）；
@@ -86,7 +87,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   const router = Router();
   const runner: ChatRunner = createChatRunner({ getAdapter: deps.getAdapter, broadcast: deps.broadcast });
 
-  const upsertSchema = z.object({
+  const createSchema = z.object({
     workspace_id: z.string().min(1),
     agent_cli: z.string().min(1),
     model: z.string().min(1).optional(),
@@ -109,22 +110,17 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
   router.post('/sessions', (req, res, next) => {
     void (async () => {
-      const body = parseBody(upsertSchema, req.body);
+      const body = parseBody(createSchema, req.body);
       const workspaceId = body.workspace_id;
       deps.requireWorkspaceRow(workspaceId);
       await requireCliInstalled(body.agent_cli);
       const rdb = deps.dbForWorkspace(workspaceId);
-      const id = rdb.transaction((): string => {
-        const existing = rdb.prepare(
-          `SELECT id FROM chat_session WHERE workspace_id = ? AND user_id = 'user' AND agent_cli = ?`,
-        ).get(workspaceId, body.agent_cli) as { id: string } | undefined;
-        if (existing) return existing.id;
-        const id = randomUUID();
-        rdb.prepare(
-          `INSERT INTO chat_session (id, workspace_id, user_id, agent_cli, model, created_at) VALUES (?, ?, 'user', ?, ?, ?)`,
-        ).run(id, workspaceId, body.agent_cli, body.model ?? null, Date.now());
-        return id;
-      }).immediate();
+      // 卡 e2fd21e5：新建即新建——同 (workspace,user,cli) 已有会话（含已归档）也插入新行，不复用旧会话；
+      // 入参 model 落到新行（旧 upsert 复用时会静默丢弃新请求的 model）。
+      const id = randomUUID();
+      rdb.prepare(
+        `INSERT INTO chat_session (id, workspace_id, user_id, agent_cli, model, created_at) VALUES (?, ?, 'user', ?, ?, ?)`,
+      ).run(id, workspaceId, body.agent_cli, body.model ?? null, Date.now());
       res.status(201).json(toChatSessionJson(requireChatSession(rdb, id, workspaceId)));
     })().catch(next);
   });
