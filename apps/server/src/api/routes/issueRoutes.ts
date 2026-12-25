@@ -57,6 +57,7 @@ import { getTaskKnowledge } from '../../services/taskKnowledge.js';
 import { addRelation, listDependencies, removeDependency, unlockCommentsForDeletedBlocker } from '../../services/dependency.js';
 import { requireWorkspaceStatus, STATUS_KINDS } from '../../services/workspaceStatus.js';
 import { assertWorkspaceRole, resolveActor } from '../../services/permission.js';
+import { transferIssueToWorkspace } from '../../services/workspaceTransfer.js';
 import { buildKnowledgeHint } from '../../services/knowledgeNudge.js';
 import { addComment, consumeComments, storeComment, type AddCommentResult } from '../../services/comments.js';
 import { activeRunForCli, computeCommentTriggers, routeCommentTriggers } from '../../services/commentTriggers.js';
@@ -75,6 +76,7 @@ import {
   issueTreeQuerySchema,
   patchIssueSchema,
   transferIssueSchema,
+  workspaceTransferIssueSchema,
   addDependencySchema,
   dependencyQuerySchema,
   draftRequestSchema,
@@ -304,6 +306,9 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     const cwdWorkspaceId = req.get(CWD_WORKSPACE_HEADER);
     if (cwdWorkspaceId === undefined || cwdWorkspaceId === '') return next();
     if (req.get(ALLOW_CROSS_WORKSPACE_HEADER) === '1') return next();
+    // WST：转换工作区端点的目的就是跨区写（源区由卡自身决定，目标区在 body 里显式指定
+    // 且单独鉴权），不能被「当前目录所属区 ≠ 卡所属区」的闸门拦掉。
+    if (req.path.endsWith('/workspace-transfer')) return next();
     const issueId = String(req.params.id);
     const hit = locateIssueRouted(issueId);
     if (hit === null) return next(); // 卡不存在交给后续路由 404，闸门不抢答
@@ -964,6 +969,55 @@ export function createIssueRouter(deps: IssueRouterDeps): Router {
     if (result.comment) broadcast({ type: 'comment.added', comment: result.comment });
     broadcast({ type: 'issue.changed', issue: result.issue });
     res.json({ ...result.issue, comment: result.comment, claim_fence: result.claim_fence });
+  });
+
+  /**
+   * WST：把卡转到另一个工作区（误建到错误工作区时的纠正动作）。
+   *
+   * 与上面的 `/transfer`（agent 占用交接）语义完全不同：本端点搬的是**卡本身**及其关联行。
+   *
+   * 权限：源区与目标区都要 owner（跨区搬卡影响两个区，member 不够）。
+   * 跨区写闸门豁免：本端点的目的就是跨区写，闸门只对「在 A 区写 B 区的卡」有意义，
+   * 而这里 source 区由卡自身决定、target 区在 body 里显式指定并单独鉴权。
+   */
+  router.post('/issues/:id/workspace-transfer', (req, res) => {
+    const issueId = String(req.params.id);
+    const body = parseBody(workspaceTransferIssueSchema, req.body);
+    const actor = resolveActor(req);
+
+    // 源卡定位：按 id 在中心库/工作区库里找
+    const hit = locateIssueRouted(issueId);
+    if (hit === null) throw new NotFoundError('任务不存在');
+    const sourceWorkspaceId = hit.value.workspace_id;
+    const targetWorkspaceId = body.target_workspace_id;
+    if (sourceWorkspaceId === targetWorkspaceId) {
+      throw new ValidationError('源工作区与目标工作区相同，无需转换');
+    }
+
+    // 目标工作区必须存在且可写（requireWorkspaceRow 不存在时抛 404）
+    requireWorkspaceRow(targetWorkspaceId);
+    assertWorkspaceDispatchable(db, targetWorkspaceId);
+
+    // 权限：两个区都要 owner
+    assertWorkspaceRole(hit.db, sourceWorkspaceId, actor, 'owner');
+    assertWorkspaceRole(db, targetWorkspaceId, actor, 'owner');
+
+    const sourceDb = hit.db;
+    const targetDb = dbForWorkspace(targetWorkspaceId);
+    const centerDb = db;
+
+    const result = transferIssueToWorkspace(issueId, sourceWorkspaceId, targetWorkspaceId, {
+      source: { db: sourceDb, path: sourceDb.name },
+      target: { db: targetDb, path: targetDb.name },
+      center: { db: centerDb, path: centerDb.name },
+      sourceWorkspaceName: getWorkspace(db, sourceWorkspaceId)?.name ?? sourceWorkspaceId,
+      targetWorkspaceName: getWorkspace(db, targetWorkspaceId)?.name ?? targetWorkspaceId,
+      actor,
+      statusOptions: { fallback: body.status_fallback ?? 'by_kind' },
+    });
+
+    broadcast({ type: 'issue.changed', issue: getIssue(targetDb, issueId)! });
+    res.json(result);
   });
 
   // ---- CLI-CLOSE：验收后流转（close 待验收→已关闭；reopen 已关闭/已废弃→指定状态）----

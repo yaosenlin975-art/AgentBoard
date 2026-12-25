@@ -25,6 +25,13 @@ const CODE_TEXT: Record<string, string> = {
   SERVER_UNREACHABLE: '看板服务未启动或不可达',
   TIMEOUT: '服务无响应，请稍后重试',
   UNAUTHORIZED: '未登录或登录已过期',
+  WORKSPACE_FORBIDDEN: '你不是该工作区的成员，无法执行此操作',
+  ROLE_FORBIDDEN: '该操作需要更高的工作区角色权限',
+  WS_TRANSFER_TARGET_CONFLICT: '目标工作区已存在同名任务，转换已中止',
+  WS_TRANSFER_STATUS_MISSING: '目标工作区没有对应的状态，请先在目标区创建同名状态',
+  WS_TRANSFER_ATTACHMENT_MISSING: '附件文件缺失，转换已中止',
+  WS_TRANSFER_ATTACHMENT_CORRUPT: '附件复制校验不通过，转换已中止',
+  WS_TRANSFER_VERIFY_FAILED: '目标工作区写入校验未通过，转换已回滚',
 };
 
 /** 登记过的码 → 中文；未登记的码原样返回（不做伪装） */

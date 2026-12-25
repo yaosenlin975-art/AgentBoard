@@ -466,6 +466,19 @@ export const transferIssueSchema = z
   })
   .strict();
 
+/** WST：把一张卡转到另一个工作区（误建到错误工作区时的纠正动作）。
+ *  与 transferIssueSchema（占用交接）无关：这里搬的是**卡本身及其关联行**。
+ *  target_workspace_id 必填；status_fallback 缺省按 kind 映射到目标区同 kind 状态。 */
+export const workspaceTransferIssueSchema = z
+  .object({
+    target_workspace_id: z.string().min(1),
+    /** 目标区没有同名状态时的口径：by_kind=按 kind 映射（缺省）；reject=拒绝转移 */
+    status_fallback: z.enum(['by_kind', 'reject']).optional(),
+    /** 跨区守卫：缺省走已解析的工作区上下文（与 claim/done 同口径） */
+    workspace_id: z.string().min(1).optional(),
+  })
+  .strict();
+
 /** P1-01：dbPath / db_path 已从可写设置下线（中心库只读默认，仅 AGENTBOARD_DB env 可覆盖）。
  *  .strict() 保证这两个（及任何未识别）字段被拒而非被静默剥离，PATCH 返回 400 VALIDATION_ERROR。 */
 export const patchSettingsSchema = z

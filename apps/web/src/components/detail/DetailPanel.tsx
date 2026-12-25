@@ -29,6 +29,7 @@ import {
 } from '../../lib/imageDraft';
 import { usePanelStore } from '../../state/panelStore';
 import { ActionBar } from './ActionBar';
+import { WorkspaceTransferDialog } from './WorkspaceTransferDialog';
 import { AttachmentsSection } from './AttachmentsSection';
 import { CommentThread } from './CommentThread';
 import { RunsSidebar } from './RunsSidebar';
@@ -98,6 +99,8 @@ export function DetailPanel() {
   /** 标题编辑工具条槽位（表头下方独立一行，避免撑高 h-10 表头） */
   const [editBarSlot, setEditBarSlot] = useState<HTMLElement | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** WST：转换工作区对话框开关 */
+  const [transferOpen, setTransferOpen] = useState(false);
 
   useEffect(() => {
     if (!issue) return;
@@ -515,7 +518,23 @@ export function DetailPanel() {
         deletePending={remove.isPending}
         onRelease={() => release.mutate()}
         onDelete={() => remove.mutate()}
+        onTransferWorkspace={() => setTransferOpen(true)}
       />
+
+      {/* WST：转换工作区（误建到错误工作区时的纠正动作） */}
+      {issue !== undefined && (
+        <WorkspaceTransferDialog
+          open={transferOpen}
+          issueId={issue.id}
+          sourceWorkspaceId={issue.workspace_id}
+          issueTitle={issue.title}
+          onClose={() => setTransferOpen(false)}
+          onTransferred={() => {
+            // 卡已搬到别的区，当前面板里的这张卡不再属于本工作区 → 关掉面板
+            closeRight();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -59,6 +59,33 @@ export function deleteIssue(issueId: string): Promise<void> {
   return api.del<void>(`/api/issues/${issueId}`);
 }
 
+/** WST：把卡转到另一个工作区（误建到错误工作区时的纠正动作） */
+export interface WorkspaceTransferResult {
+  moved: true;
+  issueId: string;
+  sourceWorkspaceId: string;
+  targetWorkspaceId: string;
+  /** 实际搬运的卡（含随行搬走的子卡） */
+  issueIds: string[];
+  /** 是否跨库搬运（false = 两个区共享同一个库） */
+  crossDatabase: boolean;
+  /** 复制到目标区的附件文件数 */
+  attachmentsCopied: number;
+  /** 状态名映射：源状态名 → 目标状态名 */
+  statusMapping: Record<string, string>;
+  /** 未搬运的关联行计数（源区执行上下文等） */
+  dropped: Record<string, number>;
+  /** 被丢弃的跨区依赖边 */
+  droppedDependencies: Array<{ blocked_issue_id: string; blocker_issue_id: string }>;
+}
+
+export function transferIssueWorkspace(
+  issueId: string,
+  body: { target_workspace_id: string; status_fallback?: 'by_kind' | 'reject' },
+): Promise<WorkspaceTransferResult> {
+  return api.post<WorkspaceTransferResult>(`/api/issues/${issueId}/workspace-transfer`, body);
+}
+
 /** SMART-CREATE-PANEL：创建并派发时逐张触发 agent run（服务端契约见 Docs/api.md） */
 export function dispatchIssue(
   issueId: string,

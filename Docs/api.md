@@ -476,6 +476,28 @@ workspace 解析：先 `GET /api/issues/:id` 取 `workspace_id` 再上送（同 
 
 **计数口径（单一事实源 `computeSystemSummary`）**：只计叶子卡（独立卡 + 末级子任务，汇总父卡不计）；状态按 `workspace_status.kind` 分类而非名字——`done` 计入 `closed`，`deprecated` 单列并从 `total`/`counts`（完成率分母）中排除；「未分系统」与各系统同口径，且计入工作区总数：`total = Σ systems.total + unassigned.total`。`unassigned` 恒返回（可能全 0），`systems` 按 `sort_order` 升序。
 
+## 6a. 转换工作区（WORKSPACE-TRANSFER，`services/workspaceTransfer.ts`）
+
+把一张卡从当前工作区**搬到**另一个工作区（误建到错误工作区时的纠正动作）。不是复制：卡会从源工作区移走。
+
+| 方法 路径 | 请求 | 响应 | 错误 | 源 |
+| --- | --- | --- | --- | --- |
+| `POST /api/issues/:id/workspace-transfer` | body：`target_workspace_id: string`（必填，目标工作区 id；不能等于源工作区）、`status_fallback?: 'by_kind'\|'reject'`（缺省 `by_kind`：目标区无同名状态时按 `kind` 找同 kind 状态；`reject` 表示找不到就 409 拒绝转移） | `WorkspaceTransferResult`：`{ moved: true, issueId, sourceWorkspaceId, targetWorkspaceId, issueIds, crossDatabase, attachmentsCopied, statusMapping, dropped, droppedDependencies }` | 400 `VALIDATION_ERROR` 源目标同区或参数非法；403 `WORKSPACE_FORBIDDEN`/`ROLE_FORBIDDEN` 源区或目标区非 owner；404 卡或目标工作区不存在；409 `WS_TRANSFER_TARGET_CONFLICT` 目标区已有同名卡 / `WS_TRANSFER_STATUS_MISSING` 目标区无对应状态；500 `WS_TRANSFER_COPY_FAILED`/`WS_TRANSFER_VERIFY_FAILED`/`WS_TRANSFER_ATTACHMENT_MISSING`/`WS_TRANSFER_ATTACHMENT_CORRUPT`/`WS_TRANSFER_NO_STATUS`/`WS_TRANSFER_SCHEMA`/`WS_TRANSFER_ATTACH_FAILED` | services/workspaceTransfer.ts |
+
+**搬运范围**：目标卡 + **整棵子树**（递归收集子卡）。父卡不在搬运集内 → 目标卡的 `parent_issue_id` 置 NULL。
+
+**跟着搬**：issue、issue_comment、attachment、comment_attachment、issue_decision、issue_decision_option、issue_decision_answer、issue_dependency（**仅两端都在搬运集内**的边）。
+
+**不搬（记入响应 `dropped`，源区解绑而非删除）**：session（`issue_id`→NULL）、agent_run（解绑）、run_supplement（解绑）、approval_rule（解绑）。**issue_git_baseline 直接删行**（跨区后 Git 基线语义失效）。
+
+**跨区依赖边**：一端在搬运集内、另一端不在的边会被丢弃，计入 `droppedDependencies`，并写进两个工作区的变更记录（`workspace_change_log`，`change_type='调整'`）。
+
+**状态映射**：源状态名在目标区存在 → 同名；否则按 `kind` 找目标区同 kind 状态；再否则落目标区第一个 open 类状态。`status_fallback='reject'` 时改为 409 `WS_TRANSFER_STATUS_MISSING`。
+
+**同库 vs 跨库**：两个工作区共享同一个库（`db_mode='center'`）时不搬文件，只 UPDATE `issue.workspace_id` / `attachment.workspace_id` / `issue_decision.workspace_id`，删跨区依赖边，改状态，重排 `sort_order`，一个事务完成。跨库（中心库 ↔ 已下沉工作区库）时在目标连接上 `ATTACH` 源库为 `wst_src`，单事务内「写目标库 + 删源库」；附件物理文件先复制到目标工作区的附件目录，源目录文件由附件清理队列回收。
+
+**占用字段**：搬入后 `claim_lease_until=NULL`、`last_heartbeat_at=NULL`（不继承源卡的占用）。
+
 ## 7. comments
 
 | 方法 路径 | 请求 | 响应 | 错误 | 源 |

@@ -27,6 +27,8 @@ export interface ActionBarProps {
   deletePending: boolean;
   onRelease: () => void;
   onDelete: () => void;
+  /** WST：打开「转换工作区」对话框 */
+  onTransferWorkspace: () => void;
 }
 
 export function ActionBar({
@@ -38,6 +40,7 @@ export function ActionBar({
   deletePending,
   onRelease,
   onDelete,
+  onTransferWorkspace,
 }: ActionBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState<'release' | 'delete' | null>(null);
@@ -178,6 +181,18 @@ export function ActionBar({
             >
               <button type="button" role="menuitem" data-testid="copy-id-btn" onClick={copyId} className={MENU_ITEM}>
                 {copied ? '已复制' : '复制任务 ID'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="transfer-workspace-btn"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onTransferWorkspace();
+                }}
+                className={MENU_ITEM}
+              >
+                转换工作区
               </button>
               {!claimed && confirming !== 'delete' && (
                 <>
